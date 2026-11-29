@@ -6,7 +6,7 @@ Encrypted production backup, exact isolated restore and migration sequence0049 -
 
 ## LIVE-ACCEPTANCE-009 status (2026-11-29)
 
-Isolated API/Admin Workers are100% attached behind the separate owner-only Access app; no version previews. Rollback/resumption version switches passed. Anonymous contexts hit Access; owner-authenticated runtime responses are pending private sign-in. Production API token diagnostic is prepared locally and undeployed pending separate authorization. Meta support request prepared, no submission until approval. WhatsApp launch NO-GO.
+Isolated API/Admin Workers are100% attached behind the separate owner-only Access app; no version previews. Rollback/resumption version switches passed. Anonymous contexts hit Access; owner-authenticated runtime responses are pending private sign-in. Production API diagnostic is locally prepared and deployment has owner approval, but deployment is held because production version previews are enabled. Meta support request prepared, submission waits for owner approval. WhatsApp launch NO-GO.
 
 ## FINAL-VERIFICATION-001 (2026-11-27)
 

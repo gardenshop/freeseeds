@@ -13,7 +13,7 @@
 - Separate Access app `GFS Isolated Candidate Preview` (`81c76a39-6961-4a2e-9d75-918b24bf5821`) uses owner-only policy `b3acdd4f-9767-4d28-a55d-0a8e771d476c`, covering only `getfreeseeds-api-wa-test` and `getfreeseeds-admin-wa-test` production/preview URL destinations. No production Admin app was changed.
 - Current attached versions API `936b9ba4-66e1-4519-ab08-9d1ae1bc4152`, Admin `a959c57e-ea58-43d5-a061-ef8bed71438a`, each100%. Previous versions API `94b1bfdc-5af3-48fe-bfb6-a4e5f05900b1`, Admin `c742623f-4aeb-4e9c-a16c-5038a8bfd8d8` were rolled back/resumed. Preview URL flags false; no custom route/trigger/callback/production binding change.
 - Owner authentication to the preview has not been completed in the automation browser; clean contexts redirect to Access/Google sign-in. Local synthetic runtime checks pass. Do not access real customer/order endpoints until authorized.
-- New production-token diagnostic code is local only and undeployed. Meta support request is not submitted. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).
+- New production-token diagnostic code is local only and undeployed. Owner authorized the deployment, but production version-preview URLs report enabled; no upload/secret/deploy until those URLs are safely disabled or protected. The authorized Meta AI support message was sent, but no human case/reference returned. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).
 
 ## FEP-LIVE-002 read-only state (2026-11-27)
 

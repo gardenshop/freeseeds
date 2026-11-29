@@ -455,6 +455,19 @@ async function verifyCandidateIsolation(only) {
   process.stdout.write(`candidate_host_settings=PASS; cloudflare_account=PASS; ${candidates.map(([label]) => `${label.toLowerCase()}_workers_dev=true; ${label.toLowerCase()}_preview_urls=false`).join("; ")}; production_writes=0\n`);
 }
 
+async function verifyProductionApiHost() {
+  const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
+  const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
+  if (!token) throw new Error("PRODUCTION_HOST_READ_AUTH_UNAVAILABLE");
+  const api = createRestoreApi(token);
+  const account = await api(`/accounts/${ACCOUNT}`);
+  const user = await api("/user");
+  if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("PRODUCTION_HOST_ACCOUNT_MISMATCH");
+  const worker = await api(`/accounts/${ACCOUNT}/workers/workers/getfreeseeds-api-staging`);
+  const subdomain = worker.subdomain && typeof worker.subdomain === "object" ? worker.subdomain : {};
+  process.stdout.write(`production_api_host_readback=PASS; account=GetFreeSeeds; workers_dev=${subdomain.enabled === true}; preview_urls=${subdomain.previews_enabled === true}; production_write=0\n`);
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     if (process.argv[2] === "verify-candidate-isolation") {
@@ -463,6 +476,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await verifyCandidateIsolation("API");
     } else if (process.argv[2] === "verify-admin-candidate") {
       await verifyCandidateIsolation("ADMIN");
+    } else if (process.argv[2] === "verify-production-api-host") {
+      await verifyProductionApiHost();
     } else if (process.argv[2] === "accept-migrated") {
       const { plaintext } = await loadSnapshot();
       try {

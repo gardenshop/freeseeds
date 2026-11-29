@@ -47,7 +47,7 @@ The owner authorized one existing-number SMS-code attempt. The protected Admin M
 - Current API/Admin versions `936b9ba4-66e1-4519-ab08-9d1ae1bc4152`/`a959c57e-ea58-43d5-a061-ef8bed71438a` are100%; prior candidates `94b1...`/`c742...` were each deployed at100% then latest resumed. Workers.dev hosts are enabled behind Access; version previews false; no custom routes, Cron, Queue or R2. Provider, sends, automation, CAPI and relay OFF; `RECOVERY_MODE=true`.
 - Clean unauthenticated browser contexts redirect to Cloudflare/Google Access and show no Worker content. Authenticated owner runtime checks remain pending private sign-in. No customer/order endpoints were accessed.
 - The version rollback/resumption exercise is complete; do not repeat without a real regression. No production route/trigger/callback change is authorized.
-- The private export-input gate is closed. Production Meta registration still needs support/owner resolution; no SMS retry or display-name change is authorized. Production API diagnostic is prepared locally but undeployed pending separate authorization.
+- The private export-input gate is closed. Production Meta registration still needs support/owner resolution; no SMS retry or display-name change is authorized. Production API diagnostic is prepared locally and owner-authorized, but deployment is held because production version-preview URLs are enabled; disable/protect that setting before any upload to prevent a public preview of the production Worker.
 
 ### Local Passphrase/Export Procedure
 

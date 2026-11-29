@@ -36,11 +36,11 @@ This paragraph describes the **BACKUP-EXECUTE-008 checkpoint** before LIVE-ACCEP
 
 ## Meta Read-Only Evidence And Support Draft
 
-On 2026-11-29 the protected Admin Meta Activation GET reports Graph v26.0, WhatsApp management/messaging scopes granted, WABA subscribed, quality GREEN, active name DECLINED and registration EXPIRED. This is the **Admin token context**. Production API has no inspected protected read-only capability endpoint; secret-name presence cannot prove token parity. Do not extract token values, deploy a production diagnostic endpoint, send a test, or claim parity from Admin status. API-token capability verification remains BLOCKED on a protected production-context read-only mechanism.
+At the BACKUP-EXECUTE-008 checkpoint (2026-11-29), the protected Admin Meta Activation GET reported Graph v26.0, WhatsApp management/messaging scopes granted, WABA subscribed, quality GREEN, active name DECLINED and registration EXPIRED. This is the **Admin token context**. Production API had no inspected protected read-only capability endpoint. LIVE-ACCEPTANCE-009 later prepared a local redacted GET-only diagnostic and the owner explicitly authorized a temporary deployment. That deployment is currently held because production `previews_enabled=true` and version upload could expose a public full-API preview. Do not extract token values or claim API-token parity from the Admin status; see current gate in [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).
 
 A sanitized read-only check of the existing WhatsApp Manager tab also confirmed the expected WABA, Connected, High and In Review labels on 2026-11-29. No form/button was used. Business Agent status was not visible on that phone tab; its earlier off/setup observation is historical, and no activation is performed.
 
-Prepared request, not submitted:
+Prepared support request at BACKUP-EXECUTE-008 checkpoint (no send at that time; LIVE-ACCEPTANCE-009 records the later authorized assistant message):
 
 > Subject: Existing Cloud API phone registration EXPIRED while WhatsApp Manager reports Connected
 >
@@ -52,7 +52,7 @@ No request-code retry, display-name mutation, registration, WABA resubscription 
 
 ## Acceptance And Launch
 
-Encrypted backup, isolated restore, and migrations0049/unchanged0050/0051/0052 **PASS**. Isolated candidate attachment/rollback/resumption and Access edge protection are covered in LIVE-ACCEPTANCE-009. Production API-token parity awaits separately authorized diagnostic deployment; Meta support awaits submission authorization. WhatsApp launch **NO-GO**.
+Encrypted backup, isolated restore, and migrations0049/unchanged0050/0051/0052 **PASS**. Isolated candidate attachment/rollback/resumption and Access edge protection are covered in LIVE-ACCEPTANCE-009. Production API-token parity awaits preview-URL safety resolution before its separately authorized temporary diagnostic deployment. The authorized Meta AI support message was sent; the assistant returned self-service and no human case reference. WhatsApp launch **NO-GO**.
 
 S0 remains80% complete/20% remaining (8/10 audit units; backup alone does not close A10). S1/S3 local units100%/0% remaining; S2/S4-S9 operational exits0%/100% remaining. Overall stage exits2/10 (20% complete/80% remaining), not an engineering-effort estimate. Update only after demonstrated acceptance; no synthetic-to-live coverage claim.
 
