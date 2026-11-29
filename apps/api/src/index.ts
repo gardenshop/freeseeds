@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { applyFertilizerDecision, codQuote, codReferenceHmac, createWhatsAppProvider, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, PaymentMethod, persistFlowSubmission, persistInboundConversationActivity, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, whatsAppActionLabel, WhatsAppTemplateKey } from "@gfs/core";
+import { anonymizeTestWebhookPayload, applyFertilizerDecision, codQuote, codReferenceHmac, createSignedTestRelayRequest, createWhatsAppProvider, createProductionRelayRecipientBlocker, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, getPersistedOrderSummary, isolatedTestConversationKey, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, PaymentMethod, persistFlowSubmission, persistInboundConversationActivity, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, selectPaymentMethod, selectPublishedWhatsAppContentMedia, splitTestWebhookPayload, storeReceipt, verifyPaymentQrAsset, whatsAppActionLabel, WhatsAppTemplateKey } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
@@ -22,6 +22,12 @@ type Env = {
     META_FLOW_ID?: string;
     WEBHOOK_VERIFY_TOKEN?: string;
     META_APP_SECRET?: string;
+    WHATSAPP_TEST_RELAY_ENABLED?: string;
+    WHATSAPP_TEST_RECIPIENT?: string;
+    WHATSAPP_TEST_RELAY_URL?: string;
+    WHATSAPP_TEST_RELAY_SECRET?: string;
+    WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID?: string;
+    WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
     META_CAPI_ENABLED?: string;
     META_DATASET_ID?: string;
     META_INSTANT_FORM_ENABLED?: string;
@@ -42,6 +48,18 @@ type Env = {
 };
 
 const app = new Hono<Env>();
+
+export function productionWhatsAppProvider(env: Env["Bindings"]) {
+  return createWhatsAppProvider(env.WHATSAPP_PROVIDER, {
+    enabled: env.META_PROVIDER_ENABLED === "true",
+    graphVersion: env.META_GRAPH_VERSION ?? "v26.0",
+    accessToken: env.META_ACCESS_TOKEN,
+    phoneNumberId: env.META_PHONE_NUMBER_ID,
+    verifyToken: env.WEBHOOK_VERIFY_TOKEN,
+    appSecret: env.META_APP_SECRET,
+    outboundRecipientGuard: createProductionRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT)
+  });
+}
 
 function isD1QuotaError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -892,7 +910,7 @@ app.get("/privacy", (c) => c.html("<!doctype html><html><head><meta charset='utf
 app.get("/data-deletion", (c) => c.html("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Get Free Seeds Data Deletion</title></head><body><main><h1>Data Deletion Instructions</h1><p>To request deletion of information held by Get Free Seeds, contact the Get Free Seeds Facebook Page or send the request through the same official WhatsApp conversation used for the seed request. Include only the information needed to identify the request. Garden Shop will verify the requester and delete or anonymise eligible records, subject to legal, fraud-prevention, and accounting retention requirements.</p></main></body></html>"));
 
 app.get("/webhooks/whatsapp", (c) => {
-  const provider = createWhatsAppProvider(c.env.WHATSAPP_PROVIDER, { enabled: c.env.META_PROVIDER_ENABLED === "true", graphVersion: c.env.META_GRAPH_VERSION ?? "v26.0", accessToken: c.env.META_ACCESS_TOKEN, phoneNumberId: c.env.META_PHONE_NUMBER_ID, verifyToken: c.env.WEBHOOK_VERIFY_TOKEN, appSecret: c.env.META_APP_SECRET });
+  const provider = productionWhatsAppProvider(c.env);
   const challenge = provider.verifyWebhook(c.req.query("hub.challenge") ?? "", c.req.query("hub.verify_token") ?? "", c.env.WEBHOOK_VERIFY_TOKEN);
   return challenge === null ? c.text("Forbidden", 403) : c.text(challenge);
 });
@@ -901,7 +919,7 @@ app.post("/webhooks/whatsapp", async (c) => {
   if (c.env.META_PROVIDER_ENABLED !== "true") return c.json({ error: "WHATSAPP_ONBOARDING_PENDING", state: c.env.DEPLOYMENT_STATE }, 503);
   const raw = await c.req.arrayBuffer();
   const signature = c.req.header("x-hub-signature-256") ?? null;
-  const provider = createWhatsAppProvider("meta", { enabled: true, graphVersion: c.env.META_GRAPH_VERSION ?? "v26.0", accessToken: c.env.META_ACCESS_TOKEN, phoneNumberId: c.env.META_PHONE_NUMBER_ID, verifyToken: c.env.WEBHOOK_VERIFY_TOKEN, appSecret: c.env.META_APP_SECRET });
+  const provider = productionWhatsAppProvider(c.env);
   if (!(await provider.validateSignature(raw, signature, c.env.META_APP_SECRET))) return c.text("Forbidden", 403);
   let payload: unknown;
   try {
@@ -916,13 +934,19 @@ app.post("/webhooks/whatsapp", async (c) => {
     if (c.env.DB) await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "WHATSAPP_CALLBACK_REJECTED", "SYSTEM", "WEBHOOK", "whatsapp", correlationId, JSON.stringify({ reason: "WHATSAPP_PHONE_NUMBER_MISMATCH", callbackPhoneIdsPresent: callbackPhoneIds.length > 0 }), new Date().toISOString()).run();
     return c.json({ error: "WHATSAPP_PHONE_NUMBER_MISMATCH" }, 403);
   }
-  const inbound = provider.parseInboundEvent(payload);
-  if (c.env.DB && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
+  const relayEnabled = c.env.WHATSAPP_TEST_RELAY_ENABLED === "true";
+  const split = relayEnabled ? splitTestWebhookPayload(payload, c.env.WHATSAPP_TEST_RECIPIENT ?? "") : { production: payload };
+  if (split.error) return c.json({ error: split.error }, 503);
+  const productionPayload = split.production;
+  const productionRawBytes = new TextEncoder().encode(JSON.stringify(productionPayload));
+  const processingRaw = split.test && productionPayload !== undefined ? productionRawBytes.slice().buffer as ArrayBuffer : raw;
+  const inbound = productionPayload === undefined ? [] : provider.parseInboundEvent(productionPayload);
+  if (c.env.DB && inbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
     c.header("Retry-After", "60");
     return c.json({ error: "WHATSAPP_SENDER_RATE_LIMITED", retryAfterSeconds: 60 }, 429);
   }
-  const eventCount = c.env.DB ? await persistWebhookRecords(c.env.DB, payload, raw, correlationId) : 0;
-  if (c.env.DB) await persistInboundConversationActivity(c.env.DB, inbound);
+  const eventCount = c.env.DB && productionPayload !== undefined ? await persistWebhookRecords(c.env.DB, productionPayload, processingRaw, correlationId) : 0;
+  if (c.env.DB && productionPayload !== undefined) await persistInboundConversationActivity(c.env.DB, inbound);
   let autoReplies = 0;
   let handledEvents = 0;
   for (const event of inbound) {
@@ -957,7 +981,26 @@ app.post("/webhooks/whatsapp", async (c) => {
       if (c.env.DB) await c.env.DB.prepare("UPDATE outbound_messages SET status='FAILED',attempt_count=1,last_error=?,updated_at=? WHERE idempotency_key=?").bind(safeError, new Date().toISOString(), idempotencyKey).run();
     }
   }
-  await recordWebhookRuntimeObservation(c.env.DB, c.env.CF_VERSION_METADATA, correlationId, eventCount, handledEvents, autoReplies);
+  if (productionPayload !== undefined) await recordWebhookRuntimeObservation(c.env.DB, c.env.CF_VERSION_METADATA, correlationId, eventCount, handledEvents, autoReplies);
+  if (split.test !== undefined) {
+    const conversationKey = await isolatedTestConversationKey(c.env.WHATSAPP_TEST_RECIPIENT, c.env.WHATSAPP_TEST_RELAY_SECRET);
+    const relayPayload = anonymizeTestWebhookPayload(split.test, c.env.WHATSAPP_TEST_RECIPIENT, conversationKey);
+    if (!relayPayload) return c.json({ error: "WHATSAPP_TEST_RELAY_CONFIGURATION_INVALID" }, 503);
+    const request = await createSignedTestRelayRequest({
+      url: c.env.WHATSAPP_TEST_RELAY_URL,
+      payload: relayPayload,
+      relaySecret: c.env.WHATSAPP_TEST_RELAY_SECRET,
+      accessClientId: c.env.WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID,
+      accessClientSecret: c.env.WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET
+    });
+    if (!request) return c.json({ error: "WHATSAPP_TEST_RELAY_CONFIGURATION_INVALID" }, 503);
+    try {
+      const relayed = await fetch(request.url, request.init);
+      if (!relayed.ok) return c.json({ error: "WHATSAPP_TEST_RELAY_UNAVAILABLE" }, 503);
+    } catch {
+      return c.json({ error: "WHATSAPP_TEST_RELAY_UNAVAILABLE" }, 503);
+    }
+  }
   return c.json({ accepted: true, eventCount, autoReplies });
 });
 
@@ -1140,7 +1183,7 @@ app.post("/receipts/ingest", async (c) => {
   const existingReceipt = await c.env.DB.prepare("SELECT r2_object_key, sha256 FROM payment_receipts WHERE provider_media_id=? AND payment_id=? AND order_id=?").bind(body.mediaId, body.paymentId, body.orderId).first<{ r2_object_key: string; sha256: string }>();
   if (existingReceipt) return c.json({ ok: true, alreadyAssociated: true, reviewState: "REVIEW", receiptKey: existingReceipt.r2_object_key, sha256: existingReceipt.sha256 });
   try {
-    const media = await createWhatsAppProvider(c.env.WHATSAPP_PROVIDER, { enabled: c.env.META_PROVIDER_ENABLED === "true", graphVersion: c.env.META_GRAPH_VERSION ?? "v26.0", accessToken: c.env.META_ACCESS_TOKEN, phoneNumberId: c.env.META_PHONE_NUMBER_ID, verifyToken: c.env.WEBHOOK_VERIFY_TOKEN, appSecret: c.env.META_APP_SECRET }).downloadMedia(body.mediaId);
+    const media = await productionWhatsAppProvider(c.env).downloadMedia(body.mediaId);
     const stored = await storeReceipt(c.env.RECEIPTS, record.order_number, media);
     const now = new Date().toISOString();
     await c.env.DB.batch([
@@ -1287,7 +1330,7 @@ export default {
             const items = (itemRows.results ?? []).map((item) => `${item.description} PKR ${Number(item.line_total_pkr)}`).join("; ") || `order total PKR ${Number(current.total_payable)}`;
             const values: Record<string,string> = { orderNumber: current.order_number, amount: String(current.total_payable), items, delivery: String((await env.DB.prepare("SELECT delivery_fee FROM orders WHERE id=?").bind(payload.orderId).first<{ delivery_fee:number }>())?.delivery_fee ?? 0), codFee: "125", codTotal: String(Number(current.total_payable) + 125) };
             const rendered = template.body.replace(/\{(orderNumber|amount|items|delivery|codFee|codTotal)\}/g, (_match, name: string) => values[name] ?? "");
-            const provider = createWhatsAppProvider("meta", { enabled: env.META_PROVIDER_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", accessToken: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, verifyToken: env.WEBHOOK_VERIFY_TOKEN, appSecret: env.META_APP_SECRET });
+            const provider = productionWhatsAppProvider(env);
             const send = Number(payload.stageMinutes) === 240 ? () => provider.sendInteractive(current.wa_id!, rendered, [{ id:"CONFIRM_COD", title: locale === "ur" ? "COD کی تصدیق" : "Confirm COD" }, { id:"KEEP_ADVANCE", title: locale === "ur" ? "ایڈوانس برقرار" : "Keep Advance" }, { id:"CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ" : "Cancel Order" }]) : () => provider.sendText(current.wa_id!, rendered);
             const delivered = await sendPaymentPart(env.DB, current.wa_id, payload.orderId!, message.body.idempotencyKey, "WHATSAPP_PAYMENT_REMINDER", send);
             if (delivered !== "SENT") throw new Error("PAYMENT_REMINDER_SEND_FAILED");
@@ -1348,7 +1391,7 @@ export default {
             const payment = recoveryStageMinutes
               ? await paymentChoiceRecoveryCopy(env.DB, recoveryStageMinutes as 15 | 210, locale, { orderNumber: current.order_number, amount: current.total_payable, deliveryFee: current.delivery_fee, codFee: codSettings?.fee_pkr })
               : await contentFor(env.DB, "PAYMENT", "Your order details have been saved. To process order {orderNumber} for PKR {amount}, please choose Advance Payment or Cash on Delivery below.{codFee}", { orderNumber: current.order_number, amount: current.total_payable, codFee: codSettings ? ` COD orders include an additional PKR ${codSettings.fee_pkr} cash collection fee.` : "" }, `CHAT:${recipient}`, locale);
-            const provider = createWhatsAppProvider("meta", { enabled: env.META_PROVIDER_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", accessToken: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, verifyToken: env.WEBHOOK_VERIFY_TOKEN, appSecret: env.META_APP_SECRET });
+            const provider = productionWhatsAppProvider(env);
             const status = recoveryStageMinutes
               ? await env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='SENDING',updated_at=? WHERE order_id=? AND stage_minutes=? AND status='QUEUED'").bind(new Date().toISOString(), current.order_id, recoveryStageMinutes).run()
               : await env.DB.prepare("UPDATE payment_choice_recoveries SET status='SENDING',updated_at=? WHERE order_id=? AND status='PENDING'").bind(new Date().toISOString(), current.order_id).run();
@@ -1404,7 +1447,7 @@ export default {
             }
             const row = await env.DB.prepare("SELECT * FROM payment_methods WHERE method=?").bind(payload.method).first<Record<string, unknown>>();
             if (!row) throw new Error("PAYMENT_METHOD_NOT_CONFIGURED");
-            const provider = createWhatsAppProvider("meta", { enabled: env.META_PROVIDER_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", accessToken: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, verifyToken: env.WEBHOOK_VERIFY_TOKEN, appSecret: env.META_APP_SECRET });
+            const provider = productionWhatsAppProvider(env);
             const delivery = await deliverPaymentInstructions(env.DB, env.RECEIPTS, provider, payload.recipient, payload.orderId, payload.orderNumber, Number(payload.amount), payload.method, payload.locale ?? "en", payload.message, payload.requestKey ?? message.body.idempotencyKey, normalizePaymentMethodRow(row));
             if (!delivery.textSent || delivery.qrStatus === "FAILED") throw new Error(delivery.textSent ? "PAYMENT_QR_DELIVERY_BLOCKED" : "PAYMENT_TEXT_DELIVERY_FAILED");
             await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, new Date().toISOString(), message.body.idempotencyKey).run();
@@ -1443,7 +1486,7 @@ export default {
               message.ack();
               continue;
             }
-            const provider=createWhatsAppProvider("meta",{enabled:env.META_PROVIDER_ENABLED==="true",graphVersion:env.META_GRAPH_VERSION??"v26.0",accessToken:env.META_ACCESS_TOKEN,phoneNumberId:env.META_PHONE_NUMBER_ID,verifyToken:env.WEBHOOK_VERIFY_TOKEN,appSecret:env.META_APP_SECRET});
+            const provider=productionWhatsAppProvider(env);
             const receipt=await contentFor(env.DB,"RECEIPT","Receipt received for order {orderNumber}. Reply with the transaction/reference ID from your payment app.",{orderNumber:payload.orderNumber},`CHAT:${payload.waId}`,payload.locale);
             const status=await contentFor(env.DB,"ORDER_STATUS","Use Check Order to see your current order and payment status.",{},`CHAT:${payload.waId}`,payload.locale);
             const sent=await sendConversationReply(env.DB,provider,payload.waId,current.last_inbound_message_id!,receipt.text,{buttons:[{id:"CHECK_ORDER",title:whatsAppActionLabel(status,"CHECK_ORDER")}]},message.body.idempotencyKey,{orderId:payload.orderId,kind:"TRANSACTION_REFERENCE_REQUEST"});
@@ -1493,7 +1536,7 @@ export default {
             }
             let locale: "en" | "ur" = "en";
             try { locale = JSON.parse(conversation.state_data).language === "ur" ? "ur" : "en"; } catch { /* default to English */ }
-            const provider = createWhatsAppProvider("meta", { enabled: env.META_PROVIDER_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", accessToken: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, verifyToken: env.WEBHOOK_VERIFY_TOKEN, appSecret: env.META_APP_SECRET });
+            const provider = productionWhatsAppProvider(env);
             const reasonCode = payload.reasonCode as ClearerReceiptReasonCode;
             const sent = await sendConversationReply(env.DB, provider, recipient, conversation.last_inbound_message_id, clearerReceiptText(current.order_number, locale, reasonCode), {}, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "CLEARER_RECEIPT_REQUEST" });
             if (sent.sent) {

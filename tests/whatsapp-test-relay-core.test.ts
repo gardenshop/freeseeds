@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createSignedTestRelayRequest, isolatedTestRelayUrl, splitTestWebhookPayload, validateSignedTestRelayRequest } from "@gfs/core";
+import { anonymizeTestWebhookPayload, createMetaActivationService, createWhatsAppProvider, createProductionRelayRecipientBlocker, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "@gfs/core";
 
 const relayRecipient = "15555550101";
 const ordinaryRecipient = "15555550102";
@@ -16,7 +16,7 @@ describe("production relay protocol and recipient guard", () => {
     expect(result.test).toBeUndefined();
   });
 
-  it("splits mixed messages and statuses, strips test contact metadata from production, and preserves referral/pricing for the candidate", () => {
+  it("splits mixed messages and statuses, strips test contact metadata from production, and preserves referral/pricing for the candidate", async () => {
     const payload = {
       object: "whatsapp_business_account",
       entry: [{ id: "phone", time: 7, changes: [{ field: "messages", value: {
@@ -47,6 +47,12 @@ describe("production relay protocol and recipient guard", () => {
     expect(testValue.contacts).toBeUndefined();
     expect(JSON.stringify(result.production)).not.toContain("synthetic private");
     expect(JSON.stringify(result.production)).not.toContain(relayRecipient);
+    const conversationKey = await isolatedTestConversationKey(relayRecipient, "synthetic-relay-hmac-secret-0123456789");
+    const anonymized = anonymizeTestWebhookPayload(result.test, relayRecipient, conversationKey);
+    expect(conversationKey).toMatch(/^ISOLATED_TEST:[a-f0-9]{64}$/);
+    expect(JSON.stringify(anonymized)).not.toContain(relayRecipient);
+    expect(JSON.stringify(anonymized)).not.toContain("synthetic private");
+    expect(validateAnonymizedTestWebhookPayload(anonymized, conversationKey)).toBe(true);
   });
 
   it("fails closed on unclassifiable message payloads instead of forwarding them to production", () => {
@@ -64,7 +70,8 @@ describe("production relay protocol and recipient guard", () => {
   });
 
   it("signs forwarded bodies and uses Access Service Auth without following login redirects", async () => {
-    const request = await createSignedTestRelayRequest({ url: relayUrl, payload: { object: "whatsapp_business_account", entry: [] }, relaySecret: "synthetic-relay-hmac-key", accessClientId: "synthetic-access-client-id", accessClientSecret: "synthetic-access-client-secret", nowMs: 1_800_000_000_000 });
+    const signingSecret = "synthetic-relay-hmac-secret-0123456789";
+    const request = await createSignedTestRelayRequest({ url: relayUrl, payload: { object: "whatsapp_business_account", entry: [] }, relaySecret: signingSecret, accessClientId: "synthetic-access-client-id", accessClientSecret: "synthetic-access-client-secret", nowMs: 1_800_000_000_000 });
     expect(request?.url).toBe(relayUrl);
     expect(request?.init).toMatchObject({ method: "POST", redirect: "manual" });
     const headers = new Headers(request?.init.headers);
@@ -73,11 +80,11 @@ describe("production relay protocol and recipient guard", () => {
     const rawBody = new TextEncoder().encode(String(request?.init.body)).buffer as ArrayBuffer;
     const signature = headers.get("x-gfs-test-relay-signature");
     const timestamp = headers.get("x-gfs-test-relay-timestamp");
-    expect(await validateSignedTestRelayRequest({ rawBody, timestamp, signature, relaySecret: "synthetic-relay-hmac-key", nowSeconds: 1_800_000_000 })).toBe(true);
-    expect(await validateSignedTestRelayRequest({ rawBody, timestamp, signature, relaySecret: "wrong-key", nowSeconds: 1_800_000_000 })).toBe(false);
-    expect(await validateSignedTestRelayRequest({ rawBody: new TextEncoder().encode("forged").buffer as ArrayBuffer, timestamp, signature, relaySecret: "synthetic-relay-hmac-key", nowSeconds: 1_800_000_000 })).toBe(false);
-    expect(await validateSignedTestRelayRequest({ rawBody, timestamp: String(1_800_000_000 - 301), signature, relaySecret: "synthetic-relay-hmac-key", nowSeconds: 1_800_000_000 })).toBe(false);
-    expect(await createSignedTestRelayRequest({ url: relayUrl, payload: {}, relaySecret: "synthetic-relay-hmac-key", accessClientId: "synthetic-id", nowMs: 1_800_000_000_000 })).toBeUndefined();
+    expect(await validateSignedTestRelayRequest({ rawBody, timestamp, signature, relaySecret: signingSecret, nowSeconds: 1_800_000_000 })).toBe(true);
+    expect(await validateSignedTestRelayRequest({ rawBody, timestamp, signature, relaySecret: "wrong-relay-key-with-more-than-thirty-two-characters", nowSeconds: 1_800_000_000 })).toBe(false);
+    expect(await validateSignedTestRelayRequest({ rawBody: new TextEncoder().encode("forged").buffer as ArrayBuffer, timestamp, signature, relaySecret: signingSecret, nowSeconds: 1_800_000_000 })).toBe(false);
+    expect(await validateSignedTestRelayRequest({ rawBody, timestamp: String(1_800_000_000 - 301), signature, relaySecret: signingSecret, nowSeconds: 1_800_000_000 })).toBe(false);
+    expect(await createSignedTestRelayRequest({ url: relayUrl, payload: {}, relaySecret: signingSecret, accessClientId: "synthetic-id", nowMs: 1_800_000_000_000 })).toBeUndefined();
   });
 
   it("blocks the exact recipient before every provider send or upload and permits ordinary recipients", async () => {
@@ -85,7 +92,7 @@ describe("production relay protocol and recipient guard", () => {
       ? Response.json({ id: "synthetic-media-id" })
       : Response.json({ messages: [{ id: "synthetic-message-id" }] }));
     vi.stubGlobal("fetch", fetcher);
-    const provider = createWhatsAppProvider("meta", { enabled: true, graphVersion: "v26.0", phoneNumberId: "synthetic-phone-id", accessToken: "synthetic-provider-token", outboundRecipientGuard: createWhatsAppRelayRecipientBlocker("true", relayRecipient) });
+    const provider = createWhatsAppProvider("meta", { enabled: true, graphVersion: "v26.0", phoneNumberId: "synthetic-phone-id", accessToken: "synthetic-provider-token", outboundRecipientGuard: createProductionRelayRecipientBlocker("true", relayRecipient) });
     const image = { body: new ArrayBuffer(1), mimeType: "image/jpeg" as const };
     const qr = { body: new ArrayBuffer(1), mimeType: "image/png" };
     const sends = [
@@ -103,7 +110,7 @@ describe("production relay protocol and recipient guard", () => {
     expect(fetcher).not.toHaveBeenCalled();
     await expect(provider.sendText(ordinaryRecipient, "synthetic ordinary")).resolves.toEqual({ providerMessageId: "synthetic-message-id" });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    const invalidGuard = createWhatsAppRelayRecipientBlocker("true", undefined);
+    const invalidGuard = createProductionRelayRecipientBlocker("true", undefined);
     expect(() => invalidGuard?.assertRecipient(ordinaryRecipient)).toThrow("WHATSAPP_TEST_RELAY_CONFIGURATION_INVALID");
   });
 

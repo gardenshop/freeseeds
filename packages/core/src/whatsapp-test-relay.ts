@@ -1,5 +1,6 @@
 import { normalizeWhatsAppWaId } from "./domain";
-import type { OutboundRecipientGuard } from "./provider";
+
+export type ProductionRelayRecipientGuard = { assertRecipient(to: string): void };
 
 const RELAY_HOST = "getfreeseeds-api-wa-test.get-free-seeds.workers.dev";
 const RELAY_PATH = "/webhooks/whatsapp";
@@ -34,7 +35,7 @@ function constantTimeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
-export function createWhatsAppRelayRecipientBlocker(enabled: string | undefined, recipient: string | undefined): OutboundRecipientGuard | undefined {
+export function createProductionRelayRecipientBlocker(enabled: string | undefined, recipient: string | undefined): ProductionRelayRecipientGuard | undefined {
   if (enabled !== "true") return undefined;
   const blockedRecipient = recipientId(recipient);
   return {
@@ -46,6 +47,12 @@ export function createWhatsAppRelayRecipientBlocker(enabled: string | undefined,
 }
 
 export type SplitTestWebhookResult = { production?: unknown; test?: unknown; error?: "WHATSAPP_TEST_RELAY_PAYLOAD_UNCLASSIFIABLE" };
+
+export async function isolatedTestConversationKey(recipient: string | undefined, relaySecret: string | undefined): Promise<string | undefined> {
+  const target = recipientId(recipient);
+  if (!target || !relaySecret || relaySecret.trim().length < 32) return undefined;
+  return `ISOLATED_TEST:${await signatureHex(relaySecret, `conversation\n${target}`)}`;
+}
 
 export function splitTestWebhookPayload(payload: unknown, recipient: string): SplitTestWebhookResult {
   const target = recipientId(recipient);
@@ -78,6 +85,7 @@ export function splitTestWebhookPayload(payload: unknown, recipient: string): Sp
       const messages = Array.isArray(value.messages) ? value.messages : [];
       const statuses = Array.isArray(value.statuses) ? value.statuses : [];
       if ([...messages, ...statuses].some((item) => !isRecord(item))) return { error: "WHATSAPP_TEST_RELAY_PAYLOAD_UNCLASSIFIABLE" };
+      if (messages.some((item) => !recipientId((item as Record<string, unknown>).from)) || statuses.some((item) => !recipientId((item as Record<string, unknown>).recipient_id))) return { error: "WHATSAPP_TEST_RELAY_PAYLOAD_UNCLASSIFIABLE" };
       const testMessages = messages.filter((item) => isRecord(item) && recipientId(item.from) === target);
       const productionMessages = messages.filter((item) => !isRecord(item) || recipientId(item.from) !== target);
       const testStatuses = statuses.filter((item) => isRecord(item) && recipientId(item.recipient_id) === target);
@@ -130,6 +138,58 @@ export function isolatedTestRelayUrl(value: string | undefined): string | undefi
   }
 }
 
+export function anonymizeTestWebhookPayload(payload: unknown, recipient: string | undefined, conversationKey: string | undefined): unknown | undefined {
+  const target = recipientId(recipient);
+  if (!target || !conversationKey || !conversationKey.startsWith("ISOLATED_TEST:") || !isRecord(payload) || !Array.isArray(payload.entry) || !hasOnlyKeys(payload, ["object", "entry"])) return undefined;
+  const entries: MetaEntry[] = [];
+  let eventCount = 0;
+  for (const entry of payload.entry) {
+    if (!isRecord(entry) || !Array.isArray(entry.changes) || !hasOnlyKeys(entry, ["id", "time", "changes"])) return undefined;
+    const changes: MetaChange[] = [];
+    for (const change of entry.changes) {
+      if (!isRecord(change) || change.field !== "messages" || !isRecord(change.value) || !hasOnlyKeys(change, ["field", "value"])) return undefined;
+      const value = change.value;
+      if (!hasOnlyKeys(value, ["messaging_product", "metadata", "contacts", "messages", "statuses", "errors"]) || value.errors !== undefined || value.contacts !== undefined) return undefined;
+      if (value.messages !== undefined && !Array.isArray(value.messages)) return undefined;
+      if (value.statuses !== undefined && !Array.isArray(value.statuses)) return undefined;
+      const messages = Array.isArray(value.messages) ? value.messages : [];
+      const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+      if ([...messages, ...statuses].some((item) => !isRecord(item))) return undefined;
+      if (messages.some((message) => recipientId(message.from) !== target) || statuses.some((status) => recipientId(status.recipient_id) !== target)) return undefined;
+      eventCount += messages.length + statuses.length;
+      changes.push({ ...change, value: {
+        ...value,
+        ...(Array.isArray(value.messages) ? { messages: messages.map((message) => ({ ...message, from: conversationKey })) } : {}),
+        ...(Array.isArray(value.statuses) ? { statuses: statuses.map((status) => ({ ...status, recipient_id: conversationKey })) } : {})
+      } });
+    }
+    entries.push({ ...entry, changes });
+  }
+  if (!eventCount) return undefined;
+  return { ...(typeof payload.object === "string" ? { object: payload.object } : {}), entry: entries };
+}
+
+export function validateAnonymizedTestWebhookPayload(payload: unknown, conversationKey: string | undefined): boolean {
+  if (!conversationKey || !conversationKey.startsWith("ISOLATED_TEST:") || !isRecord(payload) || !Array.isArray(payload.entry) || !hasOnlyKeys(payload, ["object", "entry"])) return false;
+  let eventCount = 0;
+  for (const entry of payload.entry) {
+    if (!isRecord(entry) || !Array.isArray(entry.changes) || !hasOnlyKeys(entry, ["id", "time", "changes"])) return false;
+    for (const change of entry.changes) {
+      if (!isRecord(change) || change.field !== "messages" || !isRecord(change.value) || !hasOnlyKeys(change, ["field", "value"])) return false;
+      const value = change.value;
+      if (!hasOnlyKeys(value, ["messaging_product", "metadata", "messages", "statuses"]) || value.contacts !== undefined || value.errors !== undefined) return false;
+      if (value.messages !== undefined && !Array.isArray(value.messages)) return false;
+      if (value.statuses !== undefined && !Array.isArray(value.statuses)) return false;
+      const messages = Array.isArray(value.messages) ? value.messages : [];
+      const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+      if ([...messages, ...statuses].some((item) => !isRecord(item))) return false;
+      if (messages.some((message) => message.from !== conversationKey) || statuses.some((status) => status.recipient_id !== conversationKey)) return false;
+      eventCount += messages.length + statuses.length;
+    }
+  }
+  return eventCount > 0;
+}
+
 export type SignedTestRelayRequest = { url: string; init: RequestInit };
 
 export async function createSignedTestRelayRequest(input: {
@@ -141,7 +201,7 @@ export async function createSignedTestRelayRequest(input: {
   nowMs?: number;
 }): Promise<SignedTestRelayRequest | undefined> {
   const url = isolatedTestRelayUrl(input.url);
-  if (!url || !input.relaySecret?.trim() || !input.accessClientId?.trim() || !input.accessClientSecret?.trim()) return undefined;
+  if (!url || !input.relaySecret?.trim() || input.relaySecret.trim().length < 32 || !input.accessClientId?.trim() || !input.accessClientSecret?.trim()) return undefined;
   const body = JSON.stringify(input.payload);
   const timestamp = String(Math.floor((input.nowMs ?? Date.now()) / 1000));
   const signature = await signatureHex(input.relaySecret, `${timestamp}\n${body}`);
@@ -170,7 +230,7 @@ export async function validateSignedTestRelayRequest(input: {
   relaySecret?: string;
   nowSeconds?: number;
 }): Promise<boolean> {
-  if (!input.relaySecret || !input.timestamp || !input.signature || !/^\d{10}$/.test(input.timestamp)) return false;
+  if (!input.relaySecret || input.relaySecret.trim().length < 32 || !input.timestamp || !input.signature || !/^\d{10}$/.test(input.timestamp)) return false;
   const timestamp = Number(input.timestamp);
   const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
   if (timestamp > now + 30 || now - timestamp > RELAY_SIGNATURE_TTL_SECONDS) return false;
