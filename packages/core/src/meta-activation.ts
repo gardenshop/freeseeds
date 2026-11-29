@@ -6,6 +6,7 @@ export type MetaActivationConfig = {
   appId?: string;
   callbackUrl?: string;
   providerEnabled?: boolean;
+  mutationsBlockedDuringRelay?: boolean;
   webhookVerifyToken?: string;
   appSecret?: string;
   flowPrivateKey?: string;
@@ -173,6 +174,7 @@ export function createMetaActivationService(config: MetaActivationConfig) {
       const graphAction = action === "request_code" ? "request-code" : action === "verify_code" ? "verify-code" : action;
       const readOnly = ["phone-state", "waba-subscription", "webhook", "provider", "controlled-test"].includes(action);
       if (readOnly) return { action, executed: false, reason: "READ_ONLY_ACTIVATION", status: await service.status() };
+      if (config.mutationsBlockedDuringRelay) return { action, executed: false, reason: "META_ACTIONS_DISABLED_DURING_RELAY", status: await service.status() };
       if (!config.accessToken) return { action, executed: false, reason: "META_ACCESS_TOKEN_REQUIRED", status: await service.status() };
       if (action === "send-test" && config.providerEnabled !== true) return { action, executed: false, reason: "META_PROVIDER_DISABLED", status: await service.status() };
 

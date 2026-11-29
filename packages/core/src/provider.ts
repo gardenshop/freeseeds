@@ -37,7 +37,8 @@ export class MockWhatsAppProvider implements WhatsAppProvider {
   async downloadMedia(mediaId: string): Promise<MediaResult> { return { mediaId, mimeType: "image/png", size: 4, body: new Uint8Array([137, 80, 78, 71]).buffer }; }
 }
 
-export type MetaWhatsAppConfig = { enabled: boolean; graphVersion: string; phoneNumberId?: string; accessToken?: string; verifyToken?: string; appSecret?: string };
+export type OutboundRecipientGuard = { assertRecipient(to: string): void };
+export type MetaWhatsAppConfig = { enabled: boolean; graphVersion: string; phoneNumberId?: string; accessToken?: string; verifyToken?: string; appSecret?: string; outboundRecipientGuard?: OutboundRecipientGuard };
 
 export class MetaWhatsAppProvider implements WhatsAppProvider {
   constructor(private readonly config: MetaWhatsAppConfig) {}
@@ -61,6 +62,10 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     return constantTimeEqual(expected, supplied);
   }
 
+  private assertRecipient(to: string): void {
+    this.config.outboundRecipientGuard?.assertRecipient(to);
+  }
+
   parseInboundEvent(payload: unknown): InboundEvent[] {
     const root = payload as { entry?: Array<{ changes?: Array<{ value?: { messages?: Array<{ id?: string; from?: string; type?: string; image?: { id?: string; mime_type?: string }; document?: { id?: string; mime_type?: string }; context?: { id?: string }; interactive?: { nfm_reply?: unknown }; referral?: Record<string, string> }> } }> }> };
     const result: InboundEvent[] = [];
@@ -73,11 +78,12 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     return result;
   }
 
-  async sendText(to: string, body: string) { return this.send({ messaging_product: "whatsapp", to, type: "text", text: { body } }); }
-  async sendImage(to: string, body: string, image: OutboundImage) { const id = await this.uploadMedia(image); return this.send({ messaging_product: "whatsapp", to, type: "image", image: { id, caption: body.slice(0, 1024) } }); }
-  async sendInteractive(to: string, body: string, buttons: InteractiveButton[], image?: OutboundImage) { const header = image ? { type: "image", image: { id: await this.uploadMedia(image) } } : undefined; return this.send({ messaging_product: "whatsapp", to, type: "interactive", ...(header ? { interactive: { type: "button", header, body: { text: body }, action: { buttons: buttons.slice(0, 3).map((button) => ({ type: "reply", reply: button })) } } } : { interactive: { type: "button", body: { text: body }, action: { buttons: buttons.slice(0, 3).map((button) => ({ type: "reply", reply: button })) } } }) }); }
-  async sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage) { const header = image ? { type: "image", image: { id: await this.uploadMedia(image) } } : undefined; return this.send({ messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "list", ...(header ? { header } : {}), body: { text: body }, action: { button: buttonText, sections: [{ title: buttonText, rows: rows.slice(0, 10) }] } } }); }
+  async sendText(to: string, body: string) { this.assertRecipient(to); return this.send({ messaging_product: "whatsapp", to, type: "text", text: { body } }); }
+  async sendImage(to: string, body: string, image: OutboundImage) { this.assertRecipient(to); const id = await this.uploadMedia(image); return this.send({ messaging_product: "whatsapp", to, type: "image", image: { id, caption: body.slice(0, 1024) } }); }
+  async sendInteractive(to: string, body: string, buttons: InteractiveButton[], image?: OutboundImage) { this.assertRecipient(to); const header = image ? { type: "image", image: { id: await this.uploadMedia(image) } } : undefined; return this.send({ messaging_product: "whatsapp", to, type: "interactive", ...(header ? { interactive: { type: "button", header, body: { text: body }, action: { buttons: buttons.slice(0, 3).map((button) => ({ type: "reply", reply: button })) } } } : { interactive: { type: "button", body: { text: body }, action: { buttons: buttons.slice(0, 3).map((button) => ({ type: "reply", reply: button })) } } }) }); }
+  async sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage) { this.assertRecipient(to); const header = image ? { type: "image", image: { id: await this.uploadMedia(image) } } : undefined; return this.send({ messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "list", ...(header ? { header } : {}), body: { text: body }, action: { button: buttonText, sections: [{ title: buttonText, rows: rows.slice(0, 10) }] } } }); }
   async sendTemplate(to: string, template: string, parameters: string[], languageCode: TemplateLanguageCode = "en_US", quickReplyPayloads: string[] = []) {
+    this.assertRecipient(to);
     const components: Array<Record<string, unknown>> = [];
     if (parameters.length) components.push({ type: "body", parameters: parameters.map((text) => ({ type: "text", text })) });
     for (const [index, payload] of quickReplyPayloads.slice(0, 3).entries()) {
@@ -86,6 +92,7 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     return this.send({ messaging_product: "whatsapp", to, type: "template", template: { name: template, language: { policy: "deterministic", code: languageCode }, components: components.length ? components : undefined } });
   }
   async sendFlow(to: string, flowId: string, flowToken: string) {
+    this.assertRecipient(to);
     return this.send({
       messaging_product: "whatsapp",
       to,
@@ -108,11 +115,13 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     });
   }
   async sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }) {
+    this.assertRecipient(to);
     const text = await this.sendText(to, body);
     if (!qr) return text;
     return this.sendPaymentQr(to, qr);
   }
   async sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string }) {
+    this.assertRecipient(to);
     this.requireEnabled();
     const form = new FormData();
     form.append("messaging_product", "whatsapp");
@@ -123,7 +132,7 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     if (!uploaded.id) throw new Error("META_MEDIA_UPLOAD_ID_MISSING");
     return this.send({ messaging_product: "whatsapp", to, type: "image", image: { id: uploaded.id, caption: "Payment QR" } });
   }
-  async sendConfirmation(to: string, body: string) { return this.sendText(to, body); }
+  async sendConfirmation(to: string, body: string) { this.assertRecipient(to); return this.sendText(to, body); }
 
   private async uploadMedia(media: OutboundImage): Promise<string> {
     this.requireEnabled();
@@ -151,6 +160,8 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
 
   private async send(payload: unknown): Promise<{ providerMessageId: string }> {
     this.requireEnabled();
+    const recipient = payload && typeof payload === "object" && "to" in payload && typeof (payload as { to?: unknown }).to === "string" ? (payload as { to: string }).to : undefined;
+    if (recipient) this.assertRecipient(recipient);
     const response = await fetch(`https://graph.facebook.com/${this.config.graphVersion}/${this.config.phoneNumberId}/messages`, { method: "POST", headers: { Authorization: `Bearer ${this.config.accessToken}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     if (!response.ok) throw new Error(`META_MESSAGE_SEND_${response.status}`);
     const data = await response.json() as { messages?: Array<{ id?: string }> };
