@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## CTWA-LIVE-EXECUTION-011 (2026-11-29)
+
+The verified `gisupp@gmail.com` profile and locked Garden Shop/Creeper Seeds/Get Free Seeds Cloud API assets remain the only allowed account context. The isolated Admin health correction is deployed at version `3e778783-14d9-430b-b41e-ecfdc8b6be0a`; API/Admin candidate health returned200, Access denied an unauthenticated request, and prohibited Admin paths remain404. The live test is still blocked: the active production API source baseline lacks recipient-selective relay support, current development code depends on unapplied0052, the production Worker has no relay settings, the test API lacks provider credentials/recipient, and a service-to-service Access path is absent. No production configuration, Meta state, callback, campaign, D1 business data or send was changed. Attempts **0/10**; timer not started; launch **NO-GO**. See [CTWA-LIVE-EXECUTION-011](docs/GFS_ORDERFLOW_CTWA_LIVE_EXECUTION_011.md).
+
 ## CTWA-LIVE-TEST-010 (2026-11-29)
 
 The permanent account lock is `gisupp@gmail.com` / Garden Shop (`568026370701542`) / Creeper Seeds ad account (`1198439777611633`) / existing Get Free Seeds WABA (`2616648355452496`) / existing phone `+923044429933` (`1323932417479627`) / existing Meta Cloud API. The current Production API deployment was read-only verified as version prefix `8e9c3192` at100%, matching the supplied version identity. Authenticated candidate API health passed with Recovery Mode on and provider, test mode, automation and CAPI off. Authenticated Admin `/health` reached the Worker but returned `ISOLATED_WHATSAPP_TEST_PATH_ONLY`; a local read-only health allowlist correction passes focused and full regression tests but has not been deployed. Existing Meta aggregate activity is not contact-level or live-test proof. No message, attempt, FEP expiry, campaign change, relay activation, production change or customer-data read occurred. Launch remains **NO-GO**; see [CTWA-LIVE-TEST-010](docs/GFS_ORDERFLOW_CTWA_LIVE_TEST_010.md).

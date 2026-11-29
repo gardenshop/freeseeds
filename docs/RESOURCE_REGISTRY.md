@@ -1,5 +1,14 @@
 # Resource Registry
 
+## CTWA-LIVE-EXECUTION-011 current read-only/runtime state (2026-11-29)
+
+- Profile `gisupp@gmail.com` and Cloudflare Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified. Locked Meta assets remain business `568026370701542`, ad account `1198439777611633`, WABA `2616648355452496`, sender `+923044429933` / phone ID `1323932417479627`, and existing Cloud API.
+- Isolated Admin correction deployed to `getfreeseeds-admin-wa-test`, version `3e778783-14d9-430b-b41e-ecfdc8b6be0a`; Admin and API candidate health both HTTP200. Admin API candidate `936b9ba4-66e1-4519-ab08-9d1ae1bc4152` remains attached. Both have only the isolated restore D1 plus version metadata; Recovery ON, provider/test/automation/CAPI OFF; no Queue/Cron/R2; preview URLs false. Owner-only Access covers all traffic; unauthenticated Admin health is redirected to Access, `/orders` HEAD and `POST /health` return404.
+- Production API `getfreeseeds-api-staging` version `8e9c3192-7206-4342-ad54-b0730cbe6138` remains100%, Hono4.13.16, `PAYMENT_CHOICE_RECOVERY_ENABLED=true`, bound to production D1 `getfreeseeds-staging` (`17b7e9f6-e08b-4bff-a756-10de30b49ab1`), Queue `getfreeseeds-events-staging` and existing Cron. Schema marker0048 is retained; no migration/config/route/trigger change. No test-relay variables or recipient are configured on the production Worker.
+- Production Admin `getfreeseeds-admin-staging` active version prefix `3e4b7c26` is100%, deployment label `GFS-COD-MO-12 visible COD MO action`; Cloudflare does not expose its Git SHA. It binds the same production D1, EVENTS Queue and receipts R2; no Cron or Queue consumer. Existing callback remains unchanged; the separate fixed Meta activation test action was not invoked.
+- Production source lineage `901f3f6` contains no selective relay/outbound recipient block. Current development source includes0052-specific ledger access and must not be deployed wholesale. The existing relay sender does not include Access Service Auth; the candidate API currently has no provider credentials or test-recipient configuration. No production relay, secret, Access-policy or Meta mutation is safe under this runtime; test stopped at0 attempts.
+- Full blockers and PASS/FAIL/BLOCKED comparison: [CTWA-LIVE-EXECUTION-011](GFS_ORDERFLOW_CTWA_LIVE_EXECUTION_011.md).
+
 ## CTWA-LIVE-TEST-010 read-only identity and runtime (2026-11-29)
 
 - Existing profile/session: `gisupp@gmail.com`; Cloudflare Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Locked Meta assets: Garden Shop business/portfolio `568026370701542`, Creeper Seeds ad account `1198439777611633`, WABA `2616648355452496`, existing phone `+923044429933` / `1323932417479627`, existing Meta Cloud API. No asset/account/resource mutation.

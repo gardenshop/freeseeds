@@ -1,5 +1,22 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## CTWA-LIVE-EXECUTION-011 Gate Comparison (2026-11-29)
+
+| Requirement | Result | Current evidence / remaining gate |
+|---|---|---|
+| Account/profile and production API identity | PASS | Verified GISUPP/Cloudflare account and locked Meta IDs; Production API version `8e9c3192` at100%, D1 binding points to production database, baseline0048 retained. |
+| Isolated Admin deployment and health | PASS | Corrected Admin candidate version `3e778783-14d9-430b-b41e-ecfdc8b6be0a`; authenticated API/Admin health200. |
+| Access/unauthorized/prohibited paths | PASS | Access protects all candidate traffic; no-credential health probe redirected; Admin `HEAD /orders` and `POST /health` return404. |
+| Remote synthetic business/financial/fulfillment response | BLOCKED | Safe signed relay/provider path is absent; local unit tests are not remote acceptance. |
+| Candidate isolation | PASS | Isolated D1 only; Recovery ON; provider/test/automation/CAPI off; no Queue/Cron/R2; previews disabled. |
+| Production relay schema/source compatibility | FAIL | Active production base `901f3f6` lacks relay and recipient blocking; current dev source depends on0052 and cannot be deployed to Production D1 at0048. |
+| Access and private provider prerequisites | BLOCKED | No service-auth path for Worker-to-Worker fetch; candidate API has no provider credentials/test-recipient configuration. No secret or Access mutation made. |
+| Recipient block, duplicate/free-only, rollback production validation | BLOCKED | Local safeguards67/67 pass, but no compatible code or remote relay is active. |
+| Actual CTWA/FEP/provider/rendering evidence | BLOCKED | No mobile initiation;0/10 attempts, no window. No referral, accepted/delivered/read evidence, pricing class, exact expiry, EN/UR render or localized controls. |
+| Protections/no side effects | PASS | Production callback/routes/settings, migrations, Meta assets, campaign, token and customer/business records unchanged; no send/paid fallback. |
+
+**Release: NO-GO.** Do not send the prefilled greeting. Further work must first establish a narrow0048-compatible production relay source and secure Access service-auth path, then privately provision the existing test contact/provider credentials to the isolated API. Exact evidence: [CTWA-LIVE-EXECUTION-011](GFS_ORDERFLOW_CTWA_LIVE_EXECUTION_011.md).
+
 ## CTWA-LIVE-TEST-010 Gate Comparison (2026-11-29)
 
 | Requirement | Result | Current evidence / remaining gate |

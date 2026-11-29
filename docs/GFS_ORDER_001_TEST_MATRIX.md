@@ -1,5 +1,24 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## CTWA-LIVE-EXECUTION-011 remote acceptance (2026-11-29)
+
+| Requirement | Result | Evidence / limit |
+|---|---|---|
+| Locked account/profile and production version identity | PASS | Existing verified GISUPP profile and exact Cloudflare/Meta assets; API production version `8e9c3192` at100%. |
+| Isolated Admin correction deployment | PASS | Wrangler dry-run passed; Admin candidate version `3e778783-14d9-430b-b41e-ecfdc8b6be0a` deployed only to test Worker. |
+| Authenticated API/Admin health | PASS | Both candidate `/health` endpoints HTTP200. Admin health returns only health/config status; no customer rows. |
+| Access and prohibited remote paths | PASS | Owner-only policy; no-credential health fetch was an opaque Access redirect; `HEAD /orders` and `POST /health` returned404. |
+| Remote synthetic business/financial/fulfillment response | BLOCKED | No service-auth/provider path to candidate; no synthetic webhook response sent. |
+| Candidate D1/recovery/send flags | PASS | Isolated restore D1 only; Recovery ON; provider, test mode, automation, CAPI and relay OFF/absent; previews disabled; no Cron/Queue/R2. |
+| Production schema/source relay compatibility | FAIL | Active API base `901f3f6` lacks relay/recipient-block code. Current development source depends on0052 while Production remains0048. No production code was deployed. |
+| Production-to-candidate Access path | BLOCKED | Existing relay fetch has no Cloudflare Access service-auth credentials; candidate policy admits only owner email. No bypass/token/policy was added. |
+| Provider/test-recipient provisioning | BLOCKED | Candidate API has no provider credentials or private recipient configured. No value was read/copied or exposed. |
+| Recipient block, duplicate/free-only/rollback safeguards | BLOCKED (production) / PASS (local) | Focused local safeguards67/67 pass; production runtime lacks relay/block code. No production test-send path activated. |
+| Actual CTWA/FEP, delivery/pricing/expiry/rendering | BLOCKED | No mobile greeting; attempts0/10, timer not started, no WAMID/provider error or pricing/FEP/rendering evidence. |
+| Production data, billing and business side effects | PASS (unchanged) | No customer/order route or row read/mutated; no message, payment, campaign, callback, migration, token, or production setting change. |
+
+Newly executed: focused Admin/relay/budget/recovery tests **67/67**; isolated Admin Wrangler dry-run and deployment pass; authenticated remote health/API/Admin200; Access and blocked-path checks pass; Label Printer hashes923/923 rechecked read-only. Retained from commit9c: full Vitest539/1 skipped, Node52/52, build/lint and production audit0. No source change occurred in this task, so full regression/dependency audit was not repeated. See [CTWA-LIVE-EXECUTION-011](GFS_ORDERFLOW_CTWA_LIVE_EXECUTION_011.md).
+
 ## CTWA-LIVE-TEST-010 acceptance (2026-11-29)
 
 | Requirement | Result | Evidence / limit |
