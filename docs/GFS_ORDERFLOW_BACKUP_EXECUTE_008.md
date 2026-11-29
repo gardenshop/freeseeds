@@ -36,7 +36,7 @@ This paragraph describes the **BACKUP-EXECUTE-008 checkpoint** before LIVE-ACCEP
 
 ## Meta Read-Only Evidence And Support Draft
 
-At the BACKUP-EXECUTE-008 checkpoint (2026-11-29), the protected Admin Meta Activation GET reported Graph v26.0, WhatsApp management/messaging scopes granted, WABA subscribed, quality GREEN, active name DECLINED and registration EXPIRED. This is the **Admin token context**. Production API had no inspected protected read-only capability endpoint. LIVE-ACCEPTANCE-009 later prepared a local redacted GET-only diagnostic and the owner explicitly authorized a temporary deployment. That deployment is currently held because production `previews_enabled=true` and version upload could expose a public full-API preview. Do not extract token values or claim API-token parity from the Admin status; see current gate in [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).
+At the BACKUP-EXECUTE-008 checkpoint the protected Admin Meta Activation GET reported Graph v26, scopes granted, WABA subscribed, quality GREEN, active name DECLINED and registration EXPIRED. This was the Admin token context. LIVE-ACCEPTANCE-009 later completed a temporary read-only diagnostic in the production API token context and rolled back to baseline. Do not infer API-token capability from this historical Admin status; see [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md) for the actual diagnostic result and current Hono advisory.
 
 A sanitized read-only check of the existing WhatsApp Manager tab also confirmed the expected WABA, Connected, High and In Review labels on 2026-11-29. No form/button was used. Business Agent status was not visible on that phone tab; its earlier off/setup observation is historical, and no activation is performed.
 

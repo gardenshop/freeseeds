@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { probeWranglerImportPipe, verifyCiphertextHash, verifyRestoreTarget } from "./gfs-d1-encrypted-vault.mjs";
-import { createRestoreApi, prepareD1ImportSql, snapshotSql, uploadSnapshot } from "./gfs-d1-isolated-restore.mjs";
+import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, uploadSnapshot } from "./gfs-d1-isolated-restore.mjs";
 
 const account = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const name = "getfreeseeds-v2-restore-fep-002";
@@ -74,6 +74,26 @@ test("D1 import defers foreign keys when dump inserts precede parent table DDL",
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
     assert.equal(db.prepare("PRAGMA quick_check").get().quick_check, "ok");
   } finally { db.close(); dump.fill(0); importSql.fill(0); }
+});
+
+test("production preview hardening changes only preview_urls and fails closed on state drift", async () => {
+  const calls = [];
+  let previewsEnabled = true;
+  const api = async (path, body) => {
+    calls.push({ path, body });
+    if (body) { previewsEnabled = body.previews_enabled; return {}; }
+    return { subdomain: { enabled: true, previews_enabled: previewsEnabled } };
+  };
+  assert.deepEqual(await disableProductionApiPreviews(api), { workersDevEnabled: true, previewsEnabled: false });
+  assert.deepEqual(calls, [
+    { path: `/accounts/${account}/workers/workers/getfreeseeds-api-staging`, body: undefined },
+    { path: `/accounts/${account}/workers/scripts/getfreeseeds-api-staging/subdomain`, body: { enabled: true, previews_enabled: false } },
+    { path: `/accounts/${account}/workers/workers/getfreeseeds-api-staging`, body: undefined }
+  ]);
+
+  let writes = 0;
+  await assert.rejects(disableProductionApiPreviews(async () => { writes++; return { subdomain: { enabled: false, previews_enabled: true } }; }), /PRODUCTION_API_PREVIEW_PRECONDITION_FAILED/);
+  assert.equal(writes, 1);
 });
 
 test("memory upload uses exact authorized import endpoint, actual length, MD5 and poll flow", async () => {

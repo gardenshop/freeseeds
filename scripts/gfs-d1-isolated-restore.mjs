@@ -468,6 +468,16 @@ async function verifyProductionApiHost() {
   process.stdout.write(`production_api_host_readback=PASS; account=GetFreeSeeds; workers_dev=${subdomain.enabled === true}; preview_urls=${subdomain.previews_enabled === true}; production_write=0\n`);
 }
 
+export async function disableProductionApiPreviews(api) {
+  const subdomainPath = `/accounts/${ACCOUNT}/workers/workers/getfreeseeds-api-staging`;
+  const current = await api(subdomainPath);
+  if (current.subdomain?.enabled !== true || current.subdomain?.previews_enabled !== true) throw new Error("PRODUCTION_API_PREVIEW_PRECONDITION_FAILED");
+  await api(`/accounts/${ACCOUNT}/workers/scripts/getfreeseeds-api-staging/subdomain`, { enabled: true, previews_enabled: false });
+  const verified = await api(subdomainPath);
+  if (verified.subdomain?.enabled !== true || verified.subdomain?.previews_enabled !== false) throw new Error("PRODUCTION_API_PREVIEW_POSTCHECK_FAILED");
+  return { workersDevEnabled: true, previewsEnabled: false };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     if (process.argv[2] === "verify-candidate-isolation") {
@@ -478,6 +488,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await verifyCandidateIsolation("ADMIN");
     } else if (process.argv[2] === "verify-production-api-host") {
       await verifyProductionApiHost();
+    } else if (process.argv[2] === "disable-production-api-previews") {
+      const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
+      const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
+      if (!token) throw new Error("PRODUCTION_HOST_READ_AUTH_UNAVAILABLE");
+      const api = createRestoreApi(token);
+      const account = await api(`/accounts/${ACCOUNT}`);
+      const user = await api("/user");
+      if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("PRODUCTION_HOST_ACCOUNT_MISMATCH");
+      const changed = await disableProductionApiPreviews(api);
+      process.stdout.write(`production_api_preview_hardening=PASS; workers_dev=${changed.workersDevEnabled}; preview_urls=${changed.previewsEnabled}; routes_callbacks_bindings_changed=0\n`);
     } else if (process.argv[2] === "accept-migrated") {
       const { plaintext } = await loadSnapshot();
       try {
