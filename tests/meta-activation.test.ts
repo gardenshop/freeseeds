@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import admin from "../apps/admin/src/index";
+import api from "../apps/api/src/index";
 import { createMetaActivationService, createWhatsAppTestOutboundGuard, formatWhatsAppText } from "@gfs/core";
 
 const accessHeaders = { "cf-access-authenticated-user-email": "admin@example.test" };
@@ -23,7 +24,7 @@ describe("Meta activation safety boundary", () => {
     const service = createMetaActivationService({ accessToken: token, phoneNumberId: "phone-id", wabaId: "waba-id", appId: "app-id", fetcher });
     const status = await service.status();
 
-     expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(fetcher).toHaveBeenCalledTimes(4);
     expect(status.graph.error).toEqual({ code: "META_GRAPH_REQUEST_FAILED", status: 500 });
     expect(JSON.stringify(status)).not.toContain(token);
     expect(JSON.stringify(status)).not.toContain("leaked");
@@ -35,11 +36,13 @@ describe("Meta activation safety boundary", () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: "phone-id", display_phone_number: "+923000000000", verified_name: "Free Seeds", name_status: "APPROVED", quality_rating: "GREEN", status: "CONNECTED", internal_secret: token }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ whatsapp_business_api_data: { id: "app-id" }, access_token: token }] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ permission: "whatsapp_business_messaging", status: "granted" }, { permission: "whatsapp_business_management", status: "granted" }] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ permission: "whatsapp_business_messaging", status: "granted" }, { permission: "whatsapp_business_management", status: "granted" }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "waba-id" }), { status: 200 }));
     const status = await createMetaActivationService({ accessToken: token, phoneNumberId: "phone-id", wabaId: "waba-id", appId: "app-id", fetcher }).status();
 
     expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
-    expect(status.phone).toMatchObject({ state: "available", displayNumber: "+923000000000", verifiedName: "Free Seeds", nameStatus: "APPROVED", qualityRating: "GREEN", registrationStatus: "CONNECTED" });
+    expect(status.phone).toMatchObject({ state: "available", idMatchesConfig: true, displayNumber: "+923000000000", verifiedName: "Free Seeds", nameStatus: "APPROVED", qualityRating: "GREEN", registrationStatus: "CONNECTED" });
+    expect(status.wabaSubscription.idMatchesConfig).toBe(true);
     expect(status.wabaSubscription).toMatchObject({ state: "subscribed", subscribed: true });
     expect(JSON.stringify(status)).not.toContain(token);
   });
@@ -146,6 +149,55 @@ describe("Meta activation safety boundary", () => {
     expect(result).toMatchObject({ action: "send-test", executed: false, reason: "META_GRAPH_REQUEST_FAILED", error: { code: "131000", status: 400 } });
     expect(JSON.stringify(result)).not.toContain(token);
     expect(JSON.stringify(result)).not.toContain("must not escape");
+  });
+
+  it("gates the production API-token diagnostic with a short-lived separate bearer and returns only redacted read state", async () => {
+    const apiToken = "synthetic-api-access-token-do-not-return";
+    const diagnosticToken = "synthetic-diagnostic-bearer-with-at-least-32-bytes";
+    const wabaId = "synthetic-waba-id";
+    const phoneId = "synthetic-phone-id";
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${phoneId}`)) return new Response(JSON.stringify({ id: phoneId, status: "EXPIRED", name_status: "DECLINED", quality_rating: "GREEN", display_phone_number: "+15555550123" }), { status: 200 });
+      if (url.pathname.endsWith(`/${wabaId}/subscribed_apps`)) return new Response(JSON.stringify({ data: [{ whatsapp_business_api_data: { id: "synthetic-app-id" } }] }), { status: 200 });
+      if (url.pathname.endsWith("/me/permissions")) return new Response(JSON.stringify({ data: [{ permission: "whatsapp_business_messaging", status: "granted" }, { permission: "whatsapp_business_management", status: "granted" }] }), { status: 200 });
+      if (url.pathname.endsWith(`/${wabaId}`)) return new Response(JSON.stringify({ id: wabaId, name: "must not escape" }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const env = { META_DIAGNOSTIC_TOKEN: diagnosticToken, META_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() + 5 * 60_000).toISOString(), META_ACCESS_TOKEN: apiToken, META_GRAPH_VERSION: "v26.0", META_PHONE_NUMBER_ID: phoneId, META_WABA_ID: wabaId, META_APP_ID: "synthetic-app-id" } as never;
+      const denied = await api.fetch(new Request("https://api.example.test/_internal/meta-capabilities"), env);
+      expect(denied.status).toBe(404);
+      expect(fetcher).not.toHaveBeenCalled();
+
+      const response = await api.fetch(new Request("https://api.example.test/_internal/meta-capabilities", { headers: { authorization: `Bearer ${diagnosticToken}` } }), env);
+      const body = await response.json() as Record<string, unknown>;
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(body).toMatchObject({ diagnostic: "META_API_TOKEN_CAPABILITIES", graphVersion: "v26.0", tokenValid: true, wabaIdentityMatches: true, phoneIdentityMatches: true, messagingPermission: true, managementPermission: true, wabaAppSubscribed: true, registrationStatus: "EXPIRED", displayNameStatus: "DECLINED", qualityRating: "GREEN" });
+      expect(JSON.stringify(body)).not.toContain(apiToken);
+      expect(JSON.stringify(body)).not.toContain(diagnosticToken);
+      expect(JSON.stringify(body)).not.toContain(phoneId);
+      expect(JSON.stringify(body)).not.toContain(wabaId);
+      expect(JSON.stringify(body)).not.toContain("+15555550123");
+      expect(JSON.stringify(body)).not.toContain("must not escape");
+      expect(fetcher.mock.calls).toHaveLength(4);
+      expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("fails closed for diagnostic token reuse, excessive lifetime, query strings, and expired keys", async () => {
+    const secret = "synthetic-diagnostic-bearer-with-at-least-32-bytes";
+    const env = { META_DIAGNOSTIC_TOKEN: secret, META_ACCESS_TOKEN: secret, META_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() + 5 * 60_000).toISOString() };
+    const reused = await api.fetch(new Request("https://api.example.test/_internal/meta-capabilities", { headers: { authorization: `Bearer ${secret}` } }), env as never);
+    expect(reused.status).toBe(404);
+    const tooLong = await api.fetch(new Request("https://api.example.test/_internal/meta-capabilities", { headers: { authorization: `Bearer ${secret}` } }), { ...env, META_ACCESS_TOKEN: "other-api-token", META_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() + 60 * 60_000).toISOString() } as never);
+    expect(tooLong.status).toBe(404);
+    const query = await api.fetch(new Request("https://api.example.test/_internal/meta-capabilities?token=not-allowed", { headers: { authorization: `Bearer ${secret}` } }), { ...env, META_ACCESS_TOKEN: "other-api-token" } as never);
+    expect(query.status).toBe(404);
+    const expired = await api.fetch(new Request("https://api.example.test/_internal/meta-capabilities", { headers: { authorization: `Bearer ${secret}` } }), { ...env, META_ACCESS_TOKEN: "other-api-token", META_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() - 1_000).toISOString() } as never);
+    expect(expired.status).toBe(404);
   });
 
   it("retains safe Graph action diagnostics without returning provider text or secrets", async () => {

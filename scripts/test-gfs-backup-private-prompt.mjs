@@ -14,16 +14,17 @@ test("isolated bootstrap has no data bindings, routes, or public endpoints and a
   assert.equal(worker.fetch().status, 503);
 });
 
-test("data-bearing isolated candidates stay unrouted with recovery and all send automation off", () => {
+test("isolated candidates use Access-gated workers.dev with previews/routes and send automation off", () => {
   for (const app of ["api", "admin"]) {
     const config = JSON.parse(readFileSync(new URL(`../apps/${app}/wrangler.whatsapp-test.jsonc`, import.meta.url), "utf8"));
     assert.equal(config.account_id, "cb5066a6d71ecdee0bd7ed8aacb4d3c2");
-    assert.equal(config.workers_dev, false);
+    assert.equal(config.workers_dev, true);
     assert.equal(config.preview_urls, false);
     assert.equal(config.vars.RECOVERY_MODE, "true");
     assert.equal(config.d1_databases.length, 1);
     assert.equal(config.d1_databases[0].database_name, "getfreeseeds-v2-restore-fep-002");
     assert.equal(config.d1_databases[0].database_id, "ad9523b1-4cd3-42ca-833a-2c8d462c366e");
+    assert.equal(config.vars.ADMIN_EMAIL, app === "admin" ? "gisupp@gmail.com" : undefined);
     for (const binding of ["routes", "route", "queues", "r2_buckets", "triggers"]) assert.equal(config[binding], undefined);
     for (const flag of ["WHATSAPP_TEST_MODE", "META_PROVIDER_ENABLED", "META_CAPI_ENABLED", "PAYMENT_AUTOMATION_V2_ENABLED", "PAYMENT_REMINDERS_V2_ENABLED", "PAYMENT_CHOICE_RECOVERY_ENABLED", "ORDER_INTENT_AUTOMATION_ENABLED"]) assert.equal(config.vars[flag], "false");
   }

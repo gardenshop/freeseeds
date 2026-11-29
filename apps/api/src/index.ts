@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, codQuote, codReferenceHmac, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
@@ -21,6 +21,9 @@ type Env = {
     WHATSAPP_CHECKOUT_MODE?: string;
     META_GRAPH_VERSION?: string;
     META_ACCESS_TOKEN?: string;
+    META_DIAGNOSTIC_TOKEN?: string;
+    META_DIAGNOSTIC_EXPIRES_AT?: string;
+    META_APP_ID?: string;
     META_PHONE_NUMBER_ID?: string;
     META_WABA_ID?: string;
     META_FLOW_ID?: string;
@@ -52,6 +55,28 @@ type Env = {
 };
 
 const app = new Hono<Env>();
+
+async function matchesMetaDiagnosticToken(expected: string | undefined, supplied: string | undefined, apiToken: string | undefined, expiresAt: string | undefined): Promise<boolean> {
+  const expiry = Date.parse(expiresAt ?? "");
+  const now = Date.now();
+  if (!expected || expected.length < 32 || expected.length > 512 || !apiToken || !supplied || supplied.length > 512 || !Number.isFinite(expiry) || expiry <= now || expiry > now + 15 * 60 * 1000) return false;
+  const encoder = new TextEncoder();
+  const [expectedDigest, suppliedDigest, apiTokenDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+    crypto.subtle.digest("SHA-256", encoder.encode(supplied)),
+    crypto.subtle.digest("SHA-256", encoder.encode(apiToken))
+  ]);
+  const left = new Uint8Array(expectedDigest);
+  const right = new Uint8Array(suppliedDigest);
+  const api = new Uint8Array(apiTokenDigest);
+  let difference = 0;
+  let reuseDifference = 0;
+  for (let index = 0; index < left.length; index++) {
+    difference |= left[index]! ^ right[index]!;
+    reuseDifference |= left[index]! ^ api[index]!;
+  }
+  return difference === 0 && reuseDifference !== 0;
+}
 
 function whatsappProvider(env: Env["Bindings"], kind = env.WHATSAPP_PROVIDER, enabled = env.META_PROVIDER_ENABLED === "true") {
   const testOutboundGuard = createWhatsAppTestOutboundGuard(env.DB, {
@@ -130,7 +155,8 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 app.use("*", async (c, next) => {
-  if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.req.path !== "/webhooks/whatsapp") return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
+  const isolatedReadOnlyHealth = c.req.method === "GET" && c.req.path === "/health";
+  if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.req.path !== "/webhooks/whatsapp" && !isolatedReadOnlyHealth) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   if (c.env.WHATSAPP_TEST_MODE === "true" && c.env.DEPLOYMENT_STATE !== "ISOLATED_WHATSAPP_TEST") return c.json({ error: "WHATSAPP_TEST_ISOLATION_REQUIRED" }, 503);
   if (c.env.WHATSAPP_TEST_MODE === "true" && c.req.path !== "/webhooks/whatsapp") return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   await next();
@@ -1486,7 +1512,32 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   return true;
 }
 
-app.get("/health", (c) => c.json({ ok: true, service: "getfreeseeds-api", state: c.env.DEPLOYMENT_STATE, whatsapp: c.env.META_PROVIDER_ENABLED === "true" && c.env.WHATSAPP_PROVIDER === "meta" ? "enabled" : "disabled-until-meta-onboarding" }));
+app.get("/health", (c) => c.json({ ok: true, service: "getfreeseeds-api", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", whatsapp: c.env.META_PROVIDER_ENABLED === "true" && c.env.WHATSAPP_PROVIDER === "meta" ? "enabled" : "disabled-until-meta-onboarding" }));
+
+app.get("/_internal/meta-capabilities", async (c) => {
+  c.header("Cache-Control", "no-store, private");
+  const supplied = c.req.header("authorization")?.match(/^Bearer ([^\s]+)$/)?.[1];
+  if (new URL(c.req.url).search || !await matchesMetaDiagnosticToken(c.env.META_DIAGNOSTIC_TOKEN, supplied, c.env.META_ACCESS_TOKEN, c.env.META_DIAGNOSTIC_EXPIRES_AT)) return c.notFound();
+  const status = await createMetaActivationService({ accessToken: c.env.META_ACCESS_TOKEN, graphVersion: c.env.META_GRAPH_VERSION, phoneNumberId: c.env.META_PHONE_NUMBER_ID, wabaId: c.env.META_WABA_ID, appId: c.env.META_APP_ID }).status();
+  const granted = (permission: string) => status.graph.permissions.some((item) => item.permission === permission && item.status.toLowerCase() === "granted");
+  const tokenValid = status.graph.configured && !status.graph.error && !status.graph.permissionError;
+  return c.json({
+    diagnostic: "META_API_TOKEN_CAPABILITIES",
+    graphVersion: status.graph.version,
+    tokenValid,
+    wabaIdentityMatches: status.wabaSubscription.idMatchesConfig,
+    phoneIdentityMatches: status.phone.idMatchesConfig,
+    messagingPermission: granted("whatsapp_business_messaging"),
+    managementPermission: granted("whatsapp_business_management"),
+    wabaAppSubscriptionConfigured: status.wabaSubscription.appIdConfigured,
+    wabaAppSubscribed: status.wabaSubscription.appIdConfigured ? status.wabaSubscription.subscribed : null,
+    registrationStatus: status.phone.registrationStatus ?? "UNAVAILABLE",
+    displayNameStatus: status.phone.nameStatus ?? "UNAVAILABLE",
+    qualityRating: status.phone.qualityRating ?? "UNAVAILABLE",
+    graphError: status.graph.error ? { code: status.graph.error.code, httpStatus: status.graph.error.status } : undefined,
+    permissionsError: status.graph.permissionError ? { code: status.graph.permissionError.code, httpStatus: status.graph.permissionError.status } : undefined
+  });
+});
 app.get("/privacy", (c) => c.html("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Get Free Seeds Privacy Policy</title></head><body><main><h1>Get Free Seeds Privacy Policy</h1><p>Get Free Seeds is operated by Garden Shop. We collect the information a customer submits to request seed delivery, including name, delivery address, nearby landmark, city, contact number, WhatsApp identifiers supplied by Meta, order choices, and payment receipt evidence when provided.</p><p>We use this information only to process, verify, fulfil, support, and audit the customer request; prevent duplicate or fraudulent requests; and measure service performance. Payment evidence is stored privately and is reviewed only by authorised staff.</p><p>We do not sell customer information. We share data only with service providers required to operate the service, comply with law, or protect the service and its users.</p><p>Customers may request access, correction, or deletion through the Get Free Seeds Page or the same official WhatsApp conversation used for the request.</p><p>Last updated: 11 October 2026.</p></main></body></html>"));
 
 app.get("/data-deletion", (c) => c.html("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Get Free Seeds Data Deletion</title></head><body><main><h1>Data Deletion Instructions</h1><p>To request deletion of information held by Get Free Seeds, contact the Get Free Seeds Facebook Page or send the request through the same official WhatsApp conversation used for the seed request. Include only the information needed to identify the request. Garden Shop will verify the requester and delete or anonymise eligible records, subject to legal, fraud-prevention, and accounting retention requirements.</p></main></body></html>"));

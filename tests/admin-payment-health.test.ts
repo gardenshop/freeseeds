@@ -32,7 +32,7 @@ async function health(expected: boolean) {
   const before = sqlite.prepare("SELECT total_changes() AS n").get()!.n;
   const response = await app.fetch(new Request("https://admin.example.test/health", { headers: access }), env);
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ ok: true, service: "getfreeseeds-admin", state: "LOCAL", paymentConfigured: expected });
+  expect(await response.json()).toEqual({ ok: true, service: "getfreeseeds-admin", state: "LOCAL", recoveryMode: false, paymentConfigured: expected });
   expect(sqlite.prepare("SELECT total_changes() AS n").get()!.n).toBe(before);
   expect(getQr).not.toHaveBeenCalled();
 }

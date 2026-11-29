@@ -738,7 +738,7 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/health", async (c) => {
-  if (!c.env.DB) return c.json({ ok: true, service: "getfreeseeds-admin", state: c.env.DEPLOYMENT_STATE, paymentConfigured: false });
+  if (!c.env.DB) return c.json({ ok: true, service: "getfreeseeds-admin", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", paymentConfigured: false });
   let configured: string[];
   try {
     configured = await configuredPaymentMethodNames(c.env.DB, undefined, ["en", "ur"]);
@@ -746,7 +746,7 @@ app.get("/health", async (c) => {
     if (isD1QuotaError(error)) return d1QuotaResponse(c, "ADMIN_HEALTH_UNAVAILABLE", "D1 is temporarily unavailable. Payment readiness was not reported; retry after the quota reset.");
     throw error;
   }
-  return c.json({ ok: true, service: "getfreeseeds-admin", state: c.env.DEPLOYMENT_STATE, paymentConfigured: configured.length > 0 });
+  return c.json({ ok: true, service: "getfreeseeds-admin", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", paymentConfigured: configured.length > 0 });
 });
 const paymentReviewColumns = ["method", "recipient_name", "till_id", "qr_r2_key", "qr_sha256", "qr_mime_type", "qr_size_bytes", "enabled", "qr_owner_verified", "instructions", "instructions_ur", "reference_instruction", "reference_instruction_ur", "heading", "heading_ur", "short_instructions", "short_instructions_ur", "receipt_instructions", "receipt_instructions_ur", "payment_help_copy", "payment_help_copy_ur", "status_copy", "status_copy_ur", "updated_at"];
 

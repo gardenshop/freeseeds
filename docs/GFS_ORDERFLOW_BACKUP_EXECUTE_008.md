@@ -32,7 +32,7 @@ Final verification: **535 Vitest passed, 1 skipped (44 files)**, build/lint **PA
 
 The known Wrangler named-pipe Content-Length defect remains avoided: decrypted SQL stays in memory, converted to a size-known buffer and uploaded with exact length/etag. No plaintext SQL/backup file is permitted. Never reset `getfreeseeds-v2-restore-check`.
 
-Both isolated candidate configs disable workers.dev, preview URLs and routes, use only the exact isolated D1, set `RECOVERY_MODE=true`, and keep provider/test sends/automation/CAPI/relay OFF. Admin remains unrouted without Access. Because `versions upload` requires an existing Worker, two authorized, no-binding 503 bootstrap versions were created with no deployment targets: API bootstrap `e53efb3e-699a-4891-b106-11be860fdba0`, Admin bootstrap `9568cfd4-32b8-4b17-8f54-c7217bee1251`. Candidate API version `94b1bfdc-5af3-48fe-bfb6-a4e5f05900b1` and Admin version `c742623f-4aeb-4e9c-a16c-5038a8bfd8d8` are uploaded but unattached; Wrangler deployment readbacks show only their no-binding bootstrap at100%. Protected subdomain GET readbacks verify both `enabled=false` and `previews_enabled=false`; no route/trigger deployment occurred. Version inventory's `has_preview` metadata is not endpoint enablement; the explicit remote preview setting remains false. Admin is unrouted absent Access. No candidate data route is live.
+This paragraph describes the **BACKUP-EXECUTE-008 checkpoint** before LIVE-ACCEPTANCE-009 runtime authorization. At that checkpoint, the candidate hostnames were disabled and the uploaded versions unattached. LIVE-ACCEPTANCE-009 supersedes it: an owner-only Access application was installed first, then API/Admin workers.dev hosts enabled under that app with version previews false and no custom routes. Current versions are attached at100%; prior version switches/rollback/resumption were exercised. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md) for current state and the private-login blocker.
 
 ## Meta Read-Only Evidence And Support Draft
 
@@ -52,6 +52,8 @@ No request-code retry, display-name mutation, registration, WABA resubscription 
 
 ## Acceptance And Launch
 
-Encrypted backup, isolated restore, migrations0049/unchanged0050/0051/0052, and unrouted isolated bootstrap/version uploads **PASS**. Both candidate versions remain unattached; no public subdomain/preview/routes. Synthetic RECOVERY_MODE/rollback-compat tests **PASS**, deployed rollback exercise **NOT RUN**. Production API-token parity **BLOCKED**; Meta registration **EXPIRED**. WhatsApp launch **NO-GO**.
+Encrypted backup, isolated restore, and migrations0049/unchanged0050/0051/0052 **PASS**. Isolated candidate attachment/rollback/resumption and Access edge protection are covered in LIVE-ACCEPTANCE-009. Production API-token parity awaits separately authorized diagnostic deployment; Meta support awaits submission authorization. WhatsApp launch **NO-GO**.
 
 S0 remains80% complete/20% remaining (8/10 audit units; backup alone does not close A10). S1/S3 local units100%/0% remaining; S2/S4-S9 operational exits0%/100% remaining. Overall stage exits2/10 (20% complete/80% remaining), not an engineering-effort estimate. Update only after demonstrated acceptance; no synthetic-to-live coverage claim.
+
+Runtime/access/token/support status was subsequently advanced under LIVE-ACCEPTANCE-009. The candidates are now attached behind an owner-only Access app (workers.dev host enabled behind Access, version previews false), with rollback/resumption switching tested; user-authenticated response checks still require owner sign-in. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md) for current status. This does not alter the locked backup or restore evidence above.

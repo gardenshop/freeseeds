@@ -4,7 +4,11 @@
 
 Encrypted export/recovery verification, exact-target restore and ordered migrations0049 -> unchanged0050 ->0051 ->0052 are **PASS**; independent ciphertext SHA-256 matches `8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46`. Final target acceptance:62 tables,530,408 aggregate rows, exact schema/financial fingerprints, quick-check OK, FK0. No plaintext files. No further export is needed or authorized. Production and restore-check remain untouched. API/Admin candidate versions uploaded but unattached; subdomains/previews false, no routes; recovery ON/provider/relay OFF, Admin unrouted absent Access proof. Deployed rollback remains untested. Protected Admin Graph remains EXPIRED/DECLINED with scopes granted; API-token parity remains unproven. Support draft prepared; do not retry SMS or change pending name. [Execution record](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md) supersedes older blockers. Preserve inherited dirty files and permanent protections. Live launch remains NO-GO.
 
-> **Current status:** use the ZERO-MISSED-LEADS-002 sections/report below; older base/uncommitted statements in the historical handover record are superseded by the published branch and final closeout.
+## LIVE-ACCEPTANCE-009 Current State (2026-11-29)
+
+Encrypted backup, isolated restore and migrations0049 -> unchanged0050 ->0051 ->0052 remain PASS with production unchanged. API/Admin Worker versions are attached at100% behind the new owner-only Access app; version previews disabled. Both candidates completed prior-version rollback and latest-version resumption switches. Clean anonymous browser contexts go to Access/Google sign-in. Authenticated remote app responses are pending owner sign-in, which must be completed locally without sharing credentials/OTP. Loopback Worker tests use local-only D1 state and synthetic identifiers; API recovery returns503, diagnostic-without-secret404, Admin wrong identity403, no send/network. Production-token diagnostics are locally prepared but not deployed. Meta support draft is not submitted; user asked to use already-existing Creeper Seeds Ad account support context, no asset/ownership change. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).
+
+> **Historical handover note:** use the ZERO-MISSED-LEADS-002 sections/report below for older source decisions; previous base/uncommitted statements are superseded by the published branch and the LIVE-ACCEPTANCE-009 closeout.
 
 ## ZERO-MISSED-LEADS-002 prepublication handover snapshot (superseded)
 

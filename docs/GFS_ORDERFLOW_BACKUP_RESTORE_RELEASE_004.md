@@ -6,7 +6,7 @@
 **Branch:** `codex/gfs-order-001-rev2`
 **Verified base HEAD/remote before this closeout:** `60e611a8575eaf98bfcc37f8166e18876676414c`
 
-**Current decision (2026-11-29):** encrypted backup and exact isolated restore, migrations0049 -> unchanged0050 ->0051 ->0052, and unrouted isolated candidate-version uploads are **PASS**. Final target62 tables/530,408 aggregate rows; schema, counts and financial fingerprints match; quick-check OK and FK0. API/Admin candidate versions remain unattached, both workers.dev/preview settings false and routes unchanged. Admin has no verified Access route and stays unrouted. Production D1/Workers/routes, sender settings and `getfreeseeds-v2-restore-check` remain untouched. Meta registration EXPIRED and production API-token parity unverified; live WhatsApp is **NO-GO**. [BACKUP-EXECUTE-008](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md) is authoritative over the historical snapshots below.
+**Current decision (2026-11-29):** encrypted backup and exact isolated restore/migrations0049 -> unchanged0050 ->0051 ->0052 are **PASS**. Final target62 tables/530,408 aggregate rows; schema/count/financial fingerprints match; quick-check OK and FK0. API/Admin candidates are attached at100% on workers.dev hosts protected by a separate owner-only Access app; version previews false; rollback/resumption passed. Clean unauthenticated contexts redirect to Access; authenticated responses await owner sign-in. Production D1/Workers/routes and `getfreeseeds-v2-restore-check` remain untouched. Meta registration EXPIRED and production API-token parity unverified; live WhatsApp is **NO-GO**. Current gates are in [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md); backup evidence is in [BACKUP-EXECUTE-008](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md).
 
 ## Exact Previous Fixture Disposition
 
@@ -43,11 +43,11 @@ The owner authorized one existing-number SMS-code attempt. The protected Admin M
 
 ## Candidate Isolation and Approval (Current)
 
-- API and Admin candidates are uploaded to exact names and bind only to the approved isolated D1. Versions: API `94b1bfdc-5af3-48fe-bfb6-a4e5f05900b1`, Admin `c742623f-4aeb-4e9c-a16c-5038a8bfd8d8`; both remain unattached. `deployments list` shows only the data-free 503 bootstrap versions at100%. Each bootstrap has no bindings and no targets.
-- Protected account check `GET /workers/scripts/{name}/subdomain` verifies `workers.dev enabled=false` and `preview_urls enabled=false` for both Workers after upload. Candidate configs contain no routes, Cron, Queue or R2 bindings. Provider, test sends, payment/order automation, CAPI and relay OFF; `RECOVERY_MODE=true`; Admin disabled placeholder identity and is unrouted because Access is unverified.
-- Do not run `wrangler versions deploy` or `wrangler triggers deploy`. Do not deploy Admin behind an unverified Access host. No customer data is publicly exposed by a workers.dev/preview URL; subdomain/preview are verified false.
-- The existing selective relay remains off. The previously approved test contact and10-attempt/30-minute bound are reused, not re-confirmed.
-- The private input prerequisite is closed. Production Meta registration still needs a separate support-led resolution; no SMS retry or display-name change is authorized.
+- A separate Access app `GFS Isolated Candidate Preview` (`81c76a39-6961-4a2e-9d75-918b24bf5821`) uses owner-only policy `b3acdd4f-9767-4d28-a55d-0a8e771d476c` and covers only the API/Admin test Workers. Existing production Admin Access applications were not modified.
+- Current API/Admin versions `936b9ba4-66e1-4519-ab08-9d1ae1bc4152`/`a959c57e-ea58-43d5-a061-ef8bed71438a` are100%; prior candidates `94b1...`/`c742...` were each deployed at100% then latest resumed. Workers.dev hosts are enabled behind Access; version previews false; no custom routes, Cron, Queue or R2. Provider, sends, automation, CAPI and relay OFF; `RECOVERY_MODE=true`.
+- Clean unauthenticated browser contexts redirect to Cloudflare/Google Access and show no Worker content. Authenticated owner runtime checks remain pending private sign-in. No customer/order endpoints were accessed.
+- The version rollback/resumption exercise is complete; do not repeat without a real regression. No production route/trigger/callback change is authorized.
+- The private export-input gate is closed. Production Meta registration still needs support/owner resolution; no SMS retry or display-name change is authorized. Production API diagnostic is prepared locally but undeployed pending separate authorization.
 
 ### Local Passphrase/Export Procedure
 

@@ -81,6 +81,17 @@ beforeEach(() => {
 afterEach(() => { sqlite.close(); vi.unstubAllGlobals(); });
 
 describe("COD-compatible API recovery mode", () => {
+  it("allows only the isolated read-only health check outside the signed webhook path", async () => {
+    const isolated = { ...env(), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", META_PROVIDER_ENABLED: "false" } as never;
+    const health = await api.fetch(new Request("https://synthetic.test/health"), isolated);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({ ok: true, state: "ISOLATED_WHATSAPP_TEST", recoveryMode: true, whatsapp: "disabled-until-meta-onboarding" });
+    expect((await api.fetch(new Request("https://synthetic.test/health", { method: "POST" }), isolated)).status).toBe(404);
+    expect((await api.fetch(new Request("https://synthetic.test/privacy"), isolated)).status).toBe(404);
+    expect(network).not.toHaveBeenCalled();
+    expect(queueSend).not.toHaveBeenCalled();
+  });
+
   it("blocks Admin direct sends, reminder requests and fulfillment while retaining protected read access", async () => {
     const bindings = { ...env(), ADMIN_EMAIL: "admin@example.test" } as never;
     for (const path of ["/api/meta-activation/actions/send-test", "/api/meta-activation/actions/retry-failed-reply", "/api/payments/synthetic/request-transaction-reference", "/api/payments/synthetic/request-clearer-receipt", "/api/orders/synthetic/transition", "/api/orders/synthetic/tracking", "/api/orders/synthetic/confirm"]) {

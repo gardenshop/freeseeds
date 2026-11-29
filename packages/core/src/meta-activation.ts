@@ -24,8 +24,8 @@ type GraphObject = Record<string, unknown>;
 
 export type MetaActivationStatus = {
   graph: { configured: boolean; version: string; permissions: Array<{ permission: string; status: string }>; permissionError?: { code: string; status?: number }; error?: { code: string; status?: number } };
-  phone: { configured: boolean; state: "not_configured" | "unavailable" | "available"; idConfigured: boolean; displayNumber?: string; verifiedName?: string; nameStatus?: string; qualityRating?: string; registrationStatus?: string };
-  wabaSubscription: { configured: boolean; state: "not_configured" | "unavailable" | "subscribed" | "not_subscribed"; appIdConfigured: boolean; subscribed: boolean; observedAppIds: string[] };
+  phone: { configured: boolean; state: "not_configured" | "unavailable" | "available"; idConfigured: boolean; idMatchesConfig: boolean; displayNumber?: string; verifiedName?: string; nameStatus?: string; qualityRating?: string; registrationStatus?: string };
+  wabaSubscription: { configured: boolean; state: "not_configured" | "unavailable" | "subscribed" | "not_subscribed"; idMatchesConfig: boolean; appIdConfigured: boolean; subscribed: boolean; observedAppIds: string[] };
   webhook: { callbackConfigured: boolean; verifyTokenConfigured: boolean; appSecretConfigured: boolean };
   provider: { enabled: boolean; configured: boolean; state: "disabled" | "not_configured" | "ready" };
   flowKey: { configured: boolean; publicConfigured: boolean };
@@ -131,6 +131,7 @@ export function createMetaActivationService(config: MetaActivationConfig) {
       let phoneData: GraphObject | undefined;
       let subscriptionData: GraphObject | undefined;
       let permissionData: GraphObject | undefined;
+      let wabaIdentityData: GraphObject | undefined;
 
       if (graphConfigured && config.phoneNumberId) {
         const result = await readGraph(fetcher, baseUrl, config.accessToken as string, `${encodeURIComponent(config.phoneNumberId)}?fields=id,display_phone_number,verified_name,name_status,quality_rating,code_verification_status,status`);
@@ -147,6 +148,11 @@ export function createMetaActivationService(config: MetaActivationConfig) {
         if (result.ok) permissionData = result.data;
         else permissionError = graphError(result.status);
       }
+      if (graphConfigured && config.wabaId) {
+        const result = await readGraph(fetcher, baseUrl, config.accessToken as string, `${encodeURIComponent(config.wabaId)}?fields=id`);
+        if (result.ok) wabaIdentityData = result.data;
+        else graphFailure ??= graphError(result.status);
+      }
 
       const subscribedApps = Array.isArray(subscriptionData?.data) ? subscriptionData.data : [];
       const observedAppIds = subscribedApps.filter((entry) => entry && typeof entry === "object").map((entry) => {
@@ -155,6 +161,8 @@ export function createMetaActivationService(config: MetaActivationConfig) {
         return safeIdentifier(object.id ?? nested?.id, config.accessToken) ?? "";
       }).filter(Boolean);
       const subscribed = Boolean(config.appId && observedAppIds.includes(config.appId));
+      const phoneIdentityMatches = Boolean(phoneData && phoneData.id === config.phoneNumberId);
+      const wabaIdentityMatches = Boolean(wabaIdentityData && wabaIdentityData.id === config.wabaId);
       const providerEnabled = config.providerEnabled === true;
       const providerConfigured = Boolean(config.accessToken && config.phoneNumberId);
       const permissions = Array.isArray(permissionData?.data) ? permissionData.data.filter((entry) => entry && typeof entry === "object").map((entry) => {
@@ -166,8 +174,9 @@ export function createMetaActivationService(config: MetaActivationConfig) {
          graph: { configured: graphConfigured, version, permissions, ...(permissionError ? { permissionError } : {}), ...(graphFailure ? { error: graphFailure } : {}) },
         phone: {
           configured: Boolean(graphConfigured && config.phoneNumberId && phoneData),
-          state: !graphConfigured || !config.phoneNumberId ? "not_configured" : phoneData ? "available" : "unavailable",
+          state: !graphConfigured || !config.phoneNumberId ? "not_configured" : phoneIdentityMatches ? "available" : "unavailable",
           idConfigured: Boolean(config.phoneNumberId),
+          idMatchesConfig: phoneIdentityMatches,
            ...(phoneData && stringValue(phoneData.display_phone_number, config.accessToken) ? { displayNumber: stringValue(phoneData.display_phone_number, config.accessToken) } : {}),
            ...(phoneData && stringValue(phoneData.verified_name, config.accessToken) ? { verifiedName: stringValue(phoneData.verified_name, config.accessToken) } : {}),
            ...(phoneData && stringValue(phoneData.name_status, config.accessToken) ? { nameStatus: stringValue(phoneData.name_status, config.accessToken) } : {}),
@@ -175,8 +184,9 @@ export function createMetaActivationService(config: MetaActivationConfig) {
            ...(phoneData && stringValue(phoneData.code_verification_status ?? phoneData.status, config.accessToken) ? { registrationStatus: stringValue(phoneData.code_verification_status ?? phoneData.status, config.accessToken) } : {})
         },
         wabaSubscription: {
-          configured: Boolean(graphConfigured && config.wabaId && subscriptionData),
-          state: !graphConfigured || !config.wabaId ? "not_configured" : subscriptionData ? subscribed ? "subscribed" : "not_subscribed" : "unavailable",
+          configured: Boolean(graphConfigured && config.wabaId && subscriptionData && wabaIdentityMatches),
+          state: !graphConfigured || !config.wabaId ? "not_configured" : !subscriptionData || !wabaIdentityMatches ? "unavailable" : subscribed ? "subscribed" : "not_subscribed",
+          idMatchesConfig: wabaIdentityMatches,
           appIdConfigured: Boolean(config.appId),
            subscribed,
            observedAppIds

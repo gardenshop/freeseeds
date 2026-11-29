@@ -4,6 +4,10 @@
 
 Encrypted production backup, exact isolated restore and migration sequence0049 -> unchanged0050 ->0051 ->0052 are complete and independently verified; target is62 tables/530,408 rows with matching schema/financial fingerprints and clean integrity/FK checks. Isolated candidate API/Admin versions are uploaded but unattached; public subdomains/previews disabled, Admin unrouted. Deployed rollback checks remain. Owner authorization does not extend to production migration/deploy/restore, live sends, relay, campaign/routing or restore-check reset. No repeat export/private-input approval. [Execution record](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md) supersedes historical withheld-export notes below. Launch NO-GO; Meta/API-token parity gates remain.
 
+## LIVE-ACCEPTANCE-009 status (2026-11-29)
+
+Isolated API/Admin Workers are100% attached behind the separate owner-only Access app; no version previews. Rollback/resumption version switches passed. Anonymous contexts hit Access; owner-authenticated runtime responses are pending private sign-in. Production API token diagnostic is prepared locally and undeployed pending separate authorization. Meta support request prepared, no submission until approval. WhatsApp launch NO-GO.
+
 ## FINAL-VERIFICATION-001 (2026-11-27)
 
 Final local release preparation is recorded in [verification report](GFS_ORDERFLOW_FINAL_VERIFICATION_001.md). Branch and origin matched at the verified baseline before documentation-only changes. Existing canonical-resource, operator and bank-credit confirmations are closed. Owner approved a capped WhatsApp test subject to private number delivery; database export is withheld. The proposed F: backup path failed security preflight, and no approved encrypted destination is identified. Candidate deployment, migration and release are not authorized. Keep LAUNCH-001-RELEASE unprepared and WhatsApp NO-GO.

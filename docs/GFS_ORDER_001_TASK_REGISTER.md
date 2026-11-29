@@ -2,7 +2,11 @@
 
 ## BACKUP-EXECUTE-008 (2026-11-29)
 
-Encrypted backup/private prompt/recovery-key verification **DONE/PASS**, independent hash matches. Isolated restore and ordered migrations0049 -> unchanged0050 ->0051 ->0052 **DONE/PASS**; exact schema/count/financial/quick/FK acceptance. Candidate API/Admin versions are uploaded but unattached; workers.dev/preview false, no routes, recovery true, send/automation/provider off. Deployed rollback proof remains **PENDING**. Protected Admin Meta refresh **DONE**; support draft **PREPARED/NOT SUBMITTED**; API-token parity **BLOCKED** absent protected production-context readback. Production unchanged, restore-check preserved, sends/relay OFF, Admin unrouted. [Evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md). S0 remains80%, S1/S3 local100%, S2/S4-S9 operational exit0%; overall accepted stage exits2/10 (20%), pending release gates.
+Encrypted backup/private prompt/recovery-key verification **DONE/PASS**, independent hash matches. Isolated restore and ordered migrations0049 -> unchanged0050 ->0051 ->0052 **DONE/PASS**; exact schema/count/financial/quick/FK acceptance. Candidate runtime state advanced under LIVE-ACCEPTANCE-009; this line is the earlier BACKUP-EXECUTE-008 checkpoint. Production unchanged, restore-check preserved, sends/relay OFF. [Recovery evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md).
+
+## LIVE-ACCEPTANCE-009 continuation (2026-11-29)
+
+API/Admin current candidate versions are attached at100% behind separate owner-only Access. Version previews disabled; unauthenticated requests challenge at Access. Previous-version rollback/resume for each Worker PASS. Local synthetic runtime verified API recovery health/503 and Admin403/503 guards; remote authenticated Worker responses are BLOCKED until owner privately completes Access sign-in. Production API-token verification awaits separately authorized diagnostic deployment; Meta support request awaits submission authorization. No live message/Meta mutation. WhatsApp launch NO-GO. Overall S0 80%, S1/S3 local100%, S2/S4-S9 operational0%, stage exits2/10.
 
 ## ZERO-MISSED-LEADS-002 continuation (2026-11-28)
 

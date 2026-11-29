@@ -2,6 +2,12 @@
 
 Explicit owner authorization supersedes prior export-withheld instructions only for one encrypted export into the approved vault, exact isolated restore target, ordered0049 -> unchanged0050 ->0051 ->0052, and isolated candidate uploads after restore acceptance. Backup, restore, migrations and API/Admin candidate versions now PASS; versions remain unattached and both public subdomain/preview settings verify false. No additional export or production restore/migration/deployment/send/routing is authorized. Keep nonempty restore-check untouched. Keep routes absent, recovery ON, provider/relay/automation OFF; keep Admin unrouted absent Access proof. Synthetic rollback/recovery is not deployed rollback proof. Admin token scopes do not prove API-token parity; no production diagnostic deployment or token extraction. Meta support draft prepared; no SMS retry/name resubmission/Business Agent. [Evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md).
 
+## LIVE-ACCEPTANCE-009 Isolated Preview Decision (2026-11-29)
+
+Owner authorized candidate runtime attachment and protected preview. A separate Access app, using the verified owner-only policy, covers only the API/Admin test Workers. They currently have workers.dev hosts **behind Access**; `preview_urls=false`, no custom routes, Provider/CAPI/automation/relay OFF, Recovery Mode ON. Both candidate versions are100% attached; both were switched to prior uploaded candidates at100% and resumed to latest at100%. Unauthorized browser contexts reach Cloudflare/Google Access, never candidate response. This verifies access gating/version selection but not authenticated app responses; owner sign-in remains necessary. No production Worker/route/callback changed.
+
+The API-token diagnostic route is prepared locally with dedicated expiring bearer auth and redacted GET-only Graph checks. It is not deployed; production deployment and secret provisioning require separate owner authorization. `Creeper Seeds` ad account is already in the same portfolio and selected as the support context; no account was added/claimed. Meta support request is not submitted. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).
+
 ## GFS-ORDERFLOW-ZERO-MISSED-LEADS-002 (2026-11-28)
 
 - Make this policy authoritative over older FEP notes: 100% durable inbound-event accountability, 100% initial response for demonstrably free-eligible leads, zero silent loss; preserve reasoned unresolved status when no safe free basis exists.

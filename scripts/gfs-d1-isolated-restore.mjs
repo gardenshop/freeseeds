@@ -438,7 +438,7 @@ async function restore(migrationVersion) {
   } finally { plaintext.fill(0); }
 }
 
-async function verifyCandidateIsolation() {
+async function verifyCandidateIsolation(only) {
   const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
   const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
   if (!token) throw new Error("WORKER_ISOLATION_AUTH_UNAVAILABLE");
@@ -446,17 +446,23 @@ async function verifyCandidateIsolation() {
   const account = await api(`/accounts/${ACCOUNT}`);
   const user = await api("/user");
   if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("WORKER_ISOLATION_ACCOUNT_MISMATCH");
-  for (const [label, name] of [["API", "getfreeseeds-api-wa-test"], ["ADMIN", "getfreeseeds-admin-wa-test"]]) {
-    const subdomain = await api(`/accounts/${ACCOUNT}/workers/scripts/${name}/subdomain`);
-    if (subdomain.enabled !== false || subdomain.previews_enabled !== false) throw new Error(`WORKER_${label}_PUBLIC_ENDPOINT_ENABLED`);
+  const candidates = [["API", "getfreeseeds-api-wa-test"], ["ADMIN", "getfreeseeds-admin-wa-test"]].filter(([label]) => !only || label === only);
+  for (const [label, name] of candidates) {
+    const worker = await api(`/accounts/${ACCOUNT}/workers/workers/${name}`);
+    const subdomain = worker.subdomain && typeof worker.subdomain === "object" ? worker.subdomain : {};
+    if (subdomain.enabled !== true || subdomain.previews_enabled !== false) throw new Error(`WORKER_${label}_PROTECTED_PREVIEW_SETTINGS_MISMATCH`);
   }
-  process.stdout.write("candidate_isolation=PASS; cloudflare_account=PASS; api_workers_dev=false; api_preview_urls=false; admin_workers_dev=false; admin_preview_urls=false; routes_changed=0; production_writes=0\n");
+  process.stdout.write(`candidate_host_settings=PASS; cloudflare_account=PASS; ${candidates.map(([label]) => `${label.toLowerCase()}_workers_dev=true; ${label.toLowerCase()}_preview_urls=false`).join("; ")}; production_writes=0\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     if (process.argv[2] === "verify-candidate-isolation") {
       await verifyCandidateIsolation();
+    } else if (process.argv[2] === "verify-api-candidate") {
+      await verifyCandidateIsolation("API");
+    } else if (process.argv[2] === "verify-admin-candidate") {
+      await verifyCandidateIsolation("ADMIN");
     } else if (process.argv[2] === "accept-migrated") {
       const { plaintext } = await loadSnapshot();
       try {
