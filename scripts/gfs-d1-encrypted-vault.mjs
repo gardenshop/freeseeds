@@ -18,9 +18,13 @@ const MIN_FREE_BYTES = 1024 ** 3;
 const EXPECTED_CF_ACCOUNT_ID = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const EXPECTED_PRODUCTION_D1_NAME = "getfreeseeds-staging";
 const EXPECTED_PRODUCTION_D1_ID = "17b7e9f6-e08b-4bff-a756-10de30b49ab1";
+const EXPECTED_RESTORE_D1_NAME = "getfreeseeds-v2-restore-fep-002";
+const EXPECTED_RESTORE_D1_ID = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
 const DPAPI_SCRIPT = `$ErrorActionPreference='Stop';$mode='__MODE__';$text=[Console]::In.ReadToEnd().Trim();$bytes=[Convert]::FromBase64String($text);if($mode -eq 'protect'){$secret=[Convert]::ToBase64String($bytes);$secure=ConvertTo-SecureString -String $secret -AsPlainText -Force;$result=ConvertFrom-SecureString -SecureString $secure}else{$wrapped=[Text.Encoding]::UTF8.GetString($bytes);$secure=ConvertTo-SecureString -String $wrapped;$pointer=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure);try{$result=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)}};[Console]::Out.Write($result)`;
 const ACL_SCRIPT = `$ErrorActionPreference='Stop';$inputText=[Console]::In.ReadToEnd().Trim();$path=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($inputText));$acl=Get-Acl -LiteralPath $path;$userSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$allowed=@($userSid,'S-1-5-18','S-1-5-32-544');if(-not $acl.AreAccessRulesProtected){throw 'INHERITANCE'};$owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;if($owner -ne $userSid){throw 'OWNER'};$rules=$acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]);if($rules.Count -ne 3){throw 'RULE_COUNT'};foreach($rule in $rules){if($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -notin $allowed -or -not $rule.FileSystemRights.ToString().Contains('FullControl')){throw 'RULE'};if($rule.IsInherited){throw 'INHERITED'}};[Console]::Out.Write('OK')`;
 const FILE_ACL_SCRIPT = `$ErrorActionPreference='Stop';$inputText=[Console]::In.ReadToEnd().Trim();$path=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($inputText));$acl=Get-Acl -LiteralPath $path;$userSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$allowed=@($userSid,'S-1-5-18','S-1-5-32-544');if($acl.AreAccessRulesProtected){throw 'FILE_INHERITANCE'};$owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;if($owner -ne $userSid){throw 'FILE_OWNER'};$rules=$acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]);if($rules.Count -ne 3){throw 'FILE_RULE_COUNT'};foreach($rule in $rules){if($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -notin $allowed -or -not $rule.FileSystemRights.ToString().Contains('FullControl')){throw 'FILE_RULE'}};[Console]::Out.Write('OK')`;
+
+const SET_NEW_FILE_OWNER_SCRIPT = `$ErrorActionPreference='Stop';$inputText=[Console]::In.ReadToEnd().Trim();$path=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($inputText));$acl=Get-Acl -LiteralPath $path;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User;$acl.SetOwner($sid);Set-Acl -LiteralPath $path -AclObject $acl;[Console]::Out.Write('OK')`;
 
 function runPowerShell(script, input) {
   const childEnv = { ...process.env };
@@ -32,7 +36,12 @@ function runPowerShell(script, input) {
     maxBuffer: 1024 * 1024,
     env: childEnv
   });
-  if (result.error || result.status !== 0) throw new Error("WINDOWS_VAULT_CRYPTO_UNAVAILABLE");
+  if (result.error) throw new Error("WINDOWS_POWERSHELL_START_FAILED");
+  if (result.status !== 0) {
+    const markers = ["FILE_INHERITANCE", "FILE_OWNER", "FILE_RULE_COUNT", "FILE_RULE", "INHERITED", "INHERITANCE", "OWNER", "RULE_COUNT", "RULE"];
+    const marker = markers.find((value) => result.stderr?.includes(value));
+    throw new Error(marker ? `VAULT_ACL_${marker}` : "WINDOWS_VAULT_CRYPTO_UNAVAILABLE");
+  }
   return result.stdout.trim();
 }
 
@@ -83,7 +92,7 @@ function assertWindows() {
   if (process.platform !== "win32") throw new Error("WINDOWS_DPAPI_REQUIRED");
 }
 
-async function assertVault(vaultPath) {
+export async function assertVault(vaultPath) {
   assertWindows();
   const path = resolve(vaultPath);
   await access(path);
@@ -95,7 +104,7 @@ async function assertVault(vaultPath) {
   return { path, freeBytes };
 }
 
-async function assertVaultFile(filePath) {
+export async function assertVaultFile(filePath) {
   const result = runPowerShell(FILE_ACL_SCRIPT, resolve(filePath));
   if (result !== "OK") throw new Error("VAULT_FILE_ACL_REJECTED");
 }
@@ -151,6 +160,9 @@ async function encryptToVault(vaultPath, name, source, { recoveryPassphrase } = 
   iv.copy(header, ivPosition);
   const handle = await open(partial, "wx", 0o600);
   try {
+    // Elevated Windows tokens may otherwise default new-file ownership to Administrators.
+    if (runPowerShell(SET_NEW_FILE_OWNER_SCRIPT, partial) !== "OK") throw new Error("VAULT_NEW_FILE_OWNER_FAILED");
+    await assertVaultFile(partial);
     await writeAll(handle, header);
     for await (const chunk of sourceChunks(source)) {
       const encrypted = cipher.update(chunk);
@@ -187,6 +199,36 @@ async function hashFile(path) {
   return hash.digest("hex");
 }
 
+export function verifyRestoreTarget(accountId, databaseName, databaseId) {
+  if (accountId !== EXPECTED_CF_ACCOUNT_ID || databaseName !== EXPECTED_RESTORE_D1_NAME || databaseId !== EXPECTED_RESTORE_D1_ID) throw new Error("EXACT_ISOLATED_RESTORE_TARGET_REQUIRED");
+}
+
+export async function verifyCiphertextHash(path, expectedSha256) {
+  if (!/^[a-f0-9]{64}$/.test(expectedSha256 ?? "")) throw new Error("RESTORE_CIPHERTEXT_HASH_REQUIRED");
+  const actual = await hashFile(path);
+  if (actual !== expectedSha256) throw new Error("RESTORE_CIPHERTEXT_HASH_MISMATCH");
+  return actual;
+}
+
+export async function probeWranglerImportPipe() {
+  assertWindows();
+  const payload = Buffer.from("SELECT 1;", "ascii");
+  const pipeName = `\\\\.\\pipe\\gfs-orderflow-import-probe-${randomBytes(12).toString("hex")}`;
+  const server = createServer((socket) => {
+    socket.on("error", () => undefined);
+    socket.end(payload);
+  });
+  try {
+    await new Promise((done, reject) => { server.once("error", reject); server.listen(pipeName, done); });
+    // Wrangler uses this exact size as Content-Length for its remote import PUT.
+    const { size } = await import("node:fs/promises").then((fs) => fs.stat(pipeName));
+    return { supported: size === payload.length, reportedBytes: size, payloadBytes: payload.length };
+  } finally {
+    await new Promise((done) => server.close(done));
+    payload.fill(0);
+  }
+}
+
 function parseContainer(container) {
   if (container.length < MAGIC.length + 8 + IV_BYTES + TAG_BYTES || !container.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("VAULT_CONTAINER_INVALID");
   const wrappedKeyLength = container.readUInt32BE(MAGIC.length);
@@ -206,7 +248,7 @@ function parseContainer(container) {
   };
 }
 
-function decryptBuffer(container, { recoveryPassphrase, preferRecovery = false } = {}) {
+export function decryptBuffer(container, { recoveryPassphrase, preferRecovery = false } = {}) {
   const parsed = parseContainer(container);
   let key;
   if (preferRecovery) key = unprotectRecoveryKey(parsed.recoveryEnvelope, recoveryPassphrase);
@@ -445,6 +487,7 @@ async function encryptCommand(vaultPath, name) {
 }
 
 const [command, vaultPath, name] = process.argv.slice(2);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 try {
   if (command === "self-test" && vaultPath) {
     const result = await selfTest(vaultPath);
@@ -457,6 +500,10 @@ try {
   } else if (command === "export-wrangler" && vaultPath && name) {
     const result = await exportProductionD1ToVault(vaultPath, name);
     process.stdout.write(`encrypted_export=PASS; sha256=${result.sha256}; encrypted_bytes=${result.encryptedBytes}; free_bytes=${result.freeBytes}; plaintext_files=0\n`);
+  } else if (command === "restore-transport-self-test") {
+    const result = await probeWranglerImportPipe();
+    process.stdout.write(`wrangler_import_pipe_length=${result.supported ? "PASS" : "FAIL"}; reported_bytes=${result.reportedBytes}; synthetic_payload_bytes=${result.payloadBytes}; plaintext_files=0; cloud_writes=0\n`);
+    if (!result.supported) throw new Error("WRANGLER_IMPORT_PIPE_LENGTH_UNSUPPORTED");
   } else if (command === "verify" && vaultPath && name) {
     const { path: root, freeBytes } = await assertVault(vaultPath);
     const encryptedPath = targetPath(root, name);
@@ -470,7 +517,9 @@ try {
   } else {
     throw new Error("USAGE: self-test <absolute-vault-dir> | pipe-self-test <absolute-vault-dir> | export-wrangler <absolute-vault-dir> <name.gfsenc> | encrypt <absolute-vault-dir> <name.gfsenc> < SQL-on-stdin | verify <absolute-vault-dir> <name.gfsenc>");
   }
-} catch {
-  process.stderr.write("ENCRYPTED_VAULT_OPERATION_FAILED\n");
+} catch (error) {
+  const reason = /^[A-Z0-9_]{1,64}$/.test(error?.message ?? "") ? error.message : "UNCLASSIFIED";
+  process.stderr.write(`ENCRYPTED_VAULT_OPERATION_FAILED; reason=${reason}\n`);
   process.exitCode = 1;
+}
 }

@@ -1,3 +1,7 @@
+## GFS-ORDERFLOW-BACKUP-EXECUTE-008 (2026-11-29)
+
+Explicit owner authorization supersedes prior export-withheld instructions only for one encrypted export into the approved vault, exact isolated restore target, ordered0049 -> unchanged0050 ->0051 ->0052, and isolated candidate uploads after restore acceptance. Backup, restore, migrations and API/Admin candidate versions now PASS; versions remain unattached and both public subdomain/preview settings verify false. No additional export or production restore/migration/deployment/send/routing is authorized. Keep nonempty restore-check untouched. Keep routes absent, recovery ON, provider/relay/automation OFF; keep Admin unrouted absent Access proof. Synthetic rollback/recovery is not deployed rollback proof. Admin token scopes do not prove API-token parity; no production diagnostic deployment or token extraction. Meta support draft prepared; no SMS retry/name resubmission/Business Agent. [Evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md).
+
 ## GFS-ORDERFLOW-ZERO-MISSED-LEADS-002 (2026-11-28)
 
 - Make this policy authoritative over older FEP notes: 100% durable inbound-event accountability, 100% initial response for demonstrably free-eligible leads, zero silent loss; preserve reasoned unresolved status when no safe free basis exists.

@@ -5,10 +5,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-27",
   "workers_dev": false,
+  "preview_urls": false,
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-v2-restore-fep-002", "database_id": "ad9523b1-4cd3-42ca-833a-2c8d462c366e" }],
   "vars": {
     "DEPLOYMENT_STATE": "ISOLATED_WHATSAPP_TEST",
+    "RECOVERY_MODE": "true",
     "ADMIN_EMAIL": "disabled@invalid.local",
     "WHATSAPP_TEST_MODE": "false",
     "META_PROVIDER_ENABLED": "false",

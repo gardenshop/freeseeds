@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## BACKUP-EXECUTE-008 Scope Override (2026-11-29)
+
+Owner explicitly authorized one encrypted canonical production D1 export to the existing local vault (now verified PASS), restore only to `getfreeseeds-v2-restore-fep-002`, isolated0049 -> unchanged0050 ->0051 ->0052 validation/application, and isolated API/Admin candidate uploads after restore acceptance. Earlier export-withheld statements below are historical for this exact scope. No production migration/deployment/restore, message, relay, campaign, callback/routing change or reset of `getfreeseeds-v2-restore-check` is permitted. The passphrase stays private; no plaintext backup files. Candidates must have provider/automation OFF, no production bindings/routes, recovery ON, public workers.dev/preview OFF, and Admin unrouted absent verified Access. Preserve all permanent free-only/accountability/no-Meta-Agent, financial/hold/COD125, O01-O23/REV.2/FIN-MO-002/postal, EN/UR, Access/CAPI OFF and protected-project boundaries. Execution evidence: [BACKUP-EXECUTE-008](docs/GFS_ORDERFLOW_BACKUP_EXECUTE_008.md). Launch remains NO-GO.
+
 ## GFS-ORDERFLOW-ZERO-MISSED-LEADS-002 Permanent Rules (2026-11-28)
 
 This section supersedes older GFS-ORDERFLOW FEP notes below wherever they mention mobile-platform fields, test-only mobile attestations, or approximate monthly quota values.

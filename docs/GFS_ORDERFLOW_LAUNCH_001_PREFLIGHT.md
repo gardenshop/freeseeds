@@ -1,5 +1,9 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## BACKUP-EXECUTE-008 Superseding Evidence (2026-11-29)
+
+Explicit scope authorization is granted. Encrypted export and recovery-key/artifact verification **PASS**, independent hash matches. Exact isolated restore and migrations0049 -> unchanged0050 ->0051 ->0052 **PASS**; target62 tables/530,408 rows, schema/financial fingerprints match, quick-check OK, FK0. Prior absent-passphrase/withheld-export and failed-ingest notes below are superseded. API/Admin candidate versions uploaded but unattached; workers.dev/preview/routes disabled, recovery ON, provider/automation/relay OFF, Admin unrouted absent Access proof. Deployed rollback proof remains pending. Production D1/Workers/routes unchanged. Protected Admin Graph remains EXPIRED/DECLINED; production API-token capabilities unproven. Support request prepared but not submitted; no SMS/name/Business Agent mutation. [Evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md). Launch NO-GO; S0 remains80%, overall stage exits2/10 pending remaining release gates.
+
 ## ZERO-MISSED-LEADS-002 continuation preflight (2026-11-28)
 
 Registration action follow-up: one owner-authorized request-code attempt through the protected Admin Meta Activation form returned `META_GRAPH_REQUEST_FAILED`/HTTP400 and was not applied. No SMS/OTP was issued or entered. Do not retry; registration remains Graph `EXPIRED` until Meta support/owner verifies the existing-number recovery requirement. No display-name resubmission.

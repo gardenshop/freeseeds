@@ -6,7 +6,7 @@
 **Branch:** `codex/gfs-order-001-rev2`
 **Verified base HEAD/remote before this closeout:** `60e611a8575eaf98bfcc37f8166e18876676414c`
 
-**Release decision:** source/test/report package pushed; live WhatsApp remains **NO-GO**. Backup export is not complete because the owner recovery passphrase is absent from the local process environment. No restore, isolated migration, Worker upload, relay activation, production migration/deployment, or live message occurred.
+**Current decision (2026-11-29):** encrypted backup and exact isolated restore, migrations0049 -> unchanged0050 ->0051 ->0052, and unrouted isolated candidate-version uploads are **PASS**. Final target62 tables/530,408 aggregate rows; schema, counts and financial fingerprints match; quick-check OK and FK0. API/Admin candidate versions remain unattached, both workers.dev/preview settings false and routes unchanged. Admin has no verified Access route and stays unrouted. Production D1/Workers/routes, sender settings and `getfreeseeds-v2-restore-check` remain untouched. Meta registration EXPIRED and production API-token parity unverified; live WhatsApp is **NO-GO**. [BACKUP-EXECUTE-008](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md) is authoritative over the historical snapshots below.
 
 ## Exact Previous Fixture Disposition
 
@@ -33,63 +33,45 @@ A read-only Graph v26 status call through the existing Admin-configured token re
 
 The owner authorized one existing-number SMS-code attempt. The protected Admin Meta Activation action returned `META_GRAPH_REQUEST_FAILED`/HTTP400 and was not applied. **No SMS/OTP was issued or entered.** Do not retry until Meta support/owner confirms the existing-number recovery requirement and grants one narrowly scoped retry authorization. If later authorized: Request SMS code once → owner enters the OTP privately in the protected form → Verify code → owner enters the existing two-step PIN privately → Register phone → reread Graph status. WABA is already subscribed; do not resubscribe. Never place OTP/PIN/credentials in chat. Meta Business Agent stays unconfigured.
 
-## Backup and Restore State
+## Backup and Restore State (Current)
 
-- Before external D1 actions, Cloudflare dashboard identity and `wrangler whoami` matched the authorized Get Free Seeds account. The owner had already authorized all nonproduction preparation.
-- The approved empty isolated target `getfreeseeds-v2-restore-fep-002` exists. Read-only `PRAGMA quick_check` returned `ok`; application-table count is0. Cloudflare `_cf_KV` is internal metadata and is excluded by the vault target-emptiness check. The pre-existing nonempty `getfreeseeds-v2-restore-check` was never reset or written.
-- A current-state Time Travel bookmark was generated after account re-verification. Its reference was not written to source/docs or set in the export process environment; regenerate it immediately before export if it is older than30 minutes.
-- Vault `%LOCALAPPDATA%\GFS-Orderflow-D1Vault` ACL, AES-256-GCM, DPAPI, synthetic recovery-wrap, SQL-memory restore and tamper-detection tests pass. The export helper now verifies the actual exported container by decrypting with both DPAPI and the supplied recovery passphrase and comparing plaintext buffers only in memory, then zeroing them. It streams Wrangler export directly through a named pipe into ciphertext; no plaintext SQL file is retained.
-- No export exists: `GFS_D1_VAULT_RECOVERY_PASSPHRASE` is absent from this session's local process environment. The production source is the currently active `getfreeseeds-staging` D1 binding. A fresh Time Travel reference and the owner's password-manager passphrase must be supplied locally to the helper; neither may be pasted into chat. Until then, restore/migration/deploy are blocked.
-- A read-only production migration-ledger query reports `cod_schema_migrations` maximum `0048` (11 rows) and `d1_migrations` 0 rows. Production has no marker for0049–0052. Preserve the required `0049 → unchanged0050 → 0051 → 0052` order; `0049` is forward-only. Local migration compatibility and `RECOVERY_MODE` tests pass; no production migration was run.
+- Official Chrome DevTools MCP `list_pages` and sanitized account/target checks were run before each D1 mutation. Wrangler account/user identity and exact source/target IDs were checked in-process. Cloudflare account was Get Free Seeds.
+- Owner's exact encrypted artifact remains `%LOCALAPPDATA%\GFS-Orderflow-D1Vault\gfs-orderflow-20261129055926Z.gfsenc`,245862619 bytes; SHA-256 `8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46`. DPAPI/recovery-key/artifact validation PASS; no plaintext backup file. No additional export.
+- Three initial import attempts failed on empty target; corrected source-data table and FK ordering and staged Wrangler acceptance. The final exact-target import/migration state is verified after `0052`:62 tables,530,408 aggregate rows, exact schema/count/financial fingerprints, `quick_check=ok`, FK0. The original SQL dump's child inserts preceded `orders` DDL/data; the in-memory import transform places all table DDL first, table rows in FK parent-first topological order, and preserves `sqlite_sequence` reset. Full transformed data validated in memory with FK enforcement before upload.
+- Migrations applied individually and accepted only on `getfreeseeds-v2-restore-fep-002`: `0049` (checksum `01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6`), unchanged `0050` (`d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4`), `0051` (`900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a`) and `0052` (`2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0`). Each had before/after schema/count/financial/integrity/FK checks. `0049` remains forward-only; `0050` source/checksum unchanged.
+- Production `cod_schema_migrations` remains at0048, native `d1_migrations` empty, and no production migration applied. Existing nonempty `getfreeseeds-v2-restore-check` was not reset or touched. No production D1/Worker/route write, message, relay or campaign occurred.
 
-## Candidate Isolation and Approval
+## Candidate Isolation and Approval (Current)
 
-- API test config binds to the approved empty restore target, has provider/test sends off, and has no Cron/Queue/R2 or production routes. Its workers.dev URL is only a preview; it was not uploaded.
-- Admin test config uses the same target, a disabled dummy allowlist identity, Meta/payment automation off, no Queue/R2 binding and `workers_dev=false` to avoid public exposure/Access bypass. It was not uploaded. Admin analytics/API tests pass locally. A read-only Admin preview requires an existing Access-protected host; no Access route or policy was changed.
-- The existing selective relay remains off. The prior test contact and 10-attempt/30-minute bound are reused, not re-confirmed.
-- The consolidated owner approval for encrypted export/restore and nonproduction candidate preparation was already granted. The only current manual prerequisite is the private local export passphrase and a fresh Time Travel reference; the failed SMS-code attempt is a separate registration gate. No further owner confirmation for the contact/window is requested.
+- API and Admin candidates are uploaded to exact names and bind only to the approved isolated D1. Versions: API `94b1bfdc-5af3-48fe-bfb6-a4e5f05900b1`, Admin `c742623f-4aeb-4e9c-a16c-5038a8bfd8d8`; both remain unattached. `deployments list` shows only the data-free 503 bootstrap versions at100%. Each bootstrap has no bindings and no targets.
+- Protected account check `GET /workers/scripts/{name}/subdomain` verifies `workers.dev enabled=false` and `preview_urls enabled=false` for both Workers after upload. Candidate configs contain no routes, Cron, Queue or R2 bindings. Provider, test sends, payment/order automation, CAPI and relay OFF; `RECOVERY_MODE=true`; Admin disabled placeholder identity and is unrouted because Access is unverified.
+- Do not run `wrangler versions deploy` or `wrangler triggers deploy`. Do not deploy Admin behind an unverified Access host. No customer data is publicly exposed by a workers.dev/preview URL; subdomain/preview are verified false.
+- The existing selective relay remains off. The previously approved test contact and10-attempt/30-minute bound are reused, not re-confirmed.
+- The private input prerequisite is closed. Production Meta registration still needs a separate support-led resolution; no SMS retry or display-name change is authorized.
 
 ### Local Passphrase/Export Procedure
 
-Run the following in a **local interactive PowerShell session** after generating a fresh D1 Time Travel bookmark. Do not paste the passphrase here or put it in command history/arguments. `Get Free Seeds` is verified before the export helper runs.
+Run this exact command from a **local interactive PowerShell session**. The Node launcher does not execute a `.ps1` file or change/bypass execution policy. It runs the synthetic vault checks, verifies the account/source/empty isolated target and vault, then prompts through a local Windows PowerShell `SecureString` input. It obtains and validates a new Time Travel reference internally; neither the reference nor passphrase is displayed or recorded. Do not paste the passphrase into chat or put it in command history/arguments.
 
 ```powershell
-$secure = Read-Host 'Enter the vault recovery passphrase from the password manager' -AsSecureString
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-try {
-  $env:GFS_D1_VAULT_RECOVERY_PASSPHRASE = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-  $env:GFS_D1_TIME_TRAVEL_REFERENCE = Read-Host 'Enter the fresh Time Travel bookmark ID'
-  $env:GFS_D1_TIME_TRAVEL_REFERENCE_CREATED_AT = [DateTimeOffset]::UtcNow.ToString('o')
-  $target = Get-Content -LiteralPath 'apps/api/wrangler.whatsapp-test.jsonc' -Raw | ConvertFrom-Json
-  if ($target.d1_databases[0].database_name -ne 'getfreeseeds-v2-restore-fep-002') { throw 'Unexpected restore target' }
-  $env:GFS_D1_RESTORE_TARGET_NAME = $target.d1_databases[0].database_name
-  $env:GFS_D1_RESTORE_TARGET_ID = $target.d1_databases[0].database_id
-  $env:GFS_D1_APPROVED_VAULT_PATH = Join-Path $env:LOCALAPPDATA 'GFS-Orderflow-D1Vault'
-  $env:GFS_D1_PRODUCTION_EXPORT_AUTHORIZED = 'YES'
-  $env:GFS_D1_DESTINATION_APPROVED = 'YES'
-  $env:GFS_D1_RESTORE_TARGET_APPROVED = 'YES'
-  $env:GFS_D1_RESTORE_ISOLATION_VERIFIED = 'YES'
-  $name = 'gfs-orderflow-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.gfsenc'
-  node .\scripts\gfs-d1-encrypted-vault.mjs export-wrangler $env:GFS_D1_APPROVED_VAULT_PATH $name
-  if ($LASTEXITCODE -ne 0) { throw 'Encrypted D1 export failed closed' }
-  node .\scripts\gfs-d1-encrypted-vault.mjs verify $env:GFS_D1_APPROVED_VAULT_PATH $name
-  if ($LASTEXITCODE -ne 0) { throw 'Encrypted D1 artifact verification failed' }
-}
-finally {
-  'GFS_D1_VAULT_RECOVERY_PASSPHRASE','GFS_D1_TIME_TRAVEL_REFERENCE','GFS_D1_TIME_TRAVEL_REFERENCE_CREATED_AT','GFS_D1_RESTORE_TARGET_NAME','GFS_D1_RESTORE_TARGET_ID','GFS_D1_APPROVED_VAULT_PATH','GFS_D1_PRODUCTION_EXPORT_AUTHORIZED','GFS_D1_DESTINATION_APPROVED','GFS_D1_RESTORE_TARGET_APPROVED','GFS_D1_RESTORE_ISOLATION_VERIFIED' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
-  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-  $secure.Dispose()
-}
-exit
+node 'D:\free seeds\gfs-order-001-rev2\scripts\run-gfs-d1-encrypted-backup.mjs'
 ```
 
-The helper fails closed unless source account/D1, target ID/emptiness, vault ACL/capacity, approval flags and fresh Time Travel age all match. It emits only encrypted-file hash/size. Stop if any check fails. After a successful export, verify checksum and the recovery-wrap with the private passphrase, restore only to `getfreeseeds-v2-restore-fep-002`, verify schema/financial invariants, then apply `0052` only on that isolated target. Never reset `getfreeseeds-v2-restore-check` or restore/deploy to production.
+The launcher fails closed unless source account/D1, target ID/emptiness, vault ACL/capacity, authorization gates and fresh Time Travel age all match. It streams Wrangler export directly into ciphertext, verifies both DPAPI and recovery-key decryption in memory, and emits only sanitized artifact status/hash/size. Stop if any check fails. After a successful export, restore only to `getfreeseeds-v2-restore-fep-002`, verify schema/financial invariants, then validate the authorized isolated migration sequence. Never reset `getfreeseeds-v2-restore-check` or restore/deploy to production.
 
-**EXECUTION-CLOSE-006:** this automation session cannot open a visible owner-private prompt. The procedure above is the required manual step; recovery passphrase and fresh bookmark were not exposed or supplied. Do not continue restore/migration/candidate upload until its verified export output is available.
+**Historical EXECUTION-CLOSE-008 launcher diagnostics (superseded):** the initial `.ps1` and early Node launcher runs failed on execution policy, vault file owner, and malformed inline PowerShell syntax. The helper fixes made the synthetic checks and private prompt pass; the owner then completed the authorized encrypted export and recovery verification. Current backup/restore/migration and candidate states are in the current decision at the top and [BACKUP-EXECUTE-008](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md). No passphrase, Time Travel reference or plaintext SQL is recorded here.
 
 ## Final Verification
 
-- Vitest **534 passed, 1 skipped** across44 files; Node safety **52/52**; credential-scope dummy test PASS; TypeScript/lint PASS.
-- API/Admin isolated-worker dry-runs and vault helper self-test PASS; production dependency audit0; six registered development findings remain unchanged; 923/923 protected Label Printer hashes identical.
-- The candidate remains **NO-GO for live send** until the encrypted export/restore/0052 chain is verified, a safe Access-protected Admin preview is available if needed, and the Graph registration `EXPIRED`/name review/API-token-parity gates are resolved. No live message, migration, Worker upload, relay activation or campaign occurred.
+### 2026-11-29 Ciphertext Owner Repair
+
+The synthetic run confirmed `VAULT_ACL_FILE_OWNER` while the vault-directory owner check passed. The helper now explicitly assigns the current Windows user as owner of only the new, exclusively created ciphertext partial file before writing encrypted contents, then validates its owner and inherited ACL. It does not change the vault directory, existing artifacts, allowed principals, rights, or inheritance policy. Final ciphertext validation is retained. Failure closes/deletes the partial file. This addresses Windows token default-owner behavior without relaxing the security gate. The owner subsequently passed the synthetic, prompt, encrypted export, DPAPI and recovery-key verification. This is historical repair detail; see current evidence above.
+
+### 2026-11-29 Private Prompt Syntax Repair
+
+The owner's next full run passed both synthetic tests and failed before private input at `private_recovery_prompt`. The generated command incorrectly placed a semicolon between the PowerShell `try` and `finally` blocks; parser-only reproduction confirmed the syntax error. The command was corrected. A dedicated regression test now parses the actual generated prompt and exercises SecureString conversion/private-pipe output/cleanup with synthetic input. The owner then entered the recovery passphrase privately and completed the encrypted export. This historical prompt error is resolved; current validation/evidence is above.
+
+- Historical baseline: Vitest534/1 skipped across44 files; Node safety52/52; credential-scope dummy test PASS; TypeScript/lint PASS. Use latest BACKUP-EXECUTE-008 validation for current total.
+- API/Admin candidate versions are uploaded but unattached; workers.dev/preview/routes false, provider/automation/relay OFF, Admin unrouted. Production dependency audit0; six registered development findings unchanged; 923/923 protected Label Printer hashes identical.
+- WhatsApp remains **NO-GO** until sender registration `EXPIRED`, pending display-name review, production API-token parity, and release/rollback gates are resolved. No live message, production migration/deployment/restore, production relay activation or campaign occurred.
 - S0 **80%** (8/10), S1/S3 local exits **100%**, S2 and S4–S9 operational exits **0%**; overall stage exits **2/10 (20%)**.

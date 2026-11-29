@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## BACKUP-EXECUTE-008 (2026-11-29)
+
+Actual owner encrypted export, artifact hash, DPAPI/recovery-key integrity and zero retained plaintext backup **PASS**; independent ciphertext hash matches. In-memory FK-aware restore ordering replay and exact remote isolated restore PASS. Remote migration sequence0049 -> unchanged0050 ->0051 ->0052 PASS; final target62 tables/530,408 aggregate rows, schema/count/financial fingerprints match, quick-check OK, FK0. Release-compatibility/RECOVERY_MODE tests31/31 PASS; restore/prompt/candidate safeguards12/12 PASS; Node safety52/52 PASS; full Vitest535/1 skipped, build/lint PASS, production audit0, protected hashes923/923. API/Admin candidate versions uploaded but unattached; both subdomain and preview settings verified false. Deployed rollback proof remains pending. See [execution evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md). Production no-write/send/routing boundary retained.
+
 ## ZERO-MISSED-LEADS-002 current synthetic coverage
 
 | Case | Legacy b426 service-window rule | Candidate result | Test/evidence |

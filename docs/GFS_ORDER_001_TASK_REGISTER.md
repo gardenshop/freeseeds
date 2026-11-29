@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## BACKUP-EXECUTE-008 (2026-11-29)
+
+Encrypted backup/private prompt/recovery-key verification **DONE/PASS**, independent hash matches. Isolated restore and ordered migrations0049 -> unchanged0050 ->0051 ->0052 **DONE/PASS**; exact schema/count/financial/quick/FK acceptance. Candidate API/Admin versions are uploaded but unattached; workers.dev/preview false, no routes, recovery true, send/automation/provider off. Deployed rollback proof remains **PENDING**. Protected Admin Meta refresh **DONE**; support draft **PREPARED/NOT SUBMITTED**; API-token parity **BLOCKED** absent protected production-context readback. Production unchanged, restore-check preserved, sends/relay OFF, Admin unrouted. [Evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md). S0 remains80%, S1/S3 local100%, S2/S4-S9 operational exit0%; overall accepted stage exits2/10 (20%), pending release gates.
+
 ## ZERO-MISSED-LEADS-002 continuation (2026-11-28)
 
 | ID | Acceptance unit | Status | Evidence/remaining gate |

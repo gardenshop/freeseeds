@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { probeWranglerImportPipe, verifyCiphertextHash, verifyRestoreTarget } from "./gfs-d1-encrypted-vault.mjs";
+import { createRestoreApi, prepareD1ImportSql, snapshotSql, uploadSnapshot } from "./gfs-d1-isolated-restore.mjs";
+
+const account = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
+const name = "getfreeseeds-v2-restore-fep-002";
+const id = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
+
+test("restore permits only the exact authorized isolated identity", () => {
+  assert.doesNotThrow(() => verifyRestoreTarget(account, name, id));
+  for (const target of [["wrong", name, id], [account, "getfreeseeds-staging", id], [account, "getfreeseeds-v2-restore-check", id], [account, name, "wrong"], [undefined, name, id]]) {
+    assert.throws(() => verifyRestoreTarget(...target), /EXACT_ISOLATED_RESTORE_TARGET_REQUIRED/);
+  }
+});
+
+test("ciphertext hash rejects missing, malformed and changed artifacts before decryption", async () => {
+  const root = await mkdtemp(join(tmpdir(), "gfs-restore-hash-test-"));
+  const path = join(root, "synthetic-ciphertext.gfsenc");
+  const payload = Buffer.from("SYNTHETIC ENCRYPTED ARTIFACT HASH FIXTURE");
+  const hash = createHash("sha256").update(payload).digest("hex");
+  try {
+    await writeFile(path, payload, { flag: "wx" });
+    assert.equal(await verifyCiphertextHash(path, hash), hash);
+    await assert.rejects(verifyCiphertextHash(path, undefined), /RESTORE_CIPHERTEXT_HASH_REQUIRED/);
+    await assert.rejects(verifyCiphertextHash(path, "invalid"), /RESTORE_CIPHERTEXT_HASH_REQUIRED/);
+    await assert.rejects(verifyCiphertextHash(path, "0".repeat(64)), /RESTORE_CIPHERTEXT_HASH_MISMATCH/);
+    await writeFile(path, "SYNTHETIC TAMPERED FIXTURE");
+    await assert.rejects(verifyCiphertextHash(path, hash), /RESTORE_CIPHERTEXT_HASH_MISMATCH/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Windows named pipes cannot furnish Wrangler remote import Content-Length", { skip: process.platform !== "win32", timeout: 15_000 }, async () => {
+  const probe = await probeWranglerImportPipe();
+  assert.equal(probe.payloadBytes, 9);
+  assert.equal(probe.reportedBytes, 0);
+  assert.equal(probe.supported, false);
+});
+
+const syntheticSql = `CREATE TABLE orders(id TEXT PRIMARY KEY,total_payable INTEGER CHECK(total_payable>=0));
+CREATE TABLE payments(id TEXT PRIMARY KEY,order_id TEXT REFERENCES orders(id),expected_amount INTEGER,approved_amount INTEGER);
+CREATE TABLE payment_receipts(payment_id TEXT REFERENCES payments(id),order_id TEXT REFERENCES orders(id));
+CREATE TABLE cod_order_details(order_id TEXT REFERENCES orders(id),base_amount_pkr INTEGER,cod_fee_pkr INTEGER,quoted_total_pkr INTEGER CHECK(quoted_total_pkr=base_amount_pkr+cod_fee_pkr),test_hold INTEGER);
+INSERT INTO orders VALUES('synthetic',375);INSERT INTO payments VALUES('synthetic-payment','synthetic',375,NULL);
+INSERT INTO cod_order_details VALUES('synthetic',250,125,375,1);`;
+
+test("synthetic SQL memory restore records schema/count/financial acceptance", () => {
+  const snapshot = snapshotSql(syntheticSql);
+  assert.equal(snapshot.tables, 4);
+  assert.equal(snapshot.rows, 3);
+  assert.equal(snapshot.financial[0].order_total, 375);
+  assert.equal(snapshot.financial[0].held_cod, 1);
+  assert.equal(snapshot.financial[0].amount_mismatches, 0);
+  assert.throws(() => snapshotSql(syntheticSql + "INSERT INTO orders VALUES('invalid',-1);"), /SNAPSHOT_SQL_EXECUTE_CHECK/);
+  assert.throws(() => snapshotSql(syntheticSql + "INSERT INTO payment_receipts VALUES('missing','synthetic');"), /SNAPSHOT_FOREIGN_KEY_CHECK_FAILED|SNAPSHOT_SQL_MEMORY_RESTORE_FAILED/);
+});
+
+test("D1 import defers foreign keys when dump inserts precede parent table DDL", () => {
+  const dump = Buffer.from("CREATE TABLE child(parent_id TEXT REFERENCES orders(id));INSERT INTO child VALUES('synthetic');CREATE TABLE orders(id TEXT PRIMARY KEY);INSERT INTO orders VALUES('synthetic');");
+  const importSql = prepareD1ImportSql(dump, [{ child: "child", parent: "orders" }]);
+  const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+  try {
+    db.exec("PRAGMA foreign_keys=ON; BEGIN;");
+    db.exec(importSql.toString("utf8"));
+    db.exec("COMMIT;");
+    const prepared = importSql.toString("utf8");
+    assert.ok(prepared.indexOf("CREATE TABLE orders") < prepared.indexOf("INSERT INTO child"));
+    assert.ok(prepared.indexOf("INSERT INTO orders") < prepared.indexOf("INSERT INTO child"));
+    assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
+    assert.equal(db.prepare("PRAGMA quick_check").get().quick_check, "ok");
+  } finally { db.close(); dump.fill(0); importSql.fill(0); }
+});
+
+test("memory upload uses exact authorized import endpoint, actual length, MD5 and poll flow", async () => {
+  const plaintext = Buffer.from("SELECT 1;", "ascii");
+  const md5 = createHash("md5").update(plaintext).digest("hex");
+  const actions = [];
+  const api = async (path, body) => {
+    assert.equal(path, `/accounts/${account}/d1/database/${id}/import`);
+    actions.push(body.action);
+    if (body.action === "init") return { upload_url: "https://synthetic.r2.cloudflarestorage.com/test", filename: "synthetic" };
+    if (body.action === "ingest") return { success: true, status: "active", at_bookmark: "synthetic-bookmark" };
+    return { success: true, status: "complete" };
+  };
+  await uploadSnapshot(api, plaintext, async (url, options) => {
+    assert.equal(url.hostname, "synthetic.r2.cloudflarestorage.com");
+    assert.equal(options.headers["Content-Length"], "9");
+    assert.equal(options.body, plaintext);
+    assert.equal(options.headers.Authorization, undefined);
+    return { status: 200, headers: new Headers({ etag: `"${md5}"` }) };
+  });
+  assert.deepEqual(actions, ["init", "ingest", "poll"]);
+});
+
+test("upload rejects untrusted host and mismatched uploaded hash without ingestion", async () => {
+  let fetched = false;
+  await assert.rejects(uploadSnapshot(async () => ({ upload_url: "https://example.com/not-authorized", filename: "synthetic" }), Buffer.from("synthetic"), async () => { fetched = true; }), /RESTORE_UPLOAD_HOST_REJECTED/);
+  assert.equal(fetched, false);
+  let calls = 0;
+  await assert.rejects(uploadSnapshot(async () => { calls++; return { upload_url: "https://synthetic.r2.cloudflarestorage.com/test", filename: "synthetic" }; }, Buffer.from("synthetic"), async () => ({ status: 200, headers: new Headers({ etag: "wrong" }) })), /RESTORE_UPLOAD_ETAG_MISMATCH/);
+  assert.equal(calls, 1);
+});
+
+test("REST failure diagnostics do not disclose provider body or credentials", async () => {
+  const api = createRestoreApi("SYNTHETIC PRIVATE TOKEN", async () => ({ ok: false, status: 403, json: async () => ({ success: false, errors: [{ message: "SYNTHETIC PRIVATE ROW" }] }) }));
+  await assert.rejects(api("/user"), (error) => error.message === "RESTORE_API_HTTP_403");
+});
+
+test("ingestion failures retain only safe reason classes and never retry init", async () => {
+  let calls = 0;
+  await assert.rejects(uploadSnapshot(async () => { calls++; return { success: false, status: "error", error: "no such table: SYNTHETIC PRIVATE DETAILS" }; }, Buffer.from("synthetic")), (error) => error.message === "RESTORE_INGEST_SQL_TABLE_MISSING_UNEXPECTED");
+  assert.equal(calls, 1);
+  await assert.rejects(uploadSnapshot(async () => ({ success: false, status: "error", error: "no such table: orders" }), Buffer.from("synthetic"), fetch, ["orders"]), (error) => error.message === "RESTORE_INGEST_SQL_TABLE_MISSING_ORDERS");
+  await assert.rejects(uploadSnapshot(async () => ({ success: false, status: "error", error: "no such table: unexpected" }), Buffer.from("synthetic"), fetch, ["orders"]), (error) => error.message === "RESTORE_INGEST_SQL_TABLE_MISSING_UNEXPECTED");
+  await assert.rejects(uploadSnapshot(async () => ({ success: true, status: "running" }), Buffer.from("synthetic")), /RESTORE_INGEST_BOOKMARK_MISSING/);
+});

@@ -1,0 +1,11 @@
+{
+  "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "main": "gfs-isolated-bootstrap.mjs",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "api": { "name": "getfreeseeds-api-wa-test" },
+    "admin": { "name": "getfreeseeds-admin-wa-test" }
+  }
+}

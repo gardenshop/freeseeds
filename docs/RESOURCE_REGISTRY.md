@@ -1,5 +1,13 @@
 # Resource Registry
 
+## BACKUP-EXECUTE-008 (2026-11-29)
+
+- Approved local vault now holds the verified encrypted artifact `gfs-orderflow-20261129055926Z.gfsenc`,245862619 bytes, SHA-256 `8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46`. DPAPI/recovery-key integrity PASS; no plaintext file. Retain as required rollback backup; never delete automatically or publish it.
+- Approved target remains only `getfreeseeds-v2-restore-fep-002` (`ad9523b1-4cd3-42ca-833a-2c8d462c366e`); exact restore and migration acceptance PASS. Final target62 tables/530,408 rows, integrity/FK clean. Existing nonempty restore-check is preserved. No new resource/plan purchase or production binding change.
+- Candidate API/Admin versions uploaded and remain unattached; API bootstrap active version `e53efb3e-699a-4891-b106-11be860fdba0`, API candidate `94b1bfdc-5af3-48fe-bfb6-a4e5f05900b1`, Admin bootstrap `9568cfd4-32b8-4b17-8f54-c7217bee1251`, Admin candidate `c742623f-4aeb-4e9c-a16c-5038a8bfd8d8`. Remote subdomain settings verify workers.dev=false and previews=false for both; no route/trigger change. Candidate D1 binding is only the isolated target, recovery ON/provider+automation OFF. Admin remains unrouted absent verified Access. Deployed rollback proof pending.
+- Owner/project GFS ORDERFLOW; retain isolated recovery assets through acceptance, review necessity/quota/cleanup by2026-12-06. No zero-cost claim: import/storage/Worker use may consume existing account quotas. No new paid feature enabled.
+- [Execution record](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md) supersedes empty-vault/absent-passphrase historical notes below.
+
 ## FEP-LIVE-002 read-only state (2026-11-27)
 
 - Meta Activation GET used Graph API `v26.0`; current live status is WABA subscribed, permissions granted, quality GREEN, display name DECLINED, registration EXPIRED. Business Agent remains in Setup/off; AI Provider count0. No account setting changed.

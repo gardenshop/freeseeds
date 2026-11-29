@@ -1,5 +1,9 @@
 # Test Matrix
 
+## BACKUP-EXECUTE-008 (2026-11-29)
+
+Owner encrypted production export/recovery-key/artifact verification PASS; independent ciphertext hash matches. Exact isolated restore and migration sequence0049 -> unchanged0050 ->0051 ->0052 PASS; final target62 tables/530,408 rows with matching schema/financial fingerprints, quick-check OK, FK0. API/Admin candidate versions uploaded but unattached; public subdomains/previews false. Full Vitest535/1 skipped, build/lint PASS, production audit0, Node safety52/52, restore/prompt/candidate safeguards12/12, compatibility/RECOVERY_MODE31/31; protected hashes923/923 identical. Deployed rollback and production API-token parity remain blocked; WhatsApp NO-GO. Historical rows below remain historical; use [execution record](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md).
+
 ## RELEASE-BLOCKER-CLOSE-001 (2026-11-27)
 
 | Gate | Result | Evidence |
