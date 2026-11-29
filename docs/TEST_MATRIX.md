@@ -1,5 +1,20 @@
 # Test Matrix
 
+## CTWA-LIVE-TEST-010 (2026-11-29)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Production API identity | PASS | Current Cloudflare Production deployment displays version prefix `8e9c3192` at100%, matching the supplied full version. Identity-only read; no production configuration change. |
+| Authenticated isolated API health | PASS | HTTP200; isolated restore D1, Recovery ON, provider/test/automation/CAPI off. |
+| Authenticated isolated Admin health | FAIL remote / PASS local | Worker returned `ISOLATED_WHATSAPP_TEST_PATH_ONLY`. Local allowlist now permits only authenticated GET `/health` plus the existing test-send path. Focused34/34; correction not deployed. |
+| Access and D1 isolation | PASS | Existing owner-only Access applies to both candidate hosts; each binds only isolated restore D1 and version metadata. No customer-data route used. |
+| Financial/fulfillment remote response | BLOCKED | Admin health guard prevented the intended read-only check; no business data reads/writes. Existing local synthetic safeguards are retained. |
+| Existing WhatsApp activity | PARTIAL | Approximate Nov1-28 WAM:60,081 sent/60,033 delivered/60,440 received;60,039 free delivered,0 paid,`$0.00` approximate. Graph EXPIRED/DECLINED conflicts with Phone Manager Connected/High; no per-contact test proof. |
+| Controlled CTWA/FEP | BLOCKED | 0/10 messages, no timer, no referral/acceptance/delivery/pricing/expiry/rendering evidence. No callback, relay, campaign, Meta or production mutation. |
+| Local regression and protection | PASS | Full Vitest539 passed/1 skipped; focused Admin34/34; Node safety52/52; build/lint pass; Label Printer hashes923 identical/0 changed/0 missing. Production audit0, restore/candidate13/13 and migration/recovery/Meta49/49 retained from baseline. |
+
+Launch remains **NO-GO**. Exact gates and the narrow deployment/relay authorization still required are in [GFS_ORDERFLOW_CTWA_LIVE_TEST_010](GFS_ORDERFLOW_CTWA_LIVE_TEST_010.md).
+
 ## BACKUP-EXECUTE-008 (2026-11-29)
 
 Owner encrypted export/recovery-key/artifact verification PASS; independent ciphertext hash matches. Exact isolated restore and migration sequence0049 -> unchanged0050 ->0051 ->0052 PASS; final target62 tables/530,408 rows with matching schema/financial fingerprints, quick-check OK, FK0. API/Admin candidate versions attached at100% behind owner-only Access; preview URLs false. Remote version rollback/resumption and local synthetic runtime checks pass; authenticated app responses await owner sign-in. Full Vitest538/1 skipped, build/lint PASS, production audit0, Node safety52/52, restore/prompt/candidate safeguards13/13, focused migration/recovery/meta49/49; protected hashes923/923 identical. Production API-token diagnostic PASS and rolled back. Active production version now Hono4.13.16/audit0. Meta support assistant returned self-service/no human case reference. WhatsApp NO-GO. Historical rows below remain historical; use [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md).

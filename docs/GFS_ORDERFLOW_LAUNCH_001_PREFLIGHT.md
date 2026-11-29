@@ -1,5 +1,20 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## CTWA-LIVE-TEST-010 Gate Comparison (2026-11-29)
+
+| Requirement | Result | Current evidence / remaining gate |
+|---|---|---|
+| Baseline/identity | PASS | Branch/HEAD/origin matched `0ce753bcca859c66cc30fe41eb6563d525b76549`; authorized GISUPP profile and locked Cloudflare/Meta assets reused. |
+| API remote runtime | PASS | Authenticated API candidate `/health` HTTP200; isolated D1, Recovery Mode ON; provider, test, automation and CAPI OFF. |
+| Admin remote runtime | FAIL | Authenticated `/health` reached Worker but was denied with `ISOLATED_WHATSAPP_TEST_PATH_ONLY`; local correction passes tests, but candidate remains old/unredeployed. |
+| Access/bindings/production-data safety | PASS | Owner-only Access covers both candidate hosts; isolated D1 only, previews disabled, no production binding; no customer-data path opened. |
+| Financial/fulfillment/billing safeguards | BLOCKED | No remote Admin health or synthetic response acceptance until local correction is separately deployed; no customer/order/payment mutation. Existing local safety evidence retained. |
+| Existing sender capability | BLOCKED | Approximate Nov1-28 WAM delivery/inbound totals suggest prior activity; Graph EXPIRED/DECLINED and Phone Manager Connected/High conflict. App-specific subscription identity and recent per-contact outcome remain unknown. |
+| Controlled CTWA/FEP test | BLOCKED | No message/window started (0/10); no signed referral, pricing/expiry, acceptance/delivery or rendering evidence. Candidate update and recipient-selective relay activation require exact separate authorization. |
+| No paid fallback/no Meta Agent/permanent protections | PASS (unchanged) | No Meta action or send; allowance disabled; no fallback, billing activation, campaign or callback change. |
+
+**Release: NO-GO.** Existing 10-attempt/30-minute approval is reused but does not authorize deployment or relay activation. Exact owner/mobile step is deferred until the corrected isolated Admin health and all remote safety checks pass. See [CTWA-LIVE-TEST-010](GFS_ORDERFLOW_CTWA_LIVE_TEST_010.md).
+
 ## BACKUP-EXECUTE-008 Superseding Evidence (2026-11-29)
 
 BACKUP-EXECUTE-008 is the historical recovery checkpoint; LIVE-ACCEPTANCE-009 supersedes the prior candidate state. Export/recovery and exact isolated restore/migrations0049 -> unchanged0050 ->0051 ->0052 PASS. API/Admin candidate versions attach behind owner-only Access; version previews false; rollback/resumption passes. Production API token diagnostic PASS and rolled back; exact identities/scopes/Graph status verified. Temporary API secret is absent from active secret list. Active production Hono4.13.16 patch now audit0. Authenticated candidate responses await owner sign-in. Meta AI support returned no case ID; owner directs no further support unless real messaging fails. WhatsApp NO-GO; S0 80%, overall exits2/10.

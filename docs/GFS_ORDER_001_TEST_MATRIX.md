@@ -1,5 +1,20 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## CTWA-LIVE-TEST-010 acceptance (2026-11-29)
+
+| Requirement | Result | Evidence / limit |
+|---|---|---|
+| Existing profile/account/asset lock | PASS | Reused `gisupp@gmail.com`; Cloudflare account and Meta business/ad-account/WABA/phone IDs matched the permanent lock. No mutation. |
+| Authenticated API candidate health | PASS | `/health` HTTP200; isolated state, Recovery Mode true, provider/test/automation/CAPI disabled. No customer/order data route. |
+| Authenticated Admin candidate health | FAIL (remote) / PASS (local correction) | Remote Worker returned `ISOLATED_WHATSAPP_TEST_PATH_ONLY`. Local guard now allows only GET `/health` in addition to the existing send-test path; focused34/34. Correction not uploaded. |
+| Isolated bindings and Access | PASS | Access policy covers exact API/Admin candidate hosts for owner identity; each Worker has isolated D1 plus platform metadata only. No Queue/Cron/R2 or production bindings; previews disabled. |
+| Financial/fulfillment/billing runtime acceptance | BLOCKED | Admin health guard prevents its remote read-only response. No customer/order/payment route was exercised; no production customer data exposed. Existing local synthetic protections remain. |
+| Existing operational WhatsApp capability | BLOCKED | Nov1-28 approximate WAM counts:60,081 sent,60,033 delivered,60,440 received;60,039 free delivered,0 paid,`$0.00` approximate. Graph EXPIRED/DECLINED conflicts with Manager Connected/High. No per-contact result or current test-message evidence. |
+| CTWA referral/FEP/pricing/rendering | BLOCKED | No mobile greeting or outbound attempts; no signed referral, provider acceptance/delivery, price, exact expiry, EN/UR rendering or button/paragraph evidence. |
+| Message budget and side effects | PASS (unused) | 0/10 attempts; no test window started, no order/payment/CAPI/campaign/callback/relay activity. Do not infer a seven-day result. |
+
+Full Vitest **539 passed,1 skipped/44 files**, including focused Admin payment-health **34/34**; TypeScript build and lint **PASS**. Documented Node safety **52/52** was rerun; restore/candidate **13/13**, focused migrations/recovery/Meta **49/49**, and production audit0 are carried forward from accepted baseline. Protected Label Printer hashes were rechecked: **923 identical,0 changed,0 missing**. See [CTWA-LIVE-TEST-010](GFS_ORDERFLOW_CTWA_LIVE_TEST_010.md).
+
 ## BACKUP-EXECUTE-008 (2026-11-29)
 
 Actual owner encrypted export, artifact hash, DPAPI/recovery-key integrity and zero retained plaintext backup **PASS**; independent ciphertext hash matches. In-memory FK-aware restore ordering replay and exact remote isolated restore PASS. Remote migration sequence0049 -> unchanged0050 ->0051 ->0052 PASS; final target62 tables/530,408 aggregate rows, schema/count/financial fingerprints match, quick-check OK, FK0. Release-compatibility/RECOVERY_MODE tests31/31 PASS; restore/prompt/candidate safeguards13/13 PASS; Node safety52/52 PASS; full Vitest538/1 skipped, build/lint PASS, production audit0, protected hashes923/923. Current candidate versions are attached behind Access, but authenticated checks await owner sign-in. See [LIVE-ACCEPTANCE-009](GFS_ORDERFLOW_LIVE_ACCEPTANCE_009.md). Production no-write/send/routing boundary retained.

@@ -1,5 +1,15 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-CTWA-LIVE-TEST-010 (2026-11-29)
+
+**PARTIAL / NO SEND / LIVE NO-GO.** Existing identity lock, Access, candidate D1/flags, and authenticated API health verified read-only. Admin `/health` returned the isolated path-only error; a local health-only allowlist correction passes full regression but is not deployed. Meta Manager confirms aggregate activity only; no test-contact referral, acceptance/delivery, free-price classification or expiry. 0 test attempts/window. No production/customer route, relay, callback, campaign, Meta, D1 or payment mutation. See [report](GFS_ORDERFLOW_CTWA_LIVE_TEST_010.md).
+
+| ID | Acceptance unit | Status | Evidence/remaining gate |
+|---|---|---|---|
+| GFS-ORDERFLOW-CTWA-LIVE-TEST-010 | Authenticated isolated runtime, existing sender capability and controlled CTWA/FEP proof | BLOCKED / 0 SENDS / NO-GO | API health200; Admin health blocked by isolated-path guard (fixed locally only). Both Workers Access-protected and isolated-D1-only; Recovery ON, provider/test/automation/CAPI OFF. Approximate WAM aggregates are not contact-level evidence. Remaining: authorized isolated Admin candidate update and recipient-selective relay activation, then owner mobile CTWA greeting, provider referral/acceptance/delivery/pricing/expiry and EN/UR rendering. Existing max10/30-minute bound reused. No callback/name/registration/support/campaign changes. |
+
+S0 remains80% (8/10 audit units); S1/S3 local100%; S2/S4-S9 operational exits0%; overall stage exits2/10. No stage acceptance or launch status is inferred from this task.
+
 ## BACKUP-EXECUTE-008 (2026-11-29)
 
 Encrypted backup/private prompt/recovery-key verification **DONE/PASS**, independent hash matches. Isolated restore and ordered migrations0049 -> unchanged0050 ->0051 ->0052 **DONE/PASS**; exact schema/count/financial/quick/FK acceptance. Candidate runtime state advanced under LIVE-ACCEPTANCE-009; this line is the earlier BACKUP-EXECUTE-008 checkpoint. Production unchanged, restore-check preserved, sends/relay OFF. [Recovery evidence](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md).

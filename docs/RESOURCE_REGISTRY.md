@@ -1,5 +1,13 @@
 # Resource Registry
 
+## CTWA-LIVE-TEST-010 read-only identity and runtime (2026-11-29)
+
+- Existing profile/session: `gisupp@gmail.com`; Cloudflare Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Locked Meta assets: Garden Shop business/portfolio `568026370701542`, Creeper Seeds ad account `1198439777611633`, WABA `2616648355452496`, existing phone `+923044429933` / `1323932417479627`, existing Meta Cloud API. No asset/account/resource mutation.
+- Existing Access app `GFS Isolated Candidate Preview` (`81c76a39-6961-4a2e-9d75-918b24bf5821`) and owner-only policy (`b3acdd4f-9767-4d28-a55d-0a8e771d476c`) still cover both exact candidate Workers. API candidate `936b9ba4-66e1-4519-ab08-9d1ae1bc4152`; Admin candidate `a959c57e-ea58-43d5-a061-ef8bed71438a`; both100%. Each has only the isolated restore D1 binding plus platform version metadata; no Queue/Cron/R2/production binding. Version previews remain disabled.
+- Production API identity-only readback in Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` showed Worker `getfreeseeds-api-staging`, Production environment, version prefix `8e9c3192` at100%, matching supplied full version `8e9c3192-7206-4342-ad54-b0730cbe6138`. No production bindings, secrets or routes were changed.
+- API candidate authenticated `/health` returned200 with isolated state and recovery true; provider/test/automation/CAPI off. Admin `/health` reached the Worker but returned `ISOLATED_WHATSAPP_TEST_PATH_ONLY`. Local source/test correction allows GET health only; not uploaded. No version, Access, binding, route, relay, callback or production setting changed. No customer/order endpoint was read.
+- Meta Manager aggregate Nov1-28: 60,081 sent,60,033 delivered,60,440 received;60,039 free delivered (59,100 FEP/939 service),0 paid, approximate charges `$0.00`. Existing Graph `EXPIRED`/`DECLINED` conflicts with Phone Manager `Connected`/`High`. Per-contact FEP/pricing/expiry and exact app-subscription identity remain unknown. No message was attempted. See [CTWA-LIVE-TEST-010](GFS_ORDERFLOW_CTWA_LIVE_TEST_010.md).
+
 ## BACKUP-EXECUTE-008 (2026-11-29)
 
 - Approved local vault now holds the verified encrypted artifact `gfs-orderflow-20261129055926Z.gfsenc`,245862619 bytes, SHA-256 `8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46`. DPAPI/recovery-key integrity PASS; no plaintext file. Retain as required rollback backup; never delete automatically or publish it.

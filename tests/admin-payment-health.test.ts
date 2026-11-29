@@ -154,4 +154,21 @@ describe("Admin payment health uses bilingual verified dynamic configuration", (
     expect(ordersResponse.status).toBe(403);
     expect(await ordersResponse.json()).toEqual({ error: "ADMIN_ACCESS_REQUIRED" });
   });
+
+  it("allows read-only health but no other paths on the isolated test Worker", async () => {
+    const isolatedEnv = { ...env, DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true" } as typeof env;
+    const accessExecution = { access: { getIdentity: async () => ({}) } } as unknown as ExecutionContext;
+    const before = sqlite.prepare("SELECT total_changes() AS n").get()!.n;
+    const healthResponse = await app.fetch(new Request("https://admin.example.test/health"), isolatedEnv, accessExecution);
+    expect(healthResponse.status).toBe(200);
+    expect(await healthResponse.json()).toEqual({ ok: true, service: "getfreeseeds-admin", state: "ISOLATED_WHATSAPP_TEST", recoveryMode: true, paymentConfigured: false });
+    const ordersResponse = await app.fetch(new Request("https://admin.example.test/orders", { headers: access }), isolatedEnv, accessExecution);
+    expect(ordersResponse.status).toBe(404);
+    expect(await ordersResponse.json()).toEqual({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" });
+    const postHealthResponse = await app.fetch(new Request("https://admin.example.test/health", { method: "POST", headers: access }), isolatedEnv, accessExecution);
+    expect(postHealthResponse.status).toBe(404);
+    expect(await postHealthResponse.json()).toEqual({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" });
+    expect(sqlite.prepare("SELECT total_changes() AS n").get()!.n).toBe(before);
+    expect(getQr).not.toHaveBeenCalled();
+  });
 });
