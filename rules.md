@@ -1,5 +1,14 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+- Main documentation publication is `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`; author identity came from verified recent commits and was command-scoped. Never change global Git identity. Preserve inherited dirty docs and `.audit-local/`.
+- End the repeated active Admin artifact search. `3e4b7c26` remains source-unknown; `551c2ee` is only the known-source ancestor of prepared overlay8317330, not verified deployed source. Do not repeat failed100146, non-active content retrieval or timestamp correlation.
+- Admin overlay8317330 has no RECOVERY_MODE guard. Never deploy it against the restored D1 with RECOVERY_MODE=true assuming that variable is effective. Its default config binds production D1/Queue/R2 with provider enabled. Require a distinct candidate artifact/config that is provider-off, truly isolated, mutation-guarded and fully tested before any attachment.
+- API0048 relay overlay `8aa7358` stays OFF. Local checks do not create a remote path-scoped Access Service Auth application or authorize credentials. Preserve owner-only interactive Access; provision no secret or policy before separate approval and account verification.
+- No production Admin/API deployment, Access/credential change, migration, relay activation or live send is authorized by local readiness. Keep attempts0/10, owner-approved one-contact/30-minute bound, no retry/paid fallback, monthly allowance disabled and launch NO-GO until all remote gates and separate approval pass.
+- See [KNOWN-SOURCE-RELEASE-015](docs/GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md) for exact Git SHAs, artifact hashes, tests, config mismatch and next safe boundary.
+
 ## GFS-ORDERFLOW-ADMIN-PROVENANCE-014 (2026-11-30)
 
 - Keep Production Admin at active version `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` until its actual source bundle is mapped. Cloudflare reports `Unknown (version_upload)`; direct version GET returns100146; unpinned script/content matches non-active `bd242216`/`ae4a5cb`, not the `551c2ee` build. Do not deploy the Admin overlay by timestamp/label inference.

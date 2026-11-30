@@ -1,5 +1,15 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+Git publication is finished: main commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`, remote SHA identical. Do not touch inherited dirty changelog/settlement/final-report or `.audit-local/`.
+
+The historical active Admin source loop is closed as BLOCKED; do not repeat100146/non-active content/timestamp investigation. The verified known-source candidate remains commit8317330 descended from551c2ee, not a claim of active source identity. Local Admin/API suites and dry-runs pass, with artifact SHAs in the linked [release report](GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md). Existing Active Orders shell shape was checked read-only without using it as source proof.
+
+**Stop before isolated candidate deployment:** Admin branch831 has no RECOVERY_MODE enforcement; the isolated config's Recovery setting has no effect. The default config binds the staging-named production D1/Queue/R2 with provider enabled. No safe isolated config/artifact, remote canary or rollback exercise exists. Next technical task is a narrowly guarded known-source Admin candidate built from8317330, using provider OFF, synthetic-only writes and a truly isolated target; run complete tests/build/lint/audit/dry-run and compare all route/config/payment/label/MO behavior. Then obtain separate owner authorization for isolated attachment/canary and exact rollback review.
+
+Relay readiness remains local only: API0048 overlay keeps relay OFF and tests pass; service-auth Access policy/token and private credentials are absent. Do not ask owner to send the CTWA greeting yet. Preserve the approved10-attempt/30-minute limit; attempts0/10, no timer. Launch remains NO-GO.
+
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 
 **Stop at active Admin provenance.** Official API artifact retrieval is exhausted: version-specific GET for `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` returns100146; unpinned script/content module hash matches non-active `bd242216`/`ae4a5cb`, not active version or the `551c2ee` build. Wrangler deployment metadata says `Unknown (version_upload)`; no GitHub workflow, tag or local manifest links the active artifact. Raw bundles are stored only in the protected temp provenance directory; none is in Git or chat.

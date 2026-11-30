@@ -1,3 +1,10 @@
+## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+- Published only the12 previously staged provenance files as main commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`; remote SHA matches. Command-scoped author is conclusively established from recent verified commits; Git config unchanged. Inherited dirty documents and `.audit-local/` were not touched.
+- Close the repeated historical Admin provenance search. Keep active3e4b7c26 in place; `551c2ee` is the ancestor of prepared source8317330, not proof of the live artifact. The existing corrected overlay's local tests/dry-run pass, but its ordinary config binds the live data plane/provider and its branch does not implement RECOVERY_MODE. The separate isolated config's RECOVERY_MODE value is therefore ineffective. No isolated canary is ready.
+- API relay overlay remains schema0048 compatible and local tests pass; API/Admin relays stay OFF. Remote path-restricted Access Service Auth, secrets, and the material known-source Admin replacement still need separate approval after a safe isolated artifact passes synthetic mutation tests.
+- No production deployment, migration, Access/credential/Meta/D1 change, live send, or timing window. Preserve launch NO-GO and all permanent Free Seeds/Hoja/number protections.
+
 ## GFS-ORDERFLOW-ADMIN-PROVENANCE-014 (2026-11-30)
 
 - The existing conditional rollout approval now names Admin commit83173302ffc02706835296c17651c84a7e2e5920; API overlay8aa7358dad74e1dbe426817674146068d19e8a68 remains unchanged. No deployment occurred.

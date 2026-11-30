@@ -1,5 +1,19 @@
 # Test Matrix
 
+## KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| API 0048 relay overlay | PASS (local) | Full334/334; build/lint/audit0; Wrangler dry-run1,162,139 bytes, SHA `840E7B23F1B562637D44C34162A0E700B20E7004C7B2096153921E4B25A5E3D0`. |
+| Known-source Admin overlay | PASS (local) | Full382 passed/1 skipped; build/lint/audit0; Wrangler dry-run1,313,672 bytes, SHA `D703ED8CDD5EAD1801EA8FF0F7C23920C1BB9CCBD688DE31102590DE60FB9983`. |
+| Admin live UI shape comparison | PASS (read-only only) | Existing Orders page tabs/filters/actions structurally match covered view; not source or route provenance. |
+| Admin0049-0052 dependency scan | PASS (source scan) | No such schema/table references in overlay; COD MO table uses0047. |
+| Isolated Admin mutation safety | BLOCKED | Overlay does not implement RECOVERY_MODE; isolated config's setting is ignored. Production config is provider-enabled and bound to production D1/Queue/R2. |
+| Admin candidate/canary/rollback | BLOCKED | No isolated guarded artifact or new owner authorization; no upload, deployment or rollback exercise. |
+| Relay remote authentication/provisioning | BLOCKED | Path-scoped Access Service Auth and private credentials remain absent; local HMAC/mixed-event/recipient/budget tests pass. |
+
+Protected Label Printer hashes are last verified923/923 and were not re-read or touched. Main full-suite and Node safety results remain the prior recorded baseline; no main source changed. Detailed results: [KNOWN-SOURCE-RELEASE-015](GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md).
+
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 
 | Gate | Result | Evidence |

@@ -1,5 +1,13 @@
 # Resource Registry
 
+## KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+- Main publication commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f` is on `codex/gfs-order-001-rev2`; remote SHA matched. API overlay branch `codex/gfs-relay-api-0048-012` remains at `8aa7358dad74e1dbe426817674146068d19e8a68`; Admin overlay branch `codex/gfs-relay-admin-551c-012` remains at `83173302ffc02706835296c17651c84a7e2e5920`.
+- Local Admin dry-run from8317330 produced1,313,672-byte `index.js`, SHA-256 `D703ED8CDD5EAD1801EA8FF0F7C23920C1BB9CCBD688DE31102590DE60FB9983`. It used the staging-named production binding config: D1 `getfreeseeds-staging`, EVENTS Queue, receipts R2, provider enabled, relay disabled. This artifact is not an isolated candidate or Cloudflare version.
+- Local API dry-run from8aa7358 produced1,162,139-byte `index.js`, SHA-256 `840E7B23F1B562637D44C34162A0E700B20E7004C7B2096153921E4B25A5E3D0`; relay remains disabled and production marker0048 compatibility retained. No upload occurred.
+- Admin branch8317330 contains no Recovery Mode enforcement although the existing isolated Admin config declares `RECOVERY_MODE=true`; the setting is inert in this source. Do not bind it to restored D1 or attach it as a canary until a guarded artifact is built/tested and separately approved.
+- No Worker version, Access policy/token, secret, credential, route, D1, Queue, R2, Cron, Meta, campaign, callback or message changed. Active Admin3e4b provenance remains unresolved and is not retried. Full report: [KNOWN-SOURCE-RELEASE-015](GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md).
+
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 
 - Cloudflare account/profile readback verified `gisupp@gmail.com` / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Production API remains version8e9c/D1 marker0048/Hono4.13.16; Admin remains active `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` at100%.

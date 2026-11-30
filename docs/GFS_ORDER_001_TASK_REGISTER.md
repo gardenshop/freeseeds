@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+**GIT PUBLICATION PASS / API-0048 RELAY LOCAL PASS / ADMIN REPLACEMENT CONFIG BLOCKED / NO-GO.** Commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f` pushed and remote SHA verified. API334/334 and Admin382/1 skipped, builds/lint/audit0, dry-runs pass. Admin artifact SHA `D703ED8C...`; API `840E7B23...`. Known-source Admin is not active-source proof and has no RECOVERY_MODE guard; default config uses production-bound D1/Queue/R2 and provider=true. Do not canary/deploy or request CTWA initiation until a provider-off, isolated, mutation-guarded artifact/config is tested and separately authorized. [Full record](GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md).
+
 ## GFS-ORDERFLOW-ADMIN-PROVENANCE-014 (2026-11-30)
 
 **EXACT ADMIN SOURCE BLOCKED / NO DEPLOY / NO LIVE TEST.** Conditional rollout approval names corrected Admin commit8317330, but active version3e4b7c26 cannot be associated with it. Version-specific API GET returns100146; unpinned content matches non-activebd242216/ae4a5cb, not551c2ee. API/Admin overlays remain published and tested; no runtime/secret/Access/Meta/D1 change. Attempts0/10. Exhausted evidence and next safe alternative: [report](GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md).

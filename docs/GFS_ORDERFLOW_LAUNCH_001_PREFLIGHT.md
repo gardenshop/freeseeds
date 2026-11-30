@@ -1,5 +1,19 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## KNOWN-SOURCE-RELEASE-015 Gate (2026-11-30)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Git docs publication | PASS | Main commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`; remote SHA matches. |
+| API0048 overlay local verification | PASS | Full334/334, build/lint/audit0, dry-run SHA `840E7B23...`; no upload. |
+| Known-source Admin local verification | PASS | Full382/1 skipped, build/lint/audit0, dry-run SHA `D703ED8C...`; source is not claimed to match active3e4b. |
+| Admin isolated configuration | BLOCKED | Existing isolated config's RECOVERY_MODE is not implemented in branch831; ordinary overlay config binds production D1/Queue/R2 and provider=true. |
+| Safe candidate/mutation test/rollback | BLOCKED | No isolated guarded candidate artifact; no candidate deploy or rollback test. Current active3e4b is only the proposed restore version pending fresh preflight. |
+| Access Service Auth/private relay configuration | BLOCKED | Path-specific policy/token and private provider/recipient/HMAC credentials absent. |
+| Mobile CTWA live test | BLOCKED | Attempts0/10; no timer, message or provider evidence. |
+
+**Release remains NO-GO.** Do not initiate greeting or create/use Access/secret configuration until the Admin candidate is made mutation-guarded, tested on isolated synthetic data, and separately authorized. See [KNOWN-SOURCE-RELEASE-015](GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md).
+
 ## ADMIN-PROVENANCE-014 Gate (2026-11-30)
 
 | Requirement | Result | Evidence / remaining gate |

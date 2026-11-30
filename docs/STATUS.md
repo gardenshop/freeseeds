@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## KNOWN-SOURCE-RELEASE-015 (2026-11-30)
+
+**GIT PUBLICATION PASS / LOCAL OVERLAYS PASS / ISOLATED ADMIN CANARY BLOCKED / NO PRODUCTION CHANGE / 0 SENDS / LAUNCH NO-GO.** Main commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f` is pushed and matches remote. Admin overlay `8317330` is not exact active-source provenance and must not be represented as such. Admin full tests382/1 skipped; API334/334; build/lint/audit0; Wrangler dry-runs pass. Admin compiled artifact SHA is `D703ED8C...`; API is `840E7B23...`. The Admin production config binds D1/Queue/R2 with provider=true; the existing isolated config sets RECOVERY_MODE=true, which this source does not enforce. No canary artifact/config is therefore safe yet. No external mutation, deployment, Access/secret change or mobile message occurred. Attempts0/10; timer not started. Full technical result: [KNOWN-SOURCE-RELEASE-015](GFS_ORDERFLOW_KNOWN_SOURCE_RELEASE_015.md).
+
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 
 **PROVENANCE BLOCKED / APPROVAL CONDITIONAL / NO DEPLOY / 0 SENDS / LAUNCH NO-GO.** Existing GISUPP Cloudflare profile is verified; current API/Admin versions and bindings read-only checked. Active Admin version3e4b7c26 is Source `Unknown (version_upload)`; official version GET returns100146, while unpinned script/content module hashes match non-active bd242216/ae4a5cb, not commit551c2ee. The corrected Admin overlay commit8317330 is conditionally approved, but active source remains unverified. Do not deploy Admin/API relay or provision Access/provider/test secrets until exact source mapping and preflight pass. No production/Meta/D1/callback/secret/message change. Attempts0/10; no timer, WAMID, pricing, FEP expiry or localized result. Full report: [ADMIN-PROVENANCE-014](GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md).
