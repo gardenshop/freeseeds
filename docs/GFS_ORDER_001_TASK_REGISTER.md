@@ -2,7 +2,7 @@
 
 ## GFS-ORDERFLOW-RELAY-COMPATIBILITY-012 (2026-11-29)
 
-**LOCAL SOURCE PATCHES PASS / DEPLOYMENT AND CTWA TEST BLOCKED / NO-GO.** Production API overlay `8aa7358d…` is based on `901f3f6`/0048; Admin overlay `1634906a…` is based on the likely release source `551c2ee`, but active version `3e4b7c26` lacks an exposed Git SHA, so exact source match is still a deployment gate. Both branches are disabled by default, Hono4.13.16/payment recovery true, and published separately. Full current, API-base and Admin-base tests/build/lint/audits/dry-runs pass as recorded in [report](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md). No production deploy, Access policy/token, credentials, Meta setting, D1 data/migration, or message change occurred; live attempts0/10.
+**LOCAL SOURCE PATCHES PASS / UPDATED ADMIN APPROVAL REQUIRED / NO-GO.** Production API overlay `8aa7358d…` is based on `901f3f6`/0048; corrected Admin overlay `83173302…` is based on likely release source `551c2ee`, but active version `3e4b7c26` lacks an exposed Git SHA. The prior approval covered Admin commit1634906; updated approval is required for8317330. Full current/API/Admin tests/build/lint/audits/dry-runs pass as recorded in [report](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md). No production deploy, Access policy/token, credentials, Meta setting, D1 data/migration, or message change occurred; live attempts0/10.
 
 | ID | Acceptance unit | Status | Evidence / remaining gate |
 |---|---|---|---|

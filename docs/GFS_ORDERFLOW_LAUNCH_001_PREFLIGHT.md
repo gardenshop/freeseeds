@@ -15,7 +15,7 @@
 | Controlled CTWA/FEP and localized response | BLOCKED | No mobile greeting/test window; attempts0/10, no provider response/pricing/expiry/rendering evidence. |
 | Protections/no side effects | PASS (unchanged) | No production migration/config/route/callback, Meta, D1/customer, billing, campaign or message change. |
 
-**Release: NO-GO.** The consolidated deployment/secret/Access/activation/cleanup approval was accepted conditionally; exact active Admin source match and private Access/credential preflight remain blocked. Do not deploy or request mobile initiation until those conditions pass. Details: [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+**Release: NO-GO.** The previous conditional approval covered Admin commit1634906; a config parity correction advanced the Admin artifact to8317330, so updated approval is required. Exact active Admin source match and private Access/credential preflight remain blocked. Do not deploy or request mobile initiation until those conditions pass. Details: [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
 
 ## CTWA-LIVE-EXECUTION-011 Gate Comparison (2026-11-29)
 
