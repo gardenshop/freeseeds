@@ -6,7 +6,7 @@
 
 | ID | Acceptance unit | Status | Evidence / remaining gate |
 |---|---|---|---|
-| GFS-ORDERFLOW-RELAY-COMPATIBILITY-012 | Minimal0048-compatible relay and controlled CTWA/FEP readiness | BLOCKED / 0 SENDS / NO-GO | Local API/Admin overlays pass schema, mixed-event, ordinary-continuity, recipient-block, HMAC, synthetic-state/free/budget tests. Remote Admin source hash, authenticated GISUPP session, Access Service Auth policy/token and private provider/test-recipient provisioning must be verified before consolidated deployment approval. No mobile initiation. |
+| GFS-ORDERFLOW-RELAY-COMPATIBILITY-012 | Minimal0048-compatible relay and controlled CTWA/FEP readiness | BLOCKED / 0 SENDS / NO-GO | Local API/Admin overlays pass schema, mixed-event, ordinary-continuity, recipient-block, HMAC, synthetic-state/free/budget tests. Conditional rollout approval is received; Admin source hash and private Access/provider/test-recipient provisioning still block deployment. Cloudflare profile `gisupp@gmail.com` is reverified. No mobile initiation. |
 
 S0 remains80%; S1/S3 local100%; S2/S4-S9 operational acceptance0%; stage exits2/10.
 

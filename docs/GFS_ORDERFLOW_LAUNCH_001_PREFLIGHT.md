@@ -4,18 +4,18 @@
 
 | Requirement | Result | Current evidence / remaining gate |
 |---|---|---|
-| Account lock/production API identity | PASS (retained) | Exact business/sender lock; Production API version8e9c/0048/Hono4.13.16/payment recovery true. No external account access this task because DevTools restarted. |
+| Account lock/production API identity | PASS | Existing Cloudflare profile is verified as `gisupp@gmail.com`; Production API active version8e9c at100%, D1 marker0048, Queue/Cron and payment recovery true were read-only verified. Meta IDs remain the locked accepted assets; no Meta action. |
 | Minimal production API relay | PASS (local) | `901f3f6` overlay split/route/tests against synthetic schema0048; no new D1 table, migration, callback or route. Disabled by default. |
 | Production Admin guard overlay | PASS (local) / BLOCKED (source match) | `551c2ee` overlay tests/build pass; active Worker3e4b7c26 source Git SHA is unavailable and must be matched before deploying. |
 | Normal customer and test-recipient protection | PASS (local) | Mixed-recipient test preserves ordinary response; exact recipient blocked across API/Admin/Cron/Queue/direct diagnostics; free-only, billing pause and duplicates tested. |
 | Service-to-service Access | BLOCKED | Client headers/HMAC implemented locally, but exact host/path service token policy and secrets are not provisioned. Existing owner-only policy remains untouched. |
 | Candidate credentials/recipient | BLOCKED | Owner-private provider/HMAC/Access credentials and authorized contact remain unprovisioned. No values requested or read in chat. |
-| Remote health/Access/bindings and rollback | BLOCKED (fresh readback) | Prior authenticated candidate health remains accepted; no new Cloudflare session after browser restart. Recheck from existing GISUPP profile before deployment. |
+| Remote health/Access/bindings and rollback | BLOCKED (patch version not deployed) | Existing candidate health/owner-only Access acceptance is retained; current profile is restored. Production settings are freshly read, but no relay overlay, service-auth policy/token or rollback was exercised. |
 | Post-deploy rollback/cleanup | BLOCKED | No relay version, Access token/policy, or private secret was deployed; run cleanup only after the approved test and callback drain. |
 | Controlled CTWA/FEP and localized response | BLOCKED | No mobile greeting/test window; attempts0/10, no provider response/pricing/expiry/rendering evidence. |
 | Protections/no side effects | PASS (unchanged) | No production migration/config/route/callback, Meta, D1/customer, billing, campaign or message change. |
 
-**Release: NO-GO.** One consolidated deployment/secret/Access/activation/cleanup approval is prepared in [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md), conditional on exact active Admin source and authenticated profile verification.
+**Release: NO-GO.** The consolidated deployment/secret/Access/activation/cleanup approval was accepted conditionally; exact active Admin source match and private Access/credential preflight remain blocked. Do not deploy or request mobile initiation until those conditions pass. Details: [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
 
 ## CTWA-LIVE-EXECUTION-011 Gate Comparison (2026-11-29)
 
