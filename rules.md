@@ -1,5 +1,15 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
+
+- Known-source Admin recovery candidate is commit `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2` on `codex/gfs-relay-admin-551c-012`, descended from corrected overlay8317330. Active historical source remains unknown; do not repeat artifact retrieval or claim551c2ee was deployed. Active Production Admin3e4b7c26 remains rollback target.
+- Candidate mode is only `DEPLOYMENT_STATE=ISOLATED_ADMIN_SAFE_CANDIDATE`, `RECOVERY_MODE=true`, owner `gisupp@gmail.com`, exact candidate D1 ID. Any unknown state/flag, missing/wrong D1 identity, unexpected row, payment details, Queue/R2 binding, credential or provider/relay/CAPI enablement fails closed.
+- Candidate allows only its explicit authenticated GET/HEAD/OPTIONS allowlist on exact synthetic data; all POST/PUT/PATCH/DELETE, Meta routes, unapproved reads and R2 paths are denied. Keep no production binding, payment credential, private recipient, real customer/restore row, new production migration or preview hostname in candidate.
+- Candidate Worker uses workers.dev; before enabling/uploading it, create and verify exact-host Cloudflare Access owner-only protection first. No public direct access, Access bypass or unauthenticated interval is allowed. If target D1 is not empty or does not match the synthetic schema0048 attestation, stop; never clean/overwrite/restore it.
+- Production behavior is unchanged when Recovery Mode is absent or false. Production deployment is blocked until candidate runtime passes and no route, payment, COD/MO, fulfillment, label, financial, authentication or Access gap remains unexplained. Roll back immediately to3e4b7c26 if the approved canary fails.
+- API overlay8aa7358 remains schema0048-compatible and relay OFF. No Access Service Auth, HMAC, provider credential, recipient secret, migration, production replacement, relay activation or live message is authorized by local checks. Preserve the ten-attempt/30-minute bound and all GFS/Hoja/new-number/project locks.
+- See [ADMIN-SAFE-CANDIDATE-016](docs/GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md) for route inventory, test evidence, hashes and the single staged-approval scope.
+
 ## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
 
 - Main documentation publication is `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`; author identity came from verified recent commits and was command-scoped. Never change global Git identity. Preserve inherited dirty docs and `.audit-local/`.

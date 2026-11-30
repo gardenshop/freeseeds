@@ -1,3 +1,11 @@
+## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
+
+- Historical active Admin provenance remains unresolved; end the retrieval loop and proceed with a known-source replacement strategy. Publish guarded Admin candidate commit `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`; do not claim its source was the deployed3e4b artifact. Keep3e4b as rollback target.
+- Candidate-specific Recovery Mode is enforced at authenticated route, D1 validation/service, and provider/Meta boundaries. Only exact synthetic schema0048 reads are allowed; all state changes, Meta paths, provider sends, unapproved paths and non-fixture/unknown configuration fail closed. Normal production behavior remains unchanged when Recovery Mode is absent/false. No new production migration.
+- Candidate config is separate from production and has provider/CAPI/relay OFF, no Queue/R2, isolated D1 only, no previews; the new worker.dev host must have exact owner-only Access installed before it is made reachable. Remote schema setup/deployment remains blocked pending one fresh approval.
+- Fresh read-only production settings match intended bindings and flags; no secret readback. Admin/API full suites, Node safety, builds/lint/audit/dry-runs and923 protected hash comparison pass. No Worker/D1/Access/secret/Meta mutation or send.
+- Request only the staged authorization in [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md); production promotion is conditional on remote candidate acceptance and no unexplained compatibility gap.
+
 ## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
 
 - Published only the12 previously staged provenance files as main commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`; remote SHA matches. Command-scoped author is conclusively established from recent verified commits; Git config unchanged. Inherited dirty documents and `.audit-local/` were not touched.

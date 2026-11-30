@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
+
+Published guarded Admin candidate commit `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`. Historical source mapping is closed as unresolved; do not repeat artifact retrieval or say551c2ee equals active3e4b. Production Admin remains at3e4b7c26, the rollback target. Read-only Cloudflare confirms3e4b at100%, intended production D1/Queue/R2, provider true and no Recovery/relay/CAPI/payment-choice flag. Secret values remain encrypted/unread.
+
+Recovery Mode enforces an explicit read allowlist, blocks every registered mutation route, strips provider/Meta credentials and requires the exact schema0048 synthetic D1 dataset. Admin422/1 skipped; API334/334; Node52/52; build/lint/audit0; separate candidate and production dry-runs pass. Artifact bundle SHA `2179D6BF...`; candidate config SHA `10C690AE...`, production config SHA `9844D585...`. Reverified923/923 protected hashes unchanged.
+
+**Do not deploy yet.** The new worker.dev host must be protected by exact-host owner-only Access before it is reachable. No remote check/seed, Access app, deployment, secret, relay or message was done. Obtain one consolidated approval for isolated candidate target preflight/schema seed, Access-first setup and candidate deployment/runtime test. Stop if target has any non-synthetic data. Production replacement is conditional on candidate acceptance/no unexplained gaps and requires the separate explicit production scope in the [candidate report](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md). Relay/live CTWA remains blocked; attempts0/10. Preserve the inherited dirty docs and `.audit-local/`.
+
 ## KNOWN-SOURCE-RELEASE-015 (2026-11-30)
 
 Git publication is finished: main commit `1a0eaf53f7ad3c5c99d8da3ed1d099f92d777e9f`, remote SHA identical. Do not touch inherited dirty changelog/settlement/final-report or `.audit-local/`.

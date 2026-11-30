@@ -1,0 +1,187 @@
+# GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016
+
+- Date: 2026-11-30
+- Repository: `gardenshop/freeseeds`
+- Admin branch: `codex/gfs-relay-admin-551c-012`, commit `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`, source parent `83173302ffc02706835296c17651c84a7e2e5920`
+- API branch: `codex/gfs-relay-api-0048-012`, unchanged `8aa7358dad74e1dbe426817674146068d19e8a68`
+- Main documentation baseline: `codex/gfs-order-001-rev2` at `37766226c99d3035b1197491bb6b60a9972ae2ac`
+- Production Admin/API: `3e4b7c26` / `8e9c3192`; production D1 marker0048
+
+## Disposition
+
+**RECOVERY GUARDS IMPLEMENTED AND TESTED. KNOWN-SOURCE ADMIN CANDIDATE COMPILES. PRODUCTION-MODE REGRESSION PASSES. CANDIDATE REMOTE DEPLOYMENT BLOCKED PENDING ONE CONSOLIDATED AUTHORIZATION, EXACT HOST ACCESS, AND REMOTE SYNTHETIC-D1 ATTESTATION. PRODUCTION ROLLOUT AND WHATSAPP TEST NOT DONE.** The known-source strategy is active; historical source retrieval is closed and is not repeated. Active Admin version `3e4b7c26` remains the rollback target. No production or candidate Worker, D1, Access policy, secret, Meta setting, or message changed in this task.
+
+## Fresh Read-Only Production Comparison
+
+- Existing Chrome DevTools profile was enumerated first. Read-only Cloudflare profile check matched `gisupp@gmail.com` and account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; no other account was selected and no dashboard mutation occurred.
+- Cloudflare Worker `getfreeseeds-admin-staging` shows version `3e4b7c26` at100%, deployment label `GFS-COD-MO-12 visible COD MO action`, worker.dev hostname enabled, no custom domain/route, and the D1/Queue/R2 bindings below. Logs/traces are disabled; no Cron trigger or Queue consumer is configured.
+- Live non-secret runtime settings: `DEPLOYMENT_STATE=PRODUCTION_INTEGRATION_READY`, `META_PROVIDER_ENABLED=true`, `REFERENCE_REQUESTS_ENABLED=false`, Graph version v26.0, Admin allowlist `gisupp@gmail.com`; no `RECOVERY_MODE`, relay flag, `META_CAPI_ENABLED`, or `PAYMENT_CHOICE_RECOVERY_ENABLED` variable. The last two absent variables remain absent in the production overlay. Secret values for Meta access, COD reference HMAC, and Flow public key were displayed only as encrypted and were not opened or copied.
+- Live bindings are D1 `getfreeseeds-staging`, EVENTS Queue `getfreeseeds-events-staging`, and RECEIPTS R2 `getfreeseeds-receipts-staging`; no Queue consumer or Cron. This matches the intended production config `apps/admin/wrangler.jsonc`. Its secret values are intentionally not in Wrangler vars. The candidate config is separate and has none of those production bindings.
+- Read-only Admin UI shape showed All Orders, Verify Payments, Confirmed Payments, Fulfillment, plus payment/fulfillment/payment-stage filters. This is not proof of active source or all live backend behavior. Since Cloudflare exposes no active source SHA, exact deployed route-to-source parity cannot be independently established; local source/tests are the compatibility evidence. No order/customer row details are part of this report.
+
+## Candidate Isolation
+
+`apps/admin/src/index.ts` now applies three independent barriers:
+
+1. **Route boundary:** authenticated owner allowlist is checked first. Any unknown deployment state, `RECOVERY_MODE` outside `true|false`, or Recovery Mode outside the exact safe-candidate state returns503. In the safe candidate all POST/PUT/PATCH/DELETE verbs are denied before any route/service handler. Only the explicit read allowlist in `isApprovedCandidateReadPath` is allowed; unapproved GET/HEAD/OPTIONS paths fail503. All `/meta-activation` and `/api/meta-activation/*` paths are denied, including read-only Graph diagnostics. Receipt-object paths fail503 without R2.
+2. **D1 service boundary:** every safe-candidate read first validates the D1 sentinel, candidate/database IDs, schema marker48, the exact one synthetic customer and two synthetic orders, the three disabled/empty bootstrap payment-method rows, and zero rows in payment, lead, attribution, CAPI, WhatsApp, outbound, duplicate, COD and MO evidence tables. Missing schema, altered data, any extra customer/payment/operational row, or query error fails503. This is stricter than trusting a Worker variable and prevents restored records from being served or used by mutations.
+3. **Provider/Meta boundary:** candidate or recovery mode removes provider credentials and forces every WhatsApp send method off. Meta activation receives no token/keys and blocks mutations; its routes are unreachable in candidate Recovery Mode. Candidate config sets provider/CAPI/relay/reference automation false and contains no credential. Recovery-only logic does not alter normal production mode when `RECOVERY_MODE` is absent or explicitly `false`.
+
+Candidate D1 fixture `tests/fixtures/admin-safe-candidate-identity.sql` is a test/setup sidecar, not a production migration. It is to be applied only after an authorized, read-only check proves the isolated target is empty and migration-compatible. It seeds one synthetic customer, two synthetic orders, a schema0048 identity marker and no payment, lead, message, CAPI, receipt, COD, MO, or restored-customer rows. Runtime rejects any changed or additional operational data. The in-memory test applies all checked-in migrations through0047, verifies0048 via the identity marker, then applies only this synthetic fixture.
+
+Candidate config: `apps/admin/wrangler.safe-candidate.jsonc`. It selects the isolated D1 `getfreeseeds-v2-restore-fep-002` (`ad9523b1-4cd3-42ca-833a-2c8d462c366e`) only; it has no Queue/R2/payment provider binding, no routes, `preview_urls=false`, Recovery Mode true, owner allowlist only and all send/relay/CAPI flags false. Its worker.dev URL is `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev`. **Do not deploy or enable that public hostname until an exact-host Cloudflare Access application is created first, owner-only access is verified, and the isolated D1 passes the runtime synthetic-data check.** If D1 is not empty or not the exact synthetic fixture, stop; do not clean, overwrite, restore, or reuse its contents.
+
+## Compatibility Inventory
+
+The known-source Admin declares these exact route/method pairs. Candidate Recovery Mode preserves authenticated GET/HEAD/OPTIONS reads (subject to exact D1 attestation), rejects every state-changing method, and rejects Meta diagnostic/activation and absent-R2 paths. Production mode keeps the original route behavior.
+
+```text
+GET /health
+GET /
+GET /analytics
+GET /conversations
+GET /cancellations
+GET /api/cancellations
+GET /api/conversations
+GET /api/conversations/summary
+GET /api/conversations/:id
+GET /api/analytics
+GET /api/analytics/export
+GET /api/attribution-report
+GET /api/csrf
+GET /cod-settings
+GET /api/cod-configuration
+POST /api/cod-configuration
+POST /api/orders/:id/cod-collection
+POST /api/orders/:id/cod-remittance
+POST /api/orders/:id/mark-payment-received
+GET /cod-settings
+GET /orders
+GET /payment-reminders
+GET /api/payment-reminders
+POST /api/payment-reminders/:key/draft
+POST /api/payment-reminders/:key/publish
+GET /test-controls
+GET /whatsapp-content
+GET /payment-settings
+GET /payment-beneficiary-review
+GET /api/whatsapp-content
+POST /api/whatsapp-content/:key/media
+POST /api/whatsapp-content/media
+GET /api/whatsapp-content/:key/media/:id/preview
+POST /api/whatsapp-content/:key/media/:id/enabled
+POST /api/whatsapp-content/:key/media/:id/active
+POST /api/whatsapp-content/:key/media/order
+DELETE /api/whatsapp-content/:key/media/:id
+GET /api/whatsapp-content/:key
+POST /api/whatsapp-content/:key/draft
+POST /api/whatsapp-content/:key/publish
+POST /api/whatsapp-content/:key/rollback
+GET /meta-activation
+GET /api/meta-activation/status
+GET /api/meta-activation/flows
+GET /api/meta-activation/phone-coexistence
+POST /api/meta-activation/flows/create
+POST /api/meta-activation/flows/:id/assets
+POST /api/meta-activation/flows/:id/publish
+POST /api/meta-activation/flows/:id/endpoint
+POST /api/meta-activation/actions/:action
+POST /api/meta-activation/actions/retry-failed-reply
+GET /payment-amount
+GET /catalog
+GET /api/catalog/products
+GET /api/catalog/province-delivery-rates
+POST /api/catalog/products
+POST /api/catalog/province-delivery-rates
+GET /api/leads
+GET /api/payment-methods
+GET /api/payment-configuration
+POST /api/payment-configuration
+POST /api/payment-methods/:method/beneficiary-approval
+GET /api/configuration
+POST /api/payment-methods/:method
+POST /api/payment-methods/:method/qr
+GET /api/payment-methods/:method/qr
+GET /api/orders
+GET /api/orders/changes
+GET /api/orders/export
+POST /api/orders/:id/payment-choice-recovery
+GET /api/orders/:id
+GET /api/test-controls/conversations
+GET /api/test-controls/conversations/:waId
+POST /api/test-controls/conversations/:waId/reset
+GET /api/test-controls/cooldown-exemptions
+POST /api/test-controls/cooldown-exemptions
+DELETE /api/test-controls/cooldown-exemptions/:waId
+POST /api/orders/:id/cod-hold-release
+POST /api/orders/:id/cancel
+POST /api/orders/:id/archive
+POST /api/orders/:id/transition
+POST /api/orders/:id/confirm
+POST /api/orders/:id/tracking
+GET /api/orders/:id/shipping-label
+GET /api/orders/:id/label
+POST /api/payments/:id/transaction-reference
+POST /api/payments/:id/request-transaction-reference
+POST /api/payments/:id/approve
+POST /api/payments/:id/reject
+POST /api/payments/:id/request-clearer-receipt
+GET /api/orders/:id/receipts/:receiptId/preview
+GET /api/receipts/:key{.+}
+GET /api/payment-instructions/:method
+GET /tariff
+```
+
+Feature evidence: existing test suite covers order filters/status/cancellation/archive/fulfillment/tracking/labels; payment review/approval/rejection/duplicate ownership/financial atomicity; COD collection/remittance/received, COD Rs.125, migration0047/MO; payment methods/settings; content draft/publish/rollback; authentication/CSRF/Access-header identity; relay recipient denial and diagnostics. The safe-candidate tests additionally prove all registered mutation routes are blocked, every provider send method makes zero fetches, Meta status/action routes make zero Graph calls, unsafe config and changed synthetic DB fail closed, health/order GET works on synthetic schema0048, and normal production-mode cancellation/provider behavior remains enabled. Exact live backend parity and attached candidate Access cannot be verified until the authorized candidate runtime exists; these remain explicit gates, not inferred PASSes.
+
+## Artifact and Validation Results
+
+| Target | Git source | Wrangler config SHA-256 | Local `index.js` bytes / SHA-256 | Bindings/mode |
+|---|---|---|---|---|
+| Safe candidate | `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2` | `10C690AE1C76B68CDE19175F31D7C7F9CCC8626A8A602CB6B58B10EFB17C7B8E` | 1,321,464 / `2179D6BFCDAD946D7C3FBDF28E020EAD3ADBDC2D8EA0541F48E3F7B2DFF1A48C` | Isolated D1 only; Recovery ON; provider/CAPI/relay/reference OFF; previews disabled; Access must be installed before serving. |
+| Production overlay | `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`; source not claimed to match old active version | `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` | 1,321,464 / `2179D6BFCDAD946D7C3FBDF28E020EAD3ADBDC2D8EA0541F48E3F7B2DFF1A48C` | Existing D1/Queue/R2 config; normal mode; provider true in intended config; relay OFF. Secrets stay in Cloudflare and are not in artifacts/vars. |
+| API0048 relay overlay | `8aa7358dad74e1dbe426817674146068d19e8a68` | `C034327B38A2E5878B83A7777017D282AC942E0BF2621EDDFF9E2BA4672000E8` | 1,162,139 / `840E7B23F1B562637D44C34162A0E700B20E7004C7B2096153921E4B25A5E3D0` | Existing D1/Queue/R2/Cron config, payment recovery preserved, relay OFF; migration0048-compatible. |
+
+The Admin JavaScript bundle is byte-identical because Wrangler bindings/config are separate from the Worker module. Deploy only with its matching config SHA. All three commands were Wrangler4.149.0 `deploy --dry-run --keep-vars --strict`; none uploaded. API relay overlay remains commit `8aa7358`, schema0048 compatible and OFF; its full regression334/334 passed again in this task.
+
+## PASS / FAIL / BLOCKED
+
+| Gate | Status | Evidence / remaining |
+|---|---|---|
+| Historical Admin provenance | BLOCKED, closed | Active3e4b source SHA unavailable. Do not repeat retrieval; use known-source strategy. |
+| Admin recovery enforcement | PASS, local | Route/service/provider boundaries and strict D1 fixture identity implemented. |
+| Unsafe candidate config and restored data rejection | PASS, local | 35/35 targeted tests; exact rows, operational table counts, bindings, owner, flags, secrets, marker. |
+| Production-mode route/provider behavior | PASS, synthetic local | Recovery false/absent retains normal cancellation and provider send; all existing feature tests pass. |
+| Schema0048 | PASS, synthetic local | All migrations through0047 and identity schema marker48; no new production migration and no0049-0052 dependency. |
+| Orders/payment/COD MO/labels/status/atomicity | PASS, source tests | Existing suites and compatibility tests pass; production active backend source parity remains unprovable. |
+| Admin live UI shape and Worker config | PASS, read-only | Existing Orders layout/filters, active version, bindings and non-secret flags verified. Secret values untouched. |
+| Exact live route/source parity | BLOCKED | Active version has no source SHA; browser only proves current visible UI and settings. |
+| Candidate remote D1 contents | BLOCKED | No remote target query/write in this task; runtime rejects any non-exact synthetic contents. |
+| Owner-only Access for new candidate host | BLOCKED | No Access app/policy mutation; new candidate hostname must be covered before its Worker is reachable. |
+| Candidate deployment/remote runtime acceptance | BLOCKED | No external deployment authorization yet. |
+| Production Admin/API rollout and rollback | BLOCKED | Requires new owner approval after candidate remote acceptance; no deployment or rollback exercise. Restore target for production remains Admin version3e4b7c26. |
+| Relay Access/HMAC/provider provisioning | BLOCKED | No path-scoped Service Auth, temporary HMAC/recipient credentials, or provider credentials provisioned. |
+| Live CTWA test | BLOCKED / 0 sends | No timer, WAMID, referral, free acceptance, delivery, price, FEP expiry or localized render proof. Existing10-attempt/30-minute scope remains; no paid fallback. |
+| Protected Label Printer hashes | PASS | Reverified923/923 identical,0 changed,0 missing; no project files were edited. |
+
+## Tests
+
+- Admin full suite: **422 passed,1 skipped,35 files**. New recovery suite **40/40** includes schema0048 synthetic fixture, fail-closed configuration/data cases, every registered mutation route, unapproved GET denial, no Graph calls, all provider send variants, owner rejection, and normal-mode regression.
+- Admin TypeScript build and lint pass; production dependency audit0 vulnerabilities.
+- Admin candidate and production Wrangler dry-runs pass; artifacts above.
+- API full suite **334/334**; source unchanged, relay stays OFF.
+- Node safety **52/52** across the eight registered commands. Label Printer protected hashes **923 checked,923 identical,0 changed,0 missing**.
+- Main application code was not changed in this task; baseline main regression remains544 passed/1 skipped. No Label Printer, standalone MO Printing, or Hoja code was edited.
+
+## One Consolidated Authorization Package
+
+The previous approval for Admin8317330 did not cover this materially different candidate. If authorizing rollout, approve only this staged sequence and no unrelated action:
+
+1. **Isolated candidate only:** verify account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` and target `getfreeseeds-v2-restore-fep-002` immediately before change; abort unless target is empty and has no restored data. Apply only migrations through0047 to this isolated D1, then apply the checked synthetic schema0048 fixture. Create an Access application for exactly `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev/*`, allowing only the locked owner email; verify an unauthenticated request is denied before enabling the Worker hostname. Upload/deploy the exact candidate config/artifact hashes above. Keep recovery ON and provider/CAPI/relay OFF. Validate owner-only health/orders and zero-write/zero-Graph behavior. If any candidate check fails, disable its hostname/route and stop; do not touch Production Admin/API or existing Access/campaigns.
+2. **Conditional production replacement:** only after candidate runtime and functional compatibility gates pass, replace the active Production Admin from known source, keep the exact provider and relay flags unchanged/OFF, preserve existing encrypted secrets/bindings/triggers and set version100%. Immediately verify endpoints/settings and retain rollback to `3e4b7c26`. Stop if any unexplained route, payment, COD/MO, fulfillment, label, financial or Access difference appears. This is a materially new Admin artifact; no prior conditional approval substitutes for this explicit approval.
+3. **Conditional relay/test:** deploy the already-tested API0048 overlay only with its exact recipient blocks, original Meta signature, mixed-event continuity, HMAC and duplicate/atomic-budget checks. Add Access Service Auth only for the existing candidate API `/webhooks/whatsapp` path; preserve interactive owner Access. Privately provision temporary HMAC, Access client credentials, candidate provider credentials and the already-approved private test recipient without displaying or logging values. Keep sends OFF until remote gates pass.
+4. **One bounded test:** only then arm the existing one-contact/10-attempt/30-minute CTWA scope. The owner initiates from the existing running ad on mobile. Stop at unknown eligibility/acceptance, any billing, deadline, or attempt limit; no blind retry or paid fallback. Disable test sends, reconcile callbacks, remove temporary service credentials/policy and restore relay/blocks to the approved OFF state. No seven-day claim.
+
+The requested approval excludes schema changes to Production D1, campaigns, callback/registration/display-name changes, token rotation, paid sends, Meta Business Agent, new sender/number, support contact, or any separate project. Production promotion remains conditional on isolated runtime acceptance and no unexplained route/functionality gaps. Permanent GFS protections, monthly allowance disabled, billing pauses, historical holds/six held COD records, EN/UR, Access and CAPI safeguards, O01-O23, REV.2, FIN-MO-002,0049-forward-only/unchanged0050, postal requirements and all six development findings remain preserved.
+
+S0-S9 stays at the last accepted state: S0 80% complete/20% remaining; S1/S3 local100%; S2/S4-S9 operational acceptance0%; stage exits2/10. This local candidate work does not count as a production launch gate exit. **Launch decision: NO-GO pending the single staged authorization and remote acceptance.**

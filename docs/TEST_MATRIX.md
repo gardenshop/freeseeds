@@ -1,5 +1,21 @@
 # Test Matrix
 
+## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Admin Recovery/read isolation | PASS (local) | Candidate Recovery suite40/40; all registered POST/PUT/PATCH/DELETE routes denied; only explicit GET allowlist, exact data attestation. |
+| Candidate synthetic schema0048 | PASS (in-memory) | Migrations through0047 + schema identity48 + one synthetic customer/two synthetic orders; no restored records; unexpected payment/customer/config fails503. |
+| Provider/Meta boundary | PASS (local) | All provider send variants make0 fetches; Meta status/action routes blocked before Graph; unsafe credentials/flags/bindings fail closed. |
+| Normal production regression | PASS (synthetic local) | Recovery false/absent preserves cancellation and provider send; existing payment/COD/MO/tracking/labels/atomicity suites pass. |
+| Admin full regression/build/lint/audit | PASS | 422 passed/1 skipped across35 files; TypeScript/lint pass; production audit0. |
+| API0048 relay suite | PASS | 334/334, branch8aa remains unchanged and relay off. |
+| Candidate/production artifacts | PASS (dry-run only) | Both1,321,464 bytes, SHA `2179D6BF...`; config hashes `10C690AE...` and `9844D585...`; no upload. |
+| Runtime Access and D1 proof | BLOCKED | No new-host Access app or remote D1 operation; deployment requires explicit owner approval. |
+| Node safety / protected files | PASS | 52/52 Node tests; 923 protected hashes rechecked,0 changed,0 missing. |
+
+Main source unchanged; baseline main544 passed/1 skipped retained. See [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+
 ## KNOWN-SOURCE-RELEASE-015 (2026-11-30)
 
 | Gate | Result | Evidence |
