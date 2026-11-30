@@ -6,7 +6,7 @@
   "compatibility_date": "2026-09-27",
   "workers_dev": true,
   "preview_urls": false,
-  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-admin-safe-016-synthetic", "database_id": "a9d031fc-72b1-40b2-9f66-b67faff18762" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-admin-safe-016-synthetic", "database_id": "a9d031fc-72b1-40b2-9f66-b67faff18762", "migrations_dir": "../../migrations" }],
   "vars": {
     "DEPLOYMENT_STATE": "ISOLATED_ADMIN_SAFE_CANDIDATE",
     "RECOVERY_MODE": "true",

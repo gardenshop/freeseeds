@@ -74,7 +74,7 @@ describe("GFS-ADMIN-SAFE-016 recovery isolation", () => {
       name: string;
       workers_dev: boolean;
       preview_urls: boolean;
-      d1_databases: Array<{ binding: string; database_name: string; database_id: string }>;
+      d1_databases: Array<{ binding: string; database_name: string; database_id: string; migrations_dir: string }>;
       queues?: unknown;
       r2_buckets?: unknown;
       routes?: unknown;
@@ -83,7 +83,7 @@ describe("GFS-ADMIN-SAFE-016 recovery isolation", () => {
     expect(config.name).toBe("getfreeseeds-admin-safe-016");
     expect(config.workers_dev).toBe(true);
     expect(config.preview_urls).toBe(false);
-    expect(config.d1_databases).toEqual([{ binding: "DB", database_name: "getfreeseeds-admin-safe-016-synthetic", database_id: expectedDatabaseId }]);
+    expect(config.d1_databases).toEqual([{ binding: "DB", database_name: "getfreeseeds-admin-safe-016-synthetic", database_id: expectedDatabaseId, migrations_dir: "../../migrations" }]);
     expect(config.queues).toBeUndefined();
     expect(config.r2_buckets).toBeUndefined();
     expect(config.routes).toBeUndefined();
