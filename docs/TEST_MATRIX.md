@@ -12,6 +12,7 @@
 | API0048 relay suite | PASS | 334/334, branch8aa remains unchanged and relay off. |
 | Candidate/production artifacts | PASS (dry-run only) | Both1,321,464 bytes, SHA `2179D6BF...`; config hashes `10C690AE...` and `9844D585...`; no upload. |
 | Runtime Access and D1 proof | BLOCKED | No new-host Access app or remote D1 operation; deployment requires explicit owner approval. |
+| Conditional target empty precondition | FAIL / STOP | Authorized D1 metadata reports276.72 MB; no tables/rows opened, no write made. Alternate empty target needs separate approval. |
 | Node safety / protected files | PASS | 52/52 Node tests; 923 protected hashes rechecked,0 changed,0 missing. |
 
 Main source unchanged; baseline main544 passed/1 skipped retained. See [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).

@@ -2,7 +2,7 @@
 
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
-**LOCAL SAFE CANDIDATE PASS / REMOTE CANDIDATE BLOCKED / NO PRODUCTION CHANGE.** Published Admin `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`. New route/service/provider guards enforce recovery; synthetic schema0048 fixture validates exact D1 rows. Admin422/1 skipped, API334/334, Node52/52, build/lint/audit0, dry-runs pass; protected hashes923 identical. Active Admin source stays unknown and3e4b remains rollback target. No exact-host Access app or remote D1 seed; no production/relay/live send. Request one staged owner authorization only after final technical checks. [Detailed route inventory and approval scope](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+**LOCAL SAFE CANDIDATE PASS / CONDITIONAL REMOTE PREFLIGHT FAIL / NO PRODUCTION CHANGE.** Published Admin `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`. Recovery guards and synthetic schema0048 tests pass; Admin422/1 skipped, API334/334, Node52/52, build/lint/audit0, dry-runs pass; protected hashes923 identical. Active Admin source stays unknown and3e4b remains rollback target. The authorized target D1 reports276.72 MB, not empty; no table/row values were opened or changed. No Access app, candidate deploy, production/relay/live send. New empty D1 or verified alternate target needs separate authorization. [Detailed route inventory and gate](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
 

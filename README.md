@@ -8,7 +8,7 @@ Read `rules.md` before making changes.
 
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
-Known-source Admin candidate is published at `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`. Recovery Mode now blocks every write route, unsafe/unknown deployment config, Meta diagnostics/actions and unapproved GETs; candidate D1 must match the exact synthetic schema0048 fixture. Admin422 passed/1 skipped, API334/334, Node52/52, build/lint/audit and separate candidate/production dry-runs pass. Protected Label Printer hashes rechecked923/923. Candidate is not deployed: exact-host owner Access and isolated remote synthetic-D1 readback/setup require one new approval. Production Admin remains3e4b7c26 at100%, no production/relay/live-send changes; launch **NO-GO**. See [ADMIN-SAFE-CANDIDATE-016](docs/GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+Known-source Admin candidate is published at `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`. Recovery Mode blocks every write route, unsafe/unknown config, Meta diagnostics/actions and unapproved GETs; candidate D1 must match the exact synthetic schema0048 fixture. Admin422 passed/1 skipped, API334/334, Node52/52, build/lint/audit and dry-runs pass; protected hashes923/923. Conditional rollout preflight found the named isolated D1 is276.72 MB, not empty; no rows were opened and no remote write followed. Candidate/Access/production/relay/test phases are stopped pending authorization of a new empty isolated D1 or an alternate verified-empty target. Production Admin remains3e4b7c26 at100%; launch **NO-GO**. See [ADMIN-SAFE-CANDIDATE-016](docs/GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 

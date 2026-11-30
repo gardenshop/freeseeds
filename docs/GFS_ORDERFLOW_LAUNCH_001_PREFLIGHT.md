@@ -10,10 +10,10 @@
 | Admin/production artifacts | PASS (dry-run) | Shared code bundle SHA `2179D6BF...`; candidate/production config SHA `10C690AE...` / `9844D585...`; no upload. |
 | Active production settings | PASS (read-only) | Profile/account verified; Worker3e4b at100%, D1/Queue/R2; provider true; no Recovery/relay/CAPI/payment-choice variable. Secrets not read. |
 | Candidate Access application | BLOCKED | Exact new worker.dev host must be behind owner-only Access before it becomes reachable. |
-| Remote candidate D1 and worker | BLOCKED | No remote D1 read/write, schema seed, Access mutation or deployment without consolidated approval. Abort if target not clean/exact synthetic fixture. |
+| Remote candidate D1 and worker | FAIL / STOP | Conditional approval target reports276.72 MB, not empty. No rows/tables opened and no mutation. A new empty D1 or verified alternate target needs separate approval. |
 | Production replacement/relay/live send | BLOCKED | Only after candidate acceptance, unexplained gaps resolved, explicit approval and every remote relay/auth/credential gate. Attempts0/10. |
 
-**Launch remains NO-GO.** Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+**Launch remains NO-GO.** The staged authorization stopped at the failed empty-target precondition; do not access or clear the target. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## KNOWN-SOURCE-RELEASE-015 Gate (2026-11-30)
 
