@@ -7,12 +7,76 @@ import { conversationsDashboardPageHtml } from "./conversations-dashboard";
 import { CancellationInputError, cancellationDashboardPageHtml, parseCancellationFilters, readCancellationReport } from "./cancellations";
 import { readAttributionReport } from "./attribution";
 
-type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_RELAY_ENABLED?: string; WHATSAPP_TEST_RECIPIENT?: string } };
+type Env = { Bindings: { DB: D1Database; RECEIPTS?: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; ADMIN_CANDIDATE_DB_ID?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_RELAY_ENABLED?: string; WHATSAPP_TEST_RECIPIENT?: string } };
 const app = new Hono<Env>();
 app.use("/orders", async (c, next) => { c.header("Cache-Control", "no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); await next(); });
 app.use("/api/orders", async (c, next) => { c.header("Cache-Control", "private, no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); await next(); });
 type AdminContext = Context<Env>;
 const CSRF_COOKIE = "__Host-gfs_admin_csrf";
+const SAFE_CANDIDATE_STATE = "ISOLATED_ADMIN_SAFE_CANDIDATE";
+const SAFE_CANDIDATE_DB_ID = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
+const SAFE_CANDIDATE_ID = "GFS-ADMIN-SAFE-016";
+const SAFE_CANDIDATE_READ_PATHS = new Set([
+  "/", "/health", "/orders", "/analytics", "/conversations", "/cancellations", "/cod-settings", "/payment-reminders", "/whatsapp-content", "/payment-settings", "/payment-beneficiary-review", "/payment-amount", "/catalog", "/tariff",
+  "/api/cancellations", "/api/conversations", "/api/conversations/summary", "/api/analytics", "/api/analytics/export", "/api/attribution-report", "/api/csrf", "/api/cod-configuration", "/api/payment-reminders", "/api/whatsapp-content", "/api/payment-methods", "/api/payment-configuration", "/api/configuration", "/api/catalog/products", "/api/catalog/province-delivery-rates", "/api/leads", "/api/orders", "/api/orders/changes", "/api/orders/export"
+]);
+
+function isRecoveryMode(env: Env["Bindings"]): boolean {
+  return env.RECOVERY_MODE === "true";
+}
+
+function isIsolatedDeployment(env: Env["Bindings"]): boolean {
+  return (env.DEPLOYMENT_STATE ?? "").startsWith("ISOLATED");
+}
+
+function safeCandidateConfigurationError(env: Env["Bindings"]): boolean {
+  if (!["LOCAL", "PRODUCTION_INTEGRATION_READY", SAFE_CANDIDATE_STATE].includes(env.DEPLOYMENT_STATE)) return true;
+  if (env.RECOVERY_MODE !== undefined && env.RECOVERY_MODE !== "true" && env.RECOVERY_MODE !== "false") return true;
+  if (!isIsolatedDeployment(env) && env.RECOVERY_MODE !== "true") return false;
+  if (env.DEPLOYMENT_STATE !== SAFE_CANDIDATE_STATE || !isRecoveryMode(env)) return true;
+  if (env.ADMIN_EMAIL !== "gisupp@gmail.com" || env.ADMIN_CANDIDATE_DB_ID !== SAFE_CANDIDATE_DB_ID || !env.DB) return true;
+  if (env.RECEIPTS || env.EVENTS) return true;
+  if (env.META_PROVIDER_ENABLED !== "false" || env.META_CAPI_ENABLED !== "false" || env.WHATSAPP_TEST_RELAY_ENABLED !== "false" || env.REFERENCE_REQUESTS_ENABLED !== "false") return true;
+  if (env.PAYMENT_CHOICE_RECOVERY_ENABLED !== undefined) return true;
+  return [env.META_ACCESS_TOKEN, env.META_APP_SECRET, env.WEBHOOK_VERIFY_TOKEN, env.FLOW_PRIVATE_KEY, env.FLOW_PUBLIC_KEY, env.COD_REFERENCE_HMAC_KEY, env.META_PHONE_NUMBER_ID, env.META_WABA_ID, env.META_APP_ID, env.META_FLOW_ID, env.META_CALLBACK_URL, env.WHATSAPP_TEST_RECIPIENT].some(Boolean);
+}
+
+async function safeCandidateDatabaseReady(env: Env["Bindings"]): Promise<boolean> {
+  try {
+    const [marker, customers, orders, operationalData, paymentMethods] = await Promise.all([
+      env.DB.prepare("SELECT candidate_id,database_id,schema_version FROM admin_safe_candidate_identity WHERE id=1").first<{ candidate_id: string; database_id: string; schema_version: number }>(),
+      env.DB.prepare("SELECT id,wa_id,full_name,contact_number,normalized_phone FROM customers ORDER BY id").all<{ id: string; wa_id: string; full_name: string; contact_number: string; normalized_phone: string }>(),
+      env.DB.prepare("SELECT id,order_number,customer_id,state,payment_status,total_payable FROM orders ORDER BY id").all<{ id: string; order_number: string; customer_id: string; state: string; payment_status: string; total_payable: number }>(),
+      env.DB.prepare("SELECT (SELECT COUNT(*) FROM leads) AS leads,(SELECT COUNT(*) FROM payments) AS payments,(SELECT COUNT(*) FROM payment_receipts) AS receipts,(SELECT COUNT(*) FROM meta_attribution) AS attribution,(SELECT COUNT(*) FROM capi_events) AS capi,(SELECT COUNT(*) FROM whatsapp_events) AS whatsappEvents,(SELECT COUNT(*) FROM whatsapp_conversations) AS conversations,(SELECT COUNT(*) FROM outbound_messages) AS outbound,(SELECT COUNT(*) FROM outbox_jobs) AS outbox,(SELECT COUNT(*) FROM duplicate_flags) AS duplicates,(SELECT COUNT(*) FROM cod_order_details) AS cod,(SELECT COUNT(*) FROM cod_mo_receipts) AS moneyOrders").first<Record<string, number>>(),
+      env.DB.prepare("SELECT * FROM payment_methods ORDER BY method").all<Record<string, unknown>>()
+    ]);
+    if (marker?.candidate_id !== SAFE_CANDIDATE_ID || marker.database_id !== SAFE_CANDIDATE_DB_ID || Number(marker.schema_version) !== 48) return false;
+    const syntheticCustomers = customers.results.map((row) => [row.id, row.wa_id, row.full_name, row.contact_number, row.normalized_phone]);
+    const syntheticOrders = orders.results.map((row) => [row.id, row.order_number, row.customer_id, row.state, row.payment_status, Number(row.total_payable)]);
+    if (JSON.stringify(syntheticCustomers) !== JSON.stringify([["synthetic-customer", "15555550101", "Synthetic Customer", "5550101", "+15555550101"]])) return false;
+    if (JSON.stringify(syntheticOrders) !== JSON.stringify([["synthetic-cancellable-order", "GFS-SYNTH-016-0002", "synthetic-customer", "NEW", "PENDING", 125], ["synthetic-order", "GFS-SYNTH-016-0001", "synthetic-customer", "COD_PENDING", "COD_PENDING", 125]])) return false;
+    if (Object.values(operationalData ?? {}).some((count) => Number(count) !== 0)) return false;
+    const paymentMethodBootstrapFields = new Set(["id", "method", "display_name", "enabled", "sort_order", "updated_at", "updated_by", "qr_owner_verified"]);
+    if (paymentMethods.results.some((row) => Object.entries(row).some(([key, value]) => !paymentMethodBootstrapFields.has(key) && value !== null && value !== "" && value !== 0))) return false;
+    const safePaymentMethods = paymentMethods.results.map((row) => [row.id, row.method, row.display_name, Number(row.enabled), Number(row.sort_order), row.updated_by]);
+    if (JSON.stringify(safePaymentMethods) !== JSON.stringify([["payment-method-bank-transfer", "BANK_TRANSFER", "Bank Transfer", 0, 30, "bootstrap"], ["payment-method-easypaisa", "EASYPAISA", "Easypaisa", 0, 20, "bootstrap"], ["payment-method-jazzcash", "JAZZCASH", "JazzCash", 0, 10, "bootstrap"]])) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isReadMethod(method: string): boolean {
+  return method === "GET" || method === "HEAD" || method === "OPTIONS";
+}
+
+function isApprovedCandidateReadPath(path: string): boolean {
+  return SAFE_CANDIDATE_READ_PATHS.has(path)
+    || /^\/api\/orders\/[^/]+(?:\/(?:shipping-label|label))?$/.test(path)
+    || /^\/api\/conversations\/[^/]+$/.test(path)
+    || /^\/api\/whatsapp-content\/[^/]+$/.test(path)
+    || /^\/api\/payment-instructions\/[^/]+$/.test(path);
+}
 
 function authorized(c: { req: { header(name: string): string | undefined }; env: Env["Bindings"] }): boolean {
   return c.req.header("cf-access-authenticated-user-email") === c.env.ADMIN_EMAIL;
@@ -545,7 +609,8 @@ app.onError((error, c) => {
 });
 
 function metaActivation(c: { env: Env["Bindings"] }) {
-  return createMetaActivationService({ accessToken: c.env.META_ACCESS_TOKEN, graphVersion: c.env.META_GRAPH_VERSION, phoneNumberId: c.env.META_PHONE_NUMBER_ID, wabaId: c.env.META_WABA_ID, appId: c.env.META_APP_ID, callbackUrl: c.env.META_CALLBACK_URL, providerEnabled: c.env.META_PROVIDER_ENABLED === "true", mutationsBlockedDuringRelay: c.env.WHATSAPP_TEST_RELAY_ENABLED === "true", webhookVerifyToken: c.env.WEBHOOK_VERIFY_TOKEN, appSecret: c.env.META_APP_SECRET, flowPrivateKey: c.env.FLOW_PRIVATE_KEY, flowPublicKey: c.env.FLOW_PUBLIC_KEY });
+  const isolated = isIsolatedDeployment(c.env) || isRecoveryMode(c.env);
+  return createMetaActivationService({ accessToken: isolated ? undefined : c.env.META_ACCESS_TOKEN, graphVersion: c.env.META_GRAPH_VERSION, phoneNumberId: c.env.META_PHONE_NUMBER_ID, wabaId: c.env.META_WABA_ID, appId: c.env.META_APP_ID, callbackUrl: c.env.META_CALLBACK_URL, providerEnabled: !isolated && c.env.META_PROVIDER_ENABLED === "true", mutationsBlockedDuringRelay: isolated || c.env.WHATSAPP_TEST_RELAY_ENABLED === "true", webhookVerifyToken: isolated ? undefined : c.env.WEBHOOK_VERIFY_TOKEN, appSecret: isolated ? undefined : c.env.META_APP_SECRET, flowPrivateKey: isolated ? undefined : c.env.FLOW_PRIVATE_KEY, flowPublicKey: isolated ? undefined : c.env.FLOW_PUBLIC_KEY });
 }
 
 function adminRelayRecipientGuard(env: Env["Bindings"]) {
@@ -560,11 +625,19 @@ function adminRelayRecipientGuard(env: Env["Bindings"]) {
 }
 
 export function productionAdminWhatsAppProvider(env: Env["Bindings"]) {
-  return createWhatsAppProvider("meta", { enabled: env.META_PROVIDER_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", phoneNumberId: env.META_PHONE_NUMBER_ID, accessToken: env.META_ACCESS_TOKEN, appSecret: env.META_APP_SECRET, outboundRecipientGuard: adminRelayRecipientGuard(env) });
+  const isolated = isIsolatedDeployment(env) || isRecoveryMode(env) || (env.RECOVERY_MODE !== undefined && env.RECOVERY_MODE !== "false");
+  return createWhatsAppProvider("meta", { enabled: !isolated && env.META_PROVIDER_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", phoneNumberId: isolated ? undefined : env.META_PHONE_NUMBER_ID, accessToken: isolated ? undefined : env.META_ACCESS_TOKEN, appSecret: isolated ? undefined : env.META_APP_SECRET, outboundRecipientGuard: adminRelayRecipientGuard(env) });
 }
 
 app.use("*", async (c, next) => {
   if (!authorizedForAdmin(c)) return c.json({ error: "ADMIN_ACCESS_REQUIRED" }, 403);
+  const isolated = isIsolatedDeployment(c.env);
+  if (safeCandidateConfigurationError(c.env)) return c.json({ error: "ADMIN_CANDIDATE_CONFIGURATION_UNSAFE" }, 503);
+  if (isolated && !await safeCandidateDatabaseReady(c.env)) return c.json({ error: "ADMIN_CANDIDATE_DATABASE_UNVERIFIED" }, 503);
+  if ((isolated || isRecoveryMode(c.env)) && !isReadMethod(c.req.method)) return c.json({ error: "ADMIN_RECOVERY_READ_ONLY" }, 503);
+  if (isolated && (c.req.path === "/meta-activation" || c.req.path.startsWith("/api/meta-activation"))) return c.json({ error: "ADMIN_CANDIDATE_EXTERNAL_META_DISABLED" }, 503);
+  if (isolated && (!c.env.RECEIPTS) && (c.req.path.startsWith("/api/receipts/") || c.req.path.includes("/receipts/") || /\/api\/payment-methods\/[^/]+\/qr$/.test(c.req.path))) return c.json({ error: "ADMIN_CANDIDATE_RECEIPTS_UNAVAILABLE" }, 503);
+  if (isolated && !isApprovedCandidateReadPath(c.req.path)) return c.json({ error: "ADMIN_CANDIDATE_READ_PATH_NOT_ALLOWED" }, 503);
   await next();
 });
 
@@ -1367,6 +1440,7 @@ app.post("/api/meta-activation/flows/:id/endpoint", async (c) => {
 app.post("/api/meta-activation/actions/:action", async (c) => {
   const rawAction = c.req.param("action");
   if (rawAction === "send-welcome-media-test") {
+    if (!c.env.RECEIPTS) return c.json({ error: "WELCOME_R2_MEDIA_MISSING" }, 503);
     if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "META_DIAGNOSTIC_SEND_DISABLED_DURING_RELAY" }, 503);
     const key = "welcome_media_test:923034901810:v6";
@@ -2622,6 +2696,7 @@ app.get("/api/orders/:id/receipts/:receiptId/preview", async (c) => {
 });
 
 app.get("/api/receipts/:key{.+}", async (c) => {
+  if (!c.env.RECEIPTS) return c.json({ error: "RECEIPT_PREVIEW_UNAVAILABLE" }, 503);
   const object = await c.env.RECEIPTS.get(c.req.param("key"));
   if (!object) return c.json({ error: "RECEIPT_NOT_FOUND" }, 404);
   return new Response(object.body, { headers: { "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } });
