@@ -8,6 +8,7 @@
 - Conditional rollout preflight confirmed the Cloudflare profile, but target D1 `getfreeseeds-v2-restore-fep-002` is276.72 MB, not empty. No table/row values were opened; the empty-target condition failed and no write followed. Do not clear/reuse it.
 - Fresh read-only production settings match intended bindings and flags; no secret readback. Admin/API full suites, Node safety, builds/lint/audit/dry-runs and923 protected hash comparison pass. No production Worker/D1, Access, secret or Meta mutation or send.
 - After the original target failed its empty check, the owner separately authorized the new synthetic D1. Account identity was reverified; resource `getfreeseeds-admin-safe-016-synthetic` (`a9d031fc-72b1-40b2-9f66-b67faff18762`) was created. Migration/fixture, Access app and deployment are still pending.
+- Later staged authorization created exact-host Access application `GFS Admin Safe Candidate 016` (`86d33132-ec66-4792-a472-5faeb65d2bbb`) using the unchanged one-email owner policy. A predeployment credentialless GET timed out because no Worker exists yet; it is not a denial test. Recheck Access denial after the Worker is deployed, before runtime acceptance.
 - Request only the staged authorization in [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md); production promotion is conditional on remote candidate acceptance and no unexplained compatibility gap.
 
 ## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)

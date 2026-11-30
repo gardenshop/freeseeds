@@ -9,12 +9,12 @@
 | Schema0048 and exact synthetic data | PASS (in-memory) | Migrations through0047, marker48, exact synthetic identity/orders; unexpected restored/customer/payment data blocks reads. |
 | Admin/production artifacts | PASS (dry-run) | Shared code bundle SHA `D38BD4B6...`; candidate/production config SHA `C57B12E1...` / `9844D585...`; no upload. |
 | Active production settings | PASS (read-only) | Profile/account verified; Worker3e4b at100%, D1/Queue/R2; provider true; no Recovery/relay/CAPI/payment-choice variable. Secrets not read. |
-| Candidate Access application | BLOCKED | Exact new worker.dev host must be behind owner-only Access before it becomes reachable. |
+| Candidate Access application | PASS (configured) | Exact host app86d33132... uses existing one-email owner policy; no Bypass/Service Auth. |
 | Remote candidate D1 | PASS (schema only) | New synthetic D1 `a9d031fc-72b1-40b2-9f66-b67faff18762`; migrations through0047 applied, read-only list confirms none pending. Old276.72 MB target untouched. |
-| Candidate D1 fixture/Access/Worker | BLOCKED | Reverify account before applying only the synthetic sidecar. Create exact-host owner Access before the candidate Worker is made reachable. |
+| Candidate D1 fixture/Access/Worker | BLOCKED | Reverify account before applying the synthetic sidecar; deploy Worker only behind the configured Access app. Unauthenticated denial timed out before Worker existed; retest after deploy. |
 | Production replacement/relay/live send | BLOCKED | Only after candidate acceptance, unexplained gaps resolved, explicit approval and every remote relay/auth/credential gate. Attempts0/10. |
 
-**Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 has schema through0047 but no synthetic fixture, Access app or Worker deployment. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+**Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 has schema through0047 but no synthetic fixture or Worker deployment. Exact-host owner Access app exists; retest unauthenticated denial after deploy. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## KNOWN-SOURCE-RELEASE-015 Gate (2026-11-30)
 
