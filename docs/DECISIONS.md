@@ -1,10 +1,12 @@
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
-- Historical active Admin provenance remains unresolved; end the retrieval loop and proceed with a known-source replacement strategy. Publish guarded Admin candidate commit `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`; do not claim its source was the deployed3e4b artifact. Keep3e4b as rollback target.
+- Historical active Admin provenance remains unresolved; end the retrieval loop and proceed with a known-source replacement strategy. Current guarded Admin candidate commit is `6822c5f93930e96e9d3b375354b179a422d6b964`; do not claim its source was the deployed3e4b artifact. Keep3e4b as rollback target.
 - Candidate-specific Recovery Mode is enforced at authenticated route, D1 validation/service, and provider/Meta boundaries. Only exact synthetic schema0048 reads are allowed; all state changes, Meta paths, provider sends, unapproved paths and non-fixture/unknown configuration fail closed. Normal production behavior remains unchanged when Recovery Mode is absent/false. No new production migration.
+- The new synthetic D1 has now been separately authorized and created; old nonempty restore target remains unused. Schema/fixture setup and Access-first candidate deploy are the next gated actions.
 - Candidate config is separate from production and has provider/CAPI/relay OFF, no Queue/R2, isolated D1 only, no previews; the new worker.dev host must have exact owner-only Access installed before it is made reachable. Remote schema setup/deployment remains blocked pending one fresh approval.
 - Conditional rollout preflight confirmed the Cloudflare profile, but target D1 `getfreeseeds-v2-restore-fep-002` is276.72 MB, not empty. No table/row values were opened; the empty-target condition failed and no write followed. Do not clear/reuse it; a new D1 or alternate target requires separate authorization.
-- Fresh read-only production settings match intended bindings and flags; no secret readback. Admin/API full suites, Node safety, builds/lint/audit/dry-runs and923 protected hash comparison pass. No Worker/D1/Access/secret/Meta mutation or send.
+- Fresh read-only production settings match intended bindings and flags; no secret readback. Admin/API full suites, Node safety, builds/lint/audit/dry-runs and923 protected hash comparison pass. No production Worker/D1, Access, secret or Meta mutation or send.
+- After the original target failed its empty check, the owner separately authorized the new synthetic D1. Account identity was reverified; resource `getfreeseeds-admin-safe-016-synthetic` (`a9d031fc-72b1-40b2-9f66-b67faff18762`) was created. Migration/fixture, Access app and deployment are still pending.
 - Request only the staged authorization in [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md); production promotion is conditional on remote candidate acceptance and no unexplained compatibility gap.
 
 ## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)

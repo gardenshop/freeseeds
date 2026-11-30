@@ -8,7 +8,7 @@ Read `rules.md` before making changes.
 
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
-Known-source Admin candidate is published at `fd672fa1ac71d3c05ea9657af0d7a33c0c8dddd2`. Recovery Mode blocks every write route, unsafe/unknown config, Meta diagnostics/actions and unapproved GETs; candidate D1 must match the exact synthetic schema0048 fixture. Admin422 passed/1 skipped, API334/334, Node52/52, build/lint/audit and dry-runs pass; protected hashes923/923. Conditional rollout preflight found the named isolated D1 is276.72 MB, not empty; no rows were opened and no remote write followed. Candidate/Access/production/relay/test phases are stopped pending authorization of a new empty isolated D1 or an alternate verified-empty target. Production Admin remains3e4b7c26 at100%; launch **NO-GO**. See [ADMIN-SAFE-CANDIDATE-016](docs/GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+Known-source Admin candidate is published at `6822c5f93930e96e9d3b375354b179a422d6b964`, retargeted to new isolated D1 `getfreeseeds-admin-safe-016-synthetic` (`a9d031fc-72b1-40b2-9f66-b67faff18762`). The original restore target remains276.72 MB and untouched. The new D1 was created under verified owner/account; it has no migrations or synthetic rows yet. Admin422 passed/1 skipped, API334/334, Node52/52, build/lint/audit and dry-runs pass; protected hashes923/923. No schema, Access app, Worker deployment, credential or message has followed. Verify identity before the approved schema0048 fixture; then finish Access-first candidate acceptance. Production/relay/test remain gated. Production Admin remains3e4b7c26 at100%; launch **NO-GO**. See [ADMIN-SAFE-CANDIDATE-016](docs/GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 
