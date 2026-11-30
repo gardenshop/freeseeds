@@ -12,10 +12,10 @@
 | API0048 relay suite | PASS | 334/334, branch8aa remains unchanged and relay off. |
 | Candidate/production artifacts | PASS (dry-run only) | Both1,321,464 bytes, SHA `D38BD4B6...`; config hashes `C57B12E1...` and `9844D585...`; no upload. |
 | Old restore target | FAIL / NOT USED | Target276.72 MB, no rows opened, untouched. |
-| New isolated candidate D1 | PASS (migrations through0047) | Authorized resource; remote read-only migration list reports no pending migrations. Synthetic fixture not yet applied. |
+| New isolated candidate D1 | PASS (aggregate-only) | Marker48, customer1/order2, operational table counts0, bootstrap payment methods3 disabled/no destinations. No restored rows or row-value reads. |
 | Owner-only Access app | PASS (policy configuration) | Exact host app86d33132... uses existing sole-email policy; no Bypass/Service Auth. |
 | Unauthenticated Access enforcement | BLOCKED | Predeployment credentialless GET timed out; no Worker endpoint exists yet. Verify Access redirect/deny after deploy before acceptance. |
-| Candidate deployment | BLOCKED | Synthetic sidecar still pending; no Worker upload/deploy. |
+| Candidate deployment | BLOCKED / pending | Fixture verified and owner Access configured; Worker not uploaded. Wrangler OAuth expired; no reauth/token change. Use authorized dashboard deployment path or stop if artifact upload cannot be safely exact. |
 | Node safety / protected files | PASS | 52/52 Node tests; 923 protected hashes rechecked,0 changed,0 missing. |
 
 Main source unchanged; baseline main544 passed/1 skipped retained. See [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).

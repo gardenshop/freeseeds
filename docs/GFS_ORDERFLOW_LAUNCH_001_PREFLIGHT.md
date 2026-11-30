@@ -10,11 +10,12 @@
 | Admin/production artifacts | PASS (dry-run) | Shared code bundle SHA `D38BD4B6...`; candidate/production config SHA `C57B12E1...` / `9844D585...`; no upload. |
 | Active production settings | PASS (read-only) | Profile/account verified; Worker3e4b at100%, D1/Queue/R2; provider true; no Recovery/relay/CAPI/payment-choice variable. Secrets not read. |
 | Candidate Access application | PASS (configured) | Exact host app86d33132... uses existing one-email owner policy; no Bypass/Service Auth. |
-| Remote candidate D1 | PASS (schema only) | New synthetic D1 `a9d031fc-72b1-40b2-9f66-b67faff18762`; migrations through0047 applied, read-only list confirms none pending. Old276.72 MB target untouched. |
-| Candidate D1 fixture/Access/Worker | BLOCKED | Reverify account before applying the synthetic sidecar; deploy Worker only behind the configured Access app. Unauthenticated denial timed out before Worker existed; retest after deploy. |
+| Remote candidate D1 | PASS (synthetic aggregate) | Marker48, customer1/order2, other operational counts0; bootstrap methods disabled/destination-free. Old276.72 MB target untouched. |
+| Owner-only Access app | PASS (policy config) | Exact host app uses existing sole-email policy. |
+| Worker deployment/Access runtime test | BLOCKED / next | No Worker deployed. Predeploy credentialless request timed out (not a denial). Wrangler OAuth expired; do not refresh it. Use existing dashboard profile and exact artifact/config, then test Access before acceptance. |
 | Production replacement/relay/live send | BLOCKED | Only after candidate acceptance, unexplained gaps resolved, explicit approval and every remote relay/auth/credential gate. Attempts0/10. |
 
-**Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 has schema through0047 but no synthetic fixture or Worker deployment. Exact-host owner Access app exists; retest unauthenticated denial after deploy. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+**Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 fixture is aggregate-verified and exact-host owner Access is configured, but no Worker is deployed and actual Access denial has not passed. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## KNOWN-SOURCE-RELEASE-015 Gate (2026-11-30)
 
