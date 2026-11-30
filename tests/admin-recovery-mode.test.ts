@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import admin, { productionAdminWhatsAppProvider } from "../apps/admin/src/index";
 
 const authorized = { "cf-access-authenticated-user-email": "gisupp@gmail.com" };
-const expectedDatabaseId = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
+const expectedDatabaseId = "a9d031fc-72b1-40b2-9f66-b67faff18762";
 
 class SyntheticD1 {
   readonly statements: string[] = [];
@@ -83,7 +83,7 @@ describe("GFS-ADMIN-SAFE-016 recovery isolation", () => {
     expect(config.name).toBe("getfreeseeds-admin-safe-016");
     expect(config.workers_dev).toBe(true);
     expect(config.preview_urls).toBe(false);
-    expect(config.d1_databases).toEqual([{ binding: "DB", database_name: "getfreeseeds-v2-restore-fep-002", database_id: expectedDatabaseId }]);
+    expect(config.d1_databases).toEqual([{ binding: "DB", database_name: "getfreeseeds-admin-safe-016-synthetic", database_id: expectedDatabaseId }]);
     expect(config.queues).toBeUndefined();
     expect(config.r2_buckets).toBeUndefined();
     expect(config.routes).toBeUndefined();

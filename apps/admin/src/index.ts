@@ -14,7 +14,7 @@ app.use("/api/orders", async (c, next) => { c.header("Cache-Control", "private, 
 type AdminContext = Context<Env>;
 const CSRF_COOKIE = "__Host-gfs_admin_csrf";
 const SAFE_CANDIDATE_STATE = "ISOLATED_ADMIN_SAFE_CANDIDATE";
-const SAFE_CANDIDATE_DB_ID = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
+const SAFE_CANDIDATE_DB_ID = "a9d031fc-72b1-40b2-9f66-b67faff18762";
 const SAFE_CANDIDATE_ID = "GFS-ADMIN-SAFE-016";
 const SAFE_CANDIDATE_READ_PATHS = new Set([
   "/", "/health", "/orders", "/analytics", "/conversations", "/cancellations", "/cod-settings", "/payment-reminders", "/whatsapp-content", "/payment-settings", "/payment-beneficiary-review", "/payment-amount", "/catalog", "/tariff",
