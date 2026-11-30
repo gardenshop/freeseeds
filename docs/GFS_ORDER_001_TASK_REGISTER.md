@@ -1,5 +1,15 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-RELAY-COMPATIBILITY-012 (2026-11-29)
+
+**LOCAL SOURCE PATCHES PASS / DEPLOYMENT AND CTWA TEST BLOCKED / NO-GO.** Production API overlay `8aa7358d…` is based on `901f3f6`/0048; Admin overlay `1634906a…` is based on the likely release source `551c2ee`, but active version `3e4b7c26` lacks an exposed Git SHA, so exact source match is still a deployment gate. Both branches are disabled by default, Hono4.13.16/payment recovery true, and published separately. Full current, API-base and Admin-base tests/build/lint/audits/dry-runs pass as recorded in [report](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md). No production deploy, Access policy/token, credentials, Meta setting, D1 data/migration, or message change occurred; live attempts0/10.
+
+| ID | Acceptance unit | Status | Evidence / remaining gate |
+|---|---|---|---|
+| GFS-ORDERFLOW-RELAY-COMPATIBILITY-012 | Minimal0048-compatible relay and controlled CTWA/FEP readiness | BLOCKED / 0 SENDS / NO-GO | Local API/Admin overlays pass schema, mixed-event, ordinary-continuity, recipient-block, HMAC, synthetic-state/free/budget tests. Remote Admin source hash, authenticated GISUPP session, Access Service Auth policy/token and private provider/test-recipient provisioning must be verified before consolidated deployment approval. No mobile initiation. |
+
+S0 remains80%; S1/S3 local100%; S2/S4-S9 operational acceptance0%; stage exits2/10.
+
 ## GFS-ORDERFLOW-CTWA-LIVE-EXECUTION-011 (2026-11-29)
 
 **PARTIAL / ADMIN ACCEPTED / CONTROLLED SEND BLOCKED / NO-GO.** Isolated Admin correction deployed (`3e778783-14d9-430b-b41e-ecfdc8b6be0a`); API/Admin health200, Access unauth challenge, prohibited paths404, isolated D1/Recovery/sending flags verified. Production relay was not activated: active source base lacks relay support, dev branch depends on0052, required candidate credentials/recipient and Access service-auth route are absent. Attempts0/10. Full evidence [report](GFS_ORDERFLOW_CTWA_LIVE_EXECUTION_011.md).

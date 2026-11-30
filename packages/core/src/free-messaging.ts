@@ -124,10 +124,10 @@ export function evaluateFreeWhatsAppOutbound(input: {
   return { eligible: true, reason: "VERIFIED_FREE", basis: "FEP", expiresAt: new Date(Math.min(fepExpiresAt, pricingExpiresAt, input.form === "FREEFORM" ? serviceWindowExpiresAt : Number.POSITIVE_INFINITY)).toISOString(), evidenceRef: `${fep.expiryEvidenceRef}:${pricing.evidenceRef}`, locale: input.locale };
 }
 
-export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string} = {}): Promise<FreeMessagingDecision> {
+export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string} = {}, recipientWaId = waId): Promise<FreeMessagingDecision> {
   let recipientHash: string;
   try {
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(waId.replace(/^\+/, ""))));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(recipientWaId.replace(/^\+/, ""))));
     recipientHash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const globalPause = await db.prepare("SELECT 1 AS paused FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL' AND status='ACTIVE'").first<{ paused: number }>();
     if (Number(globalPause?.paused) === 1) return { eligible: false, reason: "GLOBAL_BILLING_INCIDENT_PAUSE" };
@@ -143,7 +143,7 @@ export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: s
   try { state = JSON.parse(conversation.state_data ?? "{}") as typeof state; } catch { return { eligible: false, reason: "CUSTOMER_STATE_INVALID" }; }
   let optedOut = false;
   try {
-    const result = await db.prepare("SELECT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=? OR EXISTS(SELECT 1 FROM customers c WHERE c.id=x.customer_id AND c.wa_id=?)) AS opted_out").bind(waId,waId).first<{ opted_out: number }>();
+    const result = await db.prepare("SELECT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=? OR EXISTS(SELECT 1 FROM customers c WHERE c.id=x.customer_id AND c.wa_id=?)) AS opted_out").bind(recipientWaId,recipientWaId).first<{ opted_out: number }>();
     optedOut = Number(result?.opted_out) === 1;
   } catch { return { eligible: false, reason: "FREE_OPT_OUT_STATE_UNKNOWN" }; }
   const locale = localeHint ?? state.language;

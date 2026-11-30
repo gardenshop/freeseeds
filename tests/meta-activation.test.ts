@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import admin from "../apps/admin/src/index";
 import api from "../apps/api/src/index";
 import { createMetaActivationService, createWhatsAppTestOutboundGuard, formatWhatsAppText } from "@gfs/core";
 
 const accessHeaders = { "cf-access-authenticated-user-email": "admin@example.test" };
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("Meta activation safety boundary", () => {
   it("does not call Graph or expose a token when the secret binding is missing", async () => {
@@ -107,6 +109,41 @@ describe("Meta activation safety boundary", () => {
 
     expect(result).toMatchObject({ action: "provider", executed: false, reason: "READ_ONLY_ACTIVATION" });
     expect(fetcher.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
+  });
+
+  it("blocks all Meta mutations and diagnostic direct sends while the bounded relay is active", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("subscribed_apps")) return Response.json({ data: [] });
+      if (url.includes("permissions")) return Response.json({ data: [] });
+      return Response.json({ id: "synthetic-phone-id", status: "CONNECTED" });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const service = createMetaActivationService({ accessToken: "synthetic-provider-token", phoneNumberId: "synthetic-phone-id", wabaId: "synthetic-waba-id", appId: "synthetic-app-id", providerEnabled: true, mutationsBlockedDuringRelay: true, fetcher });
+    for (const action of ["request-code", "verify-code", "register", "subscribe-app", "send-test"] as const) {
+      const response = await service.action(action, {});
+      expect(response).toMatchObject({ executed: false, reason: "META_ACTIONS_DISABLED_DURING_RELAY" });
+    }
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
+
+    const adminFetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("subscribed_apps")) return Response.json({ data: [] });
+      if (url.includes("permissions")) return Response.json({ data: [] });
+      return Response.json({ id: "synthetic-phone-id", status: "CONNECTED" });
+    });
+    vi.stubGlobal("fetch", adminFetcher);
+    const adminEnv = { ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", META_PROVIDER_ENABLED: "true", META_ACCESS_TOKEN: "synthetic-provider-token", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_WABA_ID: "synthetic-waba-id", META_APP_ID: "synthetic-app-id", WHATSAPP_TEST_RELAY_ENABLED: "true", WHATSAPP_TEST_RECIPIENT: "15555550101", DB: { prepare: () => { throw new Error("DIAGNOSTIC_ROUTE_MUST_NOT_QUERY_D1"); } } } as never;
+    for (const action of ["send-test", "request-code", "register", "subscribe-app"]) {
+      const response = await admin.fetch(new Request(`https://admin.example.test/api/meta-activation/actions/${action}`, { method: "POST", headers: { ...accessHeaders, "content-type": "application/json" }, body: "{}" }), adminEnv);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "META_ACTIONS_DISABLED_DURING_RELAY" });
+    }
+    for (const path of ["send-welcome-media-test", "retry-failed-reply", "send-flow-test"]) {
+      const response = await admin.fetch(new Request(`https://admin.example.test/api/meta-activation/actions/${path}`, { method: "POST", headers: { ...accessHeaders, "content-type": "application/json" }, body: "{}" }), adminEnv);
+      expect(response.status).toBe(503);
+    }
+    expect(adminFetcher.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
   });
 
   it("keeps the activation API behind Access", async () => {

@@ -1,5 +1,17 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## RELAY-COMPATIBILITY-012 Current State (2026-11-29)
+
+**Local relay patches PASS; production deployment and live test BLOCKED.** Published overlays: API `codex/gfs-relay-api-0048-012` at commit `8aa7358dad74e1dbe426817674146068d19e8a68` on source base901f3f6/0048; Admin `codex/gfs-relay-admin-551c-012` at commit `1634906aea278e83a8c63177664067518c66a87` on source candidate551c2ee. Production API remains active at8e9c/Hono4.13.16/payment recovery true; no Worker changes. Admin active version3e4b7c26 has no exposed source SHA; version label/time suggests551c2ee but does not prove it. Stop any Admin deployment if source does not match.
+
+Local relay authenticates original Meta callbacks, filters only the approved recipient from mixed batches, keeps ordinary inbound handling on the existing API, anonymizes candidate conversation identity, adds separate timestamped HMAC and host/path Access Service Auth, and blocks the exact recipient from API/Admin/Cron/Queue/direct test paths. The candidate uses synthetic conversation state, checks real-recipient billing/opt-out, and cannot write order/payment/dispatch/CAPI. Both Worker configs default relay off; no production migration or callback change.
+
+Final tests: main544 passed/1 skipped; API base334/334; Admin base382/1 skipped; Node52/52; build/lint/audits0; Wrangler dry-runs pass; protected hashes923 identical. Attempts0/10; no timer, WAMID, provider error, pricing/expiry or bilingual render evidence. No live message or production/Meta/Access/secret/D1 mutation.
+
+**Next boundary:** restore the existing authenticated GISUPP Chrome session; verify the source hash/version for Admin3e4b7c26; then request/receive one approval covering API/Admin overlay versions, exact-path temporary Access Service Auth, private credentials/recipient provisioning, single10/30 activation, cleanup and rollback. Do not ask for or record the private number/secrets. Only after all remote checks pass may the owner privately send the prefilled greeting from the existing live Creeper Seeds CTWA ad. No seven-day claim.
+
+Keep S0 80%/20% remaining; S1/S3 local100%; S2/S4-S9 operational exit0%; stage exits2/10. Preserve O01-O23, REV.2, FIN-MO-002,0049-forward-only/unchanged0050, postal, COD125, six held COD, GFS permanent protections, new-number/Hoja locks, standalone MO and protected Label Printer. See [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+
 ## CTWA-LIVE-EXECUTION-011 Current State (2026-11-29)
 
 **Remote Admin acceptance PASS; controlled CTWA test BLOCKED; launch NO-GO.** Using the existing verified GISUPP profile/account, deployed the already-tested health-only correction to the isolated Admin Worker as version `3e778783-14d9-430b-b41e-ecfdc8b6be0a`. Authenticated API/Admin health returned200. Owner-only Access blocked a no-credential health request; prohibited Admin paths remain404. Both candidates use only the isolated restore D1, Recovery ON, provider/test/automation/CAPI off, no Queue/Cron/R2, previews disabled. No restored customer row or business path was accessed.

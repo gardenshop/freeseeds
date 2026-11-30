@@ -3,13 +3,15 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api, { syncPaymentReminderDeliveryStatuses } from "../apps/api/src/index";
 import admin from "../apps/admin/src/index";
-import { codReferenceHmac, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, isInsideWhatsAppServiceWindow, karachiOrderDate, MockWhatsAppProvider, persistFlowSubmission, persistInboundLeadAccounting, selectPaymentMethod, storeReceipt, whatsappIdentityHash } from "@gfs/core";
+import { anonymizeTestWebhookPayload, codReferenceHmac, createSignedTestRelayRequest, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, isolatedTestConversationKey, isInsideWhatsAppServiceWindow, karachiOrderDate, MockWhatsAppProvider, persistFlowSubmission, persistInboundLeadAccounting, selectPaymentMethod, storeReceipt, whatsappIdentityHash } from "@gfs/core";
 import { defaultPaymentChoiceRecoveryCopy, enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "../apps/api/src/payment-choice-recovery";
 
 // Synthetic fixtures only. SQLite executes the real migrations and journey SQL.
 const sender = "923001234567";
 const phoneId = "1323932417479627";
 const secret = "synthetic-webhook-secret";
+const relaySecret = "synthetic-test-relay-secret-for-guided-tests-012345";
+const relayUrl = "https://getfreeseeds-api-wa-test.get-free-seeds.workers.dev/webhooks/whatsapp";
 let sqlite: DatabaseSync;
 let db: D1Database;
 let sequence: number;
@@ -87,6 +89,18 @@ async function callback(messages: Record<string, unknown>[], extraChanges: unkno
   const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   const signature = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return api.fetch(new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${signature}` }, body: payload }), runtime);
+}
+
+async function relayCallback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime: Record<string, unknown> = env() as unknown as Record<string, unknown>) {
+  const recipient = String(runtime.WHATSAPP_TEST_RECIPIENT ?? "");
+  const configuredRelaySecret = String(runtime.WHATSAPP_TEST_RELAY_SECRET ?? "");
+  const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: phoneId }, messages } }, ...extraChanges] }] });
+  const conversationKey = await isolatedTestConversationKey(recipient, configuredRelaySecret);
+  const anonymized = anonymizeTestWebhookPayload(JSON.parse(payload), recipient, conversationKey);
+  if (!anonymized) throw new Error("SYNTHETIC_RELAY_PAYLOAD_REDACTION_FAILED");
+  const relayRequest = await createSignedTestRelayRequest({ url: relayUrl, payload: anonymized, relaySecret: configuredRelaySecret, accessClientId: "synthetic-access-client-id", accessClientSecret: "synthetic-access-client-secret" });
+  if (!relayRequest) throw new Error("SYNTHETIC_RELAY_REQUEST_SIGNING_FAILED");
+  return api.fetch(new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: relayRequest.init.headers, body: String(relayRequest.init.body) }), runtime);
 }
 
 async function adminPost(path: string, body: Record<string, unknown>, referenceRequestsEnabled = "true", events: { send: typeof queueSend } = { send: vi.fn(async () => undefined) }) {
@@ -170,28 +184,39 @@ async function createSyntheticPaymentReviewOrder(waId: string, idempotencyKey: s
 }
 
 describe("frozen V1 receipt hotfix", () => {
-  it("allows a signed CTWA opening without device data or isolated-test attestation", async () => {
-    const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString() } as never;
+  it("allows a signed CTWA opening through the authenticated relay without device fields", async () => {
+    const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString(), WHATSAPP_TEST_RELAY_SECRET: relaySecret } as never;
     const opening = { from: sender, id: "synthetic-unattested-ctwa-opening", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Hello from the synthetic ad" }, referral: { ctwa_clid: "synthetic-unattested-click", source_type: "ad" } };
     injectSyntheticFreeEvidence = false;
     let response: Response;
-    try { response = await callback([opening], [], testRuntime); } finally { injectSyntheticFreeEvidence = true; }
+    try { response = await relayCallback([opening], [], testRuntime as unknown as Record<string, unknown>); } finally { injectSyntheticFreeEvidence = true; }
     expect(response.status).toBe(200);
     expect(sends).toHaveLength(1);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ count: 1 });
+    const conversationKey = await isolatedTestConversationKey(sender, relaySecret);
+    if (!conversationKey) throw new Error("SYNTHETIC_TEST_CONVERSATION_KEY_MISSING");
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(sender)).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(conversationKey)).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 0 });
   });
 
   it("keeps isolated CTWA test turns on the allowlisted bilingual path with no order, payment, or CAPI writes", async () => {
-    const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString() } as never;
+    const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString(), WHATSAPP_TEST_RELAY_SECRET: relaySecret } as never;
+    const conversationKey = await isolatedTestConversationKey(sender, relaySecret);
+    if (!conversationKey) throw new Error("SYNTHETIC_TEST_CONVERSATION_KEY_MISSING");
     const opening = { from: sender, id: "synthetic-isolated-ctwa-opening", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Hello from the synthetic ad" }, referral: { ctwa_clid: "synthetic-isolated-click", source_type: "ad" } };
-    const openingResponse = await callback([opening], [], testRuntime);
+    expect((await callback([opening], [], testRuntime)).status).toBe(403);
+    const openingResponse = await relayCallback([opening], [], testRuntime as unknown as Record<string, unknown>);
     expect(openingResponse.status).toBe(200);
     expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toBe(sender);
     expect(buttonTitles()).toEqual(["English", "اردو"]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(sender)).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").get(conversationKey)).toEqual({ state: "NEW" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE recipient_hash=?").get(await whatsappIdentityHash(sender))).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 0 });
@@ -200,9 +225,9 @@ describe("frozen V1 receipt hotfix", () => {
     const expirySeconds = responseSeconds + 6 * 24 * 60 * 60;
     const sentFepStatus = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: "synthetic-outbound-1", recipient_id: sender, status: "sent", timestamp: String(responseSeconds), conversation: { id: "synthetic-conversation-id", expiration_timestamp: String(expirySeconds), origin: { type: "referral_conversion" } } }] } };
     const deliveredFepStatus = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: "synthetic-outbound-1", recipient_id: sender, status: "delivered", timestamp: String(Math.floor(Date.now() / 1000)), pricing: { pricing_model: "PMP", type: "free_entry_point", category: "referral_conversion" } }] } };
-    expect((await callback([], [sentFepStatus], testRuntime)).status).toBe(200);
-    expect((await callback([], [deliveredFepStatus], testRuntime)).status).toBe(200);
-    const fepRow = sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE wa_id=?").get(sender) as { state_data: string | null } | undefined;
+    expect((await relayCallback([], [sentFepStatus], testRuntime as unknown as Record<string, unknown>)).status).toBe(200);
+    expect((await relayCallback([], [deliveredFepStatus], testRuntime as unknown as Record<string, unknown>)).status).toBe(200);
+    const fepRow = sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE wa_id=?").get(conversationKey) as { state_data: string | null } | undefined;
     if (!fepRow?.state_data) throw new Error("SYNTHETIC_FEP_STATE_MISSING");
     const fepState = JSON.parse(fepRow.state_data) as { freeMessagingEvidence: { fep: { platform?: string; expiryVerified: boolean; verifiedExpiresAt: string; firstBusinessResponseAt: string; conversationIdHash?: string }; pricing: { type: string; category: string; billable?: boolean } } };
     expect(fepState.freeMessagingEvidence.fep).toMatchObject({ expiryVerified: true, verifiedExpiresAt: new Date(expirySeconds * 1000).toISOString(), conversationIdHash: expect.any(String) });
@@ -212,24 +237,66 @@ describe("frozen V1 receipt hotfix", () => {
     expect(Date.parse(fepState.freeMessagingEvidence.fep.verifiedExpiresAt) - Date.parse(fepState.freeMessagingEvidence.fep.firstBusinessResponseAt)).toBe(6 * 24 * 60 * 60 * 1000);
 
     const chooseEnglish = { from: sender, id: "synthetic-isolated-language-en", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", interactive: tap("LANG_EN") };
-    expect((await callback([chooseEnglish], [], testRuntime)).status).toBe(200);
+    expect((await relayCallback([chooseEnglish], [], testRuntime as unknown as Record<string, unknown>)).status).toBe(200);
     expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("whatsapp_test_locale:synthetic-isolated-language-en")).toEqual({ status: "SENT", last_error: null });
     expect(visibleWhatsAppText(String((sends.at(-1)?.interactive as { body: { text: string } }).body.text))).toContain("No order or payment was created");
     const sendsAfterEnglish = sends.length;
-    expect((await callback([chooseEnglish], [], testRuntime)).status).toBe(200);
+    expect((await relayCallback([chooseEnglish], [], testRuntime as unknown as Record<string, unknown>)).status).toBe(200);
     expect(sends).toHaveLength(sendsAfterEnglish);
 
     const chooseUrdu = { from: sender, id: "synthetic-isolated-language-ur", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", interactive: tap("LANG_UR") };
-    expect((await callback([chooseUrdu], [], testRuntime)).status).toBe(200);
+    expect((await relayCallback([chooseUrdu], [], testRuntime as unknown as Record<string, unknown>)).status).toBe(200);
     expect(visibleWhatsAppText(String((sends.at(-1)?.interactive as { body: { text: string } }).body.text))).toContain("کوئی آرڈر یا ادائیگی نہیں بنائی گئی");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ count: 3 });
 
-    const unrelated = { from: "923009999999", id: "synthetic-unrelated-recipient", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Hi" }, referral: { ctwa_clid: "synthetic-other-click", source_type: "ad" } };
-    expect((await callback([unrelated], [], testRuntime)).status).toBe(403);
+    const forgedConversationKey = `ISOLATED_TEST:${"f".repeat(64)}`;
+    const wrongPayload = { object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: phoneId }, messages: [{ id: "synthetic-wrong-session", from: forgedConversationKey, type: "text", text: { body: "Synthetic wrong session" } }] } }] }] };
+    const wrongRequest = await createSignedTestRelayRequest({ url: relayUrl, payload: wrongPayload, relaySecret, accessClientId: "synthetic-access-client-id", accessClientSecret: "synthetic-access-client-secret" });
+    if (!wrongRequest) throw new Error("SYNTHETIC_WRONG_RELAY_REQUEST_MISSING");
+    expect((await api.fetch(new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: wrongRequest.init.headers, body: String(wrongRequest.init.body) }), testRuntime)).status).toBe(403);
     expect(sends).toHaveLength(3);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(sender)).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(conversationKey)).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 0 });
+  });
+
+  it("checks billing blocks against the real provider recipient while keeping conversation state in the synthetic namespace", async () => {
+    const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString(), WHATSAPP_TEST_RELAY_SECRET: relaySecret } as never;
+    const recipientHash = await whatsappIdentityHash(sender);
+    const incidentHash = "a".repeat(64);
+    const now = new Date().toISOString();
+    sqlite.prepare("INSERT INTO whatsapp_billing_incidents(provider_message_hash,recipient_hash,category_hash,evidence_hash,detected_at,status) VALUES(?,?,?,?,?,'ACTIVE')").run(incidentHash, recipientHash, "b".repeat(64), "c".repeat(64), now);
+    sqlite.prepare("INSERT INTO whatsapp_send_blocks(recipient_hash,incident_provider_message_hash,status,created_at) VALUES(?,?,'ACTIVE',?)").run(recipientHash, incidentHash, now);
+    const opening = { from: sender, id: "synthetic-blocked-ctwa-opening", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Synthetic greeting" }, referral: { ctwa_clid: "synthetic-blocked-click", source_type: "ad" } };
+    const response = await relayCallback([opening], [], testRuntime as unknown as Record<string, unknown>);
+    expect(response.status).toBe(200);
+    expect(sends).toHaveLength(0);
+    const conversationKey = await isolatedTestConversationKey(sender, relaySecret);
+    if (!conversationKey) throw new Error("SYNTHETIC_TEST_CONVERSATION_KEY_MISSING");
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(sender)).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_conversations WHERE wa_id=?").get(conversationKey)).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("welcome_reply:synthetic-blocked-ctwa-opening")).toMatchObject({ status: "PERMANENT_FAILURE", last_error: "FREE_MESSAGE_BLOCKED:UNEXPECTED_BILLABLE_MESSAGE_PAUSE" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 0 });
+  });
+
+  it("keeps the WABA-wide billing pause active for the isolated relay response", async () => {
+    const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString(), WHATSAPP_TEST_RELAY_SECRET: relaySecret } as never;
+    const incidentHash = "d".repeat(64);
+    const now = new Date().toISOString();
+    sqlite.prepare("INSERT INTO whatsapp_billing_incidents(provider_message_hash,recipient_hash,category_hash,evidence_hash,detected_at,status) VALUES(?,NULL,?,?,?,'ACTIVE')").run(incidentHash, "e".repeat(64), "f".repeat(64), now);
+    sqlite.prepare("INSERT INTO whatsapp_system_send_pauses(pause_key,incident_provider_message_hash,reason_code,status,created_at) VALUES('WABA_GLOBAL',?,'CONFIRMED_BILLABLE_DELIVERY_REQUIRES_OWNER_REVIEW','ACTIVE',?)").run(incidentHash, now);
+    const opening = { from: sender, id: "synthetic-global-pause-opening", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Synthetic greeting" }, referral: { ctwa_clid: "synthetic-global-pause-click", source_type: "ad" } };
+    const response = await relayCallback([opening], [], testRuntime as unknown as Record<string, unknown>);
+    expect(response.status).toBe(200);
+    expect(sends).toHaveLength(0);
+    expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("welcome_reply:synthetic-global-pause-opening")).toMatchObject({ status: "PERMANENT_FAILURE", last_error: "FREE_MESSAGE_BLOCKED:GLOBAL_BILLING_INCIDENT_PAUSE" });
+    expect(sqlite.prepare("SELECT status FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL'").get()).toEqual({ status: "ACTIVE" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
   });
 
   it("uses only signed referral evidence when device fields are absent in production", async () => {

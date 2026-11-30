@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## RELAY-COMPATIBILITY-012 (2026-11-29)
+
+Local, disabled-by-default relay overlays are prepared on production source lineages, not the full development candidate: API base `901f3f6`/D1 marker0048 and Admin release candidate `551c2ee`. API/Admin branches are `codex/gfs-relay-api-0048-012` and `codex/gfs-relay-admin-551c-012`; Hono4.13.16 and payment recovery are preserved. Synthetic tests prove mixed-recipient separation, ordinary response continuity, HMAC/Access request construction, recipient blocks, duplicate/budget behavior, free opening, billing pause, and no restored-row/order/payment/CAPI changes. No Worker deployment, Access policy/token, secret provisioning, production config change, Meta change, or live send occurred. Exact Admin source hash and authenticated GISUPP dashboard session remain preflight gates. Attempts **0/10**, timer not started, launch **NO-GO**. See [RELAY-COMPATIBILITY-012](docs/GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+
 ## CTWA-LIVE-EXECUTION-011 (2026-11-29)
 
 The verified `gisupp@gmail.com` profile and locked Garden Shop/Creeper Seeds/Get Free Seeds Cloud API assets remain the only allowed account context. The isolated Admin health correction is deployed at version `3e778783-14d9-430b-b41e-ecfdc8b6be0a`; API/Admin candidate health returned200, Access denied an unauthenticated request, and prohibited Admin paths remain404. The live test is still blocked: the active production API source baseline lacks recipient-selective relay support, current development code depends on unapplied0052, the production Worker has no relay settings, the test API lacks provider credentials/recipient, and a service-to-service Access path is absent. No production configuration, Meta state, callback, campaign, D1 business data or send was changed. Attempts **0/10**; timer not started; launch **NO-GO**. See [CTWA-LIVE-EXECUTION-011](docs/GFS_ORDERFLOW_CTWA_LIVE_EXECUTION_011.md).

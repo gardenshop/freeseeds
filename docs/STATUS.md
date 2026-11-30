@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## RELAY-COMPATIBILITY-012 (2026-11-29)
+
+**LOCAL PATCHES PASS / DEPLOYMENT APPROVAL AND LIVE TEST BLOCKED / 0 SENDS / LAUNCH NO-GO.** API and Admin relay-only overlays are published on `codex/gfs-relay-api-0048-012` (`8aa7358d…`, base901f3f6/0048) and `codex/gfs-relay-admin-551c-012` (`1634906a…`, likely Admin base551c2ee). Hono4.13.16, payment recovery true and existing triggers/bindings are preserved; relay remains disabled. API/Admin full suites334/334 and382/1 skipped, builds/lint, production audit0, and Wrangler dry-runs pass. Current main regression544/1 skipped; Node52/52; hashes923 identical.
+
+No Production/Meta/Access/secret/D1/migration change, test window or send occurred. Chrome restarted and now exposes only unrelated Google/YouTube pages; no replacement profile was used. Admin version3e4b7c26 is not cryptographically mapped to source551c2ee, so deployments remain blocked pending exact source match and a restored authenticated `gisupp@gmail.com` profile. Candidate provider/recipient/Access secrets are not provisioned. The synthetic receiver enforces an HMAC signature, synthetic conversation key, Recovery Mode test-only path, actual recipient block/opt-out check, free-only/FEP gate and atomic10/30 budget; no historical row is used as a conversation. Full PASS/FAIL/BLOCKED comparison and one consolidated approval scope: [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+
+S0 remains80%/20% remaining; S1/S3 local100%; S2/S4-S9 accepted exit0%; overall exits2/10. Preserve O01-O23, REV.2, FIN-MO-002,0049-forward-only/unchanged0050, postal, COD Rs.125, six held records, GFS protections, new-number lock, Hoja zero-connection, standalone MO and protected Label Printer.
+
 ## CTWA-LIVE-EXECUTION-011 (2026-11-29)
 
 **PARTIAL / ADMIN REMOTE PASS / RELAY BLOCKED / 0 SENDS / LAUNCH NO-GO.** The verified GISUPP profile, account and permanent Meta asset lock match. Isolated Admin correction is deployed at version `3e778783-14d9-430b-b41e-ecfdc8b6be0a`; authenticated API/Admin health are HTTP200. Cloudflare owner-only Access blocks unauthenticated health, and isolated Admin business paths remain404. Candidate D1 is the isolated restore DB; Recovery is ON and provider/test/automation/CAPI are OFF. Production API is unchanged at Hono4.13.16, version `8e9c3192-7206-4342-ad54-b0730cbe6138`, `PAYMENT_CHOICE_RECOVERY_ENABLED=true`, production D1 marker0048 and existing Queue/Cron.

@@ -12,6 +12,7 @@
     "DEPLOYMENT_STATE": "ISOLATED_WHATSAPP_TEST",
     "RECOVERY_MODE": "true",
     "WHATSAPP_TEST_MODE": "false",
+    "WHATSAPP_TEST_RELAY_ENABLED": "false",
     "META_PROVIDER_ENABLED": "false",
     "WHATSAPP_PROVIDER": "meta",
     "COD_V1_ENABLED": "false",

@@ -1,0 +1,96 @@
+# GFS-ORDERFLOW-RELAY-COMPATIBILITY-012
+
+- Date: 2026-11-29
+- Repository: `gardenshop/freeseeds`
+- Main branch baseline: `codex/gfs-order-001-rev2` at `824211f994163793b25f96fc09d444349edd2d1b`
+- Production API baseline: version `8e9c3192-7206-4342-ad54-b0730cbe6138`, source lineage `901f3f6`, D1 marker0048
+- Production Admin baseline: version prefix `3e4b7c26`, Wrangler label `GFS-COD-MO-12 visible COD MO action`
+
+## Disposition
+
+**LOCAL COMPATIBILITY PATCHES PASS; PRODUCTION DEPLOYMENT BLOCKED PENDING ONE CONSOLIDATED APPROVAL AND ADMIN SOURCE-MATCH READBACK; LIVE CTWA TEST NOT STARTED; LAUNCH NO-GO.** No Worker deployment, Access policy/token creation, secret provisioning, production D1 query/migration, Meta change, or outbound message occurred. The production overlays are published on separate source-lineage branches; the full development candidate is not used for production.
+
+## Source-Lineage Overlays
+
+| Target | Active version / source base | Prepared branch / commit | Scope and state |
+|---|---|---|---|
+| Production API | `8e9c3192-7206-4342-ad54-b0730cbe6138`, Hono4.13.16; base `901f3f6`; D1 `getfreeseeds-staging`, marker0048 | `codex/gfs-relay-api-0048-012`, `8aa7358dad74e1dbe426817674146068d19e8a68` | Relay split, internal HMAC/Access headers, exact outbound block, disabled default; no0052 dependency. Not deployed. |
+| Production Admin | active version `3e4b7c26` at100%, label `GFS-COD-MO-12 visible COD MO action`; likely source commit `551c2ee` | `codex/gfs-relay-admin-551c-012`, `1634906aea278e83a8c63177664067518c66a87` | Exact recipient provider guard, disables fixed diagnostic Meta sends and Meta mutations during relay; disabled default; not deployed. |
+| Isolated API/Admin | API candidate `936b9ba4-66e1-4519-ab08-9d1ae1bc4152`; Admin candidate health correction `3e778783-14d9-430b-b41e-ecfdc8b6be0a` | Main development branch starts at `824211f`; candidate receiver changes are local source only | Receiver HMAC validation, synthetic conversation namespace, recovery-mode test-only exception and relay defaults OFF. Never deploy the main development source to Production. |
+
+The active Admin Worker is identifiable by the dashboard version/label and creation time, which closely matches the `551c2ee` COD-MO source change; Cloudflare does not expose a Git SHA for that deployment. **This is a correlation, not a verified source checksum.** Do not deploy the Admin overlay until the authorized `gisupp@gmail.com` Cloudflare session confirms the active Worker source matches the prepared baseline; otherwise stop and rebase on the exact source. The Chrome DevTools browser restarted during this task and currently lists only unrelated Google/YouTube tabs. No replacement profile was opened or used.
+
+## Relay Design
+
+- Original Meta webhook signature is validated on the active production API against the original raw body before parsing or splitting.
+- Only the exact runtime-secret test recipient is split from `messages.from`, `statuses.recipient_id`, and associated `contacts.wa_id`. Ordinary entries in mixed batches remain on the existing Production API path; test-only batches perform no Production D1 insert. Unclassifiable mixed payloads fail closed. Ordinary-only payloads pass through unchanged.
+- Before forwarding, the test-only payload is redacted: contact arrays/errors are removed and recipient identifiers are replaced with `ISOLATED_TEST:<HMAC>`, derived from the private recipient and a separate 32+ character relay secret. No private phone or profile name is forwarded or persisted in the isolated conversation key.
+- Production signs the transformed body with `WHATSAPP_TEST_RELAY_SECRET`, a short-lived timestamp, and HMAC-SHA256. Candidate rejects missing/forged/stale relay signatures and rejects raw Meta signatures when test mode is enabled. Candidate accepts the test payload only when its derived synthetic conversation key matches its private recipient secret.
+- Production API sends to only the exact host/path `https://getfreeseeds-api-wa-test.get-free-seeds.workers.dev/webhooks/whatsapp`; Cloudflare Access client ID/secret headers are required and redirects are manual, so a login redirect is never interpreted as relay success. No public bypass or global service policy is prepared.
+- Candidate D1 conversation, lead-accounting, and status state use only the keyed synthetic ID. The provider receives the private test recipient only at the final send call. Free eligibility reads the synthetic FEP conversation while checking recipient-specific send-block/opt-out state against the actual configured recipient. This prevents using restored historical conversations and preserves billing/opt-out protections.
+- API `MetaWhatsAppProvider` blocks only the test recipient before all text/template/flow/interactive/list/image/QR/confirmation sends and before media upload. All API webhook/Cron/Queue senders use the guarded provider factory. Admin uses the same exact recipient block; fixed welcome-media/flow/retry diagnostics and all Meta activation mutations are disabled while relay mode is active. Ordinary recipients remain allowed.
+- The test path bypasses generic Recovery Mode only for authenticated, HMAC-verified, allowlisted CTWA/language events on `DEPLOYMENT_STATE=ISOLATED_WHATSAPP_TEST`; all other paths/messages retain recovery/isolation denials. Test flow cannot create orders, payment/dispatch state, COD or CAPI events. Shared atomic budget remains10 attempts/one fixed30-minute window; duplicate inbound IDs and uncertain outbound acceptance cannot trigger another send.
+- Runtime flags in both production-overlay configs default relay OFF; `PAYMENT_CHOICE_RECOVERY_ENABLED=true`, existing D1/Queue/Cron/R2/callbacks, Hono4.13.16 and all production bindings/triggers are preserved. No migration is added or applied. The current development source remains dependent on0052 and is explicitly not a production build input.
+
+## PASS/FAIL/BLOCKED Comparison
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Account/profile and asset lock | BLOCKED (fresh session) / PASS (permanent lock) | Locked identities remain documented; browser restarted to unrelated tabs, so no fresh Cloudflare/Meta account read was made. No replacement profile or external action. |
+| Production API source/D1 compatibility | PASS (local) | Overlay derives from `901f3f6`, Hono4.13.16, and a fresh SQLite schema fixture through0048. Production code has no `whatsapp_lead_accounting`/0052 reference; test-only events do not write Production D1. |
+| Production API bindings/triggers and recovery/payment settings | PASS (local config) | Wrangler config retains production D1, EVENTS queue consumer, every-minute Cron and `PAYMENT_CHOICE_RECOVERY_ENABLED=true`; relay false. No migration/config was applied remotely. |
+| Production Admin recipient block | PASS (local overlay) / BLOCKED (exact live source match) | Admin branch guards every provider method, blocks fixed diagnostics and Meta mutations during relay. Active deployment's Git SHA is not exposed; confirm source match before deployment. |
+| Original webhook signature / transformed relay integrity | PASS (local tests) | Original signature checked before split; transformed body has a separate 32+ character HMAC, timestamp window, exact path, Access headers and manual redirect behavior. Forged/stale inputs fail. |
+| Mixed recipients and ordinary customer continuity | PASS (local tests) | Synthetic SQLite run on schema0048 relays only test events, stores only ordinary event IDs in Production D1, and accepts/sends an ordinary response. Test recipient never appears in Production D1 or forwarded body. |
+| Recipient isolation across API/Admin/Cron/Queue/direct diagnostics | PASS (local tests) | All provider send/upload variants block only the exact recipient; normal recipients remain allowed. Queue/Cron call sites use the guarded API factory. Admin direct Graph diagnostic sends/Meta mutations return a relay-mode denial before D1/Graph writes. |
+| Synthetic candidate state / restored-history safety | PASS (local tests) | Fresh in-memory test DB; candidate conversation/lead state uses keyed synthetic ID; no conversation/lead row keyed by the private recipient; orders/payments/CAPI remain zero. Actual recipient block/opt-out check is retained. |
+| Recovery, free-only, FEP opening and atomic budget | PASS (local tests) | Recovery remains on for ordinary candidate paths; only signed isolated test-mode opening can bypass the generic recovery stop. Qualifying opening does not require pre-open FEP; billing/global pause, recipient block, no paid fallback, duplicate/replay, 10-attempt budget and 30-minute bound remain enforced. |
+| Remote rollback/relay cleanup | BLOCKED | No production/candidate overlay was deployed, so new-version rollback, callback drain and secret/Access-token cleanup were not executed. Prior accepted candidate rollback proof remains historical only. |
+| Cloudflare Access service-auth policy | BLOCKED | Code sends scoped Access headers, but no path-specific service-token policy/token was created. Browser restarted; no authenticated GISUPP Cloudflare tab is available in this task. |
+| Candidate provider/test-recipient provisioning | BLOCKED | Candidate has no live provider credential or private recipient provisioned. No value was read/copied/generated or placed in tools/source. Owner-private provisioning is part of the consolidated approval. |
+| Active Admin source checksum | BLOCKED | Version `3e4b7c26` deployment label/time correlates with `551c2ee` but no exact Git SHA/bundle hash is available. Require verified match before deploy. |
+| Live CTWA/FEP provider test | BLOCKED | Attempts0/10; timer not started; no WAMID/provider error, referral, acceptance/delivery/read, actual price, FEP expiry, English/Urdu render, localized buttons or paragraph sequence observed. No mobile greeting was requested. |
+| Production/Meta/customer/billing side effects | PASS (unchanged) | No Worker production deployment, relay toggle, Access change, secret write, token rotation, callback/campaign/Meta/D1 migration, customer/order/payment mutation, paid send or support action occurred. |
+| Launch | **BLOCKED / NO-GO** | Remote source/Access/credential preflight and mobile initiation are pending. |
+
+## Validation
+
+Newly executed:
+
+- Production API source-base full regression: **334/334 PASS** across26 files, serial run; focused API relay/schema0048 suite **14 passed,1 skipped**; TypeScript build/lint pass; production audit0; API Worker dry-run pass.
+- Production Admin source-base full regression: **382 passed,1 skipped** across34 files; focused relay/Meta activation tests pass; TypeScript build/lint pass; production audit0; Admin Worker dry-run pass.
+- Current main development branch full regression: **544 passed,1 skipped** across44 files; focused synthetic relay/FEP/budget/meta tests pass; TypeScript build/lint pass; production audit0.
+- Node safety suite **52/52 PASS**; protected Label Printer hashes **923 identical,0 changed,0 missing**.
+- Worker dry-runs for both production-lineage overlays and both isolated candidates: **PASS**; no upload/deploy.
+- No Worker deploy, external Access policy change, secret provisioning, D1 restore/migration, Meta mutation or live message.
+
+## S0-S9 Progress
+
+| Stage | Complete | Remaining | State |
+|---|---:|---:|---|
+| S0 | 80% | 20% | A06/A10 partial |
+| S1 | 100% | 0% | Local accepted only |
+| S2 | 0% | 100% | Not accepted |
+| S3 | 100% | 0% | Local accepted only |
+| S4 | 0% | 100% | Operational exit not accepted |
+| S5 | 0% | 100% | Blocked |
+| S6 | 0% | 100% | Blocked |
+| S7 | 0% | 100% | Blocked |
+| S8 | 0% | 100% | Blocked |
+| S9 | 0% | 100% | Blocked |
+
+Stage exits remain **2/10 complete,8/10 remaining**. Preserve O01-O23, REV.2, FIN-MO-002,0049-forward-only/unchanged0050, postal, COD Rs.125, six held COD records, EN/UR, GFS-ZERO-MISSED-LEADS-001, GFS-FREE-ONLY-001, GFS-NO-META-AGENT-001, all six registered development findings, new-number lock, Hoja zero-connection, standalone MO Printing, protected Label Printer, and inherited dirty docs/`.audit-local/`.
+
+## Consolidated Narrow Approval Request
+
+No approval is assumed for production work. One approval should cover only:
+
+1. Deploy the published API relay-only overlay branch `codex/gfs-relay-api-0048-012` (commit `8aa7358dad74e1dbe426817674146068d19e8a68`) over active API version `8e9c3192-7206-4342-ad54-b0730cbe6138`, and the Admin relay-block overlay branch `codex/gfs-relay-admin-551c-012` (commit `1634906aea278e83a8c63177664067518c66a87`) over active Admin version `3e4b7c26`. Deploy only after read-only Cloudflare identity/version/binding/trigger verification. **If the Admin source does not match the prepared `551c2ee` baseline, stop and rebase; do not deploy.** Keep new versions100%, no traffic split, migrations, callback/routes, queue/cron, normal customer handling, payments, or campaign changes.
+2. Add a path-specific Cloudflare Access Service Auth application/policy for only `getfreeseeds-api-wa-test.get-free-seeds.workers.dev/webhooks/whatsapp`, authorizing one temporary Service Token and the existing `gisupp@gmail.com` interactive owner. Keep the existing broad owner-only candidate Access app unchanged; no public bypass, Admin-host service token, or global service policy.
+3. Privately provision only the needed secrets: HMAC relay key and Access client ID/secret on the Production API; exact test-recipient block secret on Production API/Admin; the same HMAC key, provider access token, and authorized recipient on the isolated API. Do not reveal values in chat/logs/tests/docs; do not rotate the existing Meta token. Keep candidate Recovery ON, provider/test-send OFF until the fixed window is armed.
+4. After all remote recipient-block, Access, HMAC, D1/0048, ordinary-flow, duplicate, free-only, budget and rollback checks pass, arm one10-attempt/30-minute window. The owner then privately opens the already-running Creeper Seeds CTWA ad on mobile and sends its prefilled greeting. Stop on unknown acceptance/free eligibility, any billing/provider restriction, timeout or10 attempts; no retries/paid fallback.
+5. Disable relay/test flags, reconcile callbacks/statuses, verify ordinary delivery, then remove the service token/policy and test-only secrets. Keep the Meta callback and ordinary send path unchanged. Do not infer seven-day delivery from this test.
+
+## Required Owner Manual Step
+
+The current DevTools browser restarted and now lists only unrelated Google/YouTube tabs. Do not use another profile. Before any external operation, the owner must reopen the already-existing `gisupp@gmail.com` Chrome profile and leave that authenticated Cloudflare dashboard session available. Then verify active Production Admin version `3e4b7c26` maps to the prepared source base `551c2ee`; if not, provide its exact source SHA/bundle or stop. No private test contact or secret value is requested in chat. Do not initiate the mobile ad greeting until the single approval and all remote gates pass.

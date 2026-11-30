@@ -1,5 +1,20 @@
 # Test Matrix
 
+## RELAY-COMPATIBILITY-012 (2026-11-29)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Production source overlays | PASS (local) | API source901f3f6 and Admin candidate551c2ee patch branches published; Hono4.13.16, D1 marker0048, payment recovery true, relay default OFF. Active Admin checksum still requires source-match verification. |
+| API 0048/no-new-migration | PASS | Fresh synthetic SQLite applies through0048 fixture only; production relay has no0052 table reference or D1 write for a test-only event. |
+| Ordinary recipient/mixed webhook continuity | PASS (local) | Mixed batch splits exact recipient/status/contact data; ordinary Production side stores/responds unchanged; replay does not repeat ordinary response. |
+| Recipient block/direct Meta actions | PASS (local) | API/Cron/Queue provider factory and Admin provider block only exact recipient; direct fixed diagnostic sends and Meta mutations suppressed in relay mode. |
+| HMAC/Access protocol | PASS (local) / BLOCKED (remote) | Signed transformed body, freshness/forgery/replay and Access header tests pass; no service-auth policy/token is provisioned. |
+| Candidate data/privacy/free gate | PASS (local) | Keyed synthetic conversation namespace; block/opt-out uses actual recipient; free CTWA opening, FEP evidence and HMAC replays tested without orders/payment/CAPI. |
+| Remote rollback/cleanup | BLOCKED | No Worker version, temporary Access policy/token or test secret was deployed. |
+| Live CTWA/FEP result | BLOCKED | 0/10 outbound attempts; no timer, WAMID, provider error, actual pricing/expiry/read/render evidence. |
+
+Current full suite544/1 skipped; API base334/334; Admin base382/1 skipped; Node52/52; build/lint/production audits0; protected hashes923/923. See [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+
 ## CTWA-LIVE-EXECUTION-011 (2026-11-29)
 
 | Gate | Result | Evidence |

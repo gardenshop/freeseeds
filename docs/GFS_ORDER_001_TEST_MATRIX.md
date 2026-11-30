@@ -1,5 +1,22 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## RELAY-COMPATIBILITY-012 (2026-11-29)
+
+| Requirement | Result | Evidence / limit |
+|---|---|---|
+| Production API exact-base relay build | PASS (local) | Branch `codex/gfs-relay-api-0048-012`, source base901f3f6, Hono4.13.16, no0052 table dependency, D1 schema fixture0048. |
+| Mixed recipient isolation/ordinary response | PASS (local) | Test-only events are not stored in Production D1; mixed event ordinary recipient is processed/replied once; relay body contains only keyed synthetic identity, no private number. |
+| Signature and Access request | PASS (local code) | Original Meta signature gate plus timestamped separate HMAC, exact host/path, CF-Access Service Auth headers, manual redirect/fail-closed behavior; forged/stale/invalid URL/credentials tests pass. Actual Access policy/token not configured. |
+| API/Admin/Cron/Queue/direct-send recipient block | PASS (local) | Every provider send/upload path is guarded; all API senders use guarded factory; Admin provider is guarded and diagnostic/Meta mutation actions are blocked while relay active. Ordinary recipients allowed. |
+| Candidate restored-history isolation and recovery | PASS (local) | Test conversation/lead state keyed by HMAC namespace; actual recipient used only for final provider and billing/opt-out checks. Recovery remains on except the signed, allowlisted test-only path; no order/payment/CAPI/dispatch records. |
+| D1 compatibility | PASS (local) | API integration tests apply0048 fixture only; `whatsapp_lead_accounting` absent; no0053+ migration dependency. No real D1 was queried or changed. |
+| Replay, free-only, atomic budget and FEP opening | PASS (local) | Duplicate/replay and unknown-signature paths are idempotent; first signed CTWA opening may reply without pre-open FEP, then real pricing/expiry statuses are retained in synthetic context; exact10/30 budget and billing pause tests pass. |
+| Exact active Admin source identity | BLOCKED | Cloudflare release3e4b7c26 label/time correlates to551c2ee but source SHA is not exposed; verify before any deployment. |
+| Remote rollback and post-test cleanup | BLOCKED | No runtime version was deployed; reconcile/rollback/removal of temporary Access and secrets remain approval-gated. |
+| Authenticated remote relay and actual CTWA/FEP | BLOCKED | No Access policy/token or candidate credentials/recipient provisioned; browser restarted; no send/window/WAMID/pricing/expiry/rendering evidence. |
+
+Validation: current branch544 passed/1 skipped; API lineage334/334; Admin lineage382 passed/1 skipped; Node52/52; build/lint/audits0; all three Wrangler dry-runs pass; protected hashes923/923. Full details [here](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+
 ## CTWA-LIVE-EXECUTION-011 remote acceptance (2026-11-29)
 
 | Requirement | Result | Evidence / limit |

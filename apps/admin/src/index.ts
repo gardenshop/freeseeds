@@ -706,7 +706,7 @@ app.onError((error, c) => {
 });
 
 function metaActivation(c: { env: Env["Bindings"] }) {
-  return createMetaActivationService({ accessToken: c.env.META_ACCESS_TOKEN, graphVersion: c.env.META_GRAPH_VERSION, phoneNumberId: c.env.META_PHONE_NUMBER_ID, wabaId: c.env.META_WABA_ID, appId: c.env.META_APP_ID, callbackUrl: c.env.META_CALLBACK_URL, providerEnabled: c.env.META_PROVIDER_ENABLED === "true", webhookVerifyToken: c.env.WEBHOOK_VERIFY_TOKEN, appSecret: c.env.META_APP_SECRET, flowPrivateKey: c.env.FLOW_PRIVATE_KEY, flowPublicKey: c.env.FLOW_PUBLIC_KEY, sendTestRecipient: c.env.WHATSAPP_TEST_RECIPIENT, outboundGuard: adminOutboundGuard(c.env) });
+  return createMetaActivationService({ accessToken: c.env.META_ACCESS_TOKEN, graphVersion: c.env.META_GRAPH_VERSION, phoneNumberId: c.env.META_PHONE_NUMBER_ID, wabaId: c.env.META_WABA_ID, appId: c.env.META_APP_ID, callbackUrl: c.env.META_CALLBACK_URL, providerEnabled: c.env.META_PROVIDER_ENABLED === "true", mutationsBlockedDuringRelay: c.env.WHATSAPP_TEST_RELAY_ENABLED === "true", webhookVerifyToken: c.env.WEBHOOK_VERIFY_TOKEN, appSecret: c.env.META_APP_SECRET, flowPrivateKey: c.env.FLOW_PRIVATE_KEY, flowPublicKey: c.env.FLOW_PUBLIC_KEY, sendTestRecipient: c.env.WHATSAPP_TEST_RECIPIENT, outboundGuard: adminOutboundGuard(c.env) });
 }
 
 function adminOutboundGuard(env: Env["Bindings"]) {
@@ -1673,6 +1673,7 @@ app.post("/api/meta-activation/actions/:action", async (c) => {
   const rawAction = c.req.param("action");
   if (rawAction === "send-welcome-media-test") {
     if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "META_DIAGNOSTIC_SEND_DISABLED_DURING_RELAY" }, 503);
     const recipient = c.env.WHATSAPP_TEST_RECIPIENT;
     if (!recipient) return c.json({ executed: false, reason: "META_TEST_RECIPIENT_REQUIRED" }, 409);
     const key = "welcome_media_test:v7";
@@ -1691,6 +1692,7 @@ app.post("/api/meta-activation/actions/:action", async (c) => {
   }
   if (rawAction === "retry-failed-reply") {
     if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "META_DIAGNOSTIC_SEND_DISABLED_DURING_RELAY" }, 503);
     const recipient = c.env.WHATSAPP_TEST_RECIPIENT;
     if (!recipient) return c.json({ executed: false, reason: "META_TEST_RECIPIENT_REQUIRED" }, 409);
     const row = await c.env.DB.prepare("SELECT id,idempotency_key FROM outbound_messages WHERE idempotency_key LIKE 'welcome_reply:%' AND status='FAILED' AND provider_message_id IS NULL ORDER BY updated_at ASC LIMIT 1").first<{ id: string; idempotency_key: string }>();
@@ -1717,6 +1719,7 @@ app.post("/api/meta-activation/actions/:action", async (c) => {
   }
   if (rawAction === "send-flow-test") {
     if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "META_DIAGNOSTIC_SEND_DISABLED_DURING_RELAY" }, 503);
     const recipient = c.env.WHATSAPP_TEST_RECIPIENT;
     if (!recipient) return c.json({ executed: false, reason: "META_TEST_RECIPIENT_REQUIRED" }, 409);
     const decision = await evaluateStoredFreeWhatsAppOutbound(c.env.DB, recipient.replace(/\D/g, ""));
@@ -1727,6 +1730,7 @@ app.post("/api/meta-activation/actions/:action", async (c) => {
   if ((c.env.WHATSAPP_TEST_MODE === "true" || c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") && action !== "send-test") return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   const allowed: MetaActivationAction[] = ["phone-state", "waba-subscription", "webhook", "provider", "flow-key", "controlled-test", "send-test", "request-code", "request_code", "verify-code", "verify_code", "register", "subscribe-app"];
   if (!allowed.includes(action)) return c.json({ error: "META_ACTIVATION_ACTION_NOT_FOUND" }, 404);
+  if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "META_ACTIONS_DISABLED_DURING_RELAY" }, 503);
   let body: Record<string, unknown> = {};
   try {
     const parsed = await c.req.json<unknown>();
@@ -1760,6 +1764,7 @@ app.post("/api/meta-activation/actions/:action", async (c) => {
 
 app.post("/api/meta-activation/actions/retry-failed-reply", async (c) => {
   if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "META_DIAGNOSTIC_SEND_DISABLED_DURING_RELAY" }, 503);
   const row = await c.env.DB.prepare("SELECT id,idempotency_key FROM outbound_messages WHERE idempotency_key LIKE 'welcome_reply:%' AND status='FAILED' AND provider_message_id IS NULL ORDER BY updated_at ASC LIMIT 1").first<{ id: string; idempotency_key: string }>();
   if (!row) return c.json({ executed: false, reason: "NO_FAILED_REPLY_ELIGIBLE" });
    const recipient=c.env.WHATSAPP_TEST_RECIPIENT;

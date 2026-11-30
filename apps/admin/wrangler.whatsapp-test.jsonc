@@ -13,6 +13,7 @@
     "RECOVERY_MODE": "true",
     "ADMIN_EMAIL": "gisupp@gmail.com",
     "WHATSAPP_TEST_MODE": "false",
+    "WHATSAPP_TEST_RELAY_ENABLED": "false",
     "META_PROVIDER_ENABLED": "false",
     "META_CAPI_ENABLED": "false",
     "META_INSTANT_FORM_ENABLED": "false",

@@ -7,7 +7,8 @@ import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { paymentReceivedText } from "./payment-confirmation";
-import { isolatedTestRelayUrl, signMetaWebhook, splitTestWebhookPayload } from "./whatsapp-test-relay";
+import type { InboundEvent } from "@gfs/core";
+import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
 type Env = {
   Bindings: {
@@ -49,7 +50,10 @@ type Env = {
     WHATSAPP_TEST_WINDOW_START?: string;
     WHATSAPP_TEST_RELAY_ENABLED?: string;
     WHATSAPP_TEST_RELAY_URL?: string;
-     ORDER_INTENT_AUTOMATION_ENABLED?: string;
+    WHATSAPP_TEST_RELAY_SECRET?: string;
+    WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID?: string;
+    WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
+    ORDER_INTENT_AUTOMATION_ENABLED?: string;
     CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
   };
 };
@@ -432,8 +436,8 @@ async function linkOrderIntentPresentation(db: D1Database, intentId: string, pro
   await db.prepare("DELETE FROM whatsapp_delivery_receipts WHERE provider_message_id=? AND EXISTS(SELECT 1 FROM order_confirmation_intents WHERE intent_id=? AND presented_at IS NOT NULL)").bind(providerMessageId,intentId).run();
 }
 
-async function evaluateConversationFreeMessage(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), allowFepOpeningResponse = false, allowFepOpeningResponseRetry = false, fepOpeningResponseKeyHash?: string): Promise<FreeMessagingDecision> {
-  return evaluateStoredFreeWhatsAppOutbound(db,waId,localeHint,now,{allowFepOpeningResponse,allowFepOpeningResponseRetry,fepOpeningResponseKeyHash});
+async function evaluateConversationFreeMessage(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), allowFepOpeningResponse = false, allowFepOpeningResponseRetry = false, fepOpeningResponseKeyHash?: string, recipientWaId = waId): Promise<FreeMessagingDecision> {
+  return evaluateStoredFreeWhatsAppOutbound(db,waId,localeHint,now,{allowFepOpeningResponse,allowFepOpeningResponseRetry,fepOpeningResponseKeyHash},recipientWaId);
 }
 
 async function hashSourceEvidence(value:string):Promise<string>{
@@ -441,7 +445,7 @@ async function hashSourceEvidence(value:string):Promise<string>{
   return [...digest].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
 }
 
-async function sendConversationReply(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, body: string, options: ConversationReplyOptions = {}, idempotencyKey = `conversation_reply:${inboundId}`, association: ConversationOutboundAssociation = {}): Promise<{ sent: boolean; messageId?: string }> {
+async function sendConversationReply(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, body: string, options: ConversationReplyOptions = {}, idempotencyKey = `conversation_reply:${inboundId}`, association: ConversationOutboundAssociation = {}, conversationKey = to, recipientWaId = to): Promise<{ sent: boolean; messageId?: string }> {
   const key = idempotencyKey;
   const isInitialLeadResponse = association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY";
   const existing = await db.prepare("SELECT id,status,provider_message_id,last_error,attempt_count FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; last_error: string | null; attempt_count: number }>();
@@ -466,7 +470,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     await initialLeadJob().run();
     await db.prepare("UPDATE outbox_jobs SET status='PROCESSING',updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status IN ('PENDING','RETRY','QUEUED')").bind(now,key).run();
   }
-  const inboundContext=await db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(to).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>();
+  const inboundContext=await db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>();
   const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId?inboundContext.last_inbound_at:null;
   if (!serviceWindowInboundAt||!isInsideWhatsAppServiceWindow(serviceWindowInboundAt)) {
     await db.batch([
@@ -479,7 +483,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   const knownRetry = existing?.status === "FAILED" && existing.provider_message_id === null && ["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","WHATSAPP_TEST_RETRYABLE_FAILURE"].includes(existing.last_error ?? "");
   const knownRetryKeyHash = knownRetry ? await hashSourceEvidence(key) : undefined;
-  const freeDecision = await evaluateConversationFreeMessage(db, to, association.locale, new Date(), association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY", knownRetry, knownRetryKeyHash);
+  const freeDecision = await evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY", knownRetry, knownRetryKeyHash, recipientWaId);
   if (!freeDecision.eligible) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
     await db.batch([
@@ -507,7 +511,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   const openingResponseClaimHash=openingResponseKeyHash&&!knownRetry?openingResponseKeyHash:undefined;
   if(openingResponseClaimHash){
     const openingClaim=await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt',?,'$.freeMessagingEvidence.openingResponse.firstResponseKeyHash',?),updated_at=?
-      WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.sourceEvidenceRef')=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt') IS NULL`).bind(new Date().toISOString(),openingResponseClaimHash,new Date().toISOString(),to,freeDecision.evidenceRef).run();
+      WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.sourceEvidenceRef')=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt') IS NULL`).bind(new Date().toISOString(),openingResponseClaimHash,new Date().toISOString(),conversationKey,freeDecision.evidenceRef).run();
     if(Number(openingClaim.meta?.changes??0)!==1){
       const reason="FEP_OPENING_RESPONSE_ALREADY_CLAIMED";
       await db.batch([
@@ -550,7 +554,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       if(openingResponseKeyHash){
         const providerMessageIdHash=await hashSourceEvidence(sent.providerMessageId);
         statements.push(db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstBusinessResponseAt',?,'$.freeMessagingEvidence.openingResponse.firstResponseMessageIdHash',?),updated_at=?
-          WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseKeyHash')=?`).bind(now,providerMessageIdHash,now,to,openingResponseKeyHash));
+          WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseKeyHash')=?`).bind(now,providerMessageIdHash,now,conversationKey,openingResponseKeyHash));
       }
       if (association.intentId) statements.push(db.prepare(`UPDATE order_confirmation_intents SET presentation_message_id=COALESCE(presentation_message_id,?),updated_at=?
         WHERE intent_id=? AND workflow_version=? AND presentation_message_id IS NULL AND state NOT IN ('EXPIRED','CANCELLED','PRESENTATION_FAILED')`).bind(sent.providerMessageId, now, association.intentId, ORDER_INTENT_VERSION));
@@ -1550,10 +1554,17 @@ app.get("/webhooks/whatsapp", (c) => {
 
 app.post("/webhooks/whatsapp", async (c) => {
   if (c.env.META_PROVIDER_ENABLED !== "true") return c.json({ error: "WHATSAPP_ONBOARDING_PENDING", state: c.env.DEPLOYMENT_STATE }, 503);
+  const testMode = c.env.WHATSAPP_TEST_MODE === "true";
   const raw = await c.req.arrayBuffer();
   const signature = c.req.header("x-hub-signature-256") ?? null;
+  const relayTimestamp = c.req.header("x-gfs-test-relay-timestamp") ?? null;
+  const relaySignature = c.req.header("x-gfs-test-relay-signature") ?? null;
+  const hasRelayProof = relayTimestamp !== null || relaySignature !== null;
   const provider = whatsappProvider(c.env, "meta", true);
-  if (!(await provider.validateSignature(raw, signature, c.env.META_APP_SECRET))) return c.text("Forbidden", 403);
+  if (testMode && (!hasRelayProof || c.env.DEPLOYMENT_STATE !== "ISOLATED_WHATSAPP_TEST")) return c.text("Forbidden", 403);
+  if (hasRelayProof) {
+    if (!testMode || !(await validateSignedTestRelayRequest({ rawBody: raw, timestamp: relayTimestamp, signature: relaySignature, relaySecret: c.env.WHATSAPP_TEST_RELAY_SECRET }))) return c.text("Forbidden", 403);
+  } else if (!(await provider.validateSignature(raw, signature, c.env.META_APP_SECRET))) return c.text("Forbidden", 403);
   let payload: unknown;
   try {
     payload = JSON.parse(new TextDecoder().decode(raw));
@@ -1570,42 +1581,42 @@ app.post("/webhooks/whatsapp", async (c) => {
   if (!c.env.DB) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
   try { await c.env.DB.prepare("SELECT 1 FROM whatsapp_lead_accounting LIMIT 0").first(); }
   catch { return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503); }
-  let testRelayBody: ArrayBuffer | undefined;
-  let testRelayUrl: string | undefined;
+  let testRelayPayload: unknown;
   let processingRaw = raw;
   if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") {
     const recipient = c.env.WHATSAPP_TEST_RECIPIENT;
-    testRelayUrl = c.env.WHATSAPP_TEST_RELAY_URL ? isolatedTestRelayUrl(c.env.WHATSAPP_TEST_RELAY_URL) : undefined;
-    if (!recipient || !/^\+?\d{8,15}$/.test(recipient) || !testRelayUrl || !c.env.META_APP_SECRET) return c.json({ error: "WHATSAPP_TEST_RELAY_NOT_CONFIGURED" }, 503);
+    if (!recipient || !/^\+?\d{8,15}$/.test(recipient) || !isolatedTestRelayUrl(c.env.WHATSAPP_TEST_RELAY_URL)) return c.json({ error: "WHATSAPP_TEST_RELAY_NOT_CONFIGURED" }, 503);
     const split = splitTestWebhookPayload(payload, recipient);
+    if (split.error) return c.json({ error: split.error }, 503);
     if (split.test) {
-      testRelayBody = toArrayBuffer(new TextEncoder().encode(JSON.stringify(split.test)));
+      testRelayPayload = split.test;
       payload = split.production ?? { object: "whatsapp_business_account", entry: [] };
       processingRaw = toArrayBuffer(new TextEncoder().encode(JSON.stringify(payload)));
     }
   }
-  const inbound = provider.parseInboundEvent(payload);
-  const testMode = c.env.WHATSAPP_TEST_MODE === "true";
+  const parsedInbound = provider.parseInboundEvent(payload);
+  const inbound: Array<InboundEvent & { providerRecipient: string }> = [];
   if (testMode) {
     const recipient = c.env.WHATSAPP_TEST_RECIPIENT;
-    if (!recipient) return c.json({ error: "WHATSAPP_TEST_RECIPIENT_NOT_CONFIGURED" }, 503);
-    const allowedRecipient = normalizedTestWaId(recipient);
+    const conversationKey = await isolatedTestConversationKey(recipient, c.env.WHATSAPP_TEST_RELAY_SECRET);
+    if (!recipient || !/^\+?\d{8,15}$/.test(recipient) || !conversationKey || !validateAnonymizedTestWebhookPayload(payload, conversationKey)) return c.json({ error: "WHATSAPP_TEST_RELAY_AUTHENTICATION_REQUIRED" }, 403);
     const statusRecipients = statusRecipientIds(payload);
-    if (statusRecipients.some((value) => normalizedTestWaId(value) !== allowedRecipient)) return c.json({ error: "WHATSAPP_TEST_RECIPIENT_REJECTED" }, 403);
-    if (inbound.some((event) => normalizedTestWaId(event.from) !== allowedRecipient)) return c.json({ error: "WHATSAPP_TEST_RECIPIENT_REJECTED" }, 403);
-  }
+    if (statusRecipients.some((value) => value !== conversationKey)) return c.json({ error: "WHATSAPP_TEST_RECIPIENT_REJECTED" }, 403);
+    if (parsedInbound.some((event) => event.from !== conversationKey)) return c.json({ error: "WHATSAPP_TEST_RECIPIENT_REJECTED" }, 403);
+    for (const event of parsedInbound) inbound.push({ ...event, providerRecipient: recipient, from: conversationKey });
+  } else for (const event of parsedInbound) inbound.push({ ...event, providerRecipient: event.from });
   if (!c.env.DB) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
   const recoveryMode = isRecoveryMode(c.env);
   const orderIntentAutomationEnabled = c.env.ORDER_INTENT_AUTOMATION_ENABLED === "true";
   const captureIntentReceipts = !recoveryMode || Boolean(await c.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_delivery_receipts'").first());
   const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts);
-  if (c.env.DB && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
+  if (!testMode && c.env.DB && inbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
     await Promise.all(inbound.map((event) => recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_RATE_LIMITED", "DURABLE_SENDER_ADMISSION_LIMIT")));
     c.header("Retry-After", "60");
     return c.json({ error: "WHATSAPP_SENDER_RATE_LIMITED", retryAfterSeconds: 60 }, 429);
   }
-  if (inbound.length) await Promise.all(inbound.map((event) => resetRateLimitedLead(c.env.DB, event.id)));
-  if (recoveryMode) {
+  if (!testMode && inbound.length) await Promise.all(inbound.map((event) => resetRateLimitedLead(c.env.DB, event.id)));
+  if (recoveryMode && !testMode) {
     if (c.env.DB) for (const event of inbound) {
       if (event.kind === "media") {
         const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event, true);
@@ -1653,16 +1664,16 @@ app.post("/webhooks/whatsapp", async (c) => {
         continue;
       }
       if (testAction === "CTWA_OPENING") {
-        const result = await sendConversationReply(c.env.DB, provider, event.from, event.id, formatNeutralLanguagePrompt(), { buttons: [{ id: "LANG_EN", title: "English" }, { id: "LANG_UR", title: "اردو" }] }, `welcome_reply:${event.id}`, { kind: "LANGUAGE_SELECTION", locale: "en" });
+       const result = await sendConversationReply(c.env.DB, provider, event.providerRecipient, event.id, formatNeutralLanguagePrompt(), { buttons: [{ id: "LANG_EN", title: "English" }, { id: "LANG_UR", title: "اردو" }] }, `welcome_reply:${event.id}`, { kind: "LANGUAGE_SELECTION", locale: "en" }, event.from, event.providerRecipient);
         if (result.sent) autoReplies += 1;
         handledEvents += 1;
         continue;
       }
       const locale = testAction === "LANG_UR" ? "ur" : "en";
-      const stateSaved = await c.env.DB.prepare("UPDATE whatsapp_conversations SET state='TEST_COMPLETE',state_data=json_set(COALESCE(state_data,'{}'),'$.language',?),updated_at=? WHERE wa_id=? AND state IN ('NEW','TEST_COMPLETE')").bind(locale, new Date().toISOString(), event.from).run();
+       const stateSaved = await c.env.DB.prepare("UPDATE whatsapp_conversations SET state='TEST_COMPLETE',state_data=json_set(COALESCE(state_data,'{}'),'$.language',?),updated_at=? WHERE wa_id=? AND state IN ('NEW','TEST_COMPLETE')").bind(locale, new Date().toISOString(), event.from).run();
       if (Number(stateSaved.meta?.changes ?? 0) !== 1) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_TEST_FLOW_STATE", "ISOLATED_TEST_STATE_REJECTED"); handledEvents += 1; continue; }
       const sample = locale === "ur" ? "یہ محدود آزمائشی گفتگو ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔" : "This is a bounded test conversation. No order or payment was created.";
-        const result = await sendConversationReply(c.env.DB, provider, event.from, event.id, sample, { buttons: [{ id: "LANG_EN", title: "English" }, { id: "LANG_UR", title: "اردو" }] }, `whatsapp_test_locale:${event.id}`, { kind: "TEST_LOCALE_SAMPLE", locale });
+         const result = await sendConversationReply(c.env.DB, provider, event.providerRecipient, event.id, sample, { buttons: [{ id: "LANG_EN", title: "English" }, { id: "LANG_UR", title: "اردو" }] }, `whatsapp_test_locale:${event.id}`, { kind: "TEST_LOCALE_SAMPLE", locale }, event.from, event.providerRecipient);
       if (result.sent) autoReplies += 1;
       handledEvents += 1;
     }
@@ -1687,10 +1698,15 @@ app.post("/webhooks/whatsapp", async (c) => {
   }
   await reconcileUnaccountedInbound(c.env.DB, activeInbound);
   await recordWebhookRuntimeObservation(c.env.DB, c.env.CF_VERSION_METADATA, correlationId, eventCount, handledEvents, autoReplies);
-  if (testRelayBody) {
+  if (testRelayPayload !== undefined) {
     try {
-      const signature = await signMetaWebhook(testRelayBody, c.env.META_APP_SECRET as string);
-      const relayResponse = await fetch(testRelayUrl as string, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": signature }, body: testRelayBody });
+      const recipient = c.env.WHATSAPP_TEST_RECIPIENT;
+      const conversationKey = await isolatedTestConversationKey(recipient, c.env.WHATSAPP_TEST_RELAY_SECRET);
+      const relayPayload = anonymizeTestWebhookPayload(testRelayPayload, recipient, conversationKey);
+      if (!relayPayload) return c.json({ error: "WHATSAPP_TEST_RELAY_CONFIGURATION_INVALID" }, 503);
+      const request = await createSignedTestRelayRequest({ url: c.env.WHATSAPP_TEST_RELAY_URL, payload: relayPayload, relaySecret: c.env.WHATSAPP_TEST_RELAY_SECRET, accessClientId: c.env.WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID, accessClientSecret: c.env.WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET });
+      if (!request) return c.json({ error: "WHATSAPP_TEST_RELAY_CONFIGURATION_INVALID" }, 503);
+      const relayResponse = await fetch(request.url, request.init);
       if (!relayResponse.ok) return c.json({ error: "WHATSAPP_TEST_RELAY_UNAVAILABLE" }, 503);
     } catch {
       return c.json({ error: "WHATSAPP_TEST_RELAY_UNAVAILABLE" }, 503);

@@ -1,5 +1,13 @@
 # Resource Registry
 
+## RELAY-COMPATIBILITY-012 prepared overlays (2026-11-29)
+
+- Locked identities remain `gisupp@gmail.com`, Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, Garden Shop `568026370701542`, Creeper Seeds ad account `1198439777611633`, WABA `2616648355452496`, sender `+923044429933` / phone ID `1323932417479627`, existing Cloud API.
+- Production API target remains `getfreeseeds-api-staging` version `8e9c3192-7206-4342-ad54-b0730cbe6138`, source base `901f3f6`, production D1 `getfreeseeds-staging` marker0048, active Queue `getfreeseeds-events-staging`, every-minute Cron, Hono4.13.16 and payment recovery true. Branch `codex/gfs-relay-api-0048-012` commit `8aa7358dad74e1dbe426817674146068d19e8a68` preserves bindings/triggers, has relay off by default and no0052 dependency.
+- Production Admin target remains version `3e4b7c26` at100%, production D1/Queue/R2 binding, no Cron/Queue consumer. Branch `codex/gfs-relay-admin-551c-012` commit `1634906aea278e83a8c63177664067518c66a87` is based on release candidate `551c2ee`; exact source checksum is unavailable from Cloudflare metadata and must be verified before deploying.
+- Both Worker source overlays passed full tests/build/lint/production audit0 and Wrangler dry-run; no upload/deploy occurred. Production/test relay flag is false. Candidate API/Admin remain behind owner-only Access; no service-auth policy/token or provider/test secrets were created.
+- Relay approval requires a path-specific service-auth application for only the candidate API `/webhooks/whatsapp` route, with the existing owner email kept interactive, temporary Access credentials in the Production API, separate shared relay HMAC secret, and owner-private candidate provider/test-recipient provisioning. No values are stored here. See [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+
 ## CTWA-LIVE-EXECUTION-011 current read-only/runtime state (2026-11-29)
 
 - Profile `gisupp@gmail.com` and Cloudflare Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified. Locked Meta assets remain business `568026370701542`, ad account `1198439777611633`, WABA `2616648355452496`, sender `+923044429933` / phone ID `1323932417479627`, and existing Cloud API.
