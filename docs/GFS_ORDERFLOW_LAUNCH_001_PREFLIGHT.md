@@ -1,5 +1,17 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## ADMIN-PROVENANCE-014 Gate (2026-11-30)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Cloudflare identity and active version readback | PASS | Existing GISUPP profile; API8e9/Admin3e4b versions and bindings/triggers read-only. |
+| Active Admin artifact provenance | BLOCKED | Version API100146; unpinned script/content maps to non-activebd242216/ae4a5cb, not active3e4b. Git commit551c2ee is only label/time correlation. |
+| API/Admin code/test overlays | PASS (local) | API 0048-compatible overlay and Admin guard overlay full suites/build/lint/audits/dry-runs pass; relay remains disabled. |
+| Updated Admin artifact approval | PASS conditional | Owner approved commit831, but exact active source match remains a hard execution gate. |
+| Access/secret provisioning and CTWA | BLOCKED | No service token, provider/test secrets or mobile send; attempts0/10. |
+
+**Release NO-GO.** Follow [ADMIN-PROVENANCE-014](GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md); do not deploy Admin or initiate the ad greeting until source provenance, private provisioning and remote gates pass.
+
 ## RELAY-COMPATIBILITY-012 Gate Comparison (2026-11-29)
 
 | Requirement | Result | Current evidence / remaining gate |
@@ -15,7 +27,7 @@
 | Controlled CTWA/FEP and localized response | BLOCKED | No mobile greeting/test window; attempts0/10, no provider response/pricing/expiry/rendering evidence. |
 | Protections/no side effects | PASS (unchanged) | No production migration/config/route/callback, Meta, D1/customer, billing, campaign or message change. |
 
-**Release: NO-GO.** The previous conditional approval covered Admin commit1634906; a config parity correction advanced the Admin artifact to8317330, so updated approval is required. Exact active Admin source match and private Access/credential preflight remain blocked. Do not deploy or request mobile initiation until those conditions pass. Details: [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
+**Release: NO-GO.** Updated conditional approval for Admin commit8317330 has been received; exact active Admin source match and private Access/credential preflight remain blocked. Do not deploy or request mobile initiation until those conditions pass. Details: [RELAY-COMPATIBILITY-012](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
 
 ## CTWA-LIVE-EXECUTION-011 Gate Comparison (2026-11-29)
 

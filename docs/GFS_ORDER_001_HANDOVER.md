@@ -1,8 +1,16 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## ADMIN-PROVENANCE-014 (2026-11-30)
+
+**Stop at active Admin provenance.** Official API artifact retrieval is exhausted: version-specific GET for `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` returns100146; unpinned script/content module hash matches non-active `bd242216`/`ae4a5cb`, not active version or the `551c2ee` build. Wrangler deployment metadata says `Unknown (version_upload)`; no GitHub workflow, tag or local manifest links the active artifact. Raw bundles are stored only in the protected temp provenance directory; none is in Git or chat.
+
+The corrected Admin overlay is commit8317330 and has conditional owner approval, but the active source cannot be matched. Do not deploy it or activate the relay. The safest immediate alternative is to hold normal production Admin/API handling unchanged; a known-source Admin canary/replacement is prepared but needs separate authorization and rollback review. The UI `bd242216` is non-active and must not be treated as evidence for3e4b.
+
+Existing GISUPP/Cloudflare identity is verified. Required next material is the original active Admin upload artifact/source map from the 3e4b uploader, or a new authorization to replace the active Admin with the known-source overlay; no generic timestamp/label inference. Do not submit secret values or the private contact in chat. No live message, credentials, Access policy/token, D1 change or Meta action occurred.
+
 ## RELAY-COMPATIBILITY-012 Current State (2026-11-29)
 
-**Local relay patches PASS; production deployment and live test BLOCKED.** Published overlays: API `codex/gfs-relay-api-0048-012` at commit `8aa7358dad74e1dbe426817674146068d19e8a68` on source base901f3f6/0048; corrected Admin `codex/gfs-relay-admin-551c-012` at commit `83173302ffc02706835296c17651c84a7e2e5920` on source candidate551c2ee. The prior conditional approval named Admin commit1634906, so commit8317330 needs updated approval. Production API remains active at8e9/Hono4.13.16/payment recovery true; Admin's existing recovery flag remains absent. No Worker changes. Active Admin source version3e4b has `Source Unknown`; unpinned content maps to non-active bd242216. Stop all Admin deployment until exact active source is proven.
+**Local relay patches PASS; production deployment and live test BLOCKED.** Published overlays: API `codex/gfs-relay-api-0048-012` at commit `8aa7358dad74e1dbe426817674146068d19e8a68` on source base901f3f6/0048; corrected Admin `codex/gfs-relay-admin-551c-012` at commit `83173302ffc02706835296c17651c84a7e2e5920` on source candidate551c2ee. The owner approved the corrected Admin artifact conditionally. Production API remains active at8e9/Hono4.13.16/payment recovery true; Admin's existing recovery flag remains absent. No Worker changes. Active Admin source version3e4b has `Source Unknown`; unpinned content maps to non-active bd242216. Stop all Admin deployment until exact active source is proven.
 
 Local relay authenticates original Meta callbacks, filters only the approved recipient from mixed batches, keeps ordinary inbound handling on the existing API, anonymizes candidate conversation identity, adds separate timestamped HMAC and host/path Access Service Auth, and blocks the exact recipient from API/Admin/Cron/Queue/direct test paths. The candidate uses synthetic conversation state, checks real-recipient billing/opt-out, and cannot write order/payment/dispatch/CAPI. Both Worker configs default relay off; no production migration or callback change.
 

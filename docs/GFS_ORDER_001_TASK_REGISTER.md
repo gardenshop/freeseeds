@@ -1,8 +1,12 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-ADMIN-PROVENANCE-014 (2026-11-30)
+
+**EXACT ADMIN SOURCE BLOCKED / NO DEPLOY / NO LIVE TEST.** Conditional rollout approval names corrected Admin commit8317330, but active version3e4b7c26 cannot be associated with it. Version-specific API GET returns100146; unpinned content matches non-activebd242216/ae4a5cb, not551c2ee. API/Admin overlays remain published and tested; no runtime/secret/Access/Meta/D1 change. Attempts0/10. Exhausted evidence and next safe alternative: [report](GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md).
+
 ## GFS-ORDERFLOW-RELAY-COMPATIBILITY-012 (2026-11-29)
 
-**LOCAL SOURCE PATCHES PASS / UPDATED ADMIN APPROVAL REQUIRED / NO-GO.** Production API overlay `8aa7358d…` is based on `901f3f6`/0048; corrected Admin overlay `83173302…` is based on likely release source `551c2ee`, but active version `3e4b7c26` lacks an exposed Git SHA. The prior approval covered Admin commit1634906; updated approval is required for8317330. Full current/API/Admin tests/build/lint/audits/dry-runs pass as recorded in [report](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md). No production deploy, Access policy/token, credentials, Meta setting, D1 data/migration, or message change occurred; live attempts0/10.
+**LOCAL SOURCE PATCHES PASS / CONDITIONAL APPROVAL RECEIVED / SOURCE GATE BLOCKED / NO-GO.** Production API overlay `8aa7358d…` is based on `901f3f6`/0048; corrected Admin overlay `83173302…` is based on likely source `551c2ee`, but active version `3e4b7c26` is source-unknown. The owner approved commit8317330 conditionally. Full current/API/Admin tests/build/lint/audits/dry-runs pass as recorded in [report](GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md). No production deploy, Access policy/token, credentials, Meta setting, D1 data/migration, or message change occurred; live attempts0/10.
 
 | ID | Acceptance unit | Status | Evidence / remaining gate |
 |---|---|---|---|

@@ -1,5 +1,17 @@
 # Test Matrix
 
+## ADMIN-PROVENANCE-014 (2026-11-30)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Active Admin source match | BLOCKED | Active3e4b version source is unknown; version endpoint100146; unpinned module hash maps to non-activebd242216. |
+| API 0048 relay overlay | PASS (local) | API branch8aa is based on901f3f6, no0052 dependency, D1 schema fixture0048. |
+| Admin outbound recipient guard | PASS (local) | Admin branch831 blocks exact recipient and disables fixed diagnostic Meta mutations. Must not deploy to unknown source. |
+| Candidate relay authentication and synthetic state | PASS (local) | HMAC/Access headers, freshness, anonymization, synthetic D1 key, free/blocks/budget/replay tests pass. |
+| Production deploy/test/cleanup | BLOCKED | No production deployment, Access policy/token, private credentials, or CTWA message. |
+
+Main544/1, API334/334, Admin382/1, Node52/52, build/lint/audit0, dry-runs and hashes923/923 are reported in [ADMIN-PROVENANCE-014](GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md).
+
 ## RELAY-COMPATIBILITY-012 (2026-11-29)
 
 | Gate | Result | Evidence |

@@ -1,5 +1,17 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## ADMIN-PROVENANCE-014 (2026-11-30)
+
+| Requirement | Result | Evidence |
+|---|---|---|
+| Cloudflare authenticated profile/API/Admin identity | PASS | GISUPP profile and Cloudflare account verified; API/Admin versions/bindings/triggers read-only. |
+| Active Admin bundle provenance | BLOCKED | Official version GET100146; unpinned content module hash matches non-activebd242216/ae4a5cb, not active3e4b or pristine551c2ee. No local tag/workflow/manifest maps the upload. |
+| Reproducible build comparison | PASS (comparison) / source match FAIL | Historical551c2ee lockfile/Wrangler4.149.0 build differs from unpinned cloud artifact. The latest ae4a5cb build matches the unpinned artifact, proving it is non-active. |
+| Safe alternatives | BLOCKED for immediate relay | Active-bundle patch unavailable; known-source Admin canary/replacement requires separate authorization; Access-only blocking cannot guarantee all outbound paths. |
+| Production action/live CTWA | BLOCKED | No deploy, credential/Access change or message; attempts0/10, no test window, provider/pricing/FEP/render evidence. |
+
+Full test matrix/results, APIs, hashes and stop decision: [ADMIN-PROVENANCE-014](GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md).
+
 ## RELAY-COMPATIBILITY-012 (2026-11-29)
 
 | Requirement | Result | Evidence / limit |

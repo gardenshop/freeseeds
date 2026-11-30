@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## ADMIN-PROVENANCE-014 (2026-11-30)
+
+Admin source provenance remains **BLOCKED**: active version `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` is `Unknown (version_upload)`; direct version GET returns100146; unpinned script content matches non-active `bd242216`, not the reproducible `551c2ee` build. The corrected Admin overlay is now `83173302...`; the owner approved that artifact conditionally, but it must not deploy until exact active source mapping and private preflight pass. No production Worker, secret, Access policy, D1, Meta, callback, campaign or message changed. Test attempts0/10; launch **NO-GO**. See [ADMIN-PROVENANCE-014](docs/GFS_ORDERFLOW_ADMIN_PROVENANCE_014.md).
+
 ## RELAY-COMPATIBILITY-012 (2026-11-29)
 
 Local, disabled-by-default relay overlays are prepared on production source lineages, not the full development candidate: API base `901f3f6`/D1 marker0048 and Admin release candidate `551c2ee`. API/Admin branches are `codex/gfs-relay-api-0048-012` and `codex/gfs-relay-admin-551c-012`; Hono4.13.16 and payment recovery are preserved. Synthetic tests prove mixed-recipient separation, ordinary response continuity, HMAC/Access request construction, recipient blocks, duplicate/budget behavior, free opening, billing pause, and no restored-row/order/payment/CAPI changes. No Worker deployment, Access policy/token, secret provisioning, production config change, Meta change, or live send occurred. Exact Admin source hash and authenticated GISUPP dashboard session remain preflight gates. Attempts **0/10**, timer not started, launch **NO-GO**. See [RELAY-COMPATIBILITY-012](docs/GFS_ORDERFLOW_RELAY_COMPATIBILITY_012.md).
