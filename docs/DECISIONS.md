@@ -1,5 +1,13 @@
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
+### Current Disposition
+
+- Current Admin commit `de6f132824868782e980dd94297b62bb1a740da2` is the guarded candidate; active3e4b remains rollback. The old restore D1 is276.72 MB and untouched.
+- New D1 `a9d031fc-72b1-40b2-9f66-b67faff18762` is migrated through0047 and has only the synthetic schema0048 fixture (aggregate-verified: one synthetic customer/two orders, other operational rows0). Exact-host owner Access app `86d33132-ec66-4792-a472-5faeb65d2bbb` exists with the unchanged one-email policy.
+- Candidate Worker has not been deployed. Wrangler OAuth is expired, `CLOUDFLARE_API_TOKEN` absent, and dashboard has no local Worker module upload. No `wrangler login`, token change, Hello World deploy, or Git provider connection was attempted.
+- Manual unblock: owner uses an already-authenticated deployment environment in `D:\free seeds\gfs-relay-production-admin-012`, verifies `wrangler whoami` equals `Get Free Seeds` / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, then runs `wrangler deploy --config apps/admin/wrangler.safe-candidate.jsonc --keep-vars --strict`. No credential is shared. If identity differs, stop.
+- After deployment, verify unauthenticated Access denial and owner-only health/orders before acceptance. Do not proceed to production if any functionality gap remains unexplained; no production/relay/live-send mutation is done.
+
 - Historical active Admin provenance remains unresolved; end the retrieval loop and proceed with a known-source replacement strategy. Current guarded Admin candidate commit is `de6f132824868782e980dd94297b62bb1a740da2`; do not claim its source was the deployed3e4b artifact. Keep3e4b as rollback target.
 - Candidate-specific Recovery Mode is enforced at authenticated route, D1 validation/service, and provider/Meta boundaries. Only exact synthetic schema0048 reads are allowed; all state changes, Meta paths, provider sends, unapproved paths and non-fixture/unknown configuration fail closed. Normal production behavior remains unchanged when Recovery Mode is absent/false. No new production migration.
 - The new synthetic D1 has now been separately authorized, created, migrated through0047 and seeded only with the synthetic schema0048 sidecar; aggregate counts match the test fixture and no restored rows were used. Old nonempty restore target remains unused. Candidate Worker deployment/runtime acceptance remain gated actions.

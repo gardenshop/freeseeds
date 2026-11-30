@@ -12,7 +12,7 @@
 | Candidate Access application | PASS (configured) | Exact host app86d33132... uses existing one-email owner policy; no Bypass/Service Auth. |
 | Remote candidate D1 | PASS (synthetic aggregate) | Marker48, customer1/order2, other operational counts0; bootstrap methods disabled/destination-free. Old276.72 MB target untouched. |
 | Owner-only Access app | PASS (policy config) | Exact host app uses existing sole-email policy. |
-| Worker deployment/Access runtime test | BLOCKED / next | No Worker deployed. Predeploy credentialless request timed out (not a denial). Wrangler OAuth expired; do not refresh it. Use existing dashboard profile and exact artifact/config, then test Access before acceptance. |
+| Worker deployment/Access runtime test | BLOCKED / owner manual step | No Worker deployed. Predeploy credentialless request timed out (not a denial). Wrangler OAuth expired; do not reauthenticate/token-change here. Owner must deploy the exact artifact/config from an already-authenticated environment after `whoami` confirms the target account, then verify Access denial before acceptance. |
 | Production replacement/relay/live send | BLOCKED | Only after candidate acceptance, unexplained gaps resolved, explicit approval and every remote relay/auth/credential gate. Attempts0/10. |
 
 **Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 fixture is aggregate-verified and exact-host owner Access is configured, but no Worker is deployed and actual Access denial has not passed. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
