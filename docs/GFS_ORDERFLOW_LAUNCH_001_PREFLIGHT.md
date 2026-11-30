@@ -4,17 +4,17 @@
 
 | Requirement | Result | Evidence / remaining gate |
 |---|---|---|
-| Known-source Admin candidate | PASS (local) | Admin commit `6822c5f93930e96e9d3b375354b179a422d6b964`; no claim it equals active source3e4b. |
+| Known-source Admin candidate | PASS (local) | Admin commit `de6f132824868782e980dd94297b62bb1a740da2`; no claim it equals active source3e4b. |
 | Recovery isolation/normal compatibility | PASS (local) | 40/40 candidate guard tests and normal synthetic cancellation/provider regression; full Admin suite422/1 skipped. |
 | Schema0048 and exact synthetic data | PASS (in-memory) | Migrations through0047, marker48, exact synthetic identity/orders; unexpected restored/customer/payment data blocks reads. |
-| Admin/production artifacts | PASS (dry-run) | Shared code bundle SHA `D38BD4B6...`; candidate/production config SHA `1B376B9C...` / `9844D585...`; no upload. |
+| Admin/production artifacts | PASS (dry-run) | Shared code bundle SHA `D38BD4B6...`; candidate/production config SHA `C57B12E1...` / `9844D585...`; no upload. |
 | Active production settings | PASS (read-only) | Profile/account verified; Worker3e4b at100%, D1/Queue/R2; provider true; no Recovery/relay/CAPI/payment-choice variable. Secrets not read. |
 | Candidate Access application | BLOCKED | Exact new worker.dev host must be behind owner-only Access before it becomes reachable. |
-| Remote candidate D1 | PASS (resource created only) | New synthetic D1 `a9d031fc-72b1-40b2-9f66-b67faff18762` created after separate authorization and account verification; no schema/fixture yet. Old276.72 MB target untouched. |
-| Candidate D1 schema/Access/Worker | BLOCKED | Reverify account immediately before applying migrations through0047 and synthetic sidecar. Create exact-host owner Access before the candidate Worker is made reachable. |
+| Remote candidate D1 | PASS (schema only) | New synthetic D1 `a9d031fc-72b1-40b2-9f66-b67faff18762`; migrations through0047 applied, read-only list confirms none pending. Old276.72 MB target untouched. |
+| Candidate D1 fixture/Access/Worker | BLOCKED | Reverify account before applying only the synthetic sidecar. Create exact-host owner Access before the candidate Worker is made reachable. |
 | Production replacement/relay/live send | BLOCKED | Only after candidate acceptance, unexplained gaps resolved, explicit approval and every remote relay/auth/credential gate. Attempts0/10. |
 
-**Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 exists but no schema or fixture is applied and the Worker remains undeployed. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+**Launch remains NO-GO.** Do not access/clear the old target. Candidate D1 has schema through0047 but no synthetic fixture, Access app or Worker deployment. Preserve3e4b as rollback. Full test/route/config/approval record: [ADMIN-SAFE-CANDIDATE-016](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## KNOWN-SOURCE-RELEASE-015 Gate (2026-11-30)
 

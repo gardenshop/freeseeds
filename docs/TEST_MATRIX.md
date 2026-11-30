@@ -10,9 +10,9 @@
 | Normal production regression | PASS (synthetic local) | Recovery false/absent preserves cancellation and provider send; existing payment/COD/MO/tracking/labels/atomicity suites pass. |
 | Admin full regression/build/lint/audit | PASS | 422 passed/1 skipped across35 files; TypeScript/lint pass; production audit0. |
 | API0048 relay suite | PASS | 334/334, branch8aa remains unchanged and relay off. |
-| Candidate/production artifacts | PASS (dry-run only) | Both1,321,464 bytes, SHA `D38BD4B6...`; config hashes `1B376B9C...` and `9844D585...`; no upload. |
+| Candidate/production artifacts | PASS (dry-run only) | Both1,321,464 bytes, SHA `D38BD4B6...`; config hashes `C57B12E1...` and `9844D585...`; no upload. |
 | Old restore target | FAIL / NOT USED | Target276.72 MB, no rows opened, untouched. |
-| New isolated candidate D1 | PASS (resource only) | Authorized resource created after identity verification; no migrations/fixture applied yet. |
+| New isolated candidate D1 | PASS (migrations through0047) | Authorized resource; remote read-only migration list reports no pending migrations. Synthetic fixture not yet applied. |
 | Runtime Access and candidate deploy | BLOCKED | Schema/fixture writes and exact-host owner Access still pending; no Worker deployment. |
 | Node safety / protected files | PASS | 52/52 Node tests; 923 protected hashes rechecked,0 changed,0 missing. |
 

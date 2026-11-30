@@ -2,7 +2,7 @@
 
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
-**LOCAL SAFE CANDIDATE PASS / NEW SYNTHETIC D1 CREATED / SCHEMA AND ACCESS PENDING / NO PRODUCTION CHANGE.** Admin `6822c5f93930e96e9d3b375354b179a422d6b964`. Recovery guards and schema0048 tests pass; Admin422/1 skipped, API334/334, Node52/52, build/lint/audit0, dry-runs pass; hashes923 identical. Old target D1 is276.72 MB and untouched. The separately authorized new target `a9d031fc-72b1-40b2-9f66-b67faff18762` was created under verified identity, with no schema/data yet. No Access, candidate Worker, production, relay or live send. Before migration/fixture, reverify account and apply only0047 plus the synthetic sidecar. [Detailed route inventory and gate](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
+**LOCAL SAFE CANDIDATE PASS / D1 MIGRATED THROUGH0047 / SYNTHETIC FIXTURE AND ACCESS PENDING / NO PRODUCTION CHANGE.** Admin `de6f132824868782e980dd94297b62bb1a740da2`. Recovery guards and schema0048 tests pass; Admin422/1 skipped, API334/334, Node52/52, build/lint/audit0, dry-runs pass; hashes923 identical. Old target D1 is276.72 MB and untouched. Separately authorized new target `a9d031fc-72b1-40b2-9f66-b67faff18762` has no migrations pending; fixture not yet applied. No Access, candidate Worker, production, relay or live send. Reverify account before the next D1 fixture write. [Detailed route inventory and gate](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).
 
 ## GFS-ORDERFLOW-KNOWN-SOURCE-RELEASE-015 (2026-11-30)
 

@@ -9,7 +9,7 @@
 
 ## Disposition
 
-**RECOVERY GUARDS IMPLEMENTED AND TESTED. NEW ISOLATED SYNTHETIC D1 CREATED. MIGRATIONS/SEED/ACCESS/WORKER DEPLOYMENT PENDING. PRODUCTION ROLLOUT AND WHATSAPP TEST NOT DONE.** The known-source strategy is active; historical source retrieval is closed and is not repeated. Active Admin version `3e4b7c26` remains the rollback target. No production Worker/D1, Access policy, secret, Meta setting, or message changed in this task; the only external mutation is creation of the separately authorized empty candidate D1.
+**RECOVERY GUARDS IMPLEMENTED AND TESTED. NEW ISOLATED SYNTHETIC D1 CREATED AND MIGRATED THROUGH0047. SYNTHETIC FIXTURE/ACCESS/WORKER DEPLOYMENT PENDING. PRODUCTION ROLLOUT AND WHATSAPP TEST NOT DONE.** The known-source strategy is active; historical source retrieval is closed and is not repeated. Active Admin version `3e4b7c26` remains the rollback target. No production Worker/D1, Access policy, secret, Meta setting, or message changed in this task; only the separately authorized candidate D1 was created and schema-migrated.
 
 ## Staged Authorization Preflight Outcome
 
@@ -17,7 +17,7 @@
 - Immediately before any write, the existing Cloudflare profile read-only check matched `gisupp@gmail.com` and account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`.
 - Cloudflare D1 metadata for `getfreeseeds-v2-restore-fep-002` / `ad9523b1-4cd3-42ca-833a-2c8d462c366e` reports **276.72 MB**. The empty-target precondition failed. No tables or row values were opened; no D1 mutation, Access app, Worker deployment, credential, production rollout, or test followed.
 - The owner then separately authorized a new dedicated synthetic D1 named `getfreeseeds-admin-safe-016-synthetic`. Before creation, the Cloudflare profile and account path matched `gisupp@gmail.com` / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; Wrangler `whoami` independently matched the same `Get Free Seeds` account ID. Created resource ID: `a9d031fc-72b1-40b2-9f66-b67faff18762`. It was newly created with no migrations/fixture/data; the dashboard showed no query history. No table/row values were opened. The original276.72 MB target remains untouched.
-- Retargeted and pushed Admin commit `6822c5f93930e96e9d3b375354b179a422d6b964`. Its candidate config/code/test fixture bind only the new D1. Before the next external write, repeat profile/account and Wrangler `whoami` verification. Apply only existing migrations through0047, then the local synthetic schema0048 fixture. No Access app or Worker deployment is done yet.
+- Retargeted and pushed Admin commit `de6f132824868782e980dd94297b62bb1a740da2`. Its candidate config/code/test fixture bind only the new D1 and explicitly set migration directory `../../migrations`. Before the schema write, the Cloudflare profile and Wrangler `whoami` both matched `gisupp@gmail.com` / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Applied existing migrations through0047 to the new D1; read-only `wrangler d1 migrations list` then reported no migrations pending. No customer/order/lead/payment-review/receipt fixture rows were inserted; only source migration schema/bootstrap defaults were applied. No0048 migration file or0049-0052 migration was applied. The local synthetic schema0048 sidecar is the next D1 write and requires a fresh identity check. No Access app or Worker deployment is done yet.
 
 ## Fresh Read-Only Production Comparison
 
@@ -37,7 +37,7 @@
 
 Candidate D1 fixture `tests/fixtures/admin-safe-candidate-identity.sql` is a test/setup sidecar, not a production migration. It is to be applied only after an authorized, read-only check proves the isolated target is empty and migration-compatible. It seeds one synthetic customer, two synthetic orders, a schema0048 identity marker and no payment, lead, message, CAPI, receipt, COD, MO, or restored-customer rows. Runtime rejects any changed or additional operational data. The in-memory test applies all checked-in migrations through0047, verifies0048 via the identity marker, then applies only this synthetic fixture.
 
-Candidate config: `apps/admin/wrangler.safe-candidate.jsonc`. It selects the newly created isolated D1 `getfreeseeds-admin-safe-016-synthetic` (`a9d031fc-72b1-40b2-9f66-b67faff18762`) only; it has no Queue/R2/payment provider binding, no routes, `preview_urls=false`, Recovery Mode true, owner allowlist only and all send/relay/CAPI flags false. Its worker.dev URL is `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev`. **Do not deploy or enable that public hostname until the migrations/fixture are verified, an exact-host Cloudflare Access application is created first, and owner-only access passes.** If the new D1 contains any unexpected data before the fixture, stop; do not clean, overwrite, restore, or reuse it.
+Candidate config: `apps/admin/wrangler.safe-candidate.jsonc`. It selects isolated D1 `getfreeseeds-admin-safe-016-synthetic` (`a9d031fc-72b1-40b2-9f66-b67faff18762`) only, and points Wrangler migrations to repository `../../migrations`; no Queue/R2/payment provider binding, no custom routes, `preview_urls=false`, Recovery Mode true, owner allowlist only and all send/relay/CAPI flags false. Its worker.dev URL is `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev`. **Do not deploy or enable that public hostname until the synthetic fixture is applied/verified and an exact-host owner-only Cloudflare Access application is in place first.** If the new D1 contains unexpected rows before the fixture, stop; do not clean, overwrite, restore, or reuse it.
 
 ## Compatibility Inventory
 
@@ -146,8 +146,8 @@ Feature evidence: existing test suite covers order filters/status/cancellation/a
 
 | Target | Git source | Wrangler config SHA-256 | Local `index.js` bytes / SHA-256 | Bindings/mode |
 |---|---|---|---|---|
-| Safe candidate | `6822c5f93930e96e9d3b375354b179a422d6b964` | `1B376B9C1B4FBE5ABB8598CCE6C327B0478E2D60DC03AAB2C6FF010BA9974009` | 1,321,464 / `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422` | New isolated D1 only; Recovery ON; provider/CAPI/relay/reference OFF; previews disabled; Access must be installed before serving. |
-| Production overlay | `6822c5f93930e96e9d3b375354b179a422d6b964`; source not claimed to match old active version | `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` | 1,321,464 / `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422` | Existing D1/Queue/R2 config; normal mode; provider true in intended config; relay OFF. Secrets stay in Cloudflare and are not in artifacts/vars. |
+| Safe candidate | `de6f132824868782e980dd94297b62bb1a740da2` | `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E` | 1,321,464 / `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422` | New isolated D1 only; migrations dir `../../migrations`; Recovery ON; provider/CAPI/relay/reference OFF; previews disabled; Access must be installed before serving. |
+| Production overlay | `de6f132824868782e980dd94297b62bb1a740da2`; source not claimed to match old active version | `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` | 1,321,464 / `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422` | Existing D1/Queue/R2 config; normal mode; provider true in intended config; relay OFF. Secrets stay in Cloudflare and are not in artifacts/vars. |
 | API0048 relay overlay | `8aa7358dad74e1dbe426817674146068d19e8a68` | `C034327B38A2E5878B83A7777017D282AC942E0BF2621EDDFF9E2BA4672000E8` | 1,162,139 / `840E7B23F1B562637D44C34162A0E700B20E7004C7B2096153921E4B25A5E3D0` | Existing D1/Queue/R2/Cron config, payment recovery preserved, relay OFF; migration0048-compatible. |
 
 The Admin JavaScript bundle is byte-identical because Wrangler bindings/config are separate from the Worker module. Deploy only with its matching config SHA. All three commands were Wrangler4.149.0 `deploy --dry-run --keep-vars --strict`; none uploaded. API relay overlay remains commit `8aa7358`, schema0048 compatible and OFF; its full regression334/334 passed again in this task.
@@ -164,11 +164,11 @@ The Admin JavaScript bundle is byte-identical because Wrangler bindings/config a
 | Orders/payment/COD MO/labels/status/atomicity | PASS, source tests | Existing suites and compatibility tests pass; production active backend source parity remains unprovable. |
 | Admin live UI shape and Worker config | PASS, read-only | Existing Orders layout/filters, active version, bindings and non-secret flags verified. Secret values untouched. |
 | Exact live route/source parity | BLOCKED | Active version has no source SHA; browser only proves current visible UI and settings. |
-| Candidate remote D1 contents | BLOCKED | Read-only metadata reports276.72 MB; no table/row values opened. Runtime rejects any non-exact synthetic contents. |
+| Candidate remote D1 contents | BLOCKED | New DB migrated through0047, but synthetic sidecar/data has not yet been applied; no row values opened. |
 | Original restore target empty precondition | FAIL / NOT USED | Target was276.72 MB; no rows read or changed. |
-| New isolated candidate D1 | PASS (created only) | ID `a9d031fc-72b1-40b2-9f66-b67faff18762`; created under verified account, no migration/fixture yet. |
-| Owner-only Access for new candidate host | BLOCKED | No Access app/policy mutation; new candidate hostname must be covered before its Worker is reachable. |
-| Candidate deployment/remote runtime acceptance | BLOCKED | No external deployment authorization yet. |
+| New isolated candidate D1 | PASS (migrations only) | ID `a9d031fc-72b1-40b2-9f66-b67faff18762`; exact repository migrations through0047 applied, no pending migrations. |
+| Owner-only Access for new candidate host | BLOCKED | No Access app/policy mutation; exact hostname must be covered before its Worker is reachable. |
+| Candidate deployment/remote runtime acceptance | BLOCKED | Synthetic fixture and Access-first Worker deployment remain pending. |
 | Production Admin/API rollout and rollback | BLOCKED | Requires new owner approval after candidate remote acceptance; no deployment or rollback exercise. Restore target for production remains Admin version3e4b7c26. |
 | Relay Access/HMAC/provider provisioning | BLOCKED | No path-scoped Service Auth, temporary HMAC/recipient credentials, or provider credentials provisioned. |
 | Live CTWA test | BLOCKED / 0 sends | No timer, WAMID, referral, free acceptance, delivery, price, FEP expiry or localized render proof. Existing10-attempt/30-minute scope remains; no paid fallback. |
@@ -178,7 +178,7 @@ The Admin JavaScript bundle is byte-identical because Wrangler bindings/config a
 
 - Admin full suite: **422 passed,1 skipped,35 files**. New recovery suite **40/40** includes schema0048 synthetic fixture, fail-closed configuration/data cases, every registered mutation route, unapproved GET denial, no Graph calls, all provider send variants, owner rejection, and normal-mode regression.
 - Admin TypeScript build and lint pass; production dependency audit0 vulnerabilities.
-- Admin candidate and production Wrangler dry-runs pass; artifacts above.
+- Admin candidate and production Wrangler dry-runs pass; artifacts above. Candidate config sha includes explicit repository migration directory.
 - API full suite **334/334**; source unchanged, relay stays OFF.
 - Node safety **52/52** across the eight registered commands. Label Printer protected hashes **923 checked,923 identical,0 changed,0 missing**.
 - Main application code was not changed in this task; baseline main regression remains544 passed/1 skipped. No Label Printer, standalone MO Printing, or Hoja code was edited.
