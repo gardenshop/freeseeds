@@ -92,12 +92,21 @@ describe("COD-compatible API recovery mode", () => {
     expect(queueSend).not.toHaveBeenCalled();
   });
 
-  it("blocks Admin direct sends, reminder requests and fulfillment while retaining protected read access", async () => {
+  it("blocks Admin financial/operational writes and direct Graph reads while retaining protected read access", async () => {
     const bindings = { ...env(), ADMIN_EMAIL: "admin@example.test" } as never;
-    for (const path of ["/api/meta-activation/actions/send-test", "/api/meta-activation/actions/retry-failed-reply", "/api/payments/synthetic/request-transaction-reference", "/api/payments/synthetic/request-clearer-receipt", "/api/orders/synthetic/transition", "/api/orders/synthetic/tracking", "/api/orders/synthetic/confirm"]) {
+    for (const path of ["/api/meta-activation/actions/send-test", "/api/meta-activation/actions/retry-failed-reply", "/api/payments/synthetic/transaction-reference", "/api/payments/synthetic/request-transaction-reference", "/api/payments/synthetic/request-clearer-receipt", "/api/payments/synthetic/approve", "/api/payments/synthetic/reject", "/api/payment-methods/JAZZCASH", "/api/payment-methods/JAZZCASH/beneficiary-approval", "/api/payment-methods/JAZZCASH/qr", "/api/orders/synthetic/cod-collection", "/api/orders/synthetic/cod-remittance", "/api/orders/synthetic/mark-payment-received", "/api/orders/synthetic/transition", "/api/orders/synthetic/tracking", "/api/orders/synthetic/confirm", "/api/orders/synthetic/cancel"]) {
       const response = await admin.fetch(new Request(`https://admin.example.test${path}`, { method: "POST", headers: { "cf-access-authenticated-user-email": "admin@example.test" }, body: "{}" }), bindings);
       expect(response.status, path).toBe(503);
+      expect(await response.json()).toMatchObject({ error: "ADMIN_RECOVERY_READ_ONLY" });
     }
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
+      const response = await admin.fetch(new Request("https://admin.example.test/api/orders/synthetic/tracking", { method, headers: { "cf-access-authenticated-user-email": "admin@example.test" }, body: "{}" }), bindings);
+      expect(response.status, method).toBe(503);
+      expect(await response.json()).toMatchObject({ error: "ADMIN_RECOVERY_READ_ONLY" });
+    }
+    const metaStatus = await admin.fetch(new Request("https://admin.example.test/api/meta-activation/status", { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), bindings);
+    expect(metaStatus.status).toBe(503);
+    expect(await metaStatus.json()).toMatchObject({ error: "ADMIN_CANDIDATE_EXTERNAL_META_DISABLED" });
     for (const path of ["label", "shipping-label"]) expect((await admin.fetch(new Request(`https://admin.example.test/api/orders/synthetic/${path}`, { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), bindings)).status).toBe(503);
     expect((await admin.fetch(new Request("https://admin.example.test/api/csrf", { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), bindings)).status).toBe(200);
     expect((await admin.fetch(new Request("https://admin.example.test/api/csrf"), bindings)).status).toBe(403);

@@ -62,6 +62,10 @@ function validCsrf(c: AdminContext): boolean {
   return origin === expectedOrigin && /^[a-f0-9]{64}$/.test(cookie) && equalToken(cookie, header);
 }
 
+function isAdminReadMethod(method: string): boolean {
+  return method === "GET" || method === "HEAD" || method === "OPTIONS";
+}
+
 function strictWaId(value: unknown): string | undefined {
   if (typeof value !== "string" || !/^[1-9]\d{6,19}$/.test(value.trim())) return undefined;
   return normalizeWhatsAppWaId(value.trim());
@@ -732,9 +736,12 @@ app.use("*", async (c, next) => {
   const isolatedPathAllowed = (c.req.method === "GET" && c.req.path === "/health")
     || (c.req.method === "POST" && c.req.path === "/api/meta-activation/actions/send-test");
   if (isolatedTestWorker && !isolatedPathAllowed) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
-  if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false" && c.req.method === "POST"
-    && (c.req.path.startsWith("/api/meta-activation/") || /\/request-(transaction-reference|clearer-receipt)$/.test(c.req.path))) {
-    return c.json({ error: "RECOVERY_MODE_MESSAGING_PAUSED" }, 503);
+  const recoveryMode = c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false";
+  if (recoveryMode && !isAdminReadMethod(c.req.method)) {
+    return c.json({ error: "ADMIN_RECOVERY_READ_ONLY" }, 503);
+  }
+  if (recoveryMode && (c.req.path === "/meta-activation" || c.req.path.startsWith("/api/meta-activation/"))) {
+    return c.json({ error: "ADMIN_CANDIDATE_EXTERNAL_META_DISABLED" }, 503);
   }
   await next();
 });
@@ -2794,7 +2801,6 @@ app.post("/api/orders/:id/cancel", (c) => orderRetentionAction(c, "cancel"));
 app.post("/api/orders/:id/archive", (c) => orderRetentionAction(c, "archive"));
 
 app.post("/api/orders/:id/transition", async (c) => {
-  if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return c.json({ error: "RECOVERY_MODE_FULFILLMENT_PAUSED" }, 503);
   let body: { from?: unknown; to?: unknown; confirmation?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
   const from = OrderState.safeParse(body.from);
@@ -2849,7 +2855,6 @@ app.post("/api/orders/:id/transition", async (c) => {
 });
 
 app.post("/api/orders/:id/confirm", async (c) => {
-  if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return c.json({ error: "RECOVERY_MODE_FULFILLMENT_PAUSED" }, 503);
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
   let body: { confirmation?: unknown };
@@ -2877,7 +2882,6 @@ function fulfillmentAuditStatement(c: AdminContext, action: string, metadata: Re
 }
 
 app.post("/api/orders/:id/tracking", async (c) => {
-  if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return c.json({ error: "RECOVERY_MODE_FULFILLMENT_PAUSED" }, 503);
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
   let body: { trackingNumber?: unknown; confirmation?: unknown };
