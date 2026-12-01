@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
+
+**ISOLATED CANDIDATE PASS / TID PASS / FULL AUDIT PASS / PRODUCTION NO-GO.** Existing Worker `getfreeseeds-admin-safe-016` now runs version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` at100%; deployment `21fcf364-1dd0-4f2d-b97a-881f66847d85`. Cloudflare identity matched GISUPP/Get Free Seeds. Authenticated `/health` HTTP200 (`ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`); `/orders` and API are HTTP200 with exactly `GFS-SYNTH-016-0001/0002`. All write attempts returned Recovery Mode503, the disallowed read path and external Meta status were blocked, no Graph request occurred, and synthetic D1 aggregates match predeploy with `changed_db=false`/0 rows written.
+
+The corrected TID path passed local normal-mode synthetic schema48 tests and an in-browser isolated fixture from the deployed Orders script. It preserves same-provider duplicate rejection, exact cross-provider acknowledgment, approval-time recheck, leading-zero/idempotent behavior and atomic hash-only evidence. No0049-0052 migration is needed. Development advisories are fixed: `cross-spawn`7.1.0, TypeScript-ESLint floor8.73 (lock8.74), `minimatch`11.0.10; full and production audits0. Admin428/1 skipped; Recovery40/40; Access12/12; TID34/34; build/lint/dry-runs pass; protected hashes923/923.
+
+No production deployment or migration occurred. Prepared known-source bundle SHA `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39`; candidate config `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`; production-named `wrangler.jsonc` config `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A`. Active production source provenance remains unresolved; rollback remains3e4b7c26. S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10.
+
 ## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
 
 **KILO MCP PASS / IDENTITY PASS / TID FIX PASS (LOCAL) / REMOTE ADMIN BLOCKED / PRODUCTION NO-GO.** After stopping Inspector clients, Kilo `list_pages` succeeded in the existing Chrome profile. Read-only Cloudflare identity matched `gisupp@gmail.com`, Get Free Seeds and account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. The candidate host returned `net::ERR_QUIC_PROTOCOL_ERROR`; a same-tab reload remained `chrome-error://chromewebdata/`. No authenticated candidate HTTP status, Orders, negative mutation, D1-count or runtime-flag result is claimed.

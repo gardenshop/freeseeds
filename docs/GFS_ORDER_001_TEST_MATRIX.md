@@ -1,5 +1,23 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
+
+| Requirement | Result | Evidence |
+|---|---|---|
+| Kilo/profile identity | PASS | `list_pages` first; read-only profile matched GISUPP / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. |
+| Isolated deployment | PASS | Existing Worker only; version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b`,100%. D1 synthetic only; Recovery true; provider/CAPI/relay/reference false; no secrets/Queue/R2/production binding; previews disabled. |
+| Authenticated health and Orders | PASS | `/health` HTTP200, `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`; `/orders` and `/api/orders` HTTP200, total2, both synthetic. |
+| Recovery/unauthorized/provider/Graph rejection | PASS | Financial approval, cancel, payment-config and Meta Flow POSTs503 `ADMIN_RECOVERY_READ_ONLY`; disallowed GET503; Meta status503 disabled. Network shows no `graph.facebook.com` request. |
+| D1 invariance | PASS | Pre/post aggregates match: marker/schema48, customer1/order2, other operational counts0; `changed_db=false`, `rows_written=0`. |
+| TID normal-mode/API/browser fixture | PASS | Synthetic schema48 marker, `RECOVERY_MODE=false`; TID34/34 including exact acknowledgment, cancellation, idempotency/race/atomicity. Deployed Orders script fixture confirms exact conflict prompt/ack and suppresses approval on cancel; no real POST. |
+| Admin regressions | PASS | Full428 passed/1 skipped; Recovery40/40; Access12/12; focused TID34/34. Build/lint pass. |
+| Dependencies | PASS | `cross-spawn`7.1.0, TypeScript-ESLint resolved8.74.0, `minimatch`11.0.10; full and production audits0. |
+| Artifact/config | PASS | Safe bundle SHA-256 `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39`; safe config `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`. Production-named config `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` was dry-run only.
+| Protected resources | PASS | 923 hashes identical; no Label Printer, standalone MO Printing or Hoja mutation. |
+| Production readiness | BLOCKED / NO-GO | Active Admin provenance/source hash unresolved. No production deployment/migration or canary performed. Rollback remains `3e4b7c26`. |
+
+Retained task022 baselines Main544/1 skipped, API334/334 and Node52/52 were not rerun because changes were isolated to Admin tooling/tests.
+
 ## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
 
 | Requirement | Result | Evidence / limit |

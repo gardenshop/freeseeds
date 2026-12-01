@@ -1,5 +1,15 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
+
+- Existing isolated Worker `getfreeseeds-admin-safe-016` deployed corrected version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` at100% in deployment `21fcf364-1dd0-4f2d-b97a-881f66847d85`. No additional Worker or Access app was created. Existing owner Access and GISUPP identity matched.
+- Candidate config SHA-256 `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`; deployed bundle SHA-256 `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39` (1,333,764 bytes). One D1 binding only: synthetic DB `a9d031fc-72b1-40b2-9f66-b67faff18762`, schema48. Recovery ON; provider/CAPI/relay/reference OFF; secret count0; previews disabled; no Queue/R2/production binding.
+- Read-only D1 before/after aggregates identical: identity1/schema48, customers1, orders2; payments/receipts/leads/outbox/audit/CAPI/COD-MO/WhatsApp events0; enabled/owner-verified methods0. No migration occurred. `wrangler d1 execute` reports `changed_db=false`, `rows_written=0`.
+- Authenticated `/health` HTTP200; `/orders` and `/api/orders` HTTP200 with exactly two synthetic order numbers `GFS-SYNTH-016-0001/0002`. Financial, operational, payment-config and Meta Flow POST attempts returned503 `ADMIN_RECOVERY_READ_ONLY`; disallowed read returned503; Meta status returned503 disabled. Browser network inventory contains no Graph request.
+- Admin branch is `codex/gfs-relay-admin-551c-012` at `6b1efcc4d17b0521891e70116c9e8196897e9da4`. Source fix4fd164c, dependency correction521ac9d, schema48 test fixture6b1efcc are pushed. Full dependency audit0; no runtime package change.
+- Known-source production-named config `apps/admin/wrangler.jsonc` SHA-256 `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A`; strict local dry-run bundle is the same SHA `582F...`. This is a prepared artifact, not proof of active production provenance or a deployed production version. Separate `wrangler.production.jsonc`/new Worker was not used.
+- Production Admin rollback remains `3e4b7c26`; active source hash remains unresolved. No production Worker/D1/Access/Meta/relay mutation occurred.
+
 ## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
 
 - Kilo Chrome MCP `list_pages` succeeded with the existing `--autoConnect` profile. Cloudflare profile read-only identity matched `gisupp@gmail.com` / Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`.

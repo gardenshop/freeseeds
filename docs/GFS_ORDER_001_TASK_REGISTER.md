@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
+
+**ISOLATED ACCEPTANCE PASS / ADMIN DEPENDENCY AUDIT PASS / PRODUCTION NO-GO.** Version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` is100% on the existing safe-candidate Worker. Authenticated health/orders, exactly two synthetic orders, all Recovery rejection checks, TID UI fixture, D1 unchanged and OFF flags passed. No provider/Graph call or external side effect.
+
+Admin428 passed/1 skipped, Recovery40/40, Access12/12, TID34/34, build/lint and dry-run pass; full/production audits0; protected hashes923/923. Dependency patches are published; Admin branch/remote is `6b1efcc4d17b0521891e70116c9e8196897e9da4`. Candidate bundle/config hashes are `582F0400...D2527D39` / `C57B12E1...906E3CE3`.
+
+Production route parity/source provenance remains unresolved; do not repeat provenance searches or promote. Option A is preferred for TID alone because it is schema0048 compatible and needs no migration. No production deployment/migration/relay/Meta action. S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; exits2/10.
+
 ## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
 
 **TID SOURCE FIX PUBLISHED / KILO MCP RECOVERED / REMOTE ADMIN BLOCKED / NO PRODUCTION CHANGE.** Kilo `list_pages` and GISUPP/Cloudflare identity checks pass. Candidate browser requests fail `ERR_QUIC_PROTOCOL_ERROR`; authenticated health/orders, Recovery mutation rejection, D1 counts and flags are not refreshed. Do not request the accepted owner screenshot again.

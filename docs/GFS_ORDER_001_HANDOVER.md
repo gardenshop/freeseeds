@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
+
+Isolated acceptance is complete. Candidate version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` is100% on the existing safe Worker; authenticated health/orders, exactly two synthetic orders, negative write/Graph checks, TID browser fixture and unchanged schema48 D1 counts pass. No migration, production deployment, relay, CAPI or message occurred. Owner health screenshot remains accepted.
+
+Admin branch/remote `codex/gfs-relay-admin-551c-012` is `6b1efcc4d17b0521891e70116c9e8196897e9da4`; Main branch remains separate; API is unchanged at `8aa7358dad74e1dbe426817674146068d19e8a68`. Full dependency audit is0 after fixing the critical dev cross-spawn and moderate minimatch advisories. Candidate artifact/config SHA: `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39` / `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`.
+
+Production remains NO-GO because active Admin source provenance is unresolved. Do not repeat provenance searches. Shortest TID-specific path is a known-source, schema0048-compatible code replacement with no migration; the local production-named build is not proven to match active `3e4b7c26`. Canary proposal only after separate authorization: existing Admin Worker baseline90%/known-source candidate10% for at most73 seconds, two version-labelled GETs only, zero errors/D1 writes/provider calls, then rollback to3e4b7c26. This is not current permission. Do not create another Worker or change API/Meta/relay. A coordinated REV.2 release is preferable to more temporary relay work for the broader lead-protection program, but0050 must remain unchanged and0049 stays forward-only.
+
 ## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
 
 Kilo MCP is recovered: call `list_pages` first after any reconnect. Read-only Cloudflare profile identity matched GISUPP / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. The exact candidate URL currently fails `net::ERR_QUIC_PROTOCOL_ERROR` and reload leaves `chrome-error://chromewebdata/`; the remaining owner action is to resolve browser/network reachability for `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev` in that same profile. Do not use another profile, raw CDP, cookies, Access bypass or service token to mask this transport failure. No HTTP status/Orders/D1/flag result is claimed.
