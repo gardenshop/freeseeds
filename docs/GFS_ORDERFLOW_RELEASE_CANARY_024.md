@@ -20,7 +20,6 @@ Date: 2026-12-01
 - The candidate Orders response included the candidate-only TID acknowledgment script marker absent from the baseline UI. The candidate version row recorded requests with zero errors. Version override headers were cleared after testing; no automatic promotion occurred.
 - The production UI loaded two same-origin read GETs. Additional version-overridden page/API pagination, payment-status and fulfillment filters returned HTTP200. Three earlier exploratory requests returned400 because the probe used unsupported page sizes/status; after switching to the documented page sizes and status values they returned200. These were input-validation responses, not a source/runtime defect; no write occurred.
 - The canary completed with more than two authenticated reads: Orders UI, its two underlying list/detail GETs, and additional all-orders, pagination, payment-status, and fulfillment filters. Valid GET checks returned HTTP200. The in-page read-only harness recorded GET-only same-origin requests, zero blocked writes and zero external requests.
-- Three initial probe queries returned HTTP400 because the test harness supplied unsupported page sizes/status values. They were corrected to supported page sizes/status values; corrected read-only queries returned HTTP200. These were expected input-validation responses, not a source/runtime defect; no D1 change or side effect resulted.
 
 ## Compatibility and Protections
 
