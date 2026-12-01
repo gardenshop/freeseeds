@@ -28,8 +28,8 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260927.1",
     "@types/node": "^24.5.2",
-    "@typescript-eslint/eslint-plugin": "^8.44.0",
-    "@typescript-eslint/parser": "^8.44.0",
+    "@typescript-eslint/eslint-plugin": "^8.73.0",
+    "@typescript-eslint/parser": "^8.73.0",
     "@undecaf/zbar-wasm": "^0.11.0",
     "eslint": "^9.36.0",
     "jsqr": "^1.4.0",
@@ -39,6 +39,7 @@
     "wrangler": "^4.149.0"
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
     "undici": "7.30.1"
   }
 }
