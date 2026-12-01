@@ -45,7 +45,7 @@
 | Production compatibility/promotion | BLOCKED | Active Admin source/route parity remains unknown. Local feature tests pass, but do not infer exact live source parity. |
 | API relay Access/HMAC/provider provisioning | BLOCKED / not done | API stays unchanged at8aa7358; relay OFF, no service credential/HMAC/provider credential. |
 | CTWA live test | BLOCKED / 0 sends | No mobile greeting, timer, WAMID, referral, pricing, FEP or render evidence. |
-| Protected Label Printer hashes | PASS (retained) | Latest explicit923/923 check was task017 preparation; no Label Printer file was touched in task018. |
+| Protected Label Printer hashes | PASS (fresh, read-only) | Rechecked923 entries against the stored manifest:923 identical,0 changed,0 missing,0 invalid paths. No Label Printer file was edited. |
 
 ## Manual MCP Restoration
 
