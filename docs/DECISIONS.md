@@ -1,3 +1,9 @@
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+- Accept owner-supplied health payload as owner-observed response only; do not ask for same screenshot. HTTP status/auth identity/Orders/remote write protection remain blocked.
+- Do not repeat remote auth or deployment work: candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100%, Access challenges anonymous requests, D1 aggregate is synthetic. Local Recovery40/40 remains valid.
+- The global MCP config is valid/enabled; the current Kilo session lacks the Chrome MCP tools. Use official existing-profile `--autoConnect` recovery at `chrome://inspect/#remote-debugging`, not remote-debugging-port/new profile/Raw CDP. Owner acceptance must precede production/relay and no exact live source parity is claimed.
+
 ## GFS-ORDERFLOW-ADMIN-RUNTIME-017 (2026-12-01)
 
 - Current Wrangler OAuth was active; `whoami` matched the locked Get Free Seeds account. Process-only account pin and candidate config were used; no login/token rotation/new secret.

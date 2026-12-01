@@ -1,10 +1,25 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+- Owner-supplied candidate health screenshot is accepted as response-payload evidence (`ok=true`, service `getfreeseeds-admin`, candidate state, `paymentConfigured=false`). Do not request that screenshot again. HTTP status, authentication identity, Orders and remote mutation-negative acceptance remain unverified.
+- MCP diagnosis: global Kilo config is enabled for official `chrome-devtools-mcp@1.13.0` with `--autoConnect`; Chrome158 is supported; Node/npx exist. This Kilo session exposes no Chrome MCP namespace. Keep the current Chrome profile and cookies.
+- Supported restoration: in the existing profile, open `chrome://inspect/#remote-debugging`, enable remote debugging for this browser instance and approve the official connection dialog; reconnect the configured MCP in the same Kilo project session, then call `list_pages` first. Do not use `--remote-debugging-port` on the default data directory, a new user-data directory, blank/guest/replacement profile, raw CDP, or another account.
+- Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is isolated and anonymous requests reach Access sign-in. Do not promote Production or enable relay/CTWA until owner-authenticated acceptance and unexplained compatibility gaps are resolved and separately approved.
+- See [ADMIN-ACCEPTANCE-CLOSE-019](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+- Owner-provided candidate screenshot is accepted as payload evidence: `ok=true`, `service=getfreeseeds-admin`, `state=ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. Do not request the same health screenshot again. HTTP status, authenticated identity, Orders and remote mutation tests remain unverified.
+- Global Kilo config already enables official `chrome-devtools-mcp@1.13.0 --autoConnect`; Node/npx binaries and Chrome158 are present. No `chrome-devtools_*` tools are exposed in the current Kilo session. Use official existing-profile autoConnect, not a CLI port switch.
+- Minimum owner action if needed: in the existing `gisupp@gmail.com` Chrome profile, open `chrome://inspect/#remote-debugging`, allow remote debugging for this browser instance and approve the official dialog; then reconnect the configured Kilo MCP and call `list_pages` first. Never create a blank/replacement profile or use `--remote-debugging-port`/a new user-data directory on the default profile (Chrome136+ restriction).
+- Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` remains isolated. No production promotion, relay Service Auth/HMAC/provider provisioning or live CTWA until authenticated acceptance and compatibility gaps are resolved and separately authorized.
+
 ## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 - Isolated candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is at100% of the new Worker only. It is D1-synthetic-only, Recovery ON, provider/CAPI/relay OFF, preview URLs disabled and protected by exact-host owner Access. Anonymous health is challenged.
-- Chrome DevTools MCP namespace is not exposed in the current Kilo session. The global `chrome-devtools` config is enabled and Node/npx paths exist, but local Chrome process inspection found no remote-debugging port. Never create a blank/replacement profile, expose cookies/OTP, or bypass Access.
-- Owner-only health/orders and remote mutation-negative acceptance remain blocked. Manual recovery: reuse existing Chrome profile, inspect its Profile Path locally, restart the same profile with remote debugging port9222 and same user-data directory, reconnect configured MCP, then `list_pages` first. Do not share the path or profile data.
+- Chrome DevTools MCP namespace was not exposed in the prior task017 session. Global `chrome-devtools` config is enabled; current task019 uses official `--autoConnect` with Chrome158. Never create a blank/replacement profile, expose cookies/OTP, bypass Access or use a remote-debugging-port switch on the default data directory.
+- Owner-only health/orders and remote mutation-negative acceptance remain blocked until existing-profile MCP connection is enabled/approved at `chrome://inspect/#remote-debugging` and the configured MCP is reconnected. Then call `list_pages` first. Do not share the profile path or profile data.
 - Exact active Production Admin source remains unknown; live route parity is unresolved. No production promotion, relay Service Auth/HMAC/provider provisioning or live CTWA until candidate owner acceptance and compatibility risks are resolved and separately authorized. Preserve active3e4b as rollback.
 - See [ADMIN-ACCEPTANCE-018](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md) for current version, hashes, tests and manual steps.
 

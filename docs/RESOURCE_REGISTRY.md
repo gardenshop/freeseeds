@@ -1,5 +1,11 @@
 # Resource Registry
 
+## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+- Owner-supplied screenshot payload is accepted: candidate service `getfreeseeds-admin`, `ok=true`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. HTTP status, authenticated identity and Orders remain unverified.
+- Chrome MCP global config is enabled for Chrome DevTools MCP1.13.0/`--autoConnect`; Chrome158 and configured Node/npx paths are present. The current Kilo toolset lacks Chrome MCP tools. Existing-profile restoration details: [ADMIN-ACCEPTANCE-CLOSE-019](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+- Candidate Worker remains version `967f6d64-e240-4901-8690-02bc67c830d1`/100%; anonymous Access sign-in confirmed. No production/relay/Meta change; exact production route parity remains unresolved.
+
 ## ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 - Candidate Worker `getfreeseeds-admin-safe-016`, version `967f6d64-e240-4901-8690-02bc67c830d1`, deployment `e16d5582-6393-4c02-b1e0-d0654b4d6013`,100% of this isolated Worker. Candidate D1 binding `a9d031fc-72b1-40b2-9f66-b67faff18762`; Recovery true; provider/CAPI/relay/reference false; previews disabled; no Queue/R2/production payment binding.

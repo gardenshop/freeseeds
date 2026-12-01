@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+**OWNER HEALTH PAYLOAD ACCEPTED / CANDIDATE DEPLOYED / ANONYMOUS ACCESS PASS / OWNER HTTP/ORDERS BLOCKED / PRODUCTION NO-GO.** User supplied screenshot shows candidate health payload `ok=true`, `service=getfreeseeds-admin`, `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. No duplicate screenshot requested. HTTP status/auth identity/Orders/remote negative checks are still unverified because Chrome DevTools MCP is not exposed. Global config and versions are correct; owner must reenable the existing-profile `--autoConnect` path via `chrome://inspect/#remote-debugging`. Production remains untouched. See [ADMIN-ACCEPTANCE-CLOSE-019](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+
 ## ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 **CANDIDATE DEPLOY PASS / ANONYMOUS ACCESS CHALLENGE PASS / OWNER RUNTIME BLOCKED / PRODUCTION NO-GO.** Isolated Worker version `967f6d64-e240-4901-8690-02bc67c830d1` is100%; D1-only synthetic data, Recovery ON, provider/CAPI/relay OFF, previews disabled. Chrome DevTools MCP is not exposed; authenticated owner `/health` and `/orders` acceptance remains pending existing-profile recovery. Exact active Admin route parity remains unverified. No production/relay/Meta action or send. See [ADMIN-ACCEPTANCE-018](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md).

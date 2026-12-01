@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+Owner screenshot payload is accepted: `ok=true`, `service=getfreeseeds-admin`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100% behind owner Access; anonymous requests receive the Access sign-in page. HTTP status, authenticated identity, Orders and remote mutation checks remain blocked because Chrome DevTools MCP tools are not exposed. Global MCP config is enabled; Chrome158/official MCP1.13 supports `--autoConnect`. Restore the existing profile through `chrome://inspect/#remote-debugging`; do not use port switches or another profile. Production remains NO-GO. See [ADMIN-ACCEPTANCE-CLOSE-019](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+
 ## ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 The isolated Admin candidate is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% behind the exact-host owner Access app. Synthetic D1 and flags are verified; anonymous traffic receives Access sign-in. Owner-authenticated health/orders and remote mutation-negative acceptance are blocked because Chrome DevTools MCP is not exposed in this session. Exact active Admin route/source parity remains unknown, so no Production promotion or relay/CTWA action. Restore MCP on the existing profile as documented in [ADMIN-ACCEPTANCE-018](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md); launch remains **NO-GO**.

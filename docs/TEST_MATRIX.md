@@ -1,5 +1,18 @@
 # Test Matrix
 
+## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Owner screenshot payload | PASS (owner-observed) | `ok=true`, `service=getfreeseeds-admin`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`; no repeat request. |
+| Candidate deployment/D1/flags | PASS | Version `967f6d64-e240-4901-8690-02bc67c830d1`/100%; D1-only synthetic, Recovery on, send/CAPI/relay off, previews off. |
+| Anonymous Access challenge | PASS | Credentialless health request reaches candidate Access sign-in. |
+| Authenticated HTTP status/identity/Orders | BLOCKED | Chrome DevTools MCP namespace unavailable; existing profile not accessed. |
+| Remote mutation/provider negative tests | BLOCKED | Local Recovery40/40 passes; no authenticated remote request. |
+| Production compatibility/promotion | BLOCKED | Active source route parity unresolved; no production changes. |
+
+Chrome recovery version/config evidence and owner steps: [ADMIN-ACCEPTANCE-CLOSE-019](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+
 ## ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 | Gate | Result | Evidence |

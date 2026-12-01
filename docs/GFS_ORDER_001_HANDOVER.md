@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+Accept the owner-supplied screenshot payload once: `ok=true`, service `getfreeseeds-admin`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. Do not request the same screenshot again. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100%, D1-only and Access-challenged for anonymous health.
+
+Authenticated HTTP status, identity, Orders and remote negative mutation tests remain blocked because the current Kilo session exposes no Chrome DevTools MCP tools. Global config uses official Chrome DevTools MCP1.13.0 `--autoConnect`; Chrome158 is supported. Owner must use existing profile `gisupp@gmail.com`, open `chrome://inspect/#remote-debugging`, allow/approve remote debugging, reconnect MCP, then `list_pages` first. Do not use `--remote-debugging-port`, a new profile, raw CDP, or share OTP/cookies.
+
+No production change, relay, secret or message. Exact active Admin route/source parity remains unverified, so production promotion stays NO-GO. Full task record: [ADMIN-ACCEPTANCE-CLOSE-019](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+
 ## ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 Isolated Admin candidate is deployed at Worker version `967f6d64-e240-4901-8690-02bc67c830d1`/100%, behind the exact-host Access app. Synthetic D1 is aggregate-verified; Recovery on, provider/CAPI/relay off, previews disabled. Anonymous requests receive Access sign-in.

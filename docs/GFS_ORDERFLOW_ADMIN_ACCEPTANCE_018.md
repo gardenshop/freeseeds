@@ -51,10 +51,9 @@
 
 Use only the existing `gisupp@gmail.com` Chrome profile; never create a blank/guest/replacement profile. Keep the exact existing Chrome user-data directory. The minimum restoration is:
 
-1. In the existing Chrome profile, open `chrome://version` locally and identify its current Profile Path; do not share the path or profile data.
-2. Close Chrome normally and relaunch the same profile with Chrome remote debugging enabled (port9222) using that exact existing profile directory. Do not create a new user-data directory.
-3. In the existing Kilo/VS Code session, restart/reconnect the configured `chrome-devtools` MCP server. The global config is already enabled; do not change MCP tokens or switch profiles.
-4. Once the MCP tools appear, call `list_pages` first and verify the existing profile/account. Then open the candidate `/health`, complete Access sign-in directly in that profile, confirm HTTP200/`ok=true`/`ISOLATED_ADMIN_SAFE_CANDIDATE`, and inspect `/orders` for only the synthetic fixture.
+1. In the existing Chrome profile, navigate to `chrome://inspect/#remote-debugging` and allow remote debugging for this browser instance. Approve the official connection dialog. Do not use `--remote-debugging-port` or create a new user-data/profile directory; Chrome136+ restricts port switches on the default data directory.
+2. In the existing Kilo/VS Code session, reconnect the configured official `chrome-devtools-mcp@1.13.0` server, which already uses `--autoConnect`. Do not change tokens or switch profiles.
+3. Once MCP tools appear, call `list_pages` first and verify the existing profile/account. Then open the candidate `/health`, complete Access sign-in directly in that profile, confirm HTTP200/`ok=true`/`ISOLATED_ADMIN_SAFE_CANDIDATE`, and inspect `/orders` for only the synthetic fixture.
 
 Do not send OTPs, cookies, headers, screenshots with account/customer data, or credentials in chat. Until this manual connection is restored, stop authenticated acceptance and all production/relay/CTWA phases.
 

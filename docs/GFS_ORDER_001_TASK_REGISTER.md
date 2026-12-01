@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
+
+**OWNER HEALTH PAYLOAD PASS / HTTP-STATUS+IDENTITY+ORDERS BLOCKED / NO PRODUCTION CHANGE.** Accept owner screenshot payload once: `ok=true`, `service=getfreeseeds-admin`, candidate state, `paymentConfigured=false`. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` and anonymous Access challenge pass. Chrome MCP is configured but the current Kilo session lacks its tools; owner must reenable the existing profile's `--autoConnect` via `chrome://inspect/#remote-debugging`, then `list_pages` first. No repeated screenshot request, no production/relay/CTWA action. [Acceptance report](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).
+
 ## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-018 (2026-12-01)
 
 **CANDIDATE DEPLOY PASS / ANON ACCESS PASS / OWNER HEALTH BLOCKED / PRODUCTION NO-GO.** Worker version `967f6d64-e240-4901-8690-02bc67c830d1` at100%; isolated D1 only, recovery on, provider/CAPI/relay off, previews off. Chrome DevTools MCP tools absent, so authenticated owner health/orders and remote mutation-negative acceptance await existing-profile MCP restoration. Exact live route parity remains unknown. No production/relay/CTWA changes. [Manual recovery and gates](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md).
