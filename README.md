@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+**KILO MCP PASS / GISUPP IDENTITY PASS / TID FIX PUBLISHED / REMOTE ADMIN BLOCKED / PRODUCTION NO-GO.** Kilo `list_pages` succeeded first in the existing profile; Cloudflare profile identity matched `gisupp@gmail.com` and Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. The isolated Admin source fix is schema0048-compatible and published at Admin commit `4fd164c23f6c6a3b25518f59b19de8b45fa50e45`; it is not deployed. The candidate URL failed with `ERR_QUIC_PROTOCOL_ERROR` after reload, so authenticated `/health`, `/orders`, mutation rejection, D1 and flag checks were not run. No Worker, policy, database, Meta setting or message changed. See `docs/GFS_ORDER_001_TEST_MATRIX.md`, `docs/GFS_ORDERFLOW_LAUNCH_001_PREFLIGHT.md` and `docs/GFS_ORDER_001_HANDOVER.md`.
+
 ## ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 The owner health screenshot is accepted once for its payload; HTTP status, identity and Orders remain unverified. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100% deployed, synthetic D1-only, behind exact owner Access; anonymous health is challenged. Chrome MCP is configured but the Kilo session has no tools; Chrome158 supports official `--autoConnect`. Restore via `chrome://inspect/#remote-debugging` in the existing profile, then reconnect MCP and call `list_pages` first. Production remains NO-GO because owner acceptance and exact route/source parity are unresolved. See [ACCEPTANCE-EXECUTION-020](docs/GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).

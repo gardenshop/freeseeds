@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+Kilo MCP is recovered: call `list_pages` first after any reconnect. Read-only Cloudflare profile identity matched GISUPP / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. The exact candidate URL currently fails `net::ERR_QUIC_PROTOCOL_ERROR` and reload leaves `chrome-error://chromewebdata/`; the remaining owner action is to resolve browser/network reachability for `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev` in that same profile. Do not use another profile, raw CDP, cookies, Access bypass or service token to mask this transport failure. No HTTP status/Orders/D1/flag result is claimed.
+
+The existing candidate health screenshot remains accepted. Admin TID source fix is published at `4fd164c23f6c6a3b25518f59b19de8b45fa50e45`; it is schema0048-compatible and not deployed. Focused TID34/34, Recovery40/40, Access12/12, Admin428/1 skipped, build/lint/audit/dry-run and923 protected hashes pass. Candidate bundle SHA `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39`; config SHA `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`. Candidate deployment requires separate authorization; production active source3e4b7c26 remains unresolved/rollback.
+
+After owner network repair, call `list_pages` again, verify the existing owner identity, then perform only authenticated GET `/health` and the two-synthetic-order `/orders` check first. Proceed to negative tests only if Recovery Mode/identity and exact synthetic dataset are confirmed. Stop on any non-200 health, non-synthetic order, accepted financial/operational mutation, provider/Graph request, changed D1 counts, or non-OFF provider/CAPI/relay. No migration/deployment/promotion/message is authorized by this handover.
+
 ## ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 Accept the supplied candidate health payload once; do not request it again. Candidate Worker `967f6d64-e240-4901-8690-02bc67c830d1` is100%, synthetic D1-only, Recovery ON, send/CAPI/relay OFF, with anonymous Access challenge verified. Owner-authenticated HTTP status/identity, Orders and remote negative tests remain pending.

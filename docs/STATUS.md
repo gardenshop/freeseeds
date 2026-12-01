@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+**KILO MCP PASS / IDENTITY PASS / TID FIX PASS (LOCAL) / REMOTE ADMIN BLOCKED / PRODUCTION NO-GO.** After stopping Inspector clients, Kilo `list_pages` succeeded in the existing Chrome profile. Read-only Cloudflare identity matched `gisupp@gmail.com`, Get Free Seeds and account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. The candidate host returned `net::ERR_QUIC_PROTOCOL_ERROR`; a same-tab reload remained `chrome-error://chromewebdata/`. No authenticated candidate HTTP status, Orders, negative mutation, D1-count or runtime-flag result is claimed.
+
+Admin TID fix is source-only, schema0048-compatible, and pushed as `4fd164c23f6c6a3b25518f59b19de8b45fa50e45` on `codex/gfs-relay-admin-551c-012`. It uses existing 0027/0029 reference indexes and pre-0049 tables; no 0049–0052 dependency or migration was added. Admin428 passed/1 skipped; Recovery40/40; focused TID34/34; build/lint pass; production audit0; strict candidate dry-run pass; protected hashes923/923. The local artifact is not deployed. Keep candidate deployment, production promotion and relay activation blocked. S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10.
+
 ## ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 **OWNER PAYLOAD ACCEPTED / CANDIDATE DEPLOYED / ANON ACCESS PASS / OWNER RUNTIME BLOCKED / PRODUCTION NO-GO.** Owner screenshot payload is recorded once; HTTP status, identity, Orders and remote mutation tests remain unverified. Chrome MCP config/package/Chrome version are valid, but tools are not exposed in this Kilo session. Restore the existing profile via `chrome://inspect/#remote-debugging`, reconnect `--autoConnect`, then `list_pages` first. Active source parity remains unknown; no production/relay/Meta action. See [ACCEPTANCE-EXECUTION-020](GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).

@@ -1,5 +1,12 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+- Kilo Chrome MCP `list_pages` succeeded with the existing `--autoConnect` profile. Cloudflare profile read-only identity matched `gisupp@gmail.com` / Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`.
+- Candidate remains the existing `getfreeseeds-admin-safe-016` Worker/version `967f6d64-e240-4901-8690-02bc67c830d1`, host `getfreeseeds-admin-safe-016.get-free-seeds.workers.dev`; this run did not refresh deployment version, D1 counts or flags. Browser navigation failed `ERR_QUIC_PROTOCOL_ERROR`; no Access response or HTTP status was received.
+- Corrected Admin source is on `codex/gfs-relay-admin-551c-012`, commit/remote `4fd164c23f6c6a3b25518f59b19de8b45fa50e45`. Candidate config SHA-256 `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`; local dry-run `index.js` SHA-256 `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39` (1,333,764 bytes). No upload/deploy occurred; remote version remains the previously recorded version and is not proven to contain this correction.
+- Production Admin rollback remains `3e4b7c26`; active source SHA is still unresolved. No D1/Access/Worker/Meta/relay mutation or Service Auth policy/token was created.
+
 ## ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 - Candidate Worker `getfreeseeds-admin-safe-016` version `967f6d64-e240-4901-8690-02bc67c830d1` is100% of its isolated Worker. D1-only candidate, Recovery ON, provider/CAPI/relay OFF, preview URLs disabled; exact host is behind owner Access.

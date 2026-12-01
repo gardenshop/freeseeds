@@ -1,5 +1,24 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+| Requirement | Result | Evidence / limit |
+|---|---|---|
+| Kilo MCP availability | PASS | Kilo `list_pages` succeeded first in the existing profile after diagnostic clients were stopped. |
+| GISUPP/Cloudflare identity | PASS | Read-only profile page matched `gisupp@gmail.com`, Get Free Seeds and account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. |
+| Authenticated candidate `/health`/`/orders` | BLOCKED | Candidate navigation returned `net::ERR_QUIC_PROTOCOL_ERROR`; reload remained `chrome-error://chromewebdata/`; no HTTP response/status or Access page. |
+| Candidate Recovery/negative ops/D1 counts/flags | NOT RUN | Browser-dependent checks stopped at transport. No write, deployment, or external side effect. |
+| Schema0048 TID: leading zeros/replay/same-provider duplicates | PASS (synthetic) | Focused `tests/cod-admin.test.ts`; migrations0027/0029 unique index, normalization, concurrent same-provider winner and hash-only audit. |
+| Cross-provider warning/ack/race | PASS (synthetic) | Missing/wrong acknowledgment rejected; exact conflict acknowledgment accepted; cross-provider race rechecked within conditional approval batch. |
+| Financial atomicity/evidence | PASS (synthetic) | Exact payable/method/receipt/credit checks retained; settlement-evidence audit failure rolls payment/order back; idempotent replay adds no second approval audit. |
+| Admin full regression | PASS | 35 files;428 passed,1 skipped; focused Recovery40/40 and Access12/12. |
+| Build/lint/audit/dry-run | PASS | TypeScript build, ESLint, production npm audit0, strict safe-candidate Wrangler dry-run; no upload. |
+| Artifact/config hashes | PASS (local only) | Candidate bundle SHA-256 `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39` (1,333,764 bytes); config `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`. |
+| Protected Label Printer files | PASS | 923 identical,0 changed,0 missing. Main/API/Node baseline results are carried forward from task021; they were not rerun for this Admin-only change. |
+| Publication/deployment | PASS / BLOCKED | Admin source/tests pushed to remote SHA `4fd164c23f6c6a3b25518f59b19de8b45fa50e45`; the new artifact is not deployed. Production remains unchanged. |
+
+**Release: NO-GO.** Exact Admin provenance is unresolved; the existing candidate network path must be repaired before authenticated remote acceptance. No Service Auth or migration is warranted by the current QUIC transport error.
+
 ## ADMIN-PROVENANCE-014 (2026-11-30)
 
 | Requirement | Result | Evidence |

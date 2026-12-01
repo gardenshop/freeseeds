@@ -1,3 +1,10 @@
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+- Kilo `list_pages` now passes in the existing GISUPP profile; Cloudflare account/email identity matched read-only. Do not reinstall MCP, add another client, or alter Chrome profiles. The candidate-host browser navigation failed at transport (`ERR_QUIC_PROTOCOL_ERROR`), not Access authentication; no machine Service Auth workaround is justified or authorized.
+- Prefer Option A for TID: schema0048-compatible application guards using existing payment-reference indexes 0027/0029 and existing orders/payments/audit fields. The Admin correction adds canonical same-provider duplicate rejection/audit, cross-provider warning and exact acknowledgment, normalized same-order replay, approval-time race rechecks and hash-only evidence. No 0049–0052 dependency was found or added.
+- Option B coordinated migrations are unnecessary for these TID protections. Do not apply any migration or introduce another Worker. Keep production Admin `3e4b7c26` unchanged; historical source provenance remains unresolved. Candidate source correction commit `4fd164c23f6c6a3b25518f59b19de8b45fa50e45` is pushed but not deployed.
+- Launch remains NO-GO until the existing-profile browser can reach the exact candidate host and authenticated GET `/health`/`/orders`, negative-operation, synthetic count and OFF-flag acceptance passes. Keep owner-only Access/application identity; machine authentication is not owner proof.
+
 ## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 - Accept owner-supplied health payload as owner-observed response only; do not ask for same screenshot. HTTP status/auth identity/Orders/remote write protection remain blocked.

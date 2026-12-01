@@ -1,5 +1,18 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 Gate (2026-12-01)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Kilo MCP/list_pages | PASS | Direct Kilo `list_pages` succeeded in the current session after stopping Inspector clients. |
+| Existing GISUPP/Cloudflare identity | PASS | Read-only identity matched `gisupp@gmail.com` / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. |
+| Candidate authenticated health/orders | BLOCKED | `https://getfreeseeds-admin-safe-016.get-free-seeds.workers.dev/health` failed `ERR_QUIC_PROTOCOL_ERROR`; same-tab reload remained a Chrome error page. Resolve same-profile/network reachability first; no Access sign-in response was received. |
+| Candidate writes/Recovery/D1/flags | BLOCKED / NOT RUN | No remote POST/PUT/PATCH/DELETE or other candidate business request was sent; counts/flags not re-read. Existing owner screenshot remains accepted. |
+| TID compatibility | PASS (local source/tests) | Admin commit `4fd164c23f6c6a3b25518f59b19de8b45fa50e45`; no migrations beyond existing0027/0029, no0049–0052 dependency. Full Admin428/1 skipped; TID34/34; Recovery40/40; Access12/12. |
+| Production release | NO-GO | Active source provenance unresolved; rollback `3e4b7c26`. Option A schema0048 code-only TID protection is safer than an unnecessary migration release; no production/candidate redeploy authorization used. |
+
+Stop browser-dependent work until the owner resolves the candidate-host QUIC connectivity in the same GISUPP Chrome/network context. Do not create a Service Auth policy/token for a transport-layer failure. No production migration, deployment, relay activation or message.
+
 ## ACCEPTANCE-EXECUTION-020 Gate (2026-12-01)
 
 | Requirement | Result | Evidence / remaining gate |

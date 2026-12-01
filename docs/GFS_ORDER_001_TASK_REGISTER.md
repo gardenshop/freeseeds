@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 (2026-12-01)
+
+**TID SOURCE FIX PUBLISHED / KILO MCP RECOVERED / REMOTE ADMIN BLOCKED / NO PRODUCTION CHANGE.** Kilo `list_pages` and GISUPP/Cloudflare identity checks pass. Candidate browser requests fail `ERR_QUIC_PROTOCOL_ERROR`; authenticated health/orders, Recovery mutation rejection, D1 counts and flags are not refreshed. Do not request the accepted owner screenshot again.
+
+Schema0048 TID compatibility is repaired locally and published as Admin commit/remote `4fd164c23f6c6a3b25518f59b19de8b45fa50e45`. Existing migrations0027/0029 provide the method-scoped normalized reference index; handlers use existing pre-0049 tables only. Focused TID34/34, Recovery40/40, Access12/12, full Admin428 passed/1 skipped, build/lint/audit/dry-run pass; protected hashes923/923. No corrected Worker deployment is authorized. Source provenance for active Admin3e4b7c26 remains unresolved.
+
+S0 remains80% (8/10); S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10 (20%). Option A (schema0048 application-only TID fix) is preferred over unnecessary migration release B, but launch remains NO-GO until authenticated candidate checks and production source/rollback gates pass.
+
 ## GFS-ORDERFLOW-ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 **OWNER HEALTH PAYLOAD PASS / HTTP+IDENTITY+ORDERS BLOCKED / NO PRODUCTION CHANGE.** Candidate Worker version `967f6d64-e240-4901-8690-02bc67c830d1` at100%; D1 synthetic, Recovery on, provider/CAPI/relay off; anonymous Access challenge passes. Owner-authenticated checks need the existing-profile Chrome MCP, which is configured but not exposed in this session. Restore via `chrome://inspect/#remote-debugging`; do not use another profile or remote-debugging-port. Exact active route parity remains unknown; no production/relay/CTWA change. [Runtime gates](GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).
