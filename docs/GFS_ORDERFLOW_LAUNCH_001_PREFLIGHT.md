@@ -1,5 +1,17 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## ADMIN-ACCEPTANCE-018 Gate (2026-12-01)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Wrangler identity/candidate version | PASS | Existing OAuth target Get Free Seeds; version `967f6d64-e240-4901-8690-02bc67c830d1` at100%. |
+| Candidate D1/flags | PASS | Synthetic D1 only, Recovery true, provider/CAPI/relay false, previews disabled. |
+| Anonymous Access challenge | PASS | Credentialless candidate `/health` received Access sign-in page. |
+| Authenticated owner health/orders | BLOCKED | Chrome DevTools MCP tools absent in this session. Restore existing profile/MCP; no replacement profile. |
+| Production compatibility/promotion | BLOCKED | Active Admin exact source/route parity remains unknown; no production promotion until gap is resolved/accepted. |
+
+**Launch remains NO-GO.** Owner acceptance steps and the exact MCP restoration diagnosis are in [ADMIN-ACCEPTANCE-018](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md).
+
 ## ADMIN-RUNTIME-017 Gate (2026-12-01)
 
 | Requirement | Result | Evidence / remaining gate |

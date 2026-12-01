@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+Isolated Admin candidate is deployed at Worker version `967f6d64-e240-4901-8690-02bc67c830d1`/100%, behind the exact-host Access app. Synthetic D1 is aggregate-verified; Recovery on, provider/CAPI/relay off, previews disabled. Anonymous requests receive Access sign-in.
+
+Chrome DevTools MCP is not exposed in this session. Global config is enabled, Node/npx paths exist, but local Chrome has no remote-debugging port. The exact blocker and owner steps are in [ADMIN-ACCEPTANCE-018](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md). Until restored, do not claim authenticated health/orders or remote mutation-negative acceptance. Production Admin/API remain unchanged; exact source/route parity is unresolved; production/relay/CTWA remain NO-GO.
+
 ## ADMIN-RUNTIME-017 (2026-12-01)
 
 Candidate `getfreeseeds-admin-safe-016` is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% behind the exact-host Access app. D1 is synthetic-only, marker48, one synthetic customer/two orders, zero other operational evidence; no restored rows were read. Anonymous `/health` reaches Access sign-in. Recovery remains ON; provider/CAPI/relay OFF; no preview/Queue/R2/production binding.

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+**CANDIDATE DEPLOY PASS / ANON ACCESS PASS / OWNER HEALTH BLOCKED / PRODUCTION NO-GO.** Worker version `967f6d64-e240-4901-8690-02bc67c830d1` at100%; isolated D1 only, recovery on, provider/CAPI/relay off, previews off. Chrome DevTools MCP tools absent, so authenticated owner health/orders and remote mutation-negative acceptance await existing-profile MCP restoration. Exact live route parity remains unknown. No production/relay/CTWA changes. [Manual recovery and gates](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md).
+
 ## GFS-ORDERFLOW-ADMIN-RUNTIME-017 (2026-12-01)
 
 **CANDIDATE DEPLOYED / ANONYMOUS ACCESS CHALLENGE PASS / OWNER HEALTH BLOCKED / PRODUCTION NO-GO.** Existing Wrangler OAuth matched exact Get Free Seeds account; process-pinned deployment created version `967f6d64-e240-4901-8690-02bc67c830d1` at100% of isolated candidate Worker. Synthetic D1 aggregate and flags/bindings are correct. Chrome DevTools MCP is not exposed in this session, so owner health/orders and remote mutation/provider negative tests await existing-profile access. No production/relay/CTWA operation. [Full gates/manual owner step](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).

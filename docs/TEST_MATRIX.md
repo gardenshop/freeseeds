@@ -1,5 +1,17 @@
 # Test Matrix
 
+## ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Wrangler/account/candidate deployment | PASS | Existing OAuth account matches Get Free Seeds; candidate version `967f6d64-e240-4901-8690-02bc67c830d1` at100%. |
+| Candidate binding/flags and synthetic D1 | PASS | D1 only; recovery on; provider/CAPI/relay off; previews disabled; marker48, customer1/orders2, operational rows0. |
+| Anonymous Access | PASS | Credentialless `/health` request reaches candidate Access sign-in. |
+| Owner health/orders and remote mutation denial | BLOCKED | Chrome DevTools MCP absent; owner session not tested. Local Recovery40/40 remains PASS. |
+| Production compatibility / release | BLOCKED | Active exact source/route parity unresolved; no production promotion. |
+
+Fresh hashes923/923 verified this task. Other local test totals are retained from task016 unless expressly rerun; see [ADMIN-ACCEPTANCE-018](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md).
+
 ## ADMIN-RUNTIME-017 (2026-12-01)
 
 | Gate | Result | Evidence |

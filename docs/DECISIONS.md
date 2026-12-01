@@ -4,6 +4,12 @@
 - Deploy only the already-approved isolated Admin candidate. Version `967f6d64-e240-4901-8690-02bc67c830d1` is100% of its new Worker. D1 is synthetic-only, Access app exact-host and owner-only, provider/CAPI/relay off. Anonymous health is challenged by Access.
 - Owner-authenticated health/orders/mutation-negative acceptance remains BLOCKED because Chrome DevTools MCP tools are not exposed here. Use existing owner Chrome profile only; no OTP/credentials in chat. Do not promote production or activate relay/CTWA until acceptance and route-compatibility gaps are resolved.
 
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+- Isolated candidate deployment is PASS: version `967f6d64-e240-4901-8690-02bc67c830d1`/100%, exact D1-only binding, Recovery on, provider/CAPI/relay off, previews disabled. Anonymous Access challenge PASS.
+- Owner-authenticated health/orders and remote negative mutation checks are BLOCKED because Chrome DevTools MCP is not exposed. Global config is enabled, but the session has no Chrome MCP tools and local Chrome processes have no remote-debugging port. Restore only the existing profile/MCP; do not use a blank profile or Access bypass.
+- Active Admin exact source and route parity remain unknown. Keep Production Admin3e4b7c26 untouched; do not promote until owner acceptance and material compatibility gaps are resolved. No production/relay/CTWA action.
+
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 ### Current Disposition

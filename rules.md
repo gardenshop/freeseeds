@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+- Isolated candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is at100% of the new Worker only. It is D1-synthetic-only, Recovery ON, provider/CAPI/relay OFF, preview URLs disabled and protected by exact-host owner Access. Anonymous health is challenged.
+- Chrome DevTools MCP namespace is not exposed in the current Kilo session. The global `chrome-devtools` config is enabled and Node/npx paths exist, but local Chrome process inspection found no remote-debugging port. Never create a blank/replacement profile, expose cookies/OTP, or bypass Access.
+- Owner-only health/orders and remote mutation-negative acceptance remain blocked. Manual recovery: reuse existing Chrome profile, inspect its Profile Path locally, restart the same profile with remote debugging port9222 and same user-data directory, reconnect configured MCP, then `list_pages` first. Do not share the path or profile data.
+- Exact active Production Admin source remains unknown; live route parity is unresolved. No production promotion, relay Service Auth/HMAC/provider provisioning or live CTWA until candidate owner acceptance and compatibility risks are resolved and separately authorized. Preserve active3e4b as rollback.
+- See [ADMIN-ACCEPTANCE-018](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md) for current version, hashes, tests and manual steps.
+
 ## GFS-ORDERFLOW-ADMIN-RUNTIME-017 (2026-12-01)
 
 - Task017 candidate Worker `getfreeseeds-admin-safe-016` is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% in the isolated account scope. OAuth was already active; `wrangler whoami` matched `gisupp@gmail.com` / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. No `wrangler login`, API token creation, secret rotation or credential disclosure occurred.

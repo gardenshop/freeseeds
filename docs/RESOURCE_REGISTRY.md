@@ -1,5 +1,13 @@
 # Resource Registry
 
+## ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+- Candidate Worker `getfreeseeds-admin-safe-016`, version `967f6d64-e240-4901-8690-02bc67c830d1`, deployment `e16d5582-6393-4c02-b1e0-d0654b4d6013`,100% of this isolated Worker. Candidate D1 binding `a9d031fc-72b1-40b2-9f66-b67faff18762`; Recovery true; provider/CAPI/relay/reference false; previews disabled; no Queue/R2/production payment binding.
+- Candidate config SHA `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`; bundle SHA `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422`. Read-only Wrangler deployment history confirms version100%.
+- Owner Access app `GFS Admin Safe Candidate 016` `86d33132-ec66-4792-a472-5faeb65d2bbb` protects the exact candidate hostname using the existing one-email policy. Anonymous GET is challenged. Owner health/orders remain unverified because Chrome DevTools MCP is unavailable.
+- Synthetic D1 aggregate: marker48, customer1/orders2, operational evidence0, bootstrap payment methods3 disabled/destination-free. No row values read.
+- Active Production Admin3e4b7c26/API8e9c are unchanged. Exact source/route parity remains unresolved; no production/relay/CTWA operation.
+
 ## ADMIN-RUNTIME-017 (2026-12-01)
 
 - Isolated Admin Worker `getfreeseeds-admin-safe-016`: version `967f6d64-e240-4901-8690-02bc67c830d1`, deployment `e16d5582-6393-4c02-b1e0-d0654b4d6013`,100% of the new candidate Worker. Candidate config SHA `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`, bundle SHA `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422` (1,321,464 bytes). D1-only; Recovery true; provider/CAPI/relay/reference false; previews disabled.

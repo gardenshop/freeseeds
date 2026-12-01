@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+The isolated Admin candidate is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% behind the exact-host owner Access app. Synthetic D1 and flags are verified; anonymous traffic receives Access sign-in. Owner-authenticated health/orders and remote mutation-negative acceptance are blocked because Chrome DevTools MCP is not exposed in this session. Exact active Admin route/source parity remains unknown, so no Production promotion or relay/CTWA action. Restore MCP on the existing profile as documented in [ADMIN-ACCEPTANCE-018](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md); launch remains **NO-GO**.
+
 ## ADMIN-RUNTIME-017 (2026-12-01)
 
 The isolated Admin candidate is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% behind the exact-host owner Access app. Cloudflare Access challenges anonymous `/health`; the synthetic schema0048 D1 aggregate is exact. Wrangler `whoami` matches Get Free Seeds. Chrome DevTools MCP is not exposed in this session, so owner-authenticated HTTP200/orders and remote write-block acceptance remain pending the owner using the existing `gisupp@gmail.com` Chrome profile. Production, relay and CTWA remain NO-GO; active Admin3e4b7c26 is unchanged. See [ADMIN-RUNTIME-017](docs/GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## ADMIN-ACCEPTANCE-018 (2026-12-01)
+
+**CANDIDATE DEPLOY PASS / ANONYMOUS ACCESS CHALLENGE PASS / OWNER RUNTIME BLOCKED / PRODUCTION NO-GO.** Isolated Worker version `967f6d64-e240-4901-8690-02bc67c830d1` is100%; D1-only synthetic data, Recovery ON, provider/CAPI/relay OFF, previews disabled. Chrome DevTools MCP is not exposed; authenticated owner `/health` and `/orders` acceptance remains pending existing-profile recovery. Exact active Admin route parity remains unverified. No production/relay/Meta action or send. See [ADMIN-ACCEPTANCE-018](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_018.md).
+
 ## ADMIN-RUNTIME-017 (2026-12-01)
 
 **AUTH PASS / ISOLATED CANDIDATE DEPLOY PASS / ANONYMOUS ACCESS CHALLENGE PASS / OWNER RUNTIME BLOCKED / PRODUCTION NO-GO.** Worker version `967f6d64-e240-4901-8690-02bc67c830d1` is100% of `getfreeseeds-admin-safe-016`; D1-only, Recovery ON, provider/CAPI/relay OFF, previews disabled. D1 aggregate is synthetic-only; exact-host Access challenges anonymous health. Chrome DevTools MCP is unavailable in this session, so owner-authenticated health/orders and remote mutation-negative tests remain pending the existing owner profile. No production/relay/Meta change or message. Full report: [ADMIN-RUNTIME-017](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
