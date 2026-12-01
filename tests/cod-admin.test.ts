@@ -2,7 +2,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { codReferenceHmac } from "@gfs/core";
+import { codReferenceHmac, customerTransactionReferenceHash } from "@gfs/core";
 import app from "../apps/admin/src/index";
 
 const hmacKey = "synthetic-admin-cod-hmac-key-v1-2026-synthetic";
@@ -10,6 +10,7 @@ const auth = { "cf-access-authenticated-user-email": "admin@example.test" };
 
 class D1Adapter {
   private pending: Promise<unknown> = Promise.resolve();
+  beforeBatch?: () => void;
   constructor(readonly sqlite: DatabaseSync) {}
 
   prepare(sql: string): D1PreparedStatement {
@@ -33,6 +34,8 @@ class D1Adapter {
 
   private async executeBatch<T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
     const results: D1Result<T>[] = [];
+    this.beforeBatch?.();
+    this.beforeBatch = undefined;
     this.sqlite.exec("BEGIN");
     try {
       for (const statement of statements) results.push({ meta: (await (statement as unknown as { run(): Promise<{ meta: { changes: number } }> }).run()).meta } as D1Result<T>);
@@ -64,14 +67,18 @@ beforeEach(() => {
   sqlite.exec(`
     PRAGMA foreign_keys=ON;
     CREATE TABLE orders(id TEXT PRIMARY KEY,order_number TEXT NOT NULL,customer_id TEXT,state TEXT NOT NULL,payment_status TEXT NOT NULL,total_payable INTEGER NOT NULL,archived_at TEXT,updated_at TEXT);
-    CREATE TABLE payments(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,method TEXT,expected_amount INTEGER NOT NULL,review_state TEXT NOT NULL,approved_amount INTEGER,approved_by TEXT,approved_at TEXT,updated_at TEXT);
-    CREATE TABLE payment_receipts(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,payment_id TEXT NOT NULL);
+    CREATE TABLE payments(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,method TEXT,expected_amount INTEGER NOT NULL,review_state TEXT NOT NULL,approved_amount INTEGER,approved_by TEXT,approved_at TEXT,customer_transaction_reference TEXT,updated_at TEXT);
+    CREATE TABLE payment_receipts(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,payment_id TEXT NOT NULL,r2_object_key TEXT,sha256 TEXT);
     CREATE TABLE customers(id TEXT PRIMARY KEY);
     CREATE TABLE meta_attribution(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,ctwa_clid TEXT);
+    CREATE TABLE payment_methods(method TEXT PRIMARY KEY,enabled INTEGER NOT NULL,qr_owner_verified INTEGER NOT NULL,qr_r2_key TEXT NOT NULL,qr_sha256 TEXT NOT NULL);
+    CREATE TABLE payment_qr_assets(method TEXT NOT NULL,derivative_r2_key TEXT NOT NULL,derivative_sha256 TEXT NOT NULL,active INTEGER NOT NULL,decoder_agreement INTEGER NOT NULL,payload_match INTEGER NOT NULL,scan_pass INTEGER NOT NULL,independent_ownership_verified INTEGER NOT NULL,independent_evidence_ref TEXT NOT NULL,PRIMARY KEY(method,derivative_r2_key));
     CREATE TABLE capi_events(id TEXT PRIMARY KEY,event_id TEXT NOT NULL UNIQUE,event_name TEXT NOT NULL,order_id TEXT NOT NULL,customer_id TEXT NOT NULL,send_status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     CREATE TABLE outbox_jobs(id TEXT PRIMARY KEY,idempotency_key TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,entity_id TEXT NOT NULL,payload_json TEXT NOT NULL,status TEXT NOT NULL,available_at TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     CREATE TABLE audit_log(id TEXT PRIMARY KEY,action TEXT,actor_type TEXT,actor_id TEXT,entity_type TEXT,entity_id TEXT,correlation_id TEXT,metadata_json TEXT,created_at TEXT);
   `);
+  sqlite.exec(readFileSync("migrations/0027_payment_reference_uniqueness.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0029_normalize_legacy_payment_references.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0030_cod_v1_compat.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0047_cod_pakistan_post_mo.sql", "utf8"));
   db = new D1Adapter(sqlite);
@@ -97,6 +104,26 @@ async function post(path: string, body: Record<string, unknown>, session?: Await
 
 function reconcile(kind: string, evidenceReference = `SYNTHETIC-${kind.toUpperCase()}-EVIDENCE`, session?: Awaited<ReturnType<typeof csrf>>) {
   return post(`/api/orders/order-1/cod-${kind}`, { confirmation: "SIM-GFS222-DO-NOT-SHIP", amountPkr: 325, evidenceReference }, session);
+}
+
+function seedTIDPayment(paymentId: string, orderId: string, orderNumber: string, method: string, reference: string | null = null, expectedAmount = 2000) {
+  const now = "2026-01-01T00:00:00.000Z";
+  const qrKey = `synthetic/${method}/qr.png`;
+  const qrSha = method === "BANK_TRANSFER" ? "a".repeat(64) : "b".repeat(64);
+  sqlite.prepare("INSERT OR IGNORE INTO customers(id) VALUES(?)").run(`customer-${orderId}`);
+  sqlite.prepare("INSERT INTO orders(id,order_number,customer_id,state,payment_status,total_payable,updated_at) VALUES(?,?,?,'PAYMENT_REVIEW','UNPAID',?,?)").run(orderId, orderNumber, `customer-${orderId}`, 2000, now);
+  sqlite.prepare("INSERT INTO payments(id,order_id,method,expected_amount,review_state,customer_transaction_reference,updated_at) VALUES(?,?,?,?,'REVIEW',?,?)").run(paymentId, orderId, method, expectedAmount, reference, now);
+  sqlite.prepare("INSERT INTO payment_receipts(id,order_id,payment_id,r2_object_key,sha256) VALUES(?,?,?,'synthetic/receipt.bin',?)").run(`receipt-${paymentId}`, orderId, paymentId, "c".repeat(64));
+  sqlite.prepare("INSERT OR IGNORE INTO payment_methods(method,enabled,qr_owner_verified,qr_r2_key,qr_sha256) VALUES(?,1,1,?,?)").run(method, qrKey, qrSha);
+  sqlite.prepare("INSERT OR IGNORE INTO payment_qr_assets(method,derivative_r2_key,derivative_sha256,active,decoder_agreement,payload_match,scan_pass,independent_ownership_verified,independent_evidence_ref) VALUES(?,?,?,1,1,1,1,1,?)").run(method, qrKey, qrSha, `SYNTHETIC-QR-EVIDENCE-${method}`);
+}
+
+function saveTID(paymentId: string, orderId: string, orderNumber: string, reference: string, session?: Awaited<ReturnType<typeof csrf>>) {
+  return post(`/api/payments/${paymentId}/transaction-reference`, { orderId, confirmation: orderNumber, reference }, session);
+}
+
+function approveTID(paymentId: string, orderId: string, orderNumber: string, extra: Record<string, unknown> = {}, session?: Awaited<ReturnType<typeof csrf>>) {
+  return post(`/api/payments/${paymentId}/approve`, { orderId, confirmation: orderNumber, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-CREDIT-RECORD-001", ...extra }, session);
 }
 
 describe("COD Admin configuration and reconciliation", () => {
@@ -248,7 +275,7 @@ describe("COD Admin configuration and reconciliation", () => {
     expect(() => sqlite.exec("UPDATE orders SET payment_status='PAID' WHERE id='order-1'")).toThrow(/COD_/);
     expect(() => sqlite.exec("INSERT INTO audit_log(id,entity_type,entity_id,action) VALUES('tracking','ORDER','order-1','ORDER_TRACKING_ASSIGNED')")).toThrow("COD_TEST_HOLD_DO_NOT_SHIP");
     expect(() => sqlite.exec("UPDATE cod_order_details SET test_hold=0 WHERE order_id='order-1'")).toThrow("COD_SNAPSHOT_IMMUTABLE");
-    expect(() => sqlite.exec("INSERT INTO payment_receipts VALUES('receipt','order-1','payment-1')")).toThrow("COD_DOES_NOT_ACCEPT_ADVANCE_RECEIPTS");
+    expect(() => sqlite.exec("INSERT INTO payment_receipts(id,order_id,payment_id) VALUES('receipt','order-1','payment-1')")).toThrow("COD_DOES_NOT_ACCEPT_ADVANCE_RECEIPTS");
   });
 
   it("keeps price, policy and evidence snapshots immutable and retains the incident hold", async () => {
@@ -268,10 +295,10 @@ describe("COD Admin configuration and reconciliation", () => {
 
   it("blocks advance receipt reassignment by either order or payment association", () => {
     seedCod();
-    sqlite.exec("INSERT INTO orders(id,order_number,state,payment_status,total_payable,archived_at,updated_at) VALUES('advance','SIM-ADVANCE','PAYMENT_REVIEW','PENDING',200,NULL,'synthetic'); INSERT INTO payments(id,order_id,expected_amount,review_state) VALUES('advance-payment','advance',200,'REVIEW'); INSERT INTO payment_receipts VALUES('advance-receipt','advance','advance-payment')");
+    sqlite.exec("INSERT INTO orders(id,order_number,state,payment_status,total_payable,archived_at,updated_at) VALUES('advance','SIM-ADVANCE','PAYMENT_REVIEW','PENDING',200,NULL,'synthetic'); INSERT INTO payments(id,order_id,expected_amount,review_state) VALUES('advance-payment','advance',200,'REVIEW'); INSERT INTO payment_receipts(id,order_id,payment_id) VALUES('advance-receipt','advance','advance-payment')");
     expect(() => sqlite.exec("UPDATE payment_receipts SET order_id='order-1' WHERE id='advance-receipt'")).toThrow("COD_DOES_NOT_ACCEPT_ADVANCE_RECEIPTS");
     expect(() => sqlite.exec("UPDATE payment_receipts SET payment_id='payment-1' WHERE id='advance-receipt'")).toThrow("COD_DOES_NOT_ACCEPT_ADVANCE_RECEIPTS");
-    expect(() => sqlite.exec("INSERT INTO payment_receipts VALUES('wrong-association','advance','payment-1')")).toThrow("COD_DOES_NOT_ACCEPT_ADVANCE_RECEIPTS");
+    expect(() => sqlite.exec("INSERT INTO payment_receipts(id,order_id,payment_id) VALUES('wrong-association','advance','payment-1')")).toThrow("COD_DOES_NOT_ACCEPT_ADVANCE_RECEIPTS");
     expect(sqlite.prepare("SELECT order_id,payment_id FROM payment_receipts").get()).toEqual({ order_id: "advance", payment_id: "advance-payment" });
   });
 
@@ -489,5 +516,111 @@ describe("COD Admin configuration and reconciliation", () => {
     const audit = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action LIKE 'COD_%'").all() as { metadata_json: string }[];
     expect(JSON.stringify(audit)).not.toContain("SYNTHETIC-COLLECTION-REF");
     expect(JSON.stringify(audit)).not.toContain("SYNTHETIC-REMITTANCE-REF");
+  });
+});
+
+describe("TID-001 schema-0048 compatibility", () => {
+  it("preserves leading zeroes, normalizes same-order replay, and stores only a hash in audit", async () => {
+    seedTIDPayment("tid-payment-1", "tid-order-1", "SIM-TID-048-000001", "BANK_TRANSFER");
+    const session = await csrf();
+    const reference = "000045678";
+    const saved = await saveTID("tid-payment-1", "tid-order-1", "SIM-TID-048-000001", reference, session);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ saved: true, reference, paymentRemainsUnderReview: true });
+    sqlite.prepare("UPDATE payments SET customer_transaction_reference=? WHERE id=?").run("00 0045678", "tid-payment-1");
+    const auditCount = sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log").get();
+    const replay = await saveTID("tid-payment-1", "tid-order-1", "SIM-TID-048-000001", reference, session);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ alreadySaved: true, reference: "00 0045678" });
+    expect(sqlite.prepare("SELECT customer_transaction_reference,review_state FROM payments WHERE id=?").get("tid-payment-1")).toEqual({ customer_transaction_reference: "00 0045678", review_state: "REVIEW" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log").get()).toEqual(auditCount);
+    const savedAudit = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='PAYMENT_TRANSACTION_REFERENCE_SAVED'").get() as { metadata_json: string };
+    expect(JSON.parse(savedAudit.metadata_json).referenceHash).toBe(await customerTransactionReferenceHash(reference));
+    expect(savedAudit.metadata_json).not.toContain(reference);
+  });
+
+  it("rejects concurrent same-provider duplicates under the pre-0049 unique index", async () => {
+    seedTIDPayment("tid-payment-2", "tid-order-2", "SIM-TID-048-000002", "BANK_TRANSFER");
+    seedTIDPayment("tid-payment-3", "tid-order-3", "SIM-TID-048-000003", "BANK_TRANSFER");
+    const session = await csrf();
+    const responses = await Promise.all([
+      saveTID("tid-payment-2", "tid-order-2", "SIM-TID-048-000002", "0000-SAME-PROVIDER-0048", session),
+      saveTID("tid-payment-3", "tid-order-3", "SIM-TID-048-000003", "0000-SAME-PROVIDER-0048", session)
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments WHERE customer_transaction_reference='0000-SAME-PROVIDER-0048'").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_TRANSACTION_REFERENCE_DUPLICATE_REJECTED'").get()).toEqual({ count: 1 });
+  });
+
+  it("warns and requires exact cross-provider acknowledgment before atomic approval", async () => {
+    seedTIDPayment("tid-payment-bank", "tid-order-bank", "SIM-TID-048-BANK", "BANK_TRANSFER");
+    seedTIDPayment("tid-payment-wallet", "tid-order-wallet", "SIM-TID-048-WALLET", "EASYPAISA");
+    const session = await csrf();
+    const reference = "0000-CROSS-PROVIDER-0048";
+    expect((await saveTID("tid-payment-bank", "tid-order-bank", "SIM-TID-048-BANK", reference, session)).status).toBe(200);
+    const saved = await saveTID("tid-payment-wallet", "tid-order-wallet", "SIM-TID-048-WALLET", reference, session);
+    expect(saved.status).toBe(200);
+    const warning = (await saved.json() as { crossMethodWarning: { conflictingPaymentId: string; conflictingMethod: string; code: string } }).crossMethodWarning;
+    expect(warning).toMatchObject({ code: "REFERENCE_REUSED_ACROSS_METHODS", conflictingPaymentId: "tid-payment-bank", conflictingMethod: "BANK_TRANSFER" });
+
+    const unacknowledged = await approveTID("tid-payment-wallet", "tid-order-wallet", "SIM-TID-048-WALLET", {}, session);
+    expect(unacknowledged.status).toBe(409);
+    expect(await unacknowledged.json()).toMatchObject({ error: "CROSS_METHOD_REFERENCE_REVIEW_REQUIRED" });
+    const wrongAcknowledgment = await approveTID("tid-payment-wallet", "tid-order-wallet", "SIM-TID-048-WALLET", { crossMethodConfirmed: true, crossMethodPaymentId: "different-payment", crossMethodMethod: "BANK_TRANSFER" }, session);
+    expect(wrongAcknowledgment.status).toBe(409);
+    expect(await wrongAcknowledgment.json()).toMatchObject({ error: "CROSS_METHOD_REFERENCE_REVIEW_REQUIRED" });
+    expect(sqlite.prepare("SELECT review_state FROM payments WHERE id='tid-payment-wallet'").get()).toEqual({ review_state: "REVIEW" });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='tid-order-wallet'").get()).toEqual({ state: "PAYMENT_REVIEW", payment_status: "UNPAID" });
+
+    const approved = await approveTID("tid-payment-wallet", "tid-order-wallet", "SIM-TID-048-WALLET", { crossMethodConfirmed: true, crossMethodPaymentId: warning.conflictingPaymentId, crossMethodMethod: warning.conflictingMethod }, session);
+    expect(approved.status).toBe(200);
+    expect(await approved.json()).toMatchObject({ paymentStatus: "PAID" });
+    expect(sqlite.prepare("SELECT state,payment_status,total_payable FROM orders WHERE id='tid-order-wallet'").get()).toEqual({ state: "PAID", payment_status: "PAID", total_payable: 2000 });
+    expect(sqlite.prepare("SELECT review_state,approved_amount FROM payments WHERE id='tid-payment-wallet'").get()).toEqual({ review_state: "APPROVED", approved_amount: 2000 });
+    const auditRows = sqlite.prepare("SELECT action,metadata_json FROM audit_log WHERE entity_id='tid-payment-wallet'").all() as { action: string; metadata_json: string }[];
+    expect(auditRows.map((row) => row.action)).toContain("PAYMENT_APPROVAL_CROSS_METHOD_REJECTED");
+    const approvalAudit = auditRows.find((row) => row.action === "PAYMENT_APPROVED")!;
+    expect(JSON.parse(approvalAudit.metadata_json)).toMatchObject({ transactionReferenceHash: await customerTransactionReferenceHash(reference), settlementEvidenceRef: "SYNTHETIC-CREDIT-RECORD-001", crossMethodConfirmed: true, crossMethodConflictPaymentId: "tid-payment-bank", crossMethodConflictMethod: "BANK_TRANSFER" });
+    expect(approvalAudit.metadata_json).not.toContain(reference);
+    const approvalAuditCount = sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_APPROVED'").get();
+    const replay = await approveTID("tid-payment-wallet", "tid-order-wallet", "SIM-TID-048-WALLET", { crossMethodConfirmed: true, crossMethodPaymentId: warning.conflictingPaymentId, crossMethodMethod: warning.conflictingMethod }, session);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ alreadyApproved: true });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_APPROVED'").get()).toEqual(approvalAuditCount);
+  });
+
+  it("rechecks cross-provider conflicts inside the atomic approval update", async () => {
+    seedTIDPayment("tid-payment-race", "tid-order-race", "SIM-TID-048-RACE", "BANK_TRANSFER");
+    const session = await csrf();
+    const reference = "SYNTHETIC-CROSS-RACE-0048";
+    expect((await saveTID("tid-payment-race", "tid-order-race", "SIM-TID-048-RACE", reference, session)).status).toBe(200);
+    db.beforeBatch = () => seedTIDPayment("tid-payment-racer", "tid-order-racer", "SIM-TID-048-RACER", "EASYPAISA", reference);
+    const response = await approveTID("tid-payment-race", "tid-order-race", "SIM-TID-048-RACE", {}, session);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "CROSS_METHOD_REFERENCE_REVIEW_REQUIRED", conflictingPaymentId: "tid-payment-racer" });
+    expect(sqlite.prepare("SELECT review_state FROM payments WHERE id='tid-payment-race'").get()).toEqual({ review_state: "REVIEW" });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='tid-order-race'").get()).toEqual({ state: "PAYMENT_REVIEW", payment_status: "UNPAID" });
+  });
+
+  it("rolls back payment and order state if approval evidence cannot be recorded", async () => {
+    seedTIDPayment("tid-payment-audit", "tid-order-audit", "SIM-TID-048-AUDIT", "BANK_TRANSFER");
+    const session = await csrf();
+    const reference = "SYNTHETIC-AUDIT-ROLLBACK-0048";
+    expect((await saveTID("tid-payment-audit", "tid-order-audit", "SIM-TID-048-AUDIT", reference, session)).status).toBe(200);
+    sqlite.exec("CREATE TRIGGER fail_payment_approval_audit BEFORE INSERT ON audit_log WHEN NEW.action='PAYMENT_APPROVED' BEGIN SELECT RAISE(ABORT,'synthetic audit failure'); END;");
+    const response = await approveTID("tid-payment-audit", "tid-order-audit", "SIM-TID-048-AUDIT", {}, session);
+    expect(response.status).toBe(400);
+    expect(sqlite.prepare("SELECT review_state,approved_amount FROM payments WHERE id='tid-payment-audit'").get()).toEqual({ review_state: "REVIEW", approved_amount: null });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='tid-order-audit'").get()).toEqual({ state: "PAYMENT_REVIEW", payment_status: "UNPAID" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_APPROVED'").get()).toEqual({ count: 0 });
+  });
+
+  it("renders a provider-conflict warning and an explicit acknowledgment prompt in the authenticated Admin page", async () => {
+    const response = await app.fetch(new Request("https://admin.example.test/orders", { headers: auth }), env());
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("originalPaymentMutate");
+    expect(html).toContain("crossMethodConfirmed:true");
+    expect(html).toContain("Cross-provider TID conflict was not acknowledged");
   });
 });

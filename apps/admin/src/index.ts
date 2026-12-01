@@ -142,6 +142,22 @@ function settlementEvidenceReference(value: unknown): string | undefined {
   return reference;
 }
 
+type TransactionReferenceConflict = { payment_id: string; order_id: string; order_number: string; method: string };
+
+async function findTransactionReferenceConflict(db: D1Database, paymentId: string, method: string, reference: string, scope: "same-method" | "cross-method"): Promise<TransactionReferenceConflict | undefined> {
+  const operator = scope === "same-method" ? "=" : "<>";
+  const normalized = reference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase();
+  return (await db.prepare(`SELECT p.id AS payment_id,o.id AS order_id,o.order_number,p.method FROM payments p JOIN orders o ON o.id=p.order_id
+    WHERE p.id<>? AND p.method IS NOT NULL AND p.method${operator}? AND upper(replace(replace(replace(replace(replace(replace(trim(p.customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=? LIMIT 1`)
+    .bind(paymentId, method, normalized).first<TransactionReferenceConflict>()) ?? undefined;
+}
+
+async function auditTransactionReferenceConflict(db: D1Database, action: string, actorId: string, paymentId: string, orderId: string, method: string, reference: string, scope: "same-method" | "cross-method", conflict: TransactionReferenceConflict): Promise<void> {
+  const referenceHash = await customerTransactionReferenceHash(reference);
+  await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'ADMIN',?,'PAYMENT',?,?,?,?)")
+    .bind(crypto.randomUUID(), action, actorId, paymentId, crypto.randomUUID(), JSON.stringify({ orderId, method, referenceHash, scope, conflictingPaymentId: conflict.payment_id, conflictingOrderId: conflict.order_id, conflictingOrderNumber: conflict.order_number, conflictingMethod: conflict.method }), new Date().toISOString()).run();
+}
+
 function validOrderDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -968,6 +984,24 @@ addActions=(order)=>{
   if(notice)notice.textContent='COD only. Original payable amount '+money(order.codQuotedTotalPkr)+' includes the PKR125 Pakistan Post COD fee. MO receipt is the settlement evidence; Advance approval is not used.';
   for(const button of actionRoot.querySelectorAll('button'))if(['Record courier collection','Reconcile exact remittance','Mark Payment Received'].includes(button.textContent.trim()))button.remove();
   if(!actionRoot.querySelector('[data-cod-mo-received]'))addCodMoInfo(order,actionRoot);
+if(typeof mutate==='function'){
+  const originalPaymentMutate=mutate;
+  mutate=async(path,body)=>{
+    const approval=path.match(/^\/api\/payments\/([^/]+)\/approve$/);
+    if(approval){
+      const panel=detail.querySelector('.payment-reference-panel');
+      const reference=panel?.querySelector('[data-transaction-reference]')?.value;
+      if(!reference)throw new Error('Save the transaction reference before approving this payment.');
+      const check=await originalPaymentMutate('/api/payments/'+encodeURIComponent(approval[1])+'/transaction-reference',{orderId:body.orderId,confirmation:body.confirmation,reference});
+      const warning=check.crossMethodWarning;
+      if(warning){
+        if(!window.confirm(warning.message+'\n\nConfirm only after verifying the provider and authorized receiving-account credit.'))throw new Error('Cross-provider TID conflict was not acknowledged; payment remains under review.');
+        body={...body,crossMethodConfirmed:true,crossMethodPaymentId:warning.conflictingPaymentId,crossMethodMethod:warning.conflictingMethod};
+      }else body={...body,crossMethodConfirmed:false};
+    }
+    return originalPaymentMutate(path,body);
+  };
+}
 };`;
 app.get("/orders", (c) => c.html(professionalOrdersPageHtml(issueCsrfToken(c)).replace("function renderDetail(data){", `${COD_ORDERS_SCRIPT}\n${COD_HOLD_SCRIPT}\nfunction renderDetail(data){`).replace('<option value="REJECTED">Rejected</option>', '<option value="REJECTED">Rejected</option><option value="COD_PENDING">COD pending</option><option value="COD_PAID">COD paid</option>').replace('<option value="NOT_STARTED">Ready to pack</option>', '<option value="NOT_STARTED">Ready to pack</option><option value="COD_PENDING">COD pending</option><option value="COLLECTION_PENDING">Collection pending</option>').replace('<label>Archive<select name="archived">', '<label>Payment stage<select name="paymentStage"><option value="">Any payment stage</option><option value="no-method">No method selected</option><option value="payment-not-sent">Instructions not sent</option><option value="delivery-failed">Delivery failed</option><option value="unpaid-after-delivery">Unpaid after delivery</option></select></label><label>Archive<select name="archived">').replace("['q','date','paymentStatus','fulfillment','archived','pageSize']", "['q','date','paymentStatus','paymentStage','fulfillment','archived','pageSize']").replace("listStatus.textContent=Number(data.total).toLocaleString('en-PK')+' total';", "listStatus.textContent=Number(data.total).toLocaleString('en-PK')+' total · no method '+Number(data.counts?.noMethod||0).toLocaleString('en-PK')+' · failed '+Number(data.counts?.deliveryFailed||0).toLocaleString('en-PK')+' · unpaid after delivery '+Number(data.counts?.unpaidAfterDelivery||0).toLocaleString('en-PK');").replace("['Status',text(order.paymentReviewState||order.paymentStatus)]", "['Status',text(order.paymentReviewState||order.paymentStatus)],['Instruction delivery',text(order.paymentInstructionStatus)]").replace("Request the transaction reference in the customer's selected language", "Request a transaction reference in the selected language")));
 app.get("/payment-reminders", (c) => {
@@ -2521,11 +2555,25 @@ app.post("/api/payments/:id/transaction-reference", async (c) => {
   if (!current.method || Number(current.receipt_count)<1 || Number(current.expected_amount)!==Number(current.total_payable) || Number(current.expected_amount)<=0) return c.json({ error: "PAYMENT_RECORD_INCOMPLETE", message: "Verify the selected method, submitted receipt and persisted order total before saving a reference." }, 409);
   const reference = normalizeCustomerTransactionReference(body.reference, current.order_number);
   if (!reference) return c.json({ error: "TRANSACTION_REFERENCE_INVALID", message: "Enter the genuine 4-80 character transaction reference from the receipt or provider record. The order number is not a transaction reference." }, 400);
-  if (current.customer_transaction_reference) return current.customer_transaction_reference.trim().toUpperCase()===reference.toUpperCase() ? c.json({ ok:true, alreadySaved:true, reference:current.customer_transaction_reference }) : c.json({ error:"TRANSACTION_REFERENCE_ALREADY_SAVED", message:"A different reference is already saved. Do not overwrite it without an audited correction." },409);
-  const duplicate = await c.env.DB.prepare("SELECT id FROM payments WHERE id<>? AND method=? AND upper(replace(replace(replace(replace(replace(replace(trim(customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=upper(?) LIMIT 1").bind(current.id,current.method,reference).first();
-  if (duplicate) return c.json({ error:"TRANSACTION_REFERENCE_DUPLICATE", message:"That transaction reference is already associated with another payment using this method." },409);
-  const now = new Date().toISOString();
   const referenceHash = await customerTransactionReferenceHash(reference);
+  const priorReference = current.customer_transaction_reference;
+  const normalizedReference = reference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase();
+  const sameOrderReplay = Boolean(priorReference && priorReference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase() === normalizedReference);
+  if (priorReference && !sameOrderReplay) return c.json({ error: "TRANSACTION_REFERENCE_ALREADY_SAVED", message: "A different reference is already saved. Do not overwrite it without an audited correction." }, 409);
+  const duplicate = sameOrderReplay ? undefined : await findTransactionReferenceConflict(c.env.DB, current.id, current.method, reference, "same-method");
+  if (duplicate) {
+    try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_TRANSACTION_REFERENCE_DUPLICATE_REJECTED", c.env.ADMIN_EMAIL, current.id, current.order_id, current.method, reference, "same-method", duplicate); }
+    catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "The duplicate reference was rejected, but its audit record could not be written. No financial state changed." }, 503); }
+    return c.json({ error: "TRANSACTION_REFERENCE_DUPLICATE", message: `This reference is already associated with order ${duplicate.order_number} using the same payment method. Approval was rejected.`, conflictingPaymentId: duplicate.payment_id, conflictingOrderId: duplicate.order_id, conflictingOrderNumber: duplicate.order_number, conflictingMethod: duplicate.method }, 409);
+  }
+  const crossMethodDuplicate = await findTransactionReferenceConflict(c.env.DB, current.id, current.method, reference, "cross-method");
+  const crossMethodWarning = crossMethodDuplicate ? { code: "REFERENCE_REUSED_ACROSS_METHODS", conflictingPaymentId: crossMethodDuplicate.payment_id, conflictingOrderId: crossMethodDuplicate.order_id, conflictingOrderNumber: crossMethodDuplicate.order_number, conflictingMethod: crossMethodDuplicate.method, message: `Matching normalized reference is recorded for order ${crossMethodDuplicate.order_number} under ${crossMethodDuplicate.method}. Verify the provider and receiving account before approving.` } : undefined;
+  if (sameOrderReplay) return c.json({ ok: true, alreadySaved: true, reference: priorReference, ...(crossMethodWarning ? { crossMethodWarning } : {}) });
+  if (crossMethodDuplicate) {
+    try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_TRANSACTION_REFERENCE_CROSS_METHOD_WARNING", c.env.ADMIN_EMAIL, current.id, current.order_id, current.method, reference, "cross-method", crossMethodDuplicate); }
+    catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "The cross-method match was detected but its audit record could not be written. Reference was not saved." }, 503); }
+  }
+  const now = new Date().toISOString();
   try {
     const results = await c.env.DB.batch([
       c.env.DB.prepare("UPDATE payments SET customer_transaction_reference=?,updated_at=? WHERE id=? AND order_id=? AND method=? AND review_state='REVIEW' AND (customer_transaction_reference IS NULL OR trim(customer_transaction_reference)='') AND expected_amount=? AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.state='PAYMENT_REVIEW' AND o.archived_at IS NULL AND o.total_payable=?) AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=payments.id AND r.order_id=payments.order_id AND r.r2_object_key<>'' AND r.sha256<>'')").bind(reference,now,current.id,current.order_id,current.method,current.expected_amount,current.order_id,current.total_payable),
@@ -2533,10 +2581,17 @@ app.post("/api/payments/:id/transaction-reference", async (c) => {
     ]);
     if(Number(results[0].meta?.changes??0)!==1||Number(results[1].meta?.changes??0)!==1)return c.json({error:"TRANSACTION_REFERENCE_SAVE_STALE",message:"Payment state changed. Reload the order before saving its reference."},409);
   } catch (error) {
-    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) return c.json({ error:"TRANSACTION_REFERENCE_DUPLICATE", message:"That transaction reference is already associated with another payment using this method." },409);
+    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+      const conflict = await findTransactionReferenceConflict(c.env.DB, current.id, current.method, reference, "same-method");
+      if (conflict) {
+        try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_TRANSACTION_REFERENCE_DUPLICATE_REJECTED", c.env.ADMIN_EMAIL, current.id, current.order_id, current.method, reference, "same-method", conflict); }
+        catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "The duplicate reference was rejected, but its audit record could not be written. No financial state changed." }, 503); }
+        return c.json({ error: "TRANSACTION_REFERENCE_DUPLICATE", message: `This reference is already associated with order ${conflict.order_number} using the same payment method. Approval was rejected.`, conflictingPaymentId: conflict.payment_id, conflictingOrderId: conflict.order_id, conflictingOrderNumber: conflict.order_number, conflictingMethod: conflict.method }, 409);
+      }
+    }
     return c.json({ error:"TRANSACTION_REFERENCE_SAVE_FAILED", message:"Reference was not saved; reload the order and retry." },409);
   }
-  return c.json({ ok:true, saved:true, paymentRemainsUnderReview:true, reference });
+  return c.json({ ok:true, saved:true, paymentRemainsUnderReview:true, reference, ...(crossMethodWarning ? { crossMethodWarning } : {}) });
 });
 
 app.post("/api/payments/:id/request-transaction-reference", async (c) => {
@@ -2575,7 +2630,7 @@ app.post("/api/payments/:id/request-transaction-reference", async (c) => {
 
 app.post("/api/payments/:id/approve", async (c) => {
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
-  let body: { orderId?: unknown; confirmation?: unknown; settlementEvidenceRef?: unknown; settlementConfirmed?: unknown };
+  let body: { orderId?: unknown; confirmation?: unknown; settlementEvidenceRef?: unknown; settlementConfirmed?: unknown; crossMethodConfirmed?: unknown; crossMethodPaymentId?: unknown; crossMethodMethod?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
   try {
@@ -2591,6 +2646,19 @@ app.post("/api/payments/:id/approve", async (c) => {
     if (!transactionReference) return c.json({ error: "PAYMENT_TRANSACTION_REFERENCE_REQUIRED",message:"Save the genuine customer transaction reference first. Do not use the order number as a reference." }, 409);
     if (!current.method || !Number(current.payment_method_verified)) return c.json({ error:"PAYMENT_METHOD_NOT_VERIFIED",message:"The receiving method and destination are not independently verified. Keep this payment under review." },409);
     if (!Number.isSafeInteger(Number(current.expected_amount)) || Number(current.expected_amount) <= 0 || Number(current.expected_amount)!==Number(current.total_payable)) return c.json({ error: "PAYMENT_AMOUNT_MISMATCH",message:"Persisted order total does not match the selected payment amount." }, 409);
+    const sameMethodConflict = await findTransactionReferenceConflict(c.env.DB, c.req.param("id"), current.method, transactionReference, "same-method");
+    if (sameMethodConflict) {
+      try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_APPROVAL_DUPLICATE_REFERENCE_REJECTED", c.env.ADMIN_EMAIL, c.req.param("id"), current.order_id, current.method, transactionReference, "same-method", sameMethodConflict); }
+      catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "The duplicate reference could not be audited. Payment remains under review." }, 503); }
+      return c.json({ error: "TRANSACTION_REFERENCE_DUPLICATE", message: `This reference is already associated with order ${sameMethodConflict.order_number} using the same payment method. Approval was rejected.`, conflictingPaymentId: sameMethodConflict.payment_id, conflictingOrderId: sameMethodConflict.order_id, conflictingOrderNumber: sameMethodConflict.order_number, conflictingMethod: sameMethodConflict.method }, 409);
+    }
+    const crossMethodConflict = await findTransactionReferenceConflict(c.env.DB, c.req.param("id"), current.method, transactionReference, "cross-method");
+    const crossMethodAcknowledged = Boolean(crossMethodConflict && body.crossMethodConfirmed === true && body.crossMethodPaymentId === crossMethodConflict.payment_id && body.crossMethodMethod === crossMethodConflict.method);
+    if (crossMethodConflict && !crossMethodAcknowledged) {
+      try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_APPROVAL_CROSS_METHOD_REJECTED", c.env.ADMIN_EMAIL, c.req.param("id"), current.order_id, current.method, transactionReference, "cross-method", crossMethodConflict); }
+      catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "Cross-method warning could not be audited. Payment remains under review." }, 503); }
+      return c.json({ error: "CROSS_METHOD_REFERENCE_REVIEW_REQUIRED", message: `Matching reference appears on order ${crossMethodConflict.order_number} under ${crossMethodConflict.method}. Verify the provider and authorized receiving account before confirming.`, conflictingPaymentId: crossMethodConflict.payment_id, conflictingOrderId: crossMethodConflict.order_id, conflictingOrderNumber: crossMethodConflict.order_number, conflictingMethod: crossMethodConflict.method }, 409);
+    }
     const settlementEvidenceRef=settlementEvidenceReference(body.settlementEvidenceRef);
     if(body.settlementConfirmed!==true||!settlementEvidenceRef)return c.json({error:"SETTLEMENT_EVIDENCE_REQUIRED",message:"Review the authorized receiving-account history, confirm the exact credit and enter its non-sensitive evidence reference before approval."},409);
     const amount = approvedPurchaseValue(Number(current.expected_amount), Number(current.total_payable));
@@ -2598,15 +2666,37 @@ app.post("/api/payments/:id/approve", async (c) => {
     const now = new Date().toISOString();
     const refHash=await customerTransactionReferenceHash(transactionReference);
     const statements=[
-      c.env.DB.prepare("UPDATE payments SET review_state='APPROVED',approved_amount=?,approved_by=?,approved_at=?,updated_at=? WHERE id=? AND order_id=? AND review_state='REVIEW' AND customer_transaction_reference=? AND expected_amount=? AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=payments.id AND r.order_id=payments.order_id AND r.r2_object_key<>'' AND r.sha256<>'')").bind(amount,c.env.ADMIN_EMAIL,now,now,c.req.param("id"),current.order_id,transactionReference,current.expected_amount),
+      c.env.DB.prepare(`UPDATE payments SET review_state='APPROVED',approved_amount=?,approved_by=?,approved_at=?,updated_at=?
+        WHERE id=? AND order_id=? AND method=? AND review_state='REVIEW' AND approved_amount IS NULL AND approved_by IS NULL AND approved_at IS NULL
+          AND customer_transaction_reference=? AND expected_amount=?
+          AND NOT EXISTS(SELECT 1 FROM payments s WHERE s.id<>payments.id AND s.method=payments.method AND upper(replace(replace(replace(replace(replace(replace(trim(s.customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=upper(?))
+          AND NOT EXISTS(SELECT 1 FROM payments d WHERE d.id<>payments.id AND d.method<>payments.method AND upper(replace(replace(replace(replace(replace(replace(trim(d.customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=upper(?) AND NOT (?=1 AND d.id=? AND d.method=?))
+          AND EXISTS(SELECT 1 FROM orders o WHERE o.id=payments.order_id AND o.id=? AND o.order_number=? AND o.state='PAYMENT_REVIEW' AND o.archived_at IS NULL AND o.total_payable=payments.expected_amount AND o.total_payable=?)
+          AND EXISTS(SELECT 1 FROM payment_methods pm JOIN payment_qr_assets qa ON qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.derivative_sha256=pm.qr_sha256 WHERE pm.method=payments.method AND pm.method=? AND pm.enabled=1 AND pm.qr_owner_verified=1 AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND trim(qa.independent_evidence_ref)<>'')
+          AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=payments.id AND r.order_id=payments.order_id AND r.r2_object_key<>'' AND r.sha256<>'')`)
+        .bind(amount,c.env.ADMIN_EMAIL,now,now,c.req.param("id"),current.order_id,current.method,transactionReference,current.expected_amount,transactionReference.replace(/[ \t\r\n\f\v]/g,"").toUpperCase(),transactionReference.replace(/[ \t\r\n\f\v]/g,"").toUpperCase(),crossMethodAcknowledged?1:0,crossMethodAcknowledged?crossMethodConflict!.payment_id:"",crossMethodAcknowledged?crossMethodConflict!.method:"",current.order_id,current.order_number,current.total_payable,current.method),
       c.env.DB.prepare("UPDATE orders SET state='PAID',payment_status='PAID',updated_at=? WHERE id=? AND order_number=? AND state='PAYMENT_REVIEW' AND archived_at IS NULL AND total_payable=? AND EXISTS(SELECT 1 FROM payments p WHERE p.id=? AND p.order_id=orders.id AND p.review_state='APPROVED' AND p.approved_amount=orders.total_payable AND p.customer_transaction_reference=? AND p.method=? ) AND EXISTS(SELECT 1 FROM payment_methods pm JOIN payment_qr_assets qa ON qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.derivative_sha256=pm.qr_sha256 WHERE pm.method=? AND pm.enabled=1 AND pm.qr_owner_verified=1 AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND trim(qa.independent_evidence_ref)<>'') AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=? AND r.order_id=orders.id AND r.r2_object_key<>'' AND r.sha256<>'')").bind(now,current.order_id,current.order_number,current.total_payable,c.req.param("id"),transactionReference,current.method,current.method,c.req.param("id")),
-      c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='PAID' AND p.id=? AND p.review_state='APPROVED' AND p.approved_by=? AND p.approved_at=? AND p.customer_transaction_reference=? AND p.approved_amount=o.total_payable)").bind(crypto.randomUUID(),"PAYMENT_APPROVED","ADMIN",c.env.ADMIN_EMAIL,"PAYMENT",c.req.param("id"),crypto.randomUUID(),JSON.stringify({orderId:current.order_id,orderNumber:current.order_number,method:current.method,amountPkr:amount,transactionReferenceHash:refHash,settlementEvidenceRef,qrSha256:current.qr_sha256}),now,current.order_id,c.req.param("id"),c.env.ADMIN_EMAIL,now,transactionReference)
+      c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='PAID' AND p.id=? AND p.review_state='APPROVED' AND p.approved_by=? AND p.approved_at=? AND p.customer_transaction_reference=? AND p.approved_amount=o.total_payable)").bind(crypto.randomUUID(),"PAYMENT_APPROVED","ADMIN",c.env.ADMIN_EMAIL,"PAYMENT",c.req.param("id"),crypto.randomUUID(),JSON.stringify({orderId:current.order_id,orderNumber:current.order_number,method:current.method,amountPkr:amount,transactionReferenceHash:refHash,settlementEvidenceRef,qrSha256:current.qr_sha256,crossMethodConfirmed:crossMethodAcknowledged,crossMethodConflictPaymentId:crossMethodConflict?.payment_id,crossMethodConflictOrderId:crossMethodConflict?.order_id,crossMethodConflictMethod:crossMethodConflict?.method}),now,current.order_id,c.req.param("id"),c.env.ADMIN_EMAIL,now,transactionReference)
     ];
     if(event){
       statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) SELECT ?,?,?,?,?,?,?,? FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='PAID' AND p.id=? AND p.review_state='APPROVED'").bind(crypto.randomUUID(),event.eventId,event.eventName,current.order_id,current.customer_id,"PENDING",now,now,current.order_id,c.req.param("id")));
       statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='PAID' AND p.id=? AND p.review_state='APPROVED'").bind(crypto.randomUUID(),event.eventId,"CAPI_PURCHASE",current.order_id,JSON.stringify(event),"PENDING",now,now,now,current.order_id,c.req.param("id")));
     }
     const result=await c.env.DB.batch(statements);
+    if (Number(result[0]?.meta?.changes ?? 0) !== 1) {
+      const racedSameMethod = await findTransactionReferenceConflict(c.env.DB, c.req.param("id"), current.method, transactionReference, "same-method");
+      if (racedSameMethod) {
+        try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_APPROVAL_DUPLICATE_REFERENCE_REJECTED", c.env.ADMIN_EMAIL, c.req.param("id"), current.order_id, current.method, transactionReference, "same-method", racedSameMethod); }
+        catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "The duplicate reference could not be audited. Payment remains under review." }, 503); }
+        return c.json({ error: "TRANSACTION_REFERENCE_DUPLICATE", message: `This reference is already associated with order ${racedSameMethod.order_number} using the same payment method. Approval was rejected.`, conflictingPaymentId: racedSameMethod.payment_id, conflictingOrderId: racedSameMethod.order_id, conflictingOrderNumber: racedSameMethod.order_number, conflictingMethod: racedSameMethod.method }, 409);
+      }
+      const racedCrossMethod = await findTransactionReferenceConflict(c.env.DB, c.req.param("id"), current.method, transactionReference, "cross-method");
+      if (racedCrossMethod && !(body.crossMethodConfirmed === true && body.crossMethodPaymentId === racedCrossMethod.payment_id && body.crossMethodMethod === racedCrossMethod.method)) {
+        try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_APPROVAL_CROSS_METHOD_REJECTED", c.env.ADMIN_EMAIL, c.req.param("id"), current.order_id, current.method, transactionReference, "cross-method", racedCrossMethod); }
+        catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "Cross-method warning could not be audited. Payment remains under review." }, 503); }
+        return c.json({ error: "CROSS_METHOD_REFERENCE_REVIEW_REQUIRED", message: `A matching reference appeared on order ${racedCrossMethod.order_number} under ${racedCrossMethod.method}. Verify the provider and authorized receiving account before confirming.`, conflictingPaymentId: racedCrossMethod.payment_id, conflictingOrderId: racedCrossMethod.order_id, conflictingOrderNumber: racedCrossMethod.order_number, conflictingMethod: racedCrossMethod.method }, 409);
+      }
+    }
     if(result.slice(0,3).some(item=>Number(item.meta?.changes??0)!==1))return c.json({error:"PAYMENT_APPROVAL_STALE",message:"Payment state changed during verification; it remains under review. Reload and verify again."},409);
     let queued = false;
     try {
