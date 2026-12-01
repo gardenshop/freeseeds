@@ -8,7 +8,7 @@ Read `rules.md` before making changes.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
-**Owner-authenticated, version-pinned Admin read-only canary PASS; full production promotion and migration NOT AUTHORIZED.** The existing production Admin stayed on baseline `3e4b7c26` at100%; known-source version `de0425d2` was included at0% and exercised only by owner version-override GETs. No production write/provider/Graph/relay/D1 change occurred. See `docs/GFS_ORDERFLOW_RELEASE_CANARY_024.md` for artifacts, monitoring, rollback and the coordinated REV.2 recommendation.
+**Owner-authenticated, version-pinned Admin read-only canary PASS; full promotion/migration NO-GO.** Production baseline `3e4b7c26` remains100%; known-source `de0425d2` is0% default and was invoked only by GISUPP version-override GETs. No production write/provider/Graph/relay/D1 change occurred. See `docs/GFS_ORDERFLOW_RELEASE_CANARY_024.md` for per-response version evidence, release comparison and rollback.
 
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 

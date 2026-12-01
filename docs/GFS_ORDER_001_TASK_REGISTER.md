@@ -6,6 +6,8 @@
 
 No non-GET operation, provider/Graph request, D1 write/migration, API/Admin full promotion, relay, CAPI, Meta setting, Access policy, or message occurred. Version override headers were cleared. The canary does not prove production write compatibility or exact active source parity. Recommend coordinated REV.2 for the eventual WhatsApp launch; no temporary relay development or migration was performed.
 
+Three malformed GET probes used unsupported page sizes/status values and returned expected400 validation; corrected valid GET filters returned200. No state change resulted.
+
 S0 remains80% (8/10); S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10. Protected hashes923/923. Admin6b1efcc, Main0b50ca9 before this docs update, API8aa7358.
 
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)

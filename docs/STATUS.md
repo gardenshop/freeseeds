@@ -2,9 +2,9 @@
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
-**READ-ONLY ADMIN CANARY PASS / NO FULL PROMOTION / NO MIGRATION.** The existing `getfreeseeds-admin-staging` deployment is baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` at100% and known-source `de0425d2-44b4-47ed-a276-c89eaa01c7cb` at0%. Owner-authenticated version overrides exercised the candidate; Orders page and API reads passed, candidate TID UI marker was present, and version-specific metrics recorded candidate invocations with0 errors. Default customer traffic remained on baseline.
+**READ-ONLY ADMIN CANARY PASS / NO FULL PROMOTION / NO MIGRATION.** The existing `getfreeseeds-admin-staging` deployment is baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` at100% and known-source `de0425d2-44b4-47ed-a276-c89eaa01c7cb` at0% default. GISUPP owner version overrides exercised the candidate; Orders page/API reads passed, the candidate-only TID guard marker was present, and version metrics recorded override activity with0 errors. Ordinary traffic remained on baseline.
 
-No non-GET request, external Graph/provider call, D1 write, payment/COD/fulfillment action, Access change, migration, relay activation, or message occurred. Extra version-override headers were cleared. Historical Admin source identity remains unresolved and is not claimed. Full production release remains gated on the coordinated REV.2 decision, fresh backup/migration preflight, and separate authorization. S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10.
+No non-GET request, external Graph/provider call, D1 write, payment/COD/fulfillment action, Access change, migration, relay activation, or message occurred. Extra version-override headers were cleared. Three malformed GET filters returned400 validation and were corrected; all valid filters returned200. Historical Admin source identity remains unresolved and is not claimed. Full production release remains gated on the coordinated REV.2 decision, fresh backup/migration preflight, and separate authorization. S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10.
 
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 

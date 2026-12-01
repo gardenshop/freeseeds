@@ -6,7 +6,7 @@
 - Version-specific routing used the supported `Cloudflare-Workers-Version-Overrides` header under the existing GISUPP Access policy. The Orders response carried the known-source TID guard marker; candidate version metrics registered override requests with0 errors. Candidate `3e4b` baseline code lacks the TID marker; this does not establish full historical source parity.
 - Current candidate artifacts/config remain `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39` / `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A`. No bundle/config or Access changes occurred. Preview URLs remain disabled.
 - Candidate GETs were limited to Orders UI/list/detail and read filters. The page's in-memory harness recorded only same-origin GETs; no external calls or write methods. No real customer fields were saved or included in this registry.
-- No D1 query write, migration, API deployment, provider/CAPI/relay change, Service Auth/HMAC provisioning, Meta change, callback update or live send. Production rollback `3e4b7c26` remains available.
+- No direct D1 SQL write/migration, API deployment, provider/CAPI/relay change, Service Auth/HMAC provisioning, Meta change, callback update or live send; Orders API GETs performed ordinary reads only. Production rollback `3e4b7c26` remains available.
 
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 

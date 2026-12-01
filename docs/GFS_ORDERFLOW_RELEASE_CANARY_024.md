@@ -32,10 +32,17 @@ Date: 2026-12-01
 
 ## Release Decision
 
-- Option A is the shortest Admin TID correction: known-source code on schema0048, no migration, same existing Admin Worker. It is suitable for a separately authorized Admin release only after production route/source parity and rollback gates are accepted.
-- Option B is safer for the broader WhatsApp/lead-accountability launch than further temporary relay development because it coordinates the REV.2 API/Admin protections and avoids a drifting intermediate Worker. It requires a fresh encrypted backup, migration rehearsal/readback, `0049` forward-only, `0050` unchanged, then `0051`/`0052`; none was run here. TID alone has no `0049–0052` dependency.
+- Option A is the shortest Admin TID-only change: known-source code on schema0048, no migration, same existing Admin Worker. It is suitable for a separately authorized Admin release after route/source parity and rollback gates are accepted, but it does not itself finish zero-missed-lead accounting.
+- Option B is safer and shorter for the complete WhatsApp/lead-accountability launch than an Admin replacement followed by temporary relay work and a later REV.2 release. It coordinates the API/Admin protections in one release window and avoids another intermediate relay Worker. It requires a fresh encrypted backup, migration rehearsal/readback, `0049` forward-only, `0050` unchanged, then `0051`/`0052`; none was run here. TID alone has no `0049–0052` dependency.
 - Recommendation: stop temporary relay development and plan one coordinated REV.2 launch after the remaining source-parity/backup/authorization gates. Keep the existing Admin version3e4b7c26 as rollback. No full promotion, migration, relay activation, Service Auth/HMAC provisioning, or live send is authorized under this task.
 - Future limited canary stop conditions: any identity mismatch, candidate/version marker mismatch, non-200 for an expected read, any non-GET request, any outbound provider/Graph traffic, any D1/write/flag change, missing version telemetry, or failed rollback path. Restore the prior production version/routing immediately on any discrepancy.
+
+## Controlled CTWA Readiness (Prepared, Not Activated)
+
+- Reuse the existing relay implementation only under a separate authorization. Its exact receiver target is `https://getfreeseeds-api-wa-test.get-free-seeds.workers.dev/webhooks/whatsapp`; the relay requires the existing Access client headers plus the separate `WHATSAPP_TEST_RELAY_SECRET` HMAC and the exact owner-approved recipient allowlist. Keep `WHATSAPP_TEST_RELAY_ENABLED=false` until that authorization.
+- Validate the original Meta signature before recipient splitting; split only the exact test recipient, redact contact/phone fields, derive the isolated conversation ID from a separate HMAC, preserve ordinary mixed-batch events on the existing API path, and fail closed on unknown recipient/acceptance. Candidate test mode must reject raw Meta signatures and all non-test recipients.
+- The existing Admin `/health` Service Auth policy is not a relay credential and must not be reused as a bypass. Do not create a new Access app or expose client IDs, secrets, HMAC values, or recipient data. If the exact receiver/Access scope is absent, stop and obtain separate authorization before provisioning.
+- Retain the existing approved private contact and hard ceiling of10 outbound attempts in30 minutes; timer remains unstarted and outbound count0. No callback, account/sender registration, token rotation, CAPI, campaign, paid fallback or live greeting changed or occurred.
 
 ## Tests and Publication
 

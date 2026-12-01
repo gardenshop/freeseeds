@@ -28,7 +28,7 @@ Stop conditions for any future route exposure: identity mismatch, wrong response
 | Production artifact/config | PREPARED / NOT DEPLOYED | Local known-source artifact SHA `582F0400...D2527D39`, `wrangler.jsonc` SHA `9844D585...204E05A`; active version/source mapping remains unresolved. |
 | Production canary | BLOCKED | No production deployment or traffic split under this task. Rollback target3e4b7c26; require a separate same-Worker authorization and active config/rollback readback. |
 
-Launch remains **NO-GO**. Do not apply migrations or enable relay/provider/CAPI. Canary proposal only after separate authorization: existing Admin Worker baseline90%/known-source candidate10% for at most73 seconds, two version-labelled GET checks only. Require candidate errors0, D1 writes0 and no provider/Graph traffic; immediately restore100% to `3e4b7c26` on any mismatch or missing version telemetry. No traffic split is set by this preflight.
+Launch remains **NO-GO** for full production promotion. Do not apply migrations or enable relay/provider/CAPI. The accepted canary pattern is baseline `3e4b7c26`100% plus a known-source candidate at0%, with owner-authenticated version-override GETs only. Version identity must be proven per response by the explicit override, candidate-only response marker and version-specific invocation metrics. Any mismatch, non-GET, provider/Graph call, D1 write, or missing identity evidence stops the test; clear the override and keep baseline serving100%. A generic10%/73-second split alone is insufficient and was not used.
 
 ## GFS-ORDERFLOW-MCP-AND-TID-CLOSE-022 Gate (2026-12-01)
 
