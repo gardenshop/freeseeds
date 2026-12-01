@@ -1,5 +1,18 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Main Admin Recovery/financial quarantine | PASS | All non-read Admin methods return `ADMIN_RECOVERY_READ_ONLY`; Meta/Graph routes block before provider fetch. Normal mode unchanged. |
+| Source integration | PASS | Main already contains TID, lead accounting, INTENT-030, pending reconciliation, free-only/WABA pause and queue/DLQ. API relay remains OFF; no duplicate overlay code. |
+| Security dependencies | PASS | cross-spawn7.1.0, ws8.23.0, minimatch11.0.10, TypeScript-ESLint8.74.0; full and production audits0. |
+| Fresh backup | BLOCKED | Tested launcher preflight fails closed: `RESTORE_TARGET_NOT_EMPTY` on existing approved fep-002. No passphrase prompt or export. |
+| Migration rehearsal | BLOCKED | Existing restore targets are populated and preserved; a new isolated D1 requires separate authorization. Local synthetic migration suite passes but is not a fresh production-data rehearsal. |
+| Production migration/cutover | NOT AUTHORIZED | No production D1 write/migration or Worker upload; release NO-GO. |
+
+Fresh: focused Recovery/TID74/74, full Main544 passed/1 skipped, Node52/52, build/lint, full/production audits0, Admin/API dry-runs. Retained: Admin428/1 skipped, API334/334, task024 read-only canary. Protected hashes923/923.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
 | Requirement | Result | Evidence / limit |

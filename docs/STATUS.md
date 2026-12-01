@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
+
+**SOURCE INTEGRATION PASS / FRESH BACKUP-REHEARSAL BLOCKED / NO PRODUCTION CHANGE.** Main commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds the global Admin Recovery/financial-quarantine gate and patched dev dependencies. Main544/1 skipped, Recovery/TID74/74, Node52/52, build/lint/full+production audits0, Admin/API dry-runs pass, protected hashes923/923.
+
+The existing launcher fails closed at `isolated_target_check` with `RESTORE_TARGET_NOT_EMPTY`; `fep-002` has62 tables and other approved restore targets are populated. No passphrase prompt, fresh Time Travel reference, export, D1 creation, restore or migration occurred. Preserve existing evidence; one new isolated D1 authorization is required before fresh export/rehearsal. Full WhatsApp launch remains NO-GO pending that and separate cutover approval.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
 **READ-ONLY ADMIN CANARY PASS / NO FULL PROMOTION / NO MIGRATION.** The existing `getfreeseeds-admin-staging` deployment is baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` at100% and known-source `de0425d2-44b4-47ed-a276-c89eaa01c7cb` at0% default. GISUPP owner version overrides exercised the candidate; Orders page/API reads passed, the candidate-only TID guard marker was present, and version metrics recorded override activity with0 errors. Ordinary traffic remained on baseline.

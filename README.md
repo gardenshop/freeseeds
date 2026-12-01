@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
+
+**Main integration commit `b3e3a5c` PASS; backup/rehearsal BLOCKED on one isolated D1 authorization.** Recovery Mode now blocks all Admin writes/Graph paths, and the Main dependency tree is clean. No production migration or Worker change occurred. The tested backup launcher refuses the populated `fep-002` target; previous restores remain untouched. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_PREP_026.md`.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
 **Owner-authenticated, version-pinned Admin read-only canary PASS; full promotion/migration NO-GO.** Production baseline `3e4b7c26` remains100%; known-source `de0425d2` is0% default and was invoked only by GISUPP version-override GETs. No production write/provider/Graph/relay/D1 change occurred. See `docs/GFS_ORDERFLOW_RELEASE_CANARY_024.md` for per-response version evidence, release comparison and rollback.

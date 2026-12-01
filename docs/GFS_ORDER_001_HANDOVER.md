@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
+
+Main integrated commit/remote `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` is pushed. It adds Main Admin fail-closed Recovery/financial quarantine and dev dependency fixes; TID, lead, intent, billing, queue/DLQ/free-only and relay-off code were already present. Full Main544/1 skipped, Recovery/TID74/74, Node52/52, build/lint/audits0, API/Admin dry-runs pass; protected923/923.
+
+The fresh encrypted backup is blocked at the tested launcher's `isolated_target_check`: `getfreeseeds-v2-restore-fep-002` and all other approved rehearsal targets are populated. No passphrase prompt, export or fresh Time Travel reference was attempted. The exact remaining owner action is authorization to create `getfreeseeds-v2-restore-fep-003` as one empty isolated D1 in Get Free Seeds with no Worker/Queue/R2/Access binding. Then add a target-specific rehearsal configuration reusing the tested hidden-input flow; the owner enters the recovery passphrase privately, and the fresh restore/migration sequence can run without overwriting previous evidence.
+
+No production migration/full promotion/relay activation/live send is authorized. Selected full-release strategy is Option B coordinated REV.2; it still requires fresh backup, isolated rehearsal and a separate production cutover authorization. Preserve0049 forward-only/0050 unchanged; baseline rollback remains3e4b7c26.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
 One conditional read-only production Admin canary completed. Baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` remains100%; known-source candidate `de0425d2-44b4-47ed-a276-c89eaa01c7cb` is0% default and reachable only through owner-authenticated version overrides. Production Orders UI/API reads passed; candidate TID guard marker was visible; version-specific metrics showed candidate invocations with0 errors. Extra version-override headers were cleared after the run. The candidate remains at0% for review; no full promotion occurred.

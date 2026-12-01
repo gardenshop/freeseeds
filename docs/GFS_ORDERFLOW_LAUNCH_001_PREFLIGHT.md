@@ -1,5 +1,17 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 Gate (2026-12-01)
+
+| Gate | Result | Evidence / remaining authorization |
+|---|---|---|
+| Main integrated Recovery/TID/free-only lead protections | PASS | Recovery gate blocks every Admin write/Graph path; Main contains TID, lead, billing, queue/DLQ and INTENT-030 safeguards. |
+| Build/tests/audits | PASS | Main544/1 skipped; Recovery/TID74/74; Node52/52; build/lint; full/production audits0; Worker dry-runs pass. |
+| Fresh encrypted backup | BLOCKED | Existing tested launcher reports `RESTORE_TARGET_NOT_EMPTY`; fep-002 and other approved restores must be preserved. No passphrase prompt/export/Time Travel ref occurred. |
+| Isolated migration rehearsal | BLOCKED | No empty separately approved target exists; request exactly one new D1 before altering the tested launcher target. |
+| Production migration/full promotion | NOT AUTHORIZED | No production migration/deploy. After D1 authorization, use fresh encrypted backup then0049 forward-only, unchanged0050,0051,0052 and complete rollback/fingerprint gates. |
+
+Preflight decision is NO-GO for production. Do not apply migrations or activate relay/provider/CAPI. The next owner action is only authorization for one empty isolated D1 target; the backup passphrase, if requested by the launcher, is entered privately in its hidden SecureString prompt.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 Gate (2026-12-01)
 
 | Gate | Result | Evidence / remaining boundary |

@@ -1,5 +1,11 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
+
+- Integrated Main commit/remote `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8`. Recovery Mode now rejects all Admin writes and Meta/Graph paths; full dependency audits0. Production API/Admin remain `8e9c3192`/`3e4b7c26`; no Worker or migration changed.
+- Backup launcher preflight fails `RESTORE_TARGET_NOT_EMPTY` for `getfreeseeds-v2-restore-fep-002` (62 tables); `restore-check` (40) and `cod-compat-check` (39) are also populated. A new target `getfreeseeds-v2-restore-fep-003` is proposed but not created; authorization is pending. Previous encrypted backup and restored D1s are untouched.
+- Main Admin/API dry-run hashes are `FD429CA229280388B784F674EE3AD2AF3459A115BF4F218A36784C36E5695FB2` / `6AA93DF445EB5BE08675E4C536FF36A5B34667FCBF7483943E695C36A756C80B`; config hashes `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` / `C034327B38A2E5878B83A7777017D282AC942E0BF2621EDDFF9E2BA4672000E8`. No artifact was uploaded.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
 - Production Admin: `getfreeseeds-admin-staging`; baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` remains100%. Owner-only read-only version override target `de0425d2-44b4-47ed-a276-c89eaa01c7cb` is0% by default. Previous inactive `ce023b54…` remains in version history but is no longer in the active two-version set. No default route/traffic changed.

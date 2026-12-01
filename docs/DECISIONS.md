@@ -1,3 +1,10 @@
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
+
+- Option B coordinated REV.2 is selected for full WhatsApp/lead-accountability release. Main already contains the finalized TID, INTENT-030, lead/accounting, billing-pause, queue/DLQ and relay-off protections; the only source integration was the global Admin Recovery/financial-quarantine gate. No blind overlay merge was made.
+- Dependency corrections are integrated in Main: cross-spawn7.1.0, ws8.23.0, TypeScript-ESLint8.74.0 and minimatch11.0.10; full/production audits0.
+- Fresh backup/rehearsal is blocked because the tested launcher requires an empty isolated target and all approved targets are populated. Request only one new D1; do not overwrite fep-002/restore-check/cod-compat-check. Passphrase remains private hidden-input only.
+- No production migration/full promotion. After target authorization, fresh backup and rehearsal, execute `0049` forward-only -> unchanged`0050` -> `0051` -> `0052`; keep `3e4b7c26` rollback until compatibility is verified. Existing relay remains OFF; no temporary Worker or live send.
+
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
 - **Canary decision:** PASS for one owner-authenticated, version-specific, read-only production canary; NOT a full release. Keep `3e4b7c26` at100% and `de0425d2` at0% default. Use no general traffic split, D1 migration, Access change, relay, provider, CAPI or live send.
