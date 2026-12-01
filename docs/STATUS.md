@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+**OWNER PAYLOAD ACCEPTED / CANDIDATE DEPLOYED / ANON ACCESS PASS / OWNER RUNTIME BLOCKED / PRODUCTION NO-GO.** Owner screenshot payload is recorded once; HTTP status, identity, Orders and remote mutation tests remain unverified. Chrome MCP config/package/Chrome version are valid, but tools are not exposed in this Kilo session. Restore the existing profile via `chrome://inspect/#remote-debugging`, reconnect `--autoConnect`, then `list_pages` first. Active source parity remains unknown; no production/relay/Meta action. See [ACCEPTANCE-EXECUTION-020](GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).
+
 ## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 **OWNER HEALTH PAYLOAD ACCEPTED / CANDIDATE DEPLOYED / ANONYMOUS ACCESS PASS / OWNER HTTP/ORDERS BLOCKED / PRODUCTION NO-GO.** User supplied screenshot shows candidate health payload `ok=true`, `service=getfreeseeds-admin`, `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. No duplicate screenshot requested. HTTP status/auth identity/Orders/remote negative checks are still unverified because Chrome DevTools MCP is not exposed. Global config and versions are correct; owner must reenable the existing-profile `--autoConnect` path via `chrome://inspect/#remote-debugging`. Production remains untouched. See [ADMIN-ACCEPTANCE-CLOSE-019](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).

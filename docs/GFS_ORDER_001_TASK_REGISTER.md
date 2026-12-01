@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+**OWNER HEALTH PAYLOAD PASS / HTTP+IDENTITY+ORDERS BLOCKED / NO PRODUCTION CHANGE.** Candidate Worker version `967f6d64-e240-4901-8690-02bc67c830d1` at100%; D1 synthetic, Recovery on, provider/CAPI/relay off; anonymous Access challenge passes. Owner-authenticated checks need the existing-profile Chrome MCP, which is configured but not exposed in this session. Restore via `chrome://inspect/#remote-debugging`; do not use another profile or remote-debugging-port. Exact active route parity remains unknown; no production/relay/CTWA change. [Runtime gates](GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).
+
 ## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 **OWNER HEALTH PAYLOAD PASS / HTTP-STATUS+IDENTITY+ORDERS BLOCKED / NO PRODUCTION CHANGE.** Accept owner screenshot payload once: `ok=true`, `service=getfreeseeds-admin`, candidate state, `paymentConfigured=false`. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` and anonymous Access challenge pass. Chrome MCP is configured but the current Kilo session lacks its tools; owner must reenable the existing profile's `--autoConnect` via `chrome://inspect/#remote-debugging`, then `list_pages` first. No repeated screenshot request, no production/relay/CTWA action. [Acceptance report](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).

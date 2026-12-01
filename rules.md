@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+- Accept the user-supplied candidate health payload once (`ok=true`, `service=getfreeseeds-admin`, candidate state, `paymentConfigured=false`); do not request it again. This does not establish HTTP status, authenticated identity or Orders acceptance.
+- Candidate `967f6d64-e240-4901-8690-02bc67c830d1` is deployed at100%, behind exact-host owner Access; anonymous health reaches Access sign-in. D1 is synthetic-only; Recovery on, provider/CAPI/relay off, previews off.
+- Official Chrome MCP config is globally enabled for `chrome-devtools-mcp@1.13.0 --autoConnect`; Chrome158 is supported. Current Kilo session lacks the tool namespace. Use `chrome://inspect/#remote-debugging` on the existing profile to allow/approve the official connection; reconnect the configured MCP and call `list_pages` first. Do not use `--remote-debugging-port`, raw CDP, blank/replacement profiles, or credential/session extraction.
+- Owner-authenticated HTTP200, Orders, and remote negative mutation tests remain blocked until the existing profile/MCP works. No production/relay/CTWA action until those pass and active-route compatibility gaps are resolved or explicitly accepted.
+- See [ACCEPTANCE-EXECUTION-020](docs/GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).
+
 ## GFS-ORDERFLOW-ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 - Owner-supplied candidate health screenshot is accepted as response-payload evidence (`ok=true`, service `getfreeseeds-admin`, candidate state, `paymentConfigured=false`). Do not request that screenshot again. HTTP status, authentication identity, Orders and remote mutation-negative acceptance remain unverified.

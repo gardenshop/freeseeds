@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+Accept the supplied candidate health payload once; do not request it again. Candidate Worker `967f6d64-e240-4901-8690-02bc67c830d1` is100%, synthetic D1-only, Recovery ON, send/CAPI/relay OFF, with anonymous Access challenge verified. Owner-authenticated HTTP status/identity, Orders and remote negative tests remain pending.
+
+Chrome MCP global config/package/Chrome versions are supported, but the current Kilo session exposes no Chrome MCP tools. The existing-profile repair is: open `chrome://inspect/#remote-debugging` in the same `gisupp@gmail.com` profile, enable/approve remote debugging, reconnect the existing `chrome-devtools` MCP configured with `--autoConnect`, and call `list_pages` first. Do not use a new profile, remote-debugging-port switch, cookies, raw CDP, or OTP sharing. Production stays unchanged until owner acceptance and route-parity gaps are resolved. See [acceptance report](GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).
+
 ## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 Accept the owner-supplied screenshot payload once: `ok=true`, service `getfreeseeds-admin`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. Do not request the same screenshot again. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100%, D1-only and Access-challenged for anonymous health.

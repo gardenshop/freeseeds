@@ -1,5 +1,16 @@
 # Test Matrix
 
+## ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Owner screenshot payload | PASS (owner-observed) | `ok=true`, service `getfreeseeds-admin`, candidate state and `paymentConfigured=false`; no repeat request. |
+| Candidate version/flags/D1 | PASS | Version `967f6d64-e240-4901-8690-02bc67c830d1`/100%; synthetic D1-only, Recovery ON, provider/CAPI/relay OFF, previews OFF. |
+| Anonymous Access | PASS | Credentialless request receives candidate sign-in page. |
+| Authenticated owner health/orders | BLOCKED | Chrome DevTools MCP absent; screenshot lacks HTTP status/identity. |
+| Remote mutation/provider negatives | BLOCKED | Local Recovery40/40 retained; no authenticated remote request. |
+| Production compatibility | BLOCKED | Active route/source parity remains unresolved; production unchanged. |
+
 ## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 | Gate | Result | Evidence |

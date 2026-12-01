@@ -3310,3 +3310,9 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 - Built and self-tested owner-only AES-256-GCM vault with DPAPI CurrentUser and scrypt recovery-key wrap, streaming named-pipe Wrangler export path and ciphertext SHA-256. Vault ACL/capacity verified. EFS is unsupported; AES container encryption and restricted ACL are the active controls. No production export occurred.
 - Read-only restore-check D1 quick_check passes and selected business tables have0 rows, but it contains33 migration rows and static config/content. Do not reset or restore until owner approves exact target reset/execution; it is not a blank target. No Worker/Queue/Cron/WhatsApp binding was found in inspected production/isolated services.
 - Production API remains old version and its Cron/Queue run normally; existing callback relay is off. No test window/message started. All completed owner decisions remain closed. LAUNCH-001/WhatsApp remain NO-GO.
+## GFS-ORDERFLOW-ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+- Accept owner screenshot payload only; do not request it again. HTTP status/auth identity/Orders and remote mutation-negative checks remain pending.
+- Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100%, synthetic D1-only with Recovery on and sends/CAPI/relay off; anonymous Access challenge passed.
+- MCP config/version are valid, but Kilo does not expose Chrome tools. Use official existing-profile autoConnect via `chrome://inspect/#remote-debugging`; do not use remote-debugging-port or a replacement profile. Owner acceptance remains blocked until `list_pages` works.
+- No production promotion: active source SHA and exact live route parity are unresolved. No production/relay/CTWA change.

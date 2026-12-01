@@ -1,5 +1,12 @@
 # Resource Registry
 
+## ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+- Candidate Worker `getfreeseeds-admin-safe-016` version `967f6d64-e240-4901-8690-02bc67c830d1` is100% of its isolated Worker. D1-only candidate, Recovery ON, provider/CAPI/relay OFF, preview URLs disabled; exact host is behind owner Access.
+- Owner screenshot payload is accepted once; it does not show HTTP status/identity. Credentialless health reaches Access sign-in. Owner health/orders remains unverified because Chrome DevTools MCP tools are absent in the current Kilo session.
+- Global Chrome MCP config is enabled with `--autoConnect`; Chrome158/package1.13.0 are supported. No profile change, port flag, alternate account, token change, or production mutation occurred. Restore through existing profile `chrome://inspect/#remote-debugging`; no new profile.
+- Production active source parity is unresolved; no production/relay/CTWA mutation. Full acceptance: [ACCEPTANCE-EXECUTION-020](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_EXECUTION_020.md).
+
 ## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 - Owner-supplied screenshot payload is accepted: candidate service `getfreeseeds-admin`, `ok=true`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. HTTP status, authenticated identity and Orders remain unverified.

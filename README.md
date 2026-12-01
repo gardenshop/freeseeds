@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## ACCEPTANCE-EXECUTION-020 (2026-12-01)
+
+The owner health screenshot is accepted once for its payload; HTTP status, identity and Orders remain unverified. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100% deployed, synthetic D1-only, behind exact owner Access; anonymous health is challenged. Chrome MCP is configured but the Kilo session has no tools; Chrome158 supports official `--autoConnect`. Restore via `chrome://inspect/#remote-debugging` in the existing profile, then reconnect MCP and call `list_pages` first. Production remains NO-GO because owner acceptance and exact route/source parity are unresolved. See [ACCEPTANCE-EXECUTION-020](docs/GFS_ORDERFLOW_ACCEPTANCE_EXECUTION_020.md).
+
 ## ADMIN-ACCEPTANCE-CLOSE-019 (2026-12-01)
 
 Owner screenshot payload is accepted: `ok=true`, `service=getfreeseeds-admin`, state `ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`. Candidate version `967f6d64-e240-4901-8690-02bc67c830d1` is100% behind owner Access; anonymous requests receive the Access sign-in page. HTTP status, authenticated identity, Orders and remote mutation checks remain blocked because Chrome DevTools MCP tools are not exposed. Global MCP config is enabled; Chrome158/official MCP1.13 supports `--autoConnect`. Restore the existing profile through `chrome://inspect/#remote-debugging`; do not use port switches or another profile. Production remains NO-GO. See [ADMIN-ACCEPTANCE-CLOSE-019](docs/GFS_ORDERFLOW_ADMIN_ACCEPTANCE_CLOSE_019.md).

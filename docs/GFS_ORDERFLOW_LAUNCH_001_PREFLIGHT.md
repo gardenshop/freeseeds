@@ -1,5 +1,17 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## ACCEPTANCE-EXECUTION-020 Gate (2026-12-01)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Candidate version/isolation | PASS | Version `967f6d64-e240-4901-8690-02bc67c830d1`/100%; D1-only, Recovery ON, sends/relay/CAPI OFF. |
+| Owner screenshot payload | PASS (owner-observed) | `ok=true`, candidate state, paymentConfigured false. Does not prove status/auth identity. |
+| Anonymous Access | PASS | Credentialless request reaches Access sign-in. |
+| Owner health/orders/remote negatives | BLOCKED | Chrome MCP tools absent; restore existing-profile `--autoConnect` via `chrome://inspect/#remote-debugging`. |
+| Production promotion/relay | BLOCKED | Exact live source/route parity unresolved; no production change. |
+
+**Launch remains NO-GO.** Do not request production promotion until authenticated candidate checks and material compatibility review pass. See [ACCEPTANCE-EXECUTION-020](GFS_ORDERFLOW_ADMIN_ACCEPTANCE_EXECUTION_020.md).
+
 ## ADMIN-ACCEPTANCE-CLOSE-019 Gate (2026-12-01)
 
 | Requirement | Result | Evidence / remaining gate |
