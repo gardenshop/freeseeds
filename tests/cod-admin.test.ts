@@ -50,7 +50,7 @@ class D1Adapter {
 
 let sqlite: DatabaseSync;
 let db: D1Adapter;
-const env = (key: string | undefined = hmacKey, capi = "false", events?: unknown) => ({ DB: db as unknown as D1Database, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", COD_REFERENCE_HMAC_KEY: key, META_CAPI_ENABLED: capi, EVENTS: events }) as never;
+const env = (key: string | undefined = hmacKey, capi = "false", events?: unknown) => ({ DB: db as unknown as D1Database, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "false", COD_REFERENCE_HMAC_KEY: key, META_CAPI_ENABLED: capi, EVENTS: events }) as never;
 
 async function csrf() {
   const response = await app.fetch(new Request("https://admin.example.test/api/csrf", { headers: auth }), env());
@@ -66,6 +66,8 @@ beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     PRAGMA foreign_keys=ON;
+    CREATE TABLE admin_safe_candidate_identity(id INTEGER PRIMARY KEY CHECK(id=1),candidate_id TEXT NOT NULL CHECK(candidate_id='GFS-ADMIN-SAFE-016'),database_id TEXT NOT NULL CHECK(database_id='a9d031fc-72b1-40b2-9f66-b67faff18762'),schema_version INTEGER NOT NULL CHECK(schema_version=48));
+    INSERT INTO admin_safe_candidate_identity VALUES(1,'GFS-ADMIN-SAFE-016','a9d031fc-72b1-40b2-9f66-b67faff18762',48);
     CREATE TABLE orders(id TEXT PRIMARY KEY,order_number TEXT NOT NULL,customer_id TEXT,state TEXT NOT NULL,payment_status TEXT NOT NULL,total_payable INTEGER NOT NULL,archived_at TEXT,updated_at TEXT);
     CREATE TABLE payments(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,method TEXT,expected_amount INTEGER NOT NULL,review_state TEXT NOT NULL,approved_amount INTEGER,approved_by TEXT,approved_at TEXT,customer_transaction_reference TEXT,updated_at TEXT);
     CREATE TABLE payment_receipts(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,payment_id TEXT NOT NULL,r2_object_key TEXT,sha256 TEXT);
@@ -521,6 +523,7 @@ describe("COD Admin configuration and reconciliation", () => {
 
 describe("TID-001 schema-0048 compatibility", () => {
   it("preserves leading zeroes, normalizes same-order replay, and stores only a hash in audit", async () => {
+    expect(sqlite.prepare("SELECT candidate_id,database_id,schema_version FROM admin_safe_candidate_identity WHERE id=1").get()).toEqual({ candidate_id: "GFS-ADMIN-SAFE-016", database_id: "a9d031fc-72b1-40b2-9f66-b67faff18762", schema_version: 48 });
     seedTIDPayment("tid-payment-1", "tid-order-1", "SIM-TID-048-000001", "BANK_TRANSFER");
     const session = await csrf();
     const reference = "000045678";
