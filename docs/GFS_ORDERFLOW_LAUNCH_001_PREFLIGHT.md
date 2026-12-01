@@ -1,5 +1,18 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## ADMIN-RUNTIME-017 Gate (2026-12-01)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Wrangler account / candidate version | PASS | `whoami` exact Get Free Seeds; candidate version `967f6d64-e240-4901-8690-02bc67c830d1` at100%. |
+| Candidate bindings/flags/D1 | PASS | D1-only synthetic schema48; Recovery ON; provider/CAPI/relay OFF; previews disabled. |
+| Unauthenticated Access | PASS | Credentialless GET receives candidate Access sign-in page. |
+| Authenticated owner health/orders | BLOCKED | Chrome DevTools MCP is unavailable in the current session; use existing owner profile. |
+| Mutation/provider remote negative tests | BLOCKED | Local40/40 Recovery tests pass; remote owner session not available. |
+| Production/relay/CTWA | BLOCKED | Active Admin exact source/route parity unknown; no promotion until gaps resolved and separate approval. |
+
+**Launch remains NO-GO.** Manual owner action: use the existing `gisupp@gmail.com` Chrome profile to sign in at the candidate `/health`, verify HTTP200/state, then inspect only synthetic `/orders`. Do not send credentials/OTP in chat. See [ADMIN-RUNTIME-017](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## ADMIN-SAFE-CANDIDATE-016 Gate (2026-11-30)
 
 | Requirement | Result | Evidence / remaining gate |

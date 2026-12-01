@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## ADMIN-RUNTIME-017 (2026-12-01)
+
+The isolated Admin candidate is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% behind the exact-host owner Access app. Cloudflare Access challenges anonymous `/health`; the synthetic schema0048 D1 aggregate is exact. Wrangler `whoami` matches Get Free Seeds. Chrome DevTools MCP is not exposed in this session, so owner-authenticated HTTP200/orders and remote write-block acceptance remain pending the owner using the existing `gisupp@gmail.com` Chrome profile. Production, relay and CTWA remain NO-GO; active Admin3e4b7c26 is unchanged. See [ADMIN-RUNTIME-017](docs/GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 Known-source Admin candidate is published at `de6f132824868782e980dd94297b62bb1a740da2`, retargeted to isolated D1 `getfreeseeds-admin-safe-016-synthetic` (`a9d031fc-72b1-40b2-9f66-b67faff18762`) and migrated through0047. Owner-only Access app `GFS Admin Safe Candidate 016` (`86d33132-ec66-4792-a472-5faeb65d2bbb`) covers the exact candidate host under the existing one-email policy. Synthetic schema0048 aggregate checks pass (one synthetic customer, two orders, no other operational/customer data); no restored records were used. Wrangler OAuth expired; no reauth or token change was made. Worker deployment and post-deploy Access denial remain pending; dashboard has no local Worker-module upload. Admin422 passed/1 skipped, API334/334, Node52/52, build/lint/audit and dry-runs pass; protected hashes923/923. No production change, secret, relay activation or message. Production/relay/test remain gated. Production Admin remains3e4b7c26 at100%; launch **NO-GO**. See [ADMIN-SAFE-CANDIDATE-016](docs/GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md) for exact manual deployment steps.

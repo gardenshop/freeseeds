@@ -1,3 +1,9 @@
+## GFS-ORDERFLOW-ADMIN-RUNTIME-017 (2026-12-01)
+
+- Current Wrangler OAuth was active; `whoami` matched the locked Get Free Seeds account. Process-only account pin and candidate config were used; no login/token rotation/new secret.
+- Deploy only the already-approved isolated Admin candidate. Version `967f6d64-e240-4901-8690-02bc67c830d1` is100% of its new Worker. D1 is synthetic-only, Access app exact-host and owner-only, provider/CAPI/relay off. Anonymous health is challenged by Access.
+- Owner-authenticated health/orders/mutation-negative acceptance remains BLOCKED because Chrome DevTools MCP tools are not exposed here. Use existing owner Chrome profile only; no OTP/credentials in chat. Do not promote production or activate relay/CTWA until acceptance and route-compatibility gaps are resolved.
+
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 ### Current Disposition

@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-ADMIN-RUNTIME-017 (2026-12-01)
+
+- Task017 candidate Worker `getfreeseeds-admin-safe-016` is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% in the isolated account scope. OAuth was already active; `wrangler whoami` matched `gisupp@gmail.com` / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. No `wrangler login`, API token creation, secret rotation or credential disclosure occurred.
+- Wrangler also lists a second account. All mutating commands set process-only `CLOUDFLARE_ACCOUNT_ID=cb5066a6d71ecdee0bd7ed8aacb4d3c2` and used config `account_id` for Get Free Seeds. Never target the other account or relax this pin.
+- The candidate is bound only to synthetic D1 `a9d031fc-72b1-40b2-9f66-b67faff18762`, Recovery Mode ON, provider/CAPI/relay OFF, previews disabled, and exact-host owner Access. Anonymous `/health` receives Access sign-in. Production API/Admin, D1, routes, secrets and Meta are unchanged.
+- Chrome DevTools MCP is not exposed in the current session; owner-authenticated `/health` and `/orders` have not been tested. Require the existing owner Chrome profile; no blank/replacement profile, OTP sharing or row exports. Do not proceed to production/relay/CTWA until runtime acceptance and unresolved route parity are addressed.
+- See [ADMIN-RUNTIME-017](docs/GFS_ORDERFLOW_ADMIN_RUNTIME_017.md) for manual acceptance and complete PASS/FAIL/BLOCKED status.
+
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 - Known-source Admin recovery candidate is commit `de6f132824868782e980dd94297b62bb1a740da2` on `codex/gfs-relay-admin-551c-012`, descended from corrected overlay8317330. Active historical source remains unknown; do not repeat artifact retrieval or claim551c2ee was deployed. Active Production Admin3e4b7c26 remains rollback target.

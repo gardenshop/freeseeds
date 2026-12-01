@@ -1,5 +1,13 @@
 # Resource Registry
 
+## ADMIN-RUNTIME-017 (2026-12-01)
+
+- Isolated Admin Worker `getfreeseeds-admin-safe-016`: version `967f6d64-e240-4901-8690-02bc67c830d1`, deployment `e16d5582-6393-4c02-b1e0-d0654b4d6013`,100% of the new candidate Worker. Candidate config SHA `C57B12E1D524675B2328C7AC69F68A9FA7BB270EBB675E2CE8818BD906E3CE3E`, bundle SHA `D38BD4B6D1ED5EC502B3CC9DC02A12D518FB6C585A28702361E166D5E4573422` (1,321,464 bytes). D1-only; Recovery true; provider/CAPI/relay/reference false; previews disabled.
+- `whoami` matched `gisupp@gmail.com` and Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Wrangler enumerated a second account too; process-only `CLOUDFLARE_ACCOUNT_ID` and config `account_id` pinned all mutations to the approved Get Free Seeds account. No other account targeted; no OAuth login/token change.
+- Candidate D1 `getfreeseeds-admin-safe-016-synthetic` ID `a9d031fc-72b1-40b2-9f66-b67faff18762`: migrations through0047, marker48, aggregate one synthetic customer/two orders, zero operational evidence rows, three disabled/destination-free payment methods. No customer/order row values queried.
+- Owner Access app `GFS Admin Safe Candidate 016` ID `86d33132-ec66-4792-a472-5faeb65d2bbb`, exact host, existing one-email policy. Credentialless GET receives Access sign-in. Owner-authenticated HTTP200/orders acceptance is not done because Chrome DevTools MCP is not exposed in this session.
+- Production Admin3e4b7c26/API8e9c and relay settings remain unchanged. Full runtime disposition: [ADMIN-RUNTIME-017](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 - Published Admin candidate source: branch `codex/gfs-relay-admin-551c-012`, current commit `de6f132824868782e980dd94297b62bb1a740da2`, parent `6822c5f93930e96e9d3b375354b179a422d6b964`, original base `83173302ffc02706835296c17651c84a7e2e5920`. Main docs branch remains `codex/gfs-order-001-rev2`; API relay branch remains `codex/gfs-relay-api-0048-012` at `8aa7358dad74e1dbe426817674146068d19e8a68`.

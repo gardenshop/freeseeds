@@ -1,5 +1,18 @@
 # Test Matrix
 
+## ADMIN-RUNTIME-017 (2026-12-01)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Wrangler identity/candidate deployment | PASS | Existing OAuth; exact account pinned; candidate version `967f6d64-e240-4901-8690-02bc67c830d1` at100%. |
+| Candidate D1/config isolation | PASS | Synthetic D1 marker48, customer1/orders2, other operational tables0; D1-only, Recovery ON, sends/CAPI/relay OFF, previews disabled. |
+| Anonymous Access | PASS | Credentialless `/health` GET returns candidate Access sign-in page. |
+| Owner health/orders and remote mutation blocks | BLOCKED | Chrome DevTools MCP absent; local Admin Recovery40/40 and full422/1 skipped remain PASS. |
+| Provider/Graph remote side effects | PASS by config / not invoked | Provider/CAPI/relay false, no credentials, no sends. |
+| Production/API replacement, relay/live test | BLOCKED / not done | Active source parity unresolved; owner runtime acceptance pending; production remains unchanged. |
+
+Local baseline: API334/334; Node52/52; protected hashes923/923. Main source unchanged at baseline544/1 skipped. See [ADMIN-RUNTIME-017](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 | Gate | Result | Evidence |

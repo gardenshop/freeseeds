@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-ADMIN-RUNTIME-017 (2026-12-01)
+
+**CANDIDATE DEPLOYED / ANONYMOUS ACCESS CHALLENGE PASS / OWNER HEALTH BLOCKED / PRODUCTION NO-GO.** Existing Wrangler OAuth matched exact Get Free Seeds account; process-pinned deployment created version `967f6d64-e240-4901-8690-02bc67c830d1` at100% of isolated candidate Worker. Synthetic D1 aggregate and flags/bindings are correct. Chrome DevTools MCP is not exposed in this session, so owner health/orders and remote mutation/provider negative tests await existing-profile access. No production/relay/CTWA operation. [Full gates/manual owner step](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## GFS-ORDERFLOW-ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 **LOCAL SAFE CANDIDATE PASS / SYNTHETIC D1+ACCESS PASS / WORKER DEPLOYMENT BLOCKED BY AUTH PATH / NO PRODUCTION CHANGE.** Admin `de6f132824868782e980dd94297b62bb1a740da2`. Recovery guards and schema0048 tests pass; Admin422/1 skipped, API334/334, Node52/52, build/lint/audit0, dry-runs pass; hashes923 identical. Old target D1 is276.72 MB and untouched. New target `a9d031fc-72b1-40b2-9f66-b67faff18762` has marker48, one synthetic customer/two orders and zero other operational records. Exact-host Access app `86d33132-ec66-4792-a472-5faeb65d2bbb` uses the existing one-email owner policy; Worker not deployed. Predeployment credentialless request timed out, so confirm Access denial after deploy. Wrangler OAuth expired; no token/login/placeholder action taken. Owner must use an already-authenticated deployment environment, verify `whoami`, and deploy only the exact candidate config/artifact. [Detailed route inventory and gate](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).

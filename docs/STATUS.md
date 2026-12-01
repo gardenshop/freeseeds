@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## ADMIN-RUNTIME-017 (2026-12-01)
+
+**AUTH PASS / ISOLATED CANDIDATE DEPLOY PASS / ANONYMOUS ACCESS CHALLENGE PASS / OWNER RUNTIME BLOCKED / PRODUCTION NO-GO.** Worker version `967f6d64-e240-4901-8690-02bc67c830d1` is100% of `getfreeseeds-admin-safe-016`; D1-only, Recovery ON, provider/CAPI/relay OFF, previews disabled. D1 aggregate is synthetic-only; exact-host Access challenges anonymous health. Chrome DevTools MCP is unavailable in this session, so owner-authenticated health/orders and remote mutation-negative tests remain pending the existing owner profile. No production/relay/Meta change or message. Full report: [ADMIN-RUNTIME-017](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 **LOCAL CANDIDATE PASS / SYNTHETIC SCHEMA0048 DATA VERIFIED / OWNER ACCESS APP CREATED / WORKER DEPLOY BLOCKED BY AUTH PATH / NO-GO.** Admin source commit `de6f132824868782e980dd94297b62bb1a740da2` is pushed. Recovery guards all writes; Admin422/1 skipped, API334/334, Node52/52, build/lint/audit0, dry-runs pass; protected hashes923/923. Candidate bundle SHA `D38BD4B6...`; candidate/production configs `C57B12E1...` / `9844D585...`. Old restore D1 is276.72 MB and untouched. New D1 `a9d031fc-72b1-40b2-9f66-b67faff18762` has marker48 and aggregate-verified synthetic data only. Exact-host owner Access app `86d33132-ec66-4792-a472-5faeb65d2bbb` uses the existing one-email policy. Wrangler OAuth expired; no reauth/token change or placeholder deploy. Owner must run deployment from an already-authenticated environment and verify exact identity; after deployment test Access denial before acceptance. No Worker, production, relay or Meta mutation. [Full report](GFS_ORDERFLOW_ADMIN_SAFE_CANDIDATE_016.md).

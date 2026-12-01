@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## ADMIN-RUNTIME-017 (2026-12-01)
+
+Candidate `getfreeseeds-admin-safe-016` is deployed at version `967f6d64-e240-4901-8690-02bc67c830d1`/100% behind the exact-host Access app. D1 is synthetic-only, marker48, one synthetic customer/two orders, zero other operational evidence; no restored rows were read. Anonymous `/health` reaches Access sign-in. Recovery remains ON; provider/CAPI/relay OFF; no preview/Queue/R2/production binding.
+
+Wrangler `whoami` matched Get Free Seeds; account pin used. Chrome DevTools MCP is unavailable in this session, so owner-authenticated `/health` HTTP200, `/orders`, and remote mutation-negative tests are blocked. Owner action: use the existing `gisupp@gmail.com` Chrome profile, open the candidate `/health`, complete Access directly (do not share OTP), confirm HTTP200 and state `ISOLATED_ADMIN_SAFE_CANDIDATE`, then inspect only the two synthetic orders. Production, relay and CTWA remain NO-GO pending that acceptance and unresolved live-route parity. See [runtime report](GFS_ORDERFLOW_ADMIN_RUNTIME_017.md).
+
 ## ADMIN-SAFE-CANDIDATE-016 (2026-11-30)
 
 Published guarded Admin candidate commit `de6f132824868782e980dd94297b62bb1a740da2`. Historical source mapping is closed as unresolved; do not repeat artifact retrieval or say551c2ee equals active3e4b. Production Admin remains at3e4b7c26, the rollback target. Read-only Cloudflare confirms3e4b at100%, intended production D1/Queue/R2, provider true and no Recovery/relay/CAPI/payment-choice flag. Secret values remain encrypted/unread.
