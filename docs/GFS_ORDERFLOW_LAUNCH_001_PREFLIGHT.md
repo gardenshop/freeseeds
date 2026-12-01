@@ -1,5 +1,20 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 Gate (2026-12-01)
+
+| Gate | Result | Evidence / remaining boundary |
+|---|---|---|
+| Production account/Access | PASS | Existing GISUPP owner identity matched; production Worker policy requires owner login. No Access app/policy changed. |
+| Exact baseline | PASS | `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` remains100%; known-source `de0425d2-44b4-47ed-a276-c89eaa01c7cb` attached at0%. |
+| Version-override canary | PASS | Owner requests used the supported `Cloudflare-Workers-Version-Overrides` header; candidate UI TID marker and per-version invocation evidence observed. Header cleared after checks. |
+| Read-only route behavior | PASS | Orders UI/list/detail/filter GETs200; TID/COD-MO/labels/tracking UI marker present; no production data values recorded. |
+| Write/provider guard | PASS for canary scope | The canary made GETs only; browser guard blocked non-GET and external calls. Production write compatibility was not tested and is not claimed. |
+| Access/preview/bindings | PASS | Existing owner Worker policy unchanged; preview URLs off; current Worker D1/Queue/R2 config unchanged. No new Access app/Worker. |
+| Production source parity | BLOCKED | Active source SHA remains unknown. The known-source artifact passes read-only comparison but is not proven identical to active3e4b7c26. |
+| Release/migration | NO-GO | No full promotion/migration. Preserve0049 forward-only/0050 unchanged; require fresh backup and separate authorization before coordinated REV.2. |
+
+Stop conditions for any future route exposure: identity mismatch, wrong response version, non-200 expected GET, any non-GET attempt, external provider/Graph call, changed D1/flags, version-override propagation uncertainty, or rollback failure. Restore `3e4b7c26` immediately. The current candidate remains0%, baseline100%.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 Gate (2026-12-01)
 
 | Gate | Result | Evidence / remaining decision |

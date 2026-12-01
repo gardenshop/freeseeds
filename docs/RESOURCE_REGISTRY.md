@@ -1,5 +1,13 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
+
+- Production Admin: `getfreeseeds-admin-staging`; baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` remains100%. Owner-only read-only version override target `de0425d2-44b4-47ed-a276-c89eaa01c7cb` is0% by default. Previous inactive `ce023b54…` remains in version history but is no longer in the active two-version set. No default route/traffic changed.
+- Version-specific routing used the supported `Cloudflare-Workers-Version-Overrides` header under the existing GISUPP Access policy. The Orders response carried the known-source TID guard marker; candidate version metrics registered override requests with0 errors. Candidate `3e4b` baseline code lacks the TID marker; this does not establish full historical source parity.
+- Current candidate artifacts/config remain `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39` / `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A`. No bundle/config or Access changes occurred. Preview URLs remain disabled.
+- Candidate GETs were limited to Orders UI/list/detail and read filters. The page's in-memory harness recorded only same-origin GETs; no external calls or write methods. No real customer fields were saved or included in this registry.
+- No D1 query write, migration, API deployment, provider/CAPI/relay change, Service Auth/HMAC provisioning, Meta change, callback update or live send. Production rollback `3e4b7c26` remains available.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 
 - Existing isolated Worker `getfreeseeds-admin-safe-016` deployed corrected version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` at100% in deployment `21fcf364-1dd0-4f2d-b97a-881f66847d85`. No additional Worker or Access app was created. Existing owner Access and GISUPP identity matched.

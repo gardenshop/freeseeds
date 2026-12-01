@@ -1,5 +1,20 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
+
+| Requirement | Result | Evidence / limit |
+|---|---|---|
+| GISUPP / production Access | PASS | Existing profile identity and Worker Access policy matched Get Free Seeds/GISUPP; no Access setting changed. `/health` Service Auth path was not used. |
+| Version-specific canary | PASS | Active deployment retained baseline `3e4b7c26`100%; candidate `de0425d2`0%. Requests sent only with the supported version-override header. Candidate-specific TID UI marker and version-row invocation metrics/0 errors confirm the owner canary. |
+| Production Admin read routes | PASS | Version-pinned Orders UI plus Orders list/detail, pagination and payment/fulfillment filters returned HTTP200. No row values or customer data were recorded. |
+| Canary mutation/provider isolation | PASS | In-page guard recorded GET-only same-origin requests,0 blocked writes,0 external requests. No financial/operational POST, Graph/provider call, D1 write, relay, CAPI or message. |
+| Test input validation | PASS after correction | Three exploratory GET queries with unsupported page sizes/status returned400 validation; corrected valid filters returned200. No source defect or state change. |
+| D1/migrations | PASS (no write) | No production D1 SQL write or migration ran. Schema remains0048; no0049-0052 dependency for TID. |
+| Active source parity | BLOCKED/NOT CLAIMED | Known-source UI/route evidence matches documented Orders/COD-MO/label/tracking functions and adds TID guard; exact historical Admin binary remains unresolved. No repeat search. |
+| Full promotion | BLOCKED / NOT AUTHORIZED | Candidate stays0%; baseline3e4b7c26 remains100%. No production route change or automatic promotion. |
+
+Canary artifact `582F0400307709A5FA5BC7B89818A16B1DC2B07CC66C3F05EB196463D2527D39`; production config `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A`. Fresh source/tests were not run because no source/dependency change occurred in Task024; retain Admin428/1 skip, TID34/34, Recovery40/40, Access12/12, audits0, build/lint pass, Main544/1, API334, Node52 and hashes923 from Task023.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 
 | Requirement | Result | Evidence |

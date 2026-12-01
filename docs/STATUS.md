@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
+
+**READ-ONLY ADMIN CANARY PASS / NO FULL PROMOTION / NO MIGRATION.** The existing `getfreeseeds-admin-staging` deployment is baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` at100% and known-source `de0425d2-44b4-47ed-a276-c89eaa01c7cb` at0%. Owner-authenticated version overrides exercised the candidate; Orders page and API reads passed, candidate TID UI marker was present, and version-specific metrics recorded candidate invocations with0 errors. Default customer traffic remained on baseline.
+
+No non-GET request, external Graph/provider call, D1 write, payment/COD/fulfillment action, Access change, migration, relay activation, or message occurred. Extra version-override headers were cleared. Historical Admin source identity remains unresolved and is not claimed. Full production release remains gated on the coordinated REV.2 decision, fresh backup/migration preflight, and separate authorization. S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 
 **ISOLATED CANDIDATE PASS / TID PASS / FULL AUDIT PASS / PRODUCTION NO-GO.** Existing Worker `getfreeseeds-admin-safe-016` now runs version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` at100%; deployment `21fcf364-1dd0-4f2d-b97a-881f66847d85`. Cloudflare identity matched GISUPP/Get Free Seeds. Authenticated `/health` HTTP200 (`ISOLATED_ADMIN_SAFE_CANDIDATE`, `paymentConfigured=false`); `/orders` and API are HTTP200 with exactly `GFS-SYNTH-016-0001/0002`. All write attempts returned Recovery Mode503, the disallowed read path and external Meta status were blocked, no Graph request occurred, and synthetic D1 aggregates match predeploy with `changed_db=false`/0 rows written.

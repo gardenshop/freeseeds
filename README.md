@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
+
+**Owner-authenticated, version-pinned Admin read-only canary PASS; full production promotion and migration NOT AUTHORIZED.** The existing production Admin stayed on baseline `3e4b7c26` at100%; known-source version `de0425d2` was included at0% and exercised only by owner version-override GETs. No production write/provider/Graph/relay/D1 change occurred. See `docs/GFS_ORDERFLOW_RELEASE_CANARY_024.md` for artifacts, monitoring, rollback and the coordinated REV.2 recommendation.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 
 **ISOLATED ADMIN ACCEPTANCE PASS / SECURITY AUDIT PASS / PRODUCTION NO-GO.** Corrected candidate version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` is deployed at100% of the existing isolated Worker; authenticated health and the two synthetic orders pass, Recovery blocks writes, and D1 counts remain unchanged. TID conflict/acknowledgment and dependency fixes are published on the Admin branch. No production Worker, migration, relay, Meta asset, or message changed. See `docs/GFS_ORDER_001_TEST_MATRIX.md` and `docs/GFS_ORDER_001_HANDOVER.md`.

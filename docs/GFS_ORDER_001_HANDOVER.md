@@ -1,5 +1,15 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
+
+One conditional read-only production Admin canary completed. Baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1` remains100%; known-source candidate `de0425d2-44b4-47ed-a276-c89eaa01c7cb` is0% default and reachable only through owner-authenticated version overrides. Production Orders UI/API reads passed; candidate TID guard marker was visible; version-specific metrics showed candidate invocations with0 errors. Extra version-override headers were cleared after the run. The candidate remains at0% for review; no full promotion occurred.
+
+Only GET checks were issued. Three malformed filter probes returned400 validation and were corrected; all valid route probes returned200. The in-page guard recorded GET-only requests,0 blocked writes and0 external calls. No production D1 write/query migration, payment, COD, fulfillment, provider, Graph, CAPI, relay, Meta, Access, callback, campaign, or live-message action occurred. The `/health` Service Auth path was intentionally not used; existing owner Access and routes were unchanged.
+
+Active source provenance remains unresolved; do not repeat historical source searches or claim exact source parity. Shortest Admin TID fix is a schema0048 code-only replacement; for the broader WhatsApp/zero-missed-lead launch, recommend a coordinated REV.2 release rather than additional temporary relay development. `0049` remains forward-only, `0050` unchanged, `0051`/`0052` only after fresh backup/rehearsal and separate approval. Rollback is `3e4b7c26`. No service token/HMAC/provider secret was provisioned; the existing approved private contact/10-attempt/30-minute scope was not used.
+
+Fresh Task024 evidence is canary-only; source/audit suites remain retained from Task023. Admin branch6b1efcc, Main0b50ca9 before this handover update, API8aa7358; protected hashes923/923.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 
 Isolated acceptance is complete. Candidate version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` is100% on the existing safe Worker; authenticated health/orders, exactly two synthetic orders, negative write/Graph checks, TID browser fixture and unchanged schema48 D1 counts pass. No migration, production deployment, relay, CAPI or message occurred. Owner health screenshot remains accepted.

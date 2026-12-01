@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
+
+**CONDITIONAL OWNER CANARY PASS / NO FULL PROMOTION.** Existing Production Admin baseline `3e4b7c26` remained100%; known-source version `de0425d2-44b4-47ed-a276-c89eaa01c7cb` was attached at0% and invoked only by owner version overrides. Orders UI/API GETs passed, candidate TID guard marker was present, version metrics showed candidate calls with0 errors, and the existing Access policy remained unchanged.
+
+No non-GET operation, provider/Graph request, D1 write/migration, API/Admin full promotion, relay, CAPI, Meta setting, Access policy, or message occurred. Version override headers were cleared. The canary does not prove production write compatibility or exact active source parity. Recommend coordinated REV.2 for the eventual WhatsApp launch; no temporary relay development or migration was performed.
+
+S0 remains80% (8/10); S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10. Protected hashes923/923. Admin6b1efcc, Main0b50ca9 before this docs update, API8aa7358.
+
 ## GFS-ORDERFLOW-ADMIN-FINAL-ACCEPTANCE-023 (2026-12-01)
 
 **ISOLATED ACCEPTANCE PASS / ADMIN DEPENDENCY AUDIT PASS / PRODUCTION NO-GO.** Version `8393eedd-8f5e-4e6d-8800-b49a265d9c3b` is100% on the existing safe-candidate Worker. Authenticated health/orders, exactly two synthetic orders, all Recovery rejection checks, TID UI fixture, D1 unchanged and OFF flags passed. No provider/Graph call or external side effect.
