@@ -4,7 +4,7 @@
 
 **INTEGRATED SOURCE PASS / BACKUP TARGET BLOCKED / NO PRODUCTION MIGRATION.** Commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds Main Admin Recovery quarantine and minimal dev dependency fixes; previously approved TID/lead/queue/free-only features were already present. Main544/1 skipped, Recovery/TID74/74, Node52/52, builds/lint/audits0, both Worker dry-runs pass; protected923/923.
 
-The backup launcher preflight failed closed at `RESTORE_TARGET_NOT_EMPTY` on populated fep-002; the other approved restore targets are populated too. No secret/passphrase prompt, export, new D1, restore or migration occurred. One new isolated D1 authorization is the sole owner gate. Option B is the selected full-launch strategy; production remains NO-GO until fresh backup, rehearsal and separate cutover authorization.
+The launcher remains pinned to populated fep-002 and failed closed at `RESTORE_TARGET_NOT_EMPTY`. On 2026-12-02, the owner authorized only one new isolated D1; `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) was created and read back with zero tables/8 KiB, with no bindings. No passphrase prompt, export, restore or migration occurred; separate execution approval is still required. Option B is selected; production remains NO-GO until fresh backup, rehearsal and separate cutover authorization.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 

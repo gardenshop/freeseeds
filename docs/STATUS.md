@@ -4,7 +4,7 @@
 
 **SOURCE INTEGRATION PASS / FRESH BACKUP-REHEARSAL BLOCKED / NO PRODUCTION CHANGE.** Main commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds the global Admin Recovery/financial-quarantine gate and patched dev dependencies. Main544/1 skipped, Recovery/TID74/74, Node52/52, build/lint/full+production audits0, Admin/API dry-runs pass, protected hashes923/923.
 
-The existing launcher fails closed at `isolated_target_check` with `RESTORE_TARGET_NOT_EMPTY`; `fep-002` has62 tables and other approved restore targets are populated. No passphrase prompt, fresh Time Travel reference, export, D1 creation, restore or migration occurred. Preserve existing evidence; one new isolated D1 authorization is required before fresh export/rehearsal. Full WhatsApp launch remains NO-GO pending that and separate cutover approval.
+The existing launcher remains pinned to populated `fep-002` and fails closed at `isolated_target_check` with `RESTORE_TARGET_NOT_EMPTY`. With owner authorization, one new unbound D1 `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) was created in Get Free Seeds and read back with zero tables/8 KiB. This authorizes creation only: no fresh Time Travel reference, passphrase prompt, export, restore or migration occurred. Separate approval is required before backup/rehearsal execution. Full WhatsApp launch remains NO-GO pending that and separate cutover approval.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 

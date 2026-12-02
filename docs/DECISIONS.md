@@ -2,7 +2,7 @@
 
 - Option B coordinated REV.2 is selected for full WhatsApp/lead-accountability release. Main already contains the finalized TID, INTENT-030, lead/accounting, billing-pause, queue/DLQ and relay-off protections; the only source integration was the global Admin Recovery/financial-quarantine gate. No blind overlay merge was made.
 - Dependency corrections are integrated in Main: cross-spawn7.1.0, ws8.23.0, TypeScript-ESLint8.74.0 and minimatch11.0.10; full/production audits0.
-- Fresh backup/rehearsal is blocked because the tested launcher requires an empty isolated target and all approved targets are populated. Request only one new D1; do not overwrite fep-002/restore-check/cod-compat-check. Passphrase remains private hidden-input only.
+- Owner authorized creation only of one isolated D1; `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) now exists with zero tables/8 KiB and no Worker/Queue/R2/Access binding. No export, restore or migration authorization is implied. The tested launcher remains pinned to populated fep-002 and fails closed; obtain separate approval before target-specific backup/rehearsal execution. Preserve fep-002/restore-check/cod-compat-check and keep the passphrase private in hidden input.
 - No production migration/full promotion. After target authorization, fresh backup and rehearsal, execute `0049` forward-only -> unchanged`0050` -> `0051` -> `0052`; keep `3e4b7c26` rollback until compatibility is verified. Existing relay remains OFF; no temporary Worker or live send.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)

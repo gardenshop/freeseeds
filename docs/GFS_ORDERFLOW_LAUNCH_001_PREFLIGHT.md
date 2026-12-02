@@ -6,11 +6,11 @@
 |---|---|---|
 | Main integrated Recovery/TID/free-only lead protections | PASS | Recovery gate blocks every Admin write/Graph path; Main contains TID, lead, billing, queue/DLQ and INTENT-030 safeguards. |
 | Build/tests/audits | PASS | Main544/1 skipped; Recovery/TID74/74; Node52/52; build/lint; full/production audits0; Worker dry-runs pass. |
-| Fresh encrypted backup | BLOCKED | Existing tested launcher reports `RESTORE_TARGET_NOT_EMPTY`; fep-002 and other approved restores must be preserved. No passphrase prompt/export/Time Travel ref occurred. |
-| Isolated migration rehearsal | BLOCKED | No empty separately approved target exists; request exactly one new D1 before altering the tested launcher target. |
+| Fresh encrypted backup | BLOCKED | New target `getfreeseeds-v2-restore-fep-003` exists, but tested launcher remains pinned to populated fep-002 and fails `RESTORE_TARGET_NOT_EMPTY`. D1 creation only was authorized; no passphrase prompt/export/fresh Time Travel ref occurred. |
+| Isolated migration rehearsal | BLOCKED | New target ID `b91257f8-a43b-4a9a-9aca-678d4a372ead` is empty/unbound; separate approval is required before configuring backup execution, restoring or migrating. Preserve all earlier targets. |
 | Production migration/full promotion | NOT AUTHORIZED | No production migration/deploy. After D1 authorization, use fresh encrypted backup then0049 forward-only, unchanged0050,0051,0052 and complete rollback/fingerprint gates. |
 
-Preflight decision is NO-GO for production. Do not apply migrations or activate relay/provider/CAPI. The next owner action is only authorization for one empty isolated D1 target; the backup passphrase, if requested by the launcher, is entered privately in its hidden SecureString prompt.
+Preflight decision is NO-GO for production. Do not apply migrations or activate relay/provider/CAPI. The next owner action is separate authorization for target-specific encrypted backup and isolated rehearsal; the backup passphrase, if requested, is entered privately in the hidden SecureString prompt.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 Gate (2026-12-01)
 

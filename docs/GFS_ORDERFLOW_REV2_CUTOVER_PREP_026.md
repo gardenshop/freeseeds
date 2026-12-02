@@ -23,16 +23,16 @@ Date: 2026-12-01
 ## Backup And Rehearsal Gate
 
 - The existing backup launcher `scripts/run-gfs-d1-encrypted-backup.mjs --preflight-only` failed closed at `isolated_target_check` with `RESTORE_TARGET_NOT_EMPTY`; no passphrase prompt, Time Travel reference, export or write occurred.
-- Read-only target metadata confirms existing `getfreeseeds-v2-restore-fep-002` has62 tables, `getfreeseeds-v2-restore-check`40, and `getfreeseeds-cod-compat-check`39. These are previous recovery evidence and must not be overwritten. The launcher is pinned to `fep-002` and requires an empty approved target.
-- A fresh encrypted backup/data-specific remote rehearsal is BLOCKED until the owner authorizes one new empty D1 target, proposed name `getfreeseeds-v2-restore-fep-003`. No D1 was created. After authorization, add a dedicated rehearsal config/launcher target, reuse the hidden SecureString prompt, obtain a fresh Time Travel reference automatically, export encrypted ciphertext into `%LOCALAPPDATA%\GFS-Orderflow-D1Vault`, verify DPAPI/recovery-key/checksum, then restore only into the new target.
+- Read-only metadata confirmed existing `getfreeseeds-v2-restore-fep-002`, `getfreeseeds-v2-restore-check`, and `getfreeseeds-cod-compat-check` are populated previous recovery evidence and must not be overwritten. The tested launcher remains pinned to `fep-002` and fails closed on its empty-target check.
+- After read-only identity and inventory verification, the owner authorized D1 creation only. `getfreeseeds-v2-restore-fep-003` was created in Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, ID `b91257f8-a43b-4a9a-9aca-678d4a372ead`; readback shows APAC, zero tables, 8 KiB. No Worker/Queue/R2/Access binding or local binding config was added. Separate approval is required before adding/using a target-specific backup config, requesting the hidden passphrase, obtaining a fresh Time Travel reference, exporting ciphertext, restoring or migrating. No fresh backup/rehearsal has occurred.
 - The current synthetic migration compatibility suite passed in the Main full run. It is not a rehearsal of a fresh production-data export. No production migration occurred.
 
 ## Release Sequence And Boundaries
 
-1. Obtain authorization for exactly one isolated D1 target; preserve all existing backups/restores.
-2. Produce and verify the fresh encrypted backup with the tested launcher; keep passphrase input in its hidden PowerShell prompt and never in chat/environment logs.
-3. Restore the fresh snapshot only into the new isolated D1. Verify checksums, source/target identity, schema48, financial fingerprints, held COD records, constraints and rollback evidence.
-4. Rehearse `0049` forward-only -> unchanged `0050` -> `0051` -> `0052` on that isolated target. Verify inbound durability, Recovery/financial quarantine, queue/DLQ, free-only/WABA pause, INTENT-030 and pending reconciliation.
+1. Obtain separate authorization for target-specific encrypted backup and isolated rehearsal; preserve all existing backups/restores.
+2. Following that authorization, produce and verify the fresh encrypted backup; keep passphrase input in its hidden prompt and never in chat/environment logs.
+3. Restore the fresh snapshot only into fep-003. Verify checksums, source/target identity, schema48, financial fingerprints, held COD records, constraints and rollback evidence.
+4. Rehearse `0049` forward-only -> unchanged `0050` -> `0051` -> `0052` on that isolated target only after explicit migration rehearsal approval. Verify inbound durability, Recovery/financial quarantine, queue/DLQ, free-only/WABA pause, INTENT-030 and pending reconciliation.
 5. Prepare one coordinated REV.2 API/Admin authorization package. Keep Recovery and CAPI controls explicit; do not upload/deploy production code, change routing, activate relay, provision provider credentials or send under this task.
 
 Option B is selected for the full zero-missed-lead/WhatsApp release because it consolidates API/Admin protections and avoids an additional temporary relay Worker. Option A remains the smallest TID-only schema48 patch, with no migration. `0049` remains forward-only and `0050` unchanged. No production migration or full cutover is authorized under this task.

@@ -3,7 +3,7 @@
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
 - Integrated Main commit/remote `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8`. Recovery Mode now rejects all Admin writes and Meta/Graph paths; full dependency audits0. Production API/Admin remain `8e9c3192`/`3e4b7c26`; no Worker or migration changed.
-- Backup launcher preflight fails `RESTORE_TARGET_NOT_EMPTY` for `getfreeseeds-v2-restore-fep-002` (62 tables); `restore-check` (40) and `cod-compat-check` (39) are also populated. A new target `getfreeseeds-v2-restore-fep-003` is proposed but not created; authorization is pending. Previous encrypted backup and restored D1s are untouched.
+- With owner authorization limited to D1 creation, created `getfreeseeds-v2-restore-fep-003`, ID `b91257f8-a43b-4a9a-9aca-678d4a372ead`, in verified Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; Wrangler readback `2026-12-02T03:35:23Z`, APAC, zero tables, 8 KiB. No Worker/Queue/R2/Access binding was added. The existing launcher remains pinned to populated fep-002 and fails closed; separate approval is required before export, restore or migration. Existing backups/restores remain untouched.
 - Main Admin/API dry-run hashes are `FD429CA229280388B784F674EE3AD2AF3459A115BF4F218A36784C36E5695FB2` / `6AA93DF445EB5BE08675E4C536FF36A5B34667FCBF7483943E695C36A756C80B`; config hashes `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` / `C034327B38A2E5878B83A7777017D282AC942E0BF2621EDDFF9E2BA4672000E8`. No artifact was uploaded.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)

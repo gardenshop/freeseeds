@@ -8,7 +8,7 @@ Read `rules.md` before making changes.
 
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
-**Main integration commit `b3e3a5c` PASS; backup/rehearsal BLOCKED on one isolated D1 authorization.** Recovery Mode now blocks all Admin writes/Graph paths, and the Main dependency tree is clean. No production migration or Worker change occurred. The tested backup launcher refuses the populated `fep-002` target; previous restores remain untouched. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_PREP_026.md`.
+**Main integration commit `b3e3a5c` PASS; isolated target created; backup/rehearsal still BLOCKED.** Recovery Mode now blocks all Admin writes/Graph paths, and the Main dependency tree is clean. The new unbound target is `getfreeseeds-v2-restore-fep-003`; separate approval is still required before export, restore, or migration. Previous restores remain untouched. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_PREP_026.md`.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
