@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "getfreeseeds-admin-staging",
+  "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": true,
+  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-staging", "database_id": "17b7e9f6-e08b-4bff-a756-10de30b49ab1" }],
+  "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "getfreeseeds-receipts-staging" }],
+  "queues": { "producers": [{ "binding": "EVENTS", "queue": "getfreeseeds-events-staging" }] },
+  "vars": {
+    "DEPLOYMENT_STATE": "PRODUCTION_INTEGRATION_READY",
+    "RECOVERY_MODE": "true",
+    "ADMIN_EMAIL": "gisupp@gmail.com",
+    "META_GRAPH_VERSION": "v26.0",
+    "META_PHONE_NUMBER_ID": "1323932417479627",
+    "META_WABA_ID": "2616648355452496",
+    "META_APP_ID": "2354726831735899",
+    "META_FLOW_ID": "28410343535328014",
+    "META_CALLBACK_URL": "https://getfreeseeds-api-staging.get-free-seeds.workers.dev/webhooks/whatsapp",
+    "META_PROVIDER_ENABLED": "true",
+    "REFERENCE_REQUESTS_ENABLED": "false",
+    "META_CAPI_ENABLED": "false",
+    "WHATSAPP_TEST_RELAY_ENABLED": "false"
+  }
+}

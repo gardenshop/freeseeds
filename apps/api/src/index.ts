@@ -123,6 +123,44 @@ async function recordInboundLeadOutcome(db: D1Database, inboundId: string, statu
   await db.prepare("UPDATE whatsapp_events SET status=? WHERE provider_event_id=? AND event_type<>'STATUS'").bind(status, `message:${inboundId}`).run();
 }
 
+async function recoveryAccountingAvailable(db: D1Database): Promise<boolean> {
+  const result = await db.prepare(`SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN
+    ('whatsapp_lead_accounting','whatsapp_lead_responses','whatsapp_billing_incidents','whatsapp_send_blocks','whatsapp_system_send_pauses')`).first<{ count: number }>();
+  return Number(result?.count ?? 0) === 5;
+}
+
+async function deferRecoveryInboundOutcome(db: D1Database, inboundId: string, outcome: string): Promise<void> {
+  const status = outcome === "PROCESSED_RECOVERY_RECEIPT" ? "RECOVERY_RECEIPT_PENDING_0052"
+    : outcome === "UNRESOLVED_RECOVERY_MEDIA" ? "RECOVERY_MEDIA_PENDING_0052"
+      : outcome === "UNRESOLVED_MALFORMED_INBOUND" ? "RECOVERY_MALFORMED_PENDING_0052" : "RECOVERY_LEAD_PENDING_0052";
+  await db.prepare(`UPDATE whatsapp_events SET status=? WHERE provider_event_id=?
+    AND status IN ('RECOVERY_LEAD_PENDING_0052','RECOVERY_RECEIPT_PENDING_0052','RECOVERY_MEDIA_PENDING_0052')`)
+    .bind(status, `message:${inboundId}`).run();
+}
+
+async function reconcileRecoveryInboundAccounting(db: D1Database): Promise<number> {
+  if (!(await recoveryAccountingAvailable(db))) return 0;
+  const pending = await db.prepare(`SELECT id,provider_event_id,event_type,status FROM whatsapp_events
+    WHERE status IN ('RECOVERY_LEAD_PENDING_0052','RECOVERY_RECEIPT_PENDING_0052','RECOVERY_MEDIA_PENDING_0052','RECOVERY_MALFORMED_PENDING_0052')
+    ORDER BY created_at,id LIMIT 500`).all<{ id: string; provider_event_id: string; event_type: string; status: string }>();
+  let reconciled = 0;
+  for (const event of pending.results ?? []) {
+    const malformed = event.event_type === "MALFORMED_INBOUND" || event.status === "RECOVERY_MALFORMED_PENDING_0052";
+    const inboundId = event.provider_event_id.startsWith("message:") ? event.provider_event_id.slice("message:".length)
+      : event.provider_event_id.startsWith("malformed:") ? event.provider_event_id.slice("malformed:".length) : undefined;
+    if (!inboundId) continue;
+    const outcome = malformed ? "UNRESOLVED_MALFORMED_INBOUND"
+      : event.status === "RECOVERY_RECEIPT_PENDING_0052" ? "PROCESSED_RECOVERY_RECEIPT"
+        : event.status === "RECOVERY_MEDIA_PENDING_0052" ? "UNRESOLVED_RECOVERY_MEDIA" : "SUPPRESSED_RECOVERY_MODE";
+    const reason = "RECOVERY_MODE_SCHEMA0052_RECONCILIATION";
+    await persistInboundLeadAccounting(db, inboundId, outcome, reason);
+    const eventStatus = outcome === "SUPPRESSED_RECOVERY_MODE" ? "RECOVERY_SUPPRESSED" : outcome;
+    const saved = await db.prepare("UPDATE whatsapp_events SET status=? WHERE id=? AND status=?").bind(eventStatus, event.id, event.status).run();
+    reconciled += Number(saved.meta.changes ?? 0);
+  }
+  return reconciled;
+}
+
 function inboundIdFromInitialReplyKey(key: string): string | undefined {
   for(const prefix of ["welcome_reply:","conversation_reply:"]) if(key.startsWith(prefix)) return key.slice(prefix.length)||undefined;
   return undefined;
@@ -1579,8 +1617,11 @@ app.post("/webhooks/whatsapp", async (c) => {
     return c.json({ error: "WHATSAPP_PHONE_NUMBER_MISMATCH" }, 403);
   }
   if (!c.env.DB) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
-  try { await c.env.DB.prepare("SELECT 1 FROM whatsapp_lead_accounting LIMIT 0").first(); }
+  const recoveryMode = isRecoveryMode(c.env);
+  let captureLeadAccounting = false;
+  try { captureLeadAccounting = await recoveryAccountingAvailable(c.env.DB); }
   catch { return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503); }
+  if (!captureLeadAccounting && !recoveryMode) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
   let testRelayPayload: unknown;
   let processingRaw = raw;
   if (c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") {
@@ -1606,27 +1647,25 @@ app.post("/webhooks/whatsapp", async (c) => {
     for (const event of parsedInbound) inbound.push({ ...event, providerRecipient: recipient, from: conversationKey });
   } else for (const event of parsedInbound) inbound.push({ ...event, providerRecipient: event.from });
   if (!c.env.DB) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
-  const recoveryMode = isRecoveryMode(c.env);
   const orderIntentAutomationEnabled = c.env.ORDER_INTENT_AUTOMATION_ENABLED === "true";
   const captureIntentReceipts = !recoveryMode || Boolean(await c.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_delivery_receipts'").first());
-  const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts);
-  if (!testMode && c.env.DB && inbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
+  const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts, captureLeadAccounting);
+  if (!testMode && !recoveryMode && c.env.DB && inbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
     await Promise.all(inbound.map((event) => recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_RATE_LIMITED", "DURABLE_SENDER_ADMISSION_LIMIT")));
     c.header("Retry-After", "60");
     return c.json({ error: "WHATSAPP_SENDER_RATE_LIMITED", retryAfterSeconds: 60 }, 429);
   }
-  if (!testMode && inbound.length) await Promise.all(inbound.map((event) => resetRateLimitedLead(c.env.DB, event.id)));
+  if (!testMode && !recoveryMode && inbound.length) await Promise.all(inbound.map((event) => resetRateLimitedLead(c.env.DB, event.id)));
   if (recoveryMode && !testMode) {
     if (c.env.DB) for (const event of inbound) {
       if (event.kind === "media") {
         const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event, true);
-        await recordInboundLeadOutcome(c.env.DB, event.id, receiptHandled ? "PROCESSED_RECOVERY_RECEIPT" : "UNRESOLVED_RECOVERY_MEDIA", receiptHandled ? "RECOVERY_RECEIPT_RECORDED" : "RECOVERY_RECEIPT_UNMATCHED");
+        const outcome = receiptHandled ? "PROCESSED_RECOVERY_RECEIPT" : "UNRESOLVED_RECOVERY_MEDIA";
+        if (captureLeadAccounting) await recordInboundLeadOutcome(c.env.DB, event.id, outcome, receiptHandled ? "RECOVERY_RECEIPT_RECORDED" : "RECOVERY_RECEIPT_UNMATCHED");
+        else await deferRecoveryInboundOutcome(c.env.DB, event.id, outcome);
         continue;
       }
-      // Persist suppression before any optional review work, so a later replay
-      // cannot turn an acknowledged recovery input into a new checkout.
-      await c.env.DB.prepare("UPDATE whatsapp_events SET status='RECOVERY_SUPPRESSED' WHERE provider_event_id=?").bind(`message:${event.id}`).run();
-      await persistInboundLeadAccounting(c.env.DB, event.id, "SUPPRESSED_RECOVERY_MODE", "RECOVERY_MODE_INTAKE_PAUSED");
+      // Keep the inbound event deferred when the pre-0052 lead ledger is absent.
       const conversation = await c.env.DB.prepare("SELECT state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string; state_data: string }>();
       if (conversation && ["PAYMENT_REFERENCE", "PAYMENT_REVIEW"].includes(conversation.state)) {
         let data: ConversationData;
@@ -1634,8 +1673,16 @@ app.post("/webhooks/whatsapp", async (c) => {
         const message = event.payload as { text?: { body?: string } };
         if (data.orderId && typeof message.text?.body === "string") await saveCustomerTransactionReference(c.env.DB, event.from, data.orderId, message.text.body, event.id);
       }
+      if (captureLeadAccounting) {
+        await recordInboundLeadOutcome(c.env.DB, event.id, "SUPPRESSED_RECOVERY_MODE", "RECOVERY_MODE_INTAKE_PAUSED");
+        await c.env.DB.prepare("UPDATE whatsapp_events SET status='RECOVERY_SUPPRESSED' WHERE provider_event_id=?").bind(`message:${event.id}`).run();
+      }
     }
-    return c.json({ accepted: true, eventCount, autoReplies: 0, recoveryMode: true });
+    if (!captureLeadAccounting && statusRecipientIds(payload).length > 0) {
+      c.header("Retry-After", "60");
+      return c.json({ error: "RECOVERY_STATUS_RECONCILIATION_REQUIRED", eventCount }, 503);
+    }
+    return c.json({ accepted: true, eventCount, autoReplies: 0, recoveryMode: true, leadAccountingDeferred: !captureLeadAccounting });
   }
   const activeInbound: typeof inbound = [];
   for (const event of inbound) {
@@ -2058,7 +2105,10 @@ export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"]): Promise<void> {
     if (env.WHATSAPP_TEST_MODE === "true") return;
-    if (isRecoveryMode(env)) return;
+    if (isRecoveryMode(env)) {
+      if (env.DB) await reconcileRecoveryInboundAccounting(env.DB);
+      return;
+    }
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";
     const recoveryEnabled = env.PAYMENT_CHOICE_RECOVERY_ENABLED === "true";
      const orderIntentAutomationEnabled = env.ORDER_INTENT_AUTOMATION_ENABLED === "true";

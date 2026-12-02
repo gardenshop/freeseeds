@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { probeWranglerImportPipe, verifyCiphertextHash, verifyRestoreTarget } from "./gfs-d1-encrypted-vault.mjs";
-import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, uploadSnapshot } from "./gfs-d1-isolated-restore.mjs";
+import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, uploadSnapshot, verifyRestoreArtifact } from "./gfs-d1-isolated-restore.mjs";
 
 const account = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const name = "getfreeseeds-v2-restore-fep-002";
@@ -14,8 +14,17 @@ const id = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
 
 test("restore permits only the exact authorized isolated identity", () => {
   assert.doesNotThrow(() => verifyRestoreTarget(account, name, id));
-  for (const target of [["wrong", name, id], [account, "getfreeseeds-staging", id], [account, "getfreeseeds-v2-restore-check", id], [account, name, "wrong"], [undefined, name, id]]) {
+  assert.doesNotThrow(() => verifyRestoreTarget(account, "getfreeseeds-v2-restore-fep-003", "b91257f8-a43b-4a9a-9aca-678d4a372ead"));
+  for (const target of [["wrong", name, id], [account, "getfreeseeds-staging", id], [account, "getfreeseeds-v2-restore-check", id], [account, name, "wrong"], [account, "getfreeseeds-v2-restore-fep-003", id], [undefined, name, id]]) {
     assert.throws(() => verifyRestoreTarget(...target), /EXACT_ISOLATED_RESTORE_TARGET_REQUIRED/);
+  }
+});
+
+test("restore artifact metadata is pinned to the selected isolated target", () => {
+  assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261129055926Z.gfsenc", "8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46"));
+  assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)));
+  for (const args of [["getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-002.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "invalid"]]) {
+    assert.throws(() => verifyRestoreArtifact(...args), /RESTORE_ARTIFACT_METADATA_INVALID/);
   }
 });
 

@@ -8,11 +8,28 @@ const vault = resolve(process.env.LOCALAPPDATA ?? "", "GFS-Orderflow-D1Vault");
 const helper = resolve(root, "scripts/gfs-d1-encrypted-vault.mjs");
 const wrangler = resolve(root, "node_modules/wrangler/bin/wrangler.js");
 const sourceConfig = resolve(root, "apps/api/wrangler.jsonc");
-const targetConfig = resolve(root, "apps/api/wrangler.whatsapp-test.jsonc");
 const accountId = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const sourceId = "17b7e9f6-e08b-4bff-a756-10de30b49ab1";
 const sourceName = "getfreeseeds-staging";
-const approvedTarget = "getfreeseeds-v2-restore-fep-002";
+const TARGETS = {
+  "getfreeseeds-v2-restore-fep-002": {
+    id: "ad9523b1-4cd3-42ca-833a-2c8d462c366e",
+    config: "apps/api/wrangler.whatsapp-test.jsonc",
+    configName: "getfreeseeds-api-wa-test",
+    workerConfig: true,
+    artifactSuffix: "fep-002"
+  },
+  "getfreeseeds-v2-restore-fep-003": {
+    id: "b91257f8-a43b-4a9a-9aca-678d4a372ead",
+    config: "apps/api/wrangler.d1-restore-fep-003.jsonc",
+    configName: "gfs-d1-restore-fep-003",
+    artifactSuffix: "fep-003"
+  }
+};
+const targetName = process.argv.includes("--target-fep-003") ? "getfreeseeds-v2-restore-fep-003" : "getfreeseeds-v2-restore-fep-002";
+const approvedTarget = targetName;
+const targetProfile = TARGETS[targetName];
+const targetConfig = resolve(root, targetProfile.config);
 const envNames = [
   "GFS_D1_VAULT_RECOVERY_PASSPHRASE",
   "GFS_D1_TIME_TRAVEL_REFERENCE",
@@ -117,13 +134,17 @@ function assertCloudflareIdentity() {
 
 function assertEmptyApprovedTarget() {
   const config = JSON.parse(readFileSync(targetConfig, "utf8"));
-  const db = config.d1_databases?.length === 1 ? config.d1_databases[0] : null;
-  if (config.account_id !== accountId || db?.database_name !== approvedTarget || !/^[a-f0-9-]{36}$/i.test(db.database_id ?? "")) fail("APPROVED_TARGET_CONFIG_MISMATCH");
-  const targetInfo = runJson(["d1", "info", approvedTarget, "--json", "--config", sourceConfig]);
-  if (!contains(targetInfo, db.database_id)) fail("RESTORE_TARGET_IDENTITY_MISMATCH");
-  const result = runJson(["d1", "execute", approvedTarget, "--remote", "--json", "--command", "SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';", "--config", sourceConfig]);
+  const hasWorkerBindings = ["main", "d1_databases", "queues", "r2_buckets", "triggers", "routes", "route", "services"].some((key) => Object.hasOwn(config, key));
+  const boundTarget = config.d1_databases?.length === 1 ? config.d1_databases[0] : null;
+  const targetConfigMismatch = config.account_id !== accountId || config.name !== targetProfile.configName || (targetProfile.workerConfig
+    ? boundTarget?.database_name !== approvedTarget || boundTarget?.database_id !== targetProfile.id
+    : hasWorkerBindings);
+  if (targetConfigMismatch) fail("APPROVED_TARGET_CONFIG_MISMATCH");
+  const targetInfo = runJson(["d1", "info", approvedTarget, "--json", "--config", targetConfig]);
+  if (!contains(targetInfo, targetProfile.id)) fail("RESTORE_TARGET_IDENTITY_MISMATCH");
+  const result = runJson(["d1", "execute", approvedTarget, "--remote", "--json", "--command", "SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';", "--config", targetConfig]);
   if (findNumericField(result, "table_count") !== 0) fail("RESTORE_TARGET_NOT_EMPTY");
-  return { name: approvedTarget, id: db.database_id };
+  return { name: approvedTarget, id: targetProfile.id };
 }
 
 function freshTimeTravelReference() {
@@ -138,7 +159,7 @@ function freshTimeTravelReference() {
 async function main() {
   stage = "local_prerequisites";
   assertLocalPrerequisites();
-  if (process.argv[2] === "--self-test") {
+  if (process.argv.includes("--self-test")) {
     stage = "synthetic_vault_test";
     runVault("self-test", vault);
     stage = "synthetic_pipe_test";
@@ -155,7 +176,7 @@ async function main() {
   runVault("self-test", vault);
   stage = "synthetic_pipe_test";
   runVault("pipe-self-test", vault);
-  if (process.argv[2] === "--preflight-only") {
+  if (process.argv.includes("--preflight-only")) {
     stage = "fresh_time_travel_reference";
     freshTimeTravelReference();
     process.stdout.write("backup_preflight=PASS; cloudflare_account=PASS; canonical_d1=PASS; target_isolation=PASS; vault_security=PASS; fresh_time_travel_reference=PASS; production_export=NOT_RUN\n");
@@ -180,12 +201,12 @@ async function main() {
     process.env.GFS_D1_RESTORE_TARGET_APPROVED = "YES";
     process.env.GFS_D1_RESTORE_ISOLATION_VERIFIED = "YES";
 
-    const name = `gfs-orderflow-${new Date().toISOString().replace(/[-:T]/g, "").replace(/\.\d{3}Z$/, "Z")}.gfsenc`;
+    const name = `gfs-orderflow-${new Date().toISOString().replace(/[-:T]/g, "").replace(/\.\d{3}Z$/, "Z")}-${targetProfile.artifactSuffix}.gfsenc`;
     stage = "encrypted_export";
     runVault("export-wrangler", vault, name);
     stage = "artifact_verification";
     runVault("verify", vault, name);
-    process.stdout.write("backup_launcher=PASS; cloudflare_account=PASS; canonical_d1=PASS; target_isolation=PASS; vault_security=PASS; time_travel_fresh=PASS; recovery_key_verification=PASS; encrypted_artifact_verification=PASS; plaintext_backup_files=0\n");
+    process.stdout.write(`backup_launcher=PASS; cloudflare_account=PASS; canonical_d1=PASS; restore_target=${target.name}; target_isolation=PASS; vault_security=PASS; time_travel_fresh=PASS; recovery_key_verification=PASS; encrypted_artifact_verification=PASS; plaintext_backup_files=0\n`);
   } finally {
     passphraseBytes.fill(0);
     for (const key of envNames) delete process.env[key];

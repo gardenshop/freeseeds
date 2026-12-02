@@ -8,10 +8,24 @@ import { fileURLToPath } from "node:url";
 import { assertVault, assertVaultFile, decryptBuffer, verifyCiphertextHash, verifyRestoreTarget } from "./gfs-d1-encrypted-vault.mjs";
 
 const ACCOUNT = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
-const TARGET = "getfreeseeds-v2-restore-fep-002";
-const TARGET_ID = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
-const ARTIFACT = "gfs-orderflow-20261129055926Z.gfsenc";
-const SHA256 = "8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46";
+const RESTORE_TARGETS = {
+  "getfreeseeds-v2-restore-fep-002": {
+    id: "ad9523b1-4cd3-42ca-833a-2c8d462c366e",
+    config: "apps/api/wrangler.jsonc",
+    artifact: "gfs-orderflow-20261129055926Z.gfsenc",
+    sha256: "8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46"
+  },
+  "getfreeseeds-v2-restore-fep-003": {
+    id: "b91257f8-a43b-4a9a-9aca-678d4a372ead",
+    config: "apps/api/wrangler.d1-restore-fep-003.jsonc",
+    artifactPattern: /^gfs-orderflow-\d{14}Z-fep-003\.gfsenc$/
+  }
+};
+const TARGET = process.env.GFS_D1_RESTORE_TARGET_NAME ?? "getfreeseeds-v2-restore-fep-002";
+const TARGET_ID = process.env.GFS_D1_RESTORE_TARGET_ID ?? RESTORE_TARGETS[TARGET]?.id;
+const targetProfile = RESTORE_TARGETS[TARGET];
+const ARTIFACT = process.env.GFS_D1_RESTORE_ARTIFACT ?? targetProfile?.artifact;
+const SHA256 = process.env.GFS_D1_RESTORE_SHA256 ?? targetProfile?.sha256;
 const MIGRATIONS = [
   ["0049", "0049_cod_mo_global_reference_claims.sql", "01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6"],
   ["0050", "0050_order_confirmation_intents.sql", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4"],
@@ -55,6 +69,12 @@ export function snapshotSql(sql) {
     if (category) throw new Error(`SNAPSHOT_SQL_${stage}_${category}`);
     throw new Error("SNAPSHOT_SQL_MEMORY_RESTORE_FAILED");
   } finally { db.close(); }
+}
+
+export function verifyRestoreArtifact(targetName, artifact, sha256) {
+  const profile = RESTORE_TARGETS[targetName];
+  if (!profile || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.gfsenc$/.test(artifact ?? "") || !/^[a-f0-9]{64}$/.test(sha256 ?? "") || (profile.artifact && artifact !== profile.artifact) || (profile.sha256 && sha256 !== profile.sha256) || (profile.artifactPattern && !profile.artifactPattern.test(artifact))) throw new Error("RESTORE_ARTIFACT_METADATA_INVALID");
+  return true;
 }
 
 function sqlStatements(buffer) {
@@ -222,7 +242,7 @@ function foreignKeyTableOrder(tables, foreignKeyEdges) {
 
 function acceptWithWrangler(expected) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const config = resolve(root, "apps/api/wrangler.jsonc");
+  const config = resolve(root, targetProfile.config);
   const wrangler = resolve(root, "node_modules/wrangler/bin/wrangler.js");
   const query = (stage, sql) => {
     const result = spawnSync(process.execPath, [wrangler, "d1", "execute", TARGET, "--remote", "--json", "--command", sql, "--config", config], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 600_000, maxBuffer: 4 * 1024 * 1024 });
@@ -315,6 +335,8 @@ export function validateDeferredImport(sql, expected) {
 }
 
 async function loadSnapshot() {
+  verifyRestoreTarget(ACCOUNT, TARGET, TARGET_ID);
+  verifyRestoreArtifact(TARGET, ARTIFACT, SHA256);
   const root = resolve(process.env.LOCALAPPDATA ?? "", "GFS-Orderflow-D1Vault");
   await assertVault(root);
   const path = resolve(root, ARTIFACT);
@@ -521,7 +543,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       } finally { plaintext.fill(0); }
     } else if (process.argv[2] === "status") {
       const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-      const result = spawnSync(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "d1", "execute", TARGET, "--remote", "--json", "--config", resolve(root, "apps/api/wrangler.jsonc"), "--command", `${SCHEMA_SQL}; PRAGMA quick_check; PRAGMA foreign_key_check;`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 120_000, maxBuffer: 1024 * 1024 });
+      const result = spawnSync(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "d1", "execute", TARGET, "--remote", "--json", "--config", resolve(root, targetProfile.config), "--command", `${SCHEMA_SQL}; PRAGMA quick_check; PRAGMA foreign_key_check;`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 120_000, maxBuffer: 1024 * 1024 });
       if (result.status !== 0) throw new Error("RESTORE_STATUS_READ_FAILED");
       const data = JSON.parse(result.stdout);
       if (data.length !== 3 || data.some((row) => row.success !== true)) throw new Error("RESTORE_STATUS_READ_INVALID");

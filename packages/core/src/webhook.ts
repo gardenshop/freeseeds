@@ -227,7 +227,7 @@ export async function webhookPayloadHash(value: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function persistWebhookRecords(db: D1Database, payload: unknown, rawBody: ArrayBuffer, correlationId: string, captureDeliveryReceipts = false): Promise<number> {
+export async function persistWebhookRecords(db: D1Database, payload: unknown, rawBody: ArrayBuffer, correlationId: string, captureDeliveryReceipts = false, captureLeadAccounting = true): Promise<number> {
   const payloadHash = await webhookPayloadHash(rawBody);
   const parsedRecords = parseWebhookRecords(payload);
   const statusMessageIds = new Map<string, string>();
@@ -253,7 +253,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
     const statusRank = record.status === "read" ? 3 : record.status === "delivered" ? 2 : record.status === "sent" || record.status === "failed" ? 1 : 0;
     return db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE provider_message_id=? AND CASE status WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END <= ?").bind(outboundStatus, record.status === "failed" ? "META_DELIVERY_FAILED" : null, now, providerMessageId, statusRank);
   });
-  const leadResponseUpdates = records.filter((record) => record.eventType === "STATUS").map((record) => {
+  const leadResponseUpdates = captureLeadAccounting ? records.filter((record) => record.eventType === "STATUS").map((record) => {
     const providerMessageId = statusMessageIds.get(record.providerEventId.slice("status:".length))!;
     const leadStatus = record.status === "read" ? "RESPONSE_READ" : record.status === "delivered" ? "RESPONSE_DELIVERED" : record.status === "sent" ? "RESPONSE_SENT" : record.status === "failed" ? "UNRESOLVED_RESPONSE_DELIVERY_FAILURE" : undefined;
     if (!leadStatus) return null;
@@ -263,18 +263,24 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
       WHERE m.provider_message_id=? AND m.kind IN ('LANGUAGE_SELECTION','WELCOME_REPLY') AND (m.idempotency_key LIKE 'welcome_reply:%' OR m.idempotency_key LIKE 'conversation_reply:%')
     ) AND status IN ('RESPONSE_ACCEPTED','RESPONSE_SENT','RESPONSE_DELIVERED','RESPONSE_READ','UNRESOLVED_RESPONSE_DELIVERY_FAILURE','UNRESOLVED_UNKNOWN_ACCEPTANCE')
       AND CASE status WHEN 'RESPONSE_READ' THEN 3 WHEN 'RESPONSE_DELIVERED' THEN 2 WHEN 'RESPONSE_SENT' THEN 1 ELSE 0 END <= ?`).bind(leadStatus, providerMessageId, rank);
-  }).filter((statement): statement is NonNullable<typeof statement> => statement !== null);
+  }).filter((statement): statement is NonNullable<typeof statement> => statement !== null) : [];
+  const statusEventUpdates = captureLeadAccounting ? records.filter((record) => record.eventType === "STATUS").map((record) =>
+    db.prepare("UPDATE whatsapp_events SET status=? WHERE provider_event_id=? AND status='RECOVERY_STATUS_RECONCILIATION_REQUIRED'").bind(record.status, record.providerEventId)) : [];
   const receiptStatements = captureDeliveryReceipts ? parseWhatsAppDeliveryReceipts(payload).map((receipt) => db.prepare(`INSERT OR IGNORE INTO whatsapp_delivery_receipts(provider_message_id,status,provider_timestamp,received_at)
     SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM outbound_messages m JOIN order_confirmation_intents i ON i.presentation_message_id=m.provider_message_id WHERE m.provider_message_id=? AND m.kind='ORDER_INTENT_OPTIONS' AND i.workflow_version='GFS-ORDERFLOW-INTENT-030-V1' AND i.presented_at IS NULL)
        OR (?<>'' AND EXISTS(SELECT 1 FROM order_confirmation_intents i JOIN whatsapp_conversations c ON c.id=i.conversation_id
          WHERE c.wa_id IN (?,?) AND i.workflow_version='GFS-ORDERFLOW-INTENT-030-V1' AND i.state='PRESENTATION_PENDING' AND i.presentation_message_id IS NULL))`).bind(receipt.providerMessageId, receipt.status, receipt.providerTimestamp, now, receipt.providerMessageId, receipt.recipientId ?? "", receipt.recipientId ?? "", receipt.recipientId?.startsWith("+") ? receipt.recipientId.slice(1) : receipt.recipientId ?? "")) : [];
-  await db.batch([...records.map((record) => db.prepare("INSERT OR IGNORE INTO whatsapp_events (id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(), record.providerEventId, record.eventType, payloadHash, record.status, correlationId, now)), ...statusUpdates, ...leadResponseUpdates, ...receiptStatements]);
-  for (const record of records) if (record.eventType !== "STATUS") {
+  await db.batch([...records.map((record) => {
+    const deferredStatus = record.eventType === "STATUS" ? "RECOVERY_STATUS_RECONCILIATION_REQUIRED" : record.eventType === "MALFORMED_INBOUND" ? "RECOVERY_MALFORMED_PENDING_0052" : "RECOVERY_LEAD_PENDING_0052";
+    return db.prepare("INSERT OR IGNORE INTO whatsapp_events (id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), record.providerEventId, record.eventType, payloadHash, captureLeadAccounting ? record.status : deferredStatus, correlationId, now);
+  }), ...statusUpdates, ...leadResponseUpdates, ...statusEventUpdates, ...receiptStatements]);
+  if (captureLeadAccounting) for (const record of records) if (record.eventType !== "STATUS") {
     const inboundId = record.eventType === "MALFORMED_INBOUND" ? record.providerEventId.slice("malformed:".length) : record.providerEventId.slice("message:".length);
     await persistInboundLeadAccounting(db, inboundId, record.status, record.status === "RECEIVED" ? "INBOUND_RECEIVED" : record.status, now, record.recipientId);
   }
-  const deliveredStatuses = parseWhatsAppFreeWindowStatuses(payload);
-  await persistBillableWhatsAppIncidents(db, parseWhatsAppBillableDeliveries(payload), payloadHash, now);
+  const deliveredStatuses = captureLeadAccounting ? parseWhatsAppFreeWindowStatuses(payload) : [];
+  if (captureLeadAccounting) await persistBillableWhatsAppIncidents(db, parseWhatsAppBillableDeliveries(payload), payloadHash, now);
   for (const status of deliveredStatuses) {
     const matching = await db.prepare(`SELECT CASE WHEN idempotency_key LIKE 'welcome_reply:%' THEN substr(idempotency_key,15)
       ELSE substr(idempotency_key,20) END AS inbound_id FROM outbound_messages
@@ -291,7 +297,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
         .bind(status.status,status.status,status.status,status.status,Number(status.status === "DELIVERED" || status.status === "READ"),Number(status.status === "READ"),now,inboundHash).run();
     }
   }
-  await persistFirstResponseFreeWindowEvidence(db,parseWhatsAppFreeWindowStatuses(payload),payloadHash,now);
+  if (captureLeadAccounting) await persistFirstResponseFreeWindowEvidence(db,parseWhatsAppFreeWindowStatuses(payload),payloadHash,now);
   const inserted = await db.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE correlation_id=?").bind(correlationId).first<{ count: number }>();
   return Number(inserted?.count ?? 0);
 }

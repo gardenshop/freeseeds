@@ -1,0 +1,5 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gfs-d1-restore-fep-003",
+  "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2"
+}
