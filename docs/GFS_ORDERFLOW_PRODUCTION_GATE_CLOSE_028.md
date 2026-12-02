@@ -7,7 +7,7 @@ Integrated source: `581eab69b13f219edf47e5cff607c83f85fa6ec6`
 
 ## Disposition
 
-**Canonical resource mapping and local config correction PASS. API Recovery version upload BLOCKED by a public Version URL. Admin Recovery upload and production activation remain STOPPED.** No migration, deployment, route/traffic change, Access/binding/secret change, Admin upload, or live message occurred.
+**Canonical resource mapping and local config correction PASS. API/Admin Recovery version uploads completed without deployment; Worker-level Version URLs are disabled on both. Production activation remains STOPPED.** No migration, traffic/deployment assignment, Access/binding/secret change, or live message occurred.
 
 ## Verified Canonical Mapping
 
@@ -30,16 +30,17 @@ The local `wrangler.production.jsonc` API/Admin configs now use the verified can
 
 ## API Recovery Upload
 
-- One authorized API `versions upload` completed for `getfreeseeds-api-staging`; no deploy/split/promotion followed.
-- Remote version readback confirmed the expected code/bindings, `RECOVERY_MODE=true`, provider ingress enabled, CAPI/relay/intent automation off, and secret binding names (values not read).
-- **Stop condition:** Cloudflare returned `has_preview=true` despite `preview_urls:false`. The inactive version may expose production D1/R2/Queue/secret bindings. No preview URL was opened or tested. Its version ID and any URL are intentionally omitted from this shared report until containment.
-- Dashboard shows the active API version `8e9c3192` at100%; the uploaded Recovery version is Ready but has no active traffic percentage. No Admin Recovery version was uploaded.
+- API Recovery version: `0851c4bf-1d85-4e0e-9a08-f94ff660aa8d`, #131, remote script ETag `87ab609804ac065a8a9d9f1a5fedd653ef79f316e17776b168978bdb52503140`.
+- Admin Recovery version: `e377e637-c882-4e72-9999-b7e0e61214d6`, #125, remote script ETag `0004bd21e43853beee51c574785de4b5adaa9b471befb49283a7b0c4eda1df2a`.
+- Both readbacks show the expected canonical D1/R2/Queue bindings and Recovery/CAPI/relay/automation flags. Secret binding names are present; values were not read. Cloudflare metadata still reports `has_preview=true` for each, but the Worker-level Version URLs switch is now unchecked/off on both Workers. No preview URL was opened or tested.
+- API Dashboard confirms Production Worker URL ON and Preview URLs OFF; Admin confirms Production Worker URL ON, Preview URLs OFF, and the existing Access policy applies. No route, split, promotion, binding, secret or Access change was made. API active `8e9c3192` remains100%; the new Recovery versions show no assigned traffic.
+- Admin Dashboard request-share metrics showed `de0425d2`5.8%/`3e4b7c26`94.2%; Wrangler’s latest deployment assignment remains baseline `3e4b7c26`100%/candidate `de0425d2`0%. No Task028 deployment altered either. Treat this reporting discrepancy as a cutover gate; do not change traffic.
 
 ## Manual Preview Containment
 
-Cloudflare documents a Worker-level [Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/) switch: **Workers & Pages -> `getfreeseeds-api-staging` -> Settings -> Domains & Routes -> Version URLs -> Disable**. It disables Version URLs and aliases for **all versions of this API Worker**, not only the new version. It preserves the existing workers.dev production callback route and does not change active traffic, bindings, secrets, or Access. The current Dashboard More Options menu has only Promote/Split/View logs, and Wrangler4.149.0 has no `versions delete` command.
+Cloudflare documents a Worker-level [Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/) switch: **Workers & Pages -> Worker -> Settings -> Domains & Routes -> Version URLs -> Disable**. It disables Version URLs and aliases for all versions of that Worker, not just a particular version, while preserving the production workers.dev route. Wrangler4.149.0 has no `versions delete` command; the version menu has no per-version disable/delete item. The owner disabled Version URLs on both API/Admin Workers; Production Worker URLs remain ON. The switch does not change traffic, bindings, secrets or Access.
 
-The owner authorized the API Worker-wide Version URLs disable, but the Dashboard Domains route now reports the Dashboard temporarily unavailable, so no preview containment change was made. Manually disable API Version URLs and confirm the Worker setting is Disabled while the API remains `8e9c3192` at100%. Because `versions upload` ignored `preview_urls:false`, also disable Version URLs for `getfreeseeds-admin-staging` before any Admin Recovery upload. Do not promote, split, delete through an unverified endpoint, or visit the preview URL. If the worker-wide setting is not acceptable or cannot be applied without changing other production settings, stop for separate owner authorization.
+No preview URL was visited. `versions upload` did not apply `preview_urls:false` to the Worker-level setting; the separate Dashboard Version URLs switch is the authoritative preview-routing control. Keep both Worker switches OFF and both Production Worker URLs ON. Do not promote, split, delete through an unverified endpoint, or re-enable Version URLs.
 
 ## Task028 Validation
 
@@ -47,12 +48,13 @@ The owner authorized the API Worker-wide Version URLs disable, but the Dashboard
 |---|---|
 | Canonical resource mapping | PASS; IDs/names checked against the registry and active API/Admin metadata. |
 | Corrected normal/Recovery config invariants | PASS, focused3/3. |
-| API/Admin normal and Recovery Wrangler dry-runs | PASS,4/4; no upload except the authorized API Recovery version. |
-| API Recovery upload | BLOCKED; remote metadata has `has_preview=true`. |
-| Admin Recovery upload | STOPPED pending preview containment. |
+| API/Admin normal and Recovery Wrangler dry-runs | PASS,4/4; all four profiles built locally. |
+| API/Admin Recovery version uploads | PASS (inactive only); IDs/ETags above; `has_preview=true` metadata, Version URLs disabled on both Workers, no traffic assignment. |
+| Preview URL routing | PASS | Worker-level Version URLs OFF on API and Admin; Production Worker URLs ON. |
+| Active Admin traffic interpretation | BLOCKED for cutover | Dashboard request-share metrics and Wrangler deployment assignment disagree; no route mutation was performed. |
 | Active API traffic | PASS; `8e9c3192` remains100%. |
 | Production migrations/activation/live CTWA | NOT AUTHORIZED / NOT RUN. |
 
 Task027 retained results remain553 passed/1 skipped, Node safety63/63, TypeScript/build/lint, full and production audits0, API artifact SHA `0b4b516daf34966f11a577a70ed4bc73c2931b5a70c260c3f384af767610db4a`, Admin artifact SHA `fd429ca229280388b784f674ee3ad2af3459a115bf4f218a36784c36e5695fb2`, and protected Label Printer hashes923/923. Task028 changed configuration/docs only; no application source or dependencies changed.
 
-Production migration/launch remains **NO-GO** until Version URLs are disabled for the API Worker, the Admin Recovery version can be uploaded without a public preview, and the separate financial/postal/cutover authorization gates in `GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md` are closed.
+Production migration/launch remains **NO-GO**. Version URLs are disabled and both Recovery versions are uploaded inactive, but the Admin deployment traffic discrepancy, unresolved financial/postal gates, fresh-backup requirement, and separate cutover authorization remain open.

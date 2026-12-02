@@ -1,7 +1,7 @@
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 - Owner confirmation resolves the staging/prod naming ambiguity: `getfreeseeds-api-staging`/`getfreeseeds-admin-staging` and their staging-named D1/R2/Queue resources are the canonical live resources. Corrected local `wrangler.production.jsonc` configs match exact verified IDs; no remote bindings or routes changed.
-- API Recovery-only version upload is inactive and route state is unchanged, but version metadata reports `has_preview=true` despite `preview_urls=false`. This violates the public-preview gate because the version carries production bindings. No preview URL was opened. Wrangler has no version-delete command; Dashboard version menu exposes only Promote/Split/Logs. Owner authorized Worker-wide Version URLs disable, but Dashboard is temporarily unavailable. Stop; do not upload Admin or deploy traffic until Version URLs are disabled/read back.
+- API Recovery version `0851c4bf-1d85-4e0e-9a08-f94ff660aa8d` and Admin Recovery version `e377e637-c882-4e72-9999-b7e0e61214d6` are uploaded only, not deployed. Metadata has_preview=true, but Worker-level Version URLs are disabled on both; Production URLs remain on. No preview URL was accessed. API remains8e9c3192 at100%; no route or binding change. Wrangler deployment history remains baseline3e4b100/candidate0, but Dashboard request-share percentages differ; resolve before any cutover. No production migration/activation is authorized.
 - Production migration/activation remains NO-GO. Preserve API8e9 at100%, Admin’s existing split, all financial holds, CAPI/relay OFF and prior backup evidence. Admin upload is blocked behind preview containment.
 
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)

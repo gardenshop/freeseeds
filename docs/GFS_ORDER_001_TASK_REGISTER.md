@@ -2,7 +2,7 @@
 
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
-**RESOURCE MAPPING PASS / RECOVERY UPLOAD PARTIAL / PUBLIC PREVIEW BLOCKER / NO ROUTE CHANGE.** The canonical staging-named live Workers and resource IDs were verified against Dashboard/registry. Production and Recovery configs are corrected locally; config tests3/3 and dry-runs pass. API Recovery version-only upload created an inactive version, but `has_preview=true`; no URL was accessed and traffic remains on API8e9c3192 at100%. Owner authorized Worker-wide Version URLs disable, but Dashboard is temporarily unavailable. Admin Recovery upload, deployment and traffic changes remain stopped. No production migration or message occurred.
+**RESOURCE MAPPING PASS / API+ADMIN RECOVERY VERSIONS UPLOADED INACTIVE / NO ROUTE CHANGE.** Canonical staging-named resources and corrected production/Recovery configs pass focused3/3 tests and dry-runs. API version `0851c4bf-1d85-4e0e-9a08-f94ff660aa8d` and Admin version `e377e637-c882-4e72-9999-b7e0e61214d6` are uploaded but unassigned. Metadata has_preview=true; both Worker Version URLs are disabled and Production URLs remain on. API8e9c3192 stays100%. Admin request-share/assigned-weight discrepancy is a cutover gate. No migration, deployment, live message, binding, secret or Access change occurred.
 
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 

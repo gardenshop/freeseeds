@@ -6,9 +6,10 @@
 |---|---|---|
 | Canonical resource mapping | PASS | Account, active API/Admin versions, D1/R2/Queue/DLQ/Cron, callback and Admin Access match owner confirmation/registry. |
 | Corrected production/Recovery config | PASS | Focused config3/3; API/Admin dry-runs pass; exact resources, `preview_urls=false`, CAPI/relay/intent automation off. |
-| API Recovery version upload only | FAIL/BLOCKED | Version upload succeeded but remote `has_preview=true`; no traffic assignment, API remains8e9c3192 at100%. |
-| Preview containment | BLOCKED | Owner authorized Worker-wide API Version URLs disable; Dashboard is temporarily unavailable, so no setting changed. Recovery uploads also require Admin Version URLs disabled. |
-| Admin Recovery upload | BLOCKED | Stopped pending Version URLs disabled/readback on both API and Admin Workers. |
+| API/Admin Recovery version uploads | PASS (inactive only) | Versions uploaded/read back; metadata has_preview=true, Worker-level Version URLs OFF on both, Production URLs ON, neither version assigned traffic. |
+| Preview containment | PASS (routing gate only) | API/Admin Preview switches read OFF; do not access either version URL. |
+| Admin Recovery upload | PASS (inactive only) | Admin version uploaded without deployment/split; existing Access remains. |
+| Admin traffic attribution | BLOCKED for cutover | Wrangler deployment assignment is baseline100/candidate0; Dashboard request-share differs. No traffic mutation occurred. |
 | Production migration/deployment/live send | NOT AUTHORIZED | No route change, D1 migration, Admin upload, CAPI/relay activation or send. |
 
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
