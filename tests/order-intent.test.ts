@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, switchIntentAdvanceToCod, ORDER_INTENT_DURATION_MS, ORDER_INTENT_VERSION } from "../apps/api/src/order-intent.js";
@@ -7,6 +8,7 @@ import { enqueueDuePaymentChoiceRecoveryStages } from "../apps/api/src/payment-c
 import { persistInboundLeadAccounting } from "../packages/core/src/webhook.js";
 import { parseWhatsAppDeliveryReceipts, persistInboundConversationActivity, persistWebhookRecords } from "../packages/core/src/webhook.js";
 import { evaluateStoredFreeWhatsAppOutbound } from "../packages/core/src/free-messaging.js";
+import { createMemoryR2 } from "./helpers/memory-r2.js";
 
 let sqlite: DatabaseSync;
 
@@ -125,6 +127,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
       CREATE TABLE payment_choice_recovery_stages(order_id TEXT,stage_minutes INTEGER,status TEXT,due_at TEXT,locale TEXT,inbound_message_id TEXT,inbound_at TEXT,outbound_idempotency_key TEXT,last_error TEXT,created_at TEXT,updated_at TEXT,PRIMARY KEY(order_id,stage_minutes));
       CREATE TABLE payment_reminder_v2_stages(id TEXT PRIMARY KEY,schedule_id TEXT,stage_minutes INTEGER,status TEXT,idempotency_key TEXT UNIQUE,last_error TEXT,completed_at TEXT,updated_at TEXT);
       CREATE TABLE outbox_jobs(id TEXT PRIMARY KEY,idempotency_key TEXT UNIQUE,kind TEXT,entity_id TEXT,payload_json TEXT,status TEXT,attempts INTEGER DEFAULT 0,available_at TEXT,last_error TEXT,created_at TEXT,updated_at TEXT);
+      CREATE TABLE capi_events(id TEXT PRIMARY KEY,event_id TEXT UNIQUE,event_name TEXT,order_id TEXT,customer_id TEXT,send_status TEXT,provider_response_id TEXT,last_error TEXT,created_at TEXT,updated_at TEXT);
       CREATE TABLE audit_log(id TEXT PRIMARY KEY,action TEXT,actor_type TEXT,actor_id TEXT,entity_type TEXT,entity_id TEXT,correlation_id TEXT,metadata_json TEXT,created_at TEXT);
       CREATE TABLE cod_schema_migrations(version TEXT PRIMARY KEY,applied_at TEXT);
     `);
@@ -430,7 +433,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(ackCount).toBe(1);
     expect(retryCount).toBe(0);
     expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SUPPRESSED", last_error: expect.stringContaining("FREE_MESSAGE_BLOCKED") });
-    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key='intent-stage-10'").get()).toEqual({ status: "PERMANENT_FAILURE", last_error: expect.stringContaining("FREE_MESSAGE_BLOCKED") });
+    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key='intent-stage-10'").get()).toEqual({ status: "QUARANTINED_ORDER_INTENT_STAGE", last_error: expect.stringContaining("FREE_MESSAGE_BLOCKED") });
 
     await worker.queue({ messages: [message] } as never, env);
     expect(ackCount).toBe(2);
@@ -439,6 +442,50 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-synthetic'").get()).toEqual({ state: "EXPIRED", payment_status: "EXPIRED" });
     expect(sqlite.prepare("SELECT count(*) AS count FROM order_eligibility_locks WHERE order_id='order-synthetic'").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=30").get()).toEqual({ status: "QUEUED" });
+  });
+
+  it("expires INTENT-030 before replay and never restarts its deadline or COD order", async () => {
+    const nowMs=Date.now();
+    const intentStartMs=nowMs-40*60_000;
+    const intentStart=new Date(intentStartMs).toISOString();
+    seedIntent(intentStart);
+    const presented=presentIntent(intentStartMs);
+    const prepared=prepareCodConfirmation(intentStart);
+    const originalDeadline=presented.deadline;
+    sqlite.prepare("UPDATE customers SET wa_id='00000000000' WHERE id='customer-synthetic'").run();
+    const freeMessagingEvidence={
+      fep:{sourceType:"CTWA_AD",platform:"ANDROID",clickIdHash:"f".repeat(64),referralAt:new Date(nowMs-120_000).toISOString(),firstBusinessResponseAt:new Date(nowMs-60_000).toISOString(),expiryVerified:true,verifiedAt:new Date(nowMs-30_000).toISOString(),verifiedExpiresAt:new Date(nowMs+6*24*60*60_000).toISOString(),expiryEvidenceRef:"synthetic-intent-expiry-proof"},
+      pricing:{verified:true,billable:false,basis:"FEP",type:"free_entry_point",category:"REFERRAL_CONVERSION",messageCategory:"SERVICE",pricingModel:"PMP",form:"FREEFORM",evidenceRef:"synthetic-intent-pricing-proof",observedAt:new Date(nowMs-60_000).toISOString(),verifiedAt:new Date(nowMs-30_000).toISOString(),validUntil:new Date(nowMs+60*60_000).toISOString()}
+    };
+    const stateData={...JSON.parse(prepared.stateData),freeMessagingEvidence};
+    sqlite.prepare("UPDATE whatsapp_conversations SET wa_id='00000000000',state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify(stateData));
+    sqlite.prepare("UPDATE order_confirmation_intents SET deadline_at=? WHERE intent_id='intent-synthetic'").run(originalDeadline);
+    const DB=makeDb();
+    const RECEIPTS=createMemoryR2();
+    const secret="synthetic-intent-recovery-secret";
+    const eventId="synthetic-expired-intent-confirm";
+    const body=JSON.stringify({object:"whatsapp_business_account",entry:[{changes:[{field:"messages",value:{metadata:{phone_number_id:"synthetic-intent-phone"},messages:[{from:"00000000000",id:eventId,timestamp:String(Math.floor((nowMs-10_000)/1000)),type:"interactive",interactive:{type:"button_reply",button_reply:{id:"CONFIRM_COD_ORDER",title:"Confirm COD"}}}]}}]}]});
+    const request=()=>new Request("https://api.example.test/webhooks/whatsapp",{method:"POST",headers:{"content-type":"application/json","x-hub-signature-256":`sha256=${createHmac("sha256",secret).update(body).digest("hex")}`},body});
+    let sendCount=0;
+    const sent=vi.fn(async()=>Response.json({messages:[{id:`synthetic-intent-response-${++sendCount}`}] }));
+    vi.stubGlobal("fetch",sent);
+    const recoveryEnv={DB,EVENTS:{send:vi.fn()},RECEIPTS:RECEIPTS.bucket,DEPLOYMENT_STATE:"LOCAL",RECOVERY_MODE:"true",WHATSAPP_PROVIDER:"meta",META_PROVIDER_ENABLED:"true",META_PHONE_NUMBER_ID:"synthetic-intent-phone",META_APP_SECRET:secret,META_ACCESS_TOKEN:"synthetic-intent-token",META_CAPI_ENABLED:"false",ORDER_INTENT_AUTOMATION_ENABLED:"false",PAYMENT_CHOICE_RECOVERY_ENABLED:"false",COD_V1_ENABLED:"true",COD_ROLLOUT_MODE:"PUBLIC",COD_REFERENCE_HMAC_KEY:"s".repeat(64)} as never;
+    expect((await worker.fetch(request(),recoveryEnv)).status).toBe(200);
+    await worker.scheduled({scheduledTime:nowMs} as ScheduledController,recoveryEnv);
+    expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({state:"COD_CONFIRM_PENDING",deadline_at:originalDeadline});
+
+    const normalEnv=Object.assign({},recoveryEnv,{RECOVERY_MODE:"false"}) as never;
+    await worker.scheduled({scheduledTime:nowMs+1} as ScheduledController,normalEnv);
+    expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({state:"EXPIRED",deadline_at:originalDeadline});
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-synthetic'").get()).toEqual({state:"EXPIRED",payment_status:"EXPIRED"});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details WHERE order_id='order-synthetic'").get()).toEqual({count:0});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_confirmation_intent_stages WHERE intent_id='intent-synthetic'").get()).toEqual({count:3});
+    expect(sqlite.prepare("SELECT stage_minutes,status FROM order_confirmation_intent_stages WHERE intent_id='intent-synthetic' ORDER BY stage_minutes").all()).toEqual([{stage_minutes:10,status:"SUPPRESSED"},{stage_minutes:25,status:"SUPPRESSED"},{stage_minutes:30,status:"QUEUED"}]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE' AND idempotency_key LIKE '%T30'").get()).toEqual({count:1});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${eventId}`)).toEqual({status:"UNRESOLVED_NO_RESPONSE"});
+    expect(sqlite.prepare("SELECT outcome,reason_code FROM whatsapp_lead_accounting WHERE inbound_event_hash=?").get(createHash("sha256").update(eventId).digest("hex"))).toEqual({outcome:"UNRESOLVED_NO_RESPONSE",reason_code:"RECOVERY_RESUME_NO_ACCEPTED_OUTBOUND"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id LIKE 'recovery-payload:%'").get()).toEqual({status:"RECOVERY_PAYLOAD_RESUMED"});
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("rechecks verified free expiry on retry and never falls back to a paid send", async () => {
@@ -475,7 +522,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(ackCount).toBe(1);
     expect(retryCount).toBe(1);
     expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SUPPRESSED", last_error: expect.stringContaining("FREE_MESSAGE_BLOCKED") });
-    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key='intent-stage-10'").get()).toEqual({ status: "PERMANENT_FAILURE", last_error: expect.stringContaining("FREE_MESSAGE_BLOCKED") });
+    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key='intent-stage-10'").get()).toEqual({ status: "QUARANTINED_ORDER_INTENT_STAGE", last_error: expect.stringContaining("FREE_MESSAGE_BLOCKED") });
     expect(sqlite.prepare("SELECT state FROM orders WHERE id='order-synthetic'").get()).toEqual({ state: "PAYMENT_PENDING" });
     expect(Date.parse(deadline)).toBeGreaterThan(Date.now());
   });

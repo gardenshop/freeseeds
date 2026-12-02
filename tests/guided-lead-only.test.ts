@@ -1259,17 +1259,48 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
 
   it("records a missing QR error with correct SQL bindings and does not resend the successful text", async () => {
     const { order, selected } = await pendingPaymentFixture();
+    const queuedPayload=JSON.parse((sqlite.prepare("SELECT payload_json FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey) as {payload_json:string}).payload_json);
+    expect(queuedPayload).toMatchObject({orderId:order.orderId,requestKey:selected.idempotencyKey,method:"JAZZCASH"});
     const first = await runPaymentJob(order.orderId, selected.idempotencyKey);
+    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({status:"RETRY",last_error:"PAYMENT_QR_NOT_FOUND"});
     expect(first.retry).toHaveBeenCalledOnce();
     expect(sends).toHaveLength(1);
     expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get(`${selected.idempotencyKey}:qr`)).toEqual({ status: "FAILED", last_error: "PAYMENT_QR_NOT_FOUND" });
-    expect(sqlite.prepare("SELECT last_error FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({ last_error: "PAYMENT_QR_DELIVERY_BLOCKED" });
+    expect(sqlite.prepare("SELECT last_error FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({ last_error: "PAYMENT_QR_NOT_FOUND" });
     qrAvailable = true;
     const retry = await runPaymentJob(order.orderId, selected.idempotencyKey);
     expect(retry.ack).toHaveBeenCalledOnce();
+    expect(retry.retry).not.toHaveBeenCalled();
     expect(sends).toHaveLength(2);
     expect(sends[1]?.type).toBe("image");
     expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({ status: "SENT" });
+  });
+
+  it("redispatches one pending payment instruction only after current free/order checks and keeps both parts idempotent", async () => {
+    const {order,selected}=await pendingPaymentFixture();
+    qrAvailable=true;
+    expect(sqlite.prepare(`SELECT o.order_number,o.total_payable,o.state,o.payment_status,o.archived_at,p.method AS selected_method,p.review_state,p.customer_transaction_reference,
+      EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
+      EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS is_cod FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=?`).get(order.orderId)).toBeTruthy();
+    expect(await evaluateStoredFreeWhatsAppOutbound(db,sender,"en")).toMatchObject({eligible:true});
+    const sentBefore=sends.length;
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,env());
+    expect(queueSend).toHaveBeenCalledWith(expect.objectContaining({kind:"WHATSAPP_PAYMENT_INSTRUCTIONS",idempotencyKey:selected.idempotencyKey,entityId:order.orderId}));
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({status:"QUEUED"});
+
+    const queued=queueSend.mock.calls.at(-1)?.[0] as {kind:string;idempotencyKey:string;entityId:string;schemaVersion:1};
+    const first={body:queued,attempts:0,ack:vi.fn(),retry:vi.fn()};
+    await api.queue({messages:[first]} as never,env());
+    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({status:"SENT",last_error:null});
+    expect(first.ack).toHaveBeenCalledOnce();
+    expect(first.retry).not.toHaveBeenCalled();
+    expect(sends.length-sentBefore).toBe(2);
+
+    const duplicate={body:queued,attempts:1,ack:vi.fn(),retry:vi.fn()};
+    await api.queue({messages:[duplicate]} as never,env());
+    expect(duplicate.ack).toHaveBeenCalledOnce();
+    expect(duplicate.retry).not.toHaveBeenCalled();
+    expect(sends.length-sentBefore).toBe(2);
   });
 
   it.each(["JAZZCASH", "EASYPAISA", "BANK_TRANSFER"] as const)("preserves %s legacy text and QR delivery in both locales", async (method) => {
@@ -1485,15 +1516,15 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
 
   it("terminally blocks expired queued payment instructions without calling the provider", async () => {
     const oldAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-    sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_message_id,last_inbound_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run("synthetic-expired-conversation", sender, "PAYMENT_PENDING", "{}", "synthetic-old-message", oldAt, oldAt, oldAt);
-    sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)").run("synthetic-expired-job", "synthetic-expired-payment", "WHATSAPP_PAYMENT_INSTRUCTIONS", "synthetic-order", JSON.stringify({ recipient: sender, orderId: "synthetic-order", orderNumber: "TEST-ORDER" }), "PENDING", 0, oldAt, oldAt, oldAt);
-    const message = { body: { kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", idempotencyKey: "synthetic-expired-payment", entityId: "synthetic-order", schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+    const {order,selected}=await pendingPaymentFixture();
+    sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(oldAt,sender);
+    const message = { body: { kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", idempotencyKey: selected.idempotencyKey, entityId: order.orderId, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
     const sentBefore = sends.length;
     await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
     expect(message.ack).toHaveBeenCalledOnce();
     expect(message.retry).not.toHaveBeenCalled();
     expect(sends).toHaveLength(sentBefore);
-    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key=?").get("synthetic-expired-payment")).toEqual({ status: "PERMANENT_FAILURE", last_error: "WHATSAPP_SERVICE_WINDOW_CLOSED" });
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({ status: "QUARANTINED_NOT_FREE_ELIGIBLE" });
   });
 
   it("returns retryable 429 before mutation and accepts the signed retry after the durable window", async () => {
@@ -1574,7 +1605,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     expect(sqlite.prepare("SELECT wa_id FROM customers").get()).toEqual({ wa_id: sender });
     expect(sqlite.prepare("SELECT method,review_state FROM payments").get()).toEqual({ method: null, review_state: "PENDING" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_methods WHERE enabled=1 OR qr_owner_verified=1").get()).toEqual({ count: 0 });
-    expect(sqlite.prepare("SELECT kind,status FROM outbox_jobs ORDER BY kind").all()).toEqual([{ kind: "CAPI_LEAD", status: "PENDING" }, { kind: "WHATSAPP_INITIAL_LEAD_REPLY", status: "SENT" }]);
+    expect(sqlite.prepare("SELECT kind,status FROM outbox_jobs ORDER BY kind").all()).toEqual([{ kind: "CAPI_LEAD", status: "QUARANTINED_CAPI_RELEASE_OFF" }, { kind: "WHATSAPP_INITIAL_LEAD_REPLY", status: "SENT" }]);
     expect(queueSend).not.toHaveBeenCalled();
     const beforeReplay = sends.length;
     await callback([confirmation]);
@@ -1830,15 +1861,13 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     const message = { body: { kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", idempotencyKey: key, entityId: order.id, schemaVersion: 1 }, attempts: 1, ack, retry };
     await api.queue({ messages: [message] } as never, env());
     expect(sends).toHaveLength(count);
-    expect(retry).toHaveBeenCalledWith({ delaySeconds: expect.any(Number) });
-    expect(sqlite.prepare("SELECT status,attempts FROM outbox_jobs WHERE idempotency_key=?").get(key)).toEqual({ status: "RETRY", attempts: 1 });
-    sqlite.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE' WHERE idempotency_key=?").run(key);
-    await api.queue({ messages: [message] } as never, env());
     expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(key)).toEqual({ status: "QUARANTINED_ORDER_NOT_PENDING" });
     expect(sends).toHaveLength(count);
     expect(sqlite.prepare("SELECT * FROM orders").get()).toEqual(beforeOrder);
     expect(sqlite.prepare("SELECT * FROM payments").get()).toEqual(beforePayment);
-    expect(sqlite.prepare("SELECT event_name,send_status FROM capi_events").all()).toEqual([{ event_name: "Lead", send_status: "PENDING" }]);
+    expect(sqlite.prepare("SELECT event_name,send_status FROM capi_events").all()).toEqual([{ event_name: "Lead", send_status: "QUARANTINED_CAPI_RELEASE_OFF" }]);
   });
 });
 

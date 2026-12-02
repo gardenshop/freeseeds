@@ -1,5 +1,5 @@
-import { createLeadEvent } from "./capi";
 import { FlowSubmission, InstantFormSubmission, LeadSource, normalizeContactNumber, normalizeMobileContactNumber, normalizeWhatsAppWaId } from "./domain";
+import { createLeadEvent } from "./capi";
 import { allocateOrderIdentity, ORDER_REFERENCE_MAX_ATTEMPTS } from "./order-number";
 import { requirePaymentAmount } from "./payments";
 import { OrderQuote, quoteOrder } from "./quote";
@@ -112,7 +112,7 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
   let identity = await allocateOrderIdentity(db, nowDate);
   let orderNumber = identity.orderNumber;
   let leadEvent = createLeadEvent(orderNumber, options.attribution);
-  const outboxId = crypto.randomUUID();
+  let outboxId = crypto.randomUUID();
   // Retain prior order delivery snapshots; only the first snapshot owns unique wa_id.
   const snapshotWaId = existingWhatsAppCustomer ? undefined : normalizedTrustedWaId;
   const whatsappNumber = existingWhatsAppCustomer ? normalizedTrustedWaId : !normalizedTrustedWaId && "whatsappNumber" in submission && typeof submission.whatsappNumber === "string" ? submission.whatsappNumber : undefined;
@@ -126,13 +126,13 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
       ...(options.orderIntent ? [db.prepare("INSERT INTO order_confirmation_intent_preferences(intent_id,locale,created_at) VALUES(?,?,?)").bind(options.orderIntent.intentId, options.orderIntent.locale, now)] : []),
     ...(quote ? quote.items.map((item) => db.prepare("INSERT INTO order_items (id,order_id,product_id,item_type,product_code,description,quantity,unit_price_pkr,line_total_pkr,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), orderId, item.type === "PRODUCT" ? productRow?.id ?? null : null, item.type, item.code, item.name, item.quantity, item.unitPricePkr, item.lineTotalPkr, now)) : []),
     db.prepare("INSERT INTO payments (id,order_id,expected_amount,review_state,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(paymentId, orderId, paymentAmount, "PENDING", now, now),
-    db.prepare("INSERT INTO leads (id,customer_id,order_id,status,capi_event_id,created_at) VALUES (?,?,?,?,?,?)").bind(leadId, customerId, orderId, "CREATED", leadEventId, now),
-    db.prepare("INSERT INTO meta_attribution (id,order_id,customer_id,ctwa_clid,campaign_id,ad_set_id,ad_id,minimized_referral_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(attributionId, orderId, customerId, options.attribution?.ctwaClid ?? null, options.attribution?.campaignId ?? null, options.attribution?.adSetId ?? null, options.attribution?.adId ?? null, JSON.stringify({ source: options.source, ...options.attribution }), now),
+      db.prepare("INSERT INTO leads (id,customer_id,order_id,status,capi_event_id,created_at) VALUES (?,?,?,?,?,?)").bind(leadId, customerId, orderId, "CREATED", leadEventId, now),
+      db.prepare("INSERT INTO meta_attribution (id,order_id,customer_id,ctwa_clid,campaign_id,ad_set_id,ad_id,minimized_referral_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(attributionId, orderId, customerId, options.attribution?.ctwaClid ?? null, options.attribution?.campaignId ?? null, options.attribution?.adSetId ?? null, options.attribution?.adId ?? null, JSON.stringify({ source: options.source, ...options.attribution }), now),
+      db.prepare("INSERT INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES (?,?,?,?,?,'QUARANTINED_CAPI_RELEASE_OFF',?,?)").bind(crypto.randomUUID(),leadEventId,"Lead",orderId,customerId,now,now),
+      db.prepare("INSERT INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) VALUES (?,?,?,?,?,'QUARANTINED_CAPI_RELEASE_OFF',?,?,?)").bind(outboxId,leadEventId,"CAPI_LEAD",orderId,JSON.stringify(leadEvent),now,now,now),
     db.prepare("INSERT INTO lead_sources (id,lead_id,order_id,source,provider_lead_id,meta_form_id,provider_created_time,campaign_id,ad_set_id,ad_id,created_at,page_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), leadId, orderId, options.source, options.providerLeadId ?? null, options.formId ?? null, options.createdTime ?? null, options.attribution?.campaignId ?? null, options.attribution?.adSetId ?? null, options.attribution?.adId ?? null, now, options.pageId ?? null),
     ...(options.idempotencyKey ? [db.prepare("INSERT INTO order_requests (idempotency_key,order_id,source,created_at) VALUES (?,?,?,?)").bind(options.idempotencyKey, orderId, options.source, now)] : []),
     ...(options.source === "META_INSTANT_FORM" ? [db.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), `whatsapp_order_confirmation_${orderId}`, "WHATSAPP_ORDER_CONFIRMATION", orderId, JSON.stringify({ orderId, customerId }), "PENDING", now, now, now)] : []),
-    db.prepare("INSERT INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), leadEventId, "Lead", orderId, customerId, "PENDING", now, now),
-    db.prepare("INSERT INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(outboxId, leadEventId, "CAPI_LEAD", orderId, JSON.stringify(leadEvent), "PENDING", now, now, now),
       db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), `${options.source}_SUBMITTED`, "CUSTOMER", "ORDER", orderId, correlationId, JSON.stringify({ orderNumber, source: options.source }), now),
       ...(cooldownClaimed ? [db.prepare("UPDATE order_eligibility_locks SET order_number=? WHERE household_key=? AND order_id=?").bind(orderNumber, addressHash, orderId)] : []),
       ...(cooldownExempt ? [db.prepare("INSERT INTO order_eligibility_locks (household_key,order_id,order_number,last_order_at) VALUES (?,?,?,?) ON CONFLICT(household_key) DO UPDATE SET order_id=excluded.order_id,order_number=excluded.order_number,last_order_at=excluded.last_order_at").bind(addressHash, orderId, orderNumber, now)] : [])
@@ -156,6 +156,7 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
       identity = await allocateOrderIdentity(db, nowDate);
       orderNumber = identity.orderNumber;
       leadEvent = createLeadEvent(orderNumber, options.attribution);
+      outboxId = crypto.randomUUID();
     }
   }
   if (!saved) throw new Error("ORDER_REFERENCE_ALLOCATION_FAILED");

@@ -292,11 +292,11 @@ describe("actual Admin financial atomicity and duplicate races", () => {
     expect(sqlite.prepare("SELECT review_state,approved_amount FROM payments WHERE id='approval-payment-race'").get()).toEqual({ review_state: "APPROVED", approved_amount: 625 });
     expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='approval-order-race'").get()).toEqual({ state: "PAID", payment_status: "PAID" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_APPROVED' AND entity_id='approval-payment-race'").get()).toEqual({ count: 1 });
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events WHERE order_id='approval-order-race' AND event_name='Purchase'").get()).toEqual({ count: 1 });
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE entity_id='approval-order-race' AND kind='CAPI_PURCHASE'").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events WHERE order_id='approval-order-race' AND event_name='Purchase'").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE entity_id='approval-order-race' AND kind='CAPI_PURCHASE'").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE id='reminder-v2-outbox'").get()).toEqual({status:"PERMANENT_FAILURE",last_error:"PAYMENT_APPROVED"});
     expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE id='recovery-outbox'").get()).toEqual({status:"PERMANENT_FAILURE",last_error:"PAYMENT_APPROVED"});
-    expect(events.send).toHaveBeenCalledTimes(1);
+    expect(events.send).not.toHaveBeenCalled();
   });
 
   it("rolls back an Advance approval when its required audit write fails", async () => {
@@ -362,14 +362,11 @@ describe("actual Admin financial atomicity and duplicate races", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_HISTORICAL_MO_RECEIVED'").get()).toEqual({ count: 0 });
   });
 
-  it("rolls back normal MO settlement and CAPI outbox when a required durable outbox write fails", async () => {
+  it("keeps COD MO settlement independent of the permanently disabled CAPI outbox", async () => {
     seedCod();
     sqlite.prepare("INSERT INTO customers(id) VALUES('customer-1')").run();
     sqlite.prepare("UPDATE orders SET customer_id='customer-1' WHERE id='order-1'").run();
     sqlite.prepare("INSERT INTO meta_attribution(id,order_id,ctwa_clid) VALUES('attribution-1','order-1','synthetic-ctwa')").run();
-    db.beforeRun = (sql, index) => {
-      if (index === 6 && sql.startsWith("INSERT OR IGNORE INTO outbox_jobs")) throw new Error("SYNTHETIC_OUTBOX_FAILURE");
-    };
     const events = { send: vi.fn(async () => undefined) };
 
     const response = await post("/api/orders/order-1/mark-payment-received", {
@@ -379,12 +376,12 @@ describe("actual Admin financial atomicity and duplicate races", () => {
       confirmed: true
     }, undefined, env(hmacKey, "true", events));
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(200);
     expect(events.send).not.toHaveBeenCalled();
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_mo_receipts").get()).toEqual({ count: 0 });
-    expect(sqlite.prepare("SELECT status FROM cod_order_details WHERE order_id='order-1'").get()).toEqual({ status: "COLLECTION_PENDING" });
-    expect(sqlite.prepare("SELECT review_state FROM payments WHERE id='payment-1'").get()).toEqual({ review_state: "COD_PENDING" });
-    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-1'").get()).toEqual({ state: "COLLECTION_PENDING", payment_status: "COD_PENDING" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_mo_receipts").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT status FROM cod_order_details WHERE order_id='order-1'").get()).toEqual({ status: "PAID" });
+    expect(sqlite.prepare("SELECT review_state FROM payments WHERE id='payment-1'").get()).toEqual({ review_state: "COD_PAID" });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-1'").get()).toEqual({ state: "PAID", payment_status: "PAID" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_PURCHASE'").get()).toEqual({ count: 0 });
   });
@@ -494,11 +491,15 @@ describe("actual Admin financial atomicity and duplicate races", () => {
     expect(job).toMatchObject({kind:"WHATSAPP_PAYMENT_CONFIRMED",entityId:"tid-notice-order",schemaVersion:1});
     expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(job.idempotencyKey)).toEqual({status:"QUEUED"});
 
+    sqlite.exec(readFileSync("migrations/0050_order_confirmation_intents.sql","utf8"));
+    sqlite.exec(readFileSync("migrations/0051_order_confirmation_intent_state_guards.sql","utf8"));
+    sqlite.exec(readFileSync("migrations/0052_whatsapp_lead_accounting_and_billing_incidents.sql","utf8"));
     const delivery={body:job,ack:vi.fn(),retry:vi.fn()};
     await apiWorker.queue({messages:[delivery]} as never,{DB:db as unknown as D1Database,DEPLOYMENT_STATE:"READY",META_PROVIDER_ENABLED:"false",META_GRAPH_VERSION:"v26.0"} as never);
     expect(delivery.ack).toHaveBeenCalledOnce();
     expect(delivery.retry).not.toHaveBeenCalled();
-    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key=?").get(job.idempotencyKey)).toMatchObject({status:"PERMANENT_FAILURE",last_error:"FREE_MESSAGE_BLOCKED:BILLING_BLOCK_STORAGE_UNAVAILABLE"});
+    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE idempotency_key=?").get(job.idempotencyKey)).toMatchObject({status:"PERMANENT_FAILURE"});
+    expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get(job.idempotencyKey)).toMatchObject({status:"PERMANENT_FAILURE",last_error:expect.stringMatching(/^FREE_MESSAGE_BLOCKED:/)});
     expect(sqlite.prepare("SELECT review_state,approved_amount FROM payments WHERE id='tid-notice-payment'").get()).toEqual({review_state:"APPROVED",approved_amount:625});
     expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='tid-notice-order'").get()).toEqual({state:"PAID",payment_status:"PAID"});
   });
@@ -903,18 +904,18 @@ describe("COD Admin configuration and reconciliation", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_HISTORICAL_MO_RECEIVED'").get()).toEqual({ count: 1 });
   });
 
-  it("creates one durable historical Purchase outbox event without blocking PAID when Queue is unavailable", async () => {
+  it("settles historical COD while permanently keeping CAPI disabled", async () => {
     seedHistorical();
     sqlite.prepare("INSERT INTO customers(id) VALUES('historical-customer')").run();
     sqlite.prepare("UPDATE orders SET customer_id='historical-customer' WHERE id='historical-order'").run();
     sqlite.prepare("INSERT INTO meta_attribution(id,order_id,ctwa_clid) VALUES('historical-attribution','historical-order','synthetic-historical-ctwa')").run();
-    const events = { send: vi.fn(async () => { throw new Error("QUEUE_UNAVAILABLE"); }) };
+    const events = { send: vi.fn(async () => { throw new Error("CAPI_MUST_NOT_SEND"); }) };
     const response = await post("/api/orders/historical-order/mark-historical-cod-received", { confirmation: "SIM-HISTORICAL-COD", amountPkr: 200, moNumber: "PK-HIST-MO-CAPI-001", receiptDate: "2026-01-01", evidenceReference: "PRIVATE-RECEIPT-CAPI-001", reason: "Owner verified delivered COD and company receipt", confirmed: true }, undefined, env(hmacKey, "true", events));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ ok: true, paymentStatus: "PAID", historical: true, capiQueue: "DEFERRED" });
-    expect(events.send).toHaveBeenCalledTimes(1);
-    expect(sqlite.prepare("SELECT event_id,event_name,send_status FROM capi_events").get()).toMatchObject({ event_id: "purchase_SIM-HISTORICAL-COD", event_name: "Purchase", send_status: "PENDING" });
-    expect(sqlite.prepare("SELECT kind,idempotency_key,status FROM outbox_jobs").get()).toMatchObject({ kind: "CAPI_PURCHASE", idempotency_key: "purchase_SIM-HISTORICAL-COD", status: "PENDING" });
+    expect(await response.json()).toMatchObject({ ok: true, paymentStatus: "PAID", historical: true, capiQueue: "DISABLED" });
+    expect(events.send).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({count:0});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_PURCHASE'").get()).toEqual({count:0});
   });
 
   it("blocks historical settlement for an unverified Advance receipt and preserves the receipt", async () => {
@@ -967,23 +968,23 @@ describe("COD Admin configuration and reconciliation", () => {
     expect(await response.json()).toEqual({ error: "COD_MO_ALREADY_USED" });
   });
 
-  it("queues one idempotent Purchase event and keeps payment paid when Queue delivery is unavailable", async () => {
+  it("keeps payment paid with no CAPI Purchase event for this release", async () => {
     seedCod();
     sqlite.prepare("INSERT INTO customers(id) VALUES('customer-1')").run();
     sqlite.prepare("UPDATE orders SET customer_id='customer-1' WHERE id='order-1'").run();
     sqlite.prepare("INSERT INTO meta_attribution(id,order_id,ctwa_clid) VALUES('attribution-1','order-1','synthetic-ctwa')").run();
-    const events = { send: vi.fn(async () => { throw new Error("QUEUE_UNAVAILABLE"); }) };
+    const events = { send: vi.fn(async () => { throw new Error("CAPI_MUST_NOT_SEND"); }) };
     const runtime = env(hmacKey, "true", events);
     const response = await post("/api/orders/order-1/mark-payment-received", { confirmation: "SIM-GFS222-DO-NOT-SHIP", amountPkr: 325, moNumber: "PK-MO-001", confirmed: true }, undefined, runtime);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ paymentStatus: "PAID", capiQueue: "DEFERRED" });
-    expect(events.send).toHaveBeenCalledTimes(1);
-    expect(sqlite.prepare("SELECT event_id,event_name,send_status FROM capi_events").get()).toMatchObject({ event_id: "purchase_SIM-GFS222-DO-NOT-SHIP", event_name: "Purchase", send_status: "PENDING" });
-    expect(sqlite.prepare("SELECT kind,idempotency_key,status FROM outbox_jobs").get()).toMatchObject({ kind: "CAPI_PURCHASE", idempotency_key: "purchase_SIM-GFS222-DO-NOT-SHIP", status: "PENDING" });
+    expect(await response.json()).toMatchObject({ paymentStatus: "PAID", capiQueue: "DISABLED" });
+    expect(events.send).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({count:0});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_PURCHASE'").get()).toEqual({count:0});
     const repeat = await post("/api/orders/order-1/mark-payment-received", { confirmation: "SIM-GFS222-DO-NOT-SHIP", amountPkr: 325, moNumber: "PK-MO-001", confirmed: true }, undefined, runtime);
     expect(repeat.status).toBe(200);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events WHERE event_name='Purchase'").get()).toEqual({ count: 1 });
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_PURCHASE'").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events WHERE event_name='Purchase'").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_PURCHASE'").get()).toEqual({ count: 0 });
   });
 
   it("keeps the intake toggle simple and fixed at PKR 125 without collecting courier references", async () => {

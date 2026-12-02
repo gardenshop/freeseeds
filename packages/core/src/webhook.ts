@@ -227,8 +227,9 @@ export async function webhookPayloadHash(value: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function persistWebhookRecords(db: D1Database, payload: unknown, rawBody: ArrayBuffer, correlationId: string, captureDeliveryReceipts = false, captureLeadAccounting = true): Promise<number> {
+export async function persistWebhookRecords(db: D1Database, payload: unknown, rawBody: ArrayBuffer, correlationId: string, captureDeliveryReceipts = false, captureLeadAccounting = true, evidencePayloadHash?: string): Promise<number> {
   const payloadHash = await webhookPayloadHash(rawBody);
+  const evidenceHash = evidencePayloadHash ?? payloadHash;
   const parsedRecords = parseWebhookRecords(payload);
   const statusMessageIds = new Map<string, string>();
   const records = await Promise.all(parsedRecords.map(async (record) => {
@@ -261,7 +262,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
     return db.prepare(`UPDATE whatsapp_events SET status=? WHERE provider_event_id=(
       SELECT 'message:'||CASE WHEN m.idempotency_key LIKE 'welcome_reply:%' THEN substr(m.idempotency_key,15) ELSE substr(m.idempotency_key,20) END FROM outbound_messages m
       WHERE m.provider_message_id=? AND m.kind IN ('LANGUAGE_SELECTION','WELCOME_REPLY') AND (m.idempotency_key LIKE 'welcome_reply:%' OR m.idempotency_key LIKE 'conversation_reply:%')
-    ) AND status IN ('RESPONSE_ACCEPTED','RESPONSE_SENT','RESPONSE_DELIVERED','RESPONSE_READ','UNRESOLVED_RESPONSE_DELIVERY_FAILURE','UNRESOLVED_UNKNOWN_ACCEPTANCE')
+    ) AND status IN ('ELIGIBLE_RESPONSE_ATTEMPTED','RESPONSE_ACCEPTED','RESPONSE_SENT','RESPONSE_DELIVERED','RESPONSE_READ','UNRESOLVED_RESPONSE_DELIVERY_FAILURE','UNRESOLVED_UNKNOWN_ACCEPTANCE')
       AND CASE status WHEN 'RESPONSE_READ' THEN 3 WHEN 'RESPONSE_DELIVERED' THEN 2 WHEN 'RESPONSE_SENT' THEN 1 ELSE 0 END <= ?`).bind(leadStatus, providerMessageId, rank);
   }).filter((statement): statement is NonNullable<typeof statement> => statement !== null) : [];
   const statusEventUpdates = captureLeadAccounting ? records.filter((record) => record.eventType === "STATUS").map((record) =>
@@ -280,7 +281,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
     await persistInboundLeadAccounting(db, inboundId, record.status, record.status === "RECEIVED" ? "INBOUND_RECEIVED" : record.status, now, record.recipientId);
   }
   const deliveredStatuses = captureLeadAccounting ? parseWhatsAppFreeWindowStatuses(payload) : [];
-  if (captureLeadAccounting) await persistBillableWhatsAppIncidents(db, parseWhatsAppBillableDeliveries(payload), payloadHash, now);
+  if (captureLeadAccounting) await persistBillableWhatsAppIncidents(db, parseWhatsAppBillableDeliveries(payload), evidenceHash, now);
   for (const status of deliveredStatuses) {
     const matching = await db.prepare(`SELECT CASE WHEN idempotency_key LIKE 'welcome_reply:%' THEN substr(idempotency_key,15)
       ELSE substr(idempotency_key,20) END AS inbound_id FROM outbound_messages
@@ -297,7 +298,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
         .bind(status.status,status.status,status.status,status.status,Number(status.status === "DELIVERED" || status.status === "READ"),Number(status.status === "READ"),now,inboundHash).run();
     }
   }
-  if (captureLeadAccounting) await persistFirstResponseFreeWindowEvidence(db,parseWhatsAppFreeWindowStatuses(payload),payloadHash,now);
+  if (captureLeadAccounting) await persistFirstResponseFreeWindowEvidence(db,parseWhatsAppFreeWindowStatuses(payload),evidenceHash,now);
   const inserted = await db.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE correlation_id=?").bind(correlationId).first<{ count: number }>();
   return Number(inserted?.count ?? 0);
 }

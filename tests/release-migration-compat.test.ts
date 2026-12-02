@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../apps/api/src/index.js";
 import admin from "../apps/admin/src/index.js";
 import { createMemoryR2 } from "./helpers/memory-r2.js";
+import { storeRecoveryWebhookPayload } from "../apps/api/src/recovery-payload.js";
 
 // Synthetic, in-memory only. Explicit transactions model an atomic runner, NOT
 // proof of Wrangler import chunking, remote D1 atomicity, or a deployed rollback.
@@ -315,7 +316,155 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE outcome='SUPPRESSED_RECOVERY_MODE'").get()).toEqual({ count: 101 });
     expect(send).not.toHaveBeenCalled();
     expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    const normalEnv=Object.assign({},env,{RECOVERY_MODE:"false"}) as never;
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalEnv);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RESUMED'").get()).toEqual({count:100});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RECONCILED'").get()).toEqual({count:1});
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalEnv);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RESUMED'").get()).toEqual({count:101});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE status='RECOVERY_SUPPRESSED'").get()).toEqual({count:0});
+    expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM whatsapp_events WHERE provider_event_id LIKE 'message:synthetic-backlog-%' GROUP BY status ORDER BY status").all()).toEqual([{status:"SUPPRESSED_SERVICE_WINDOW",count:101}]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   }, 15000);
+
+  it("resumes archived messages in provider timestamp order once and ignores a duplicate callback", async () => {
+    migrate();
+    const DB=dbAdapter();
+    const recoveryStore=createMemoryR2();
+    const queuedJobs:Array<{kind:string;idempotencyKey:string;entityId:string;schemaVersion:1}> = [];
+    const queueSend=vi.fn(async(job:{kind:string;idempotencyKey:string;entityId:string;schemaVersion:1})=>{queuedJobs.push(job);});
+    const recoveryEnv={DB,EVENTS:{send:queueSend},RECEIPTS:recoveryStore.bucket,DEPLOYMENT_STATE:"LOCAL",RECOVERY_MODE:"true",WHATSAPP_PROVIDER:"meta",META_PROVIDER_ENABLED:"true",META_PHONE_NUMBER_ID:"synthetic-phone-id",META_APP_SECRET:"synthetic-secret",META_ACCESS_TOKEN:"synthetic-token",META_CAPI_ENABLED:"false",PAYMENT_CHOICE_RECOVERY_ENABLED:"false",ORDER_INTENT_AUTOMATION_ENABLED:"false"} as never;
+    const sentBodies:Record<string,unknown>[]=[];
+    const providerFetch=vi.fn(async(_url:unknown,init:RequestInit)=>{sentBodies.push(JSON.parse(String(init.body)) as Record<string,unknown>);return Response.json({messages:[{id:`synthetic-provider-${sentBodies.length}`} ]});});
+    vi.stubGlobal("fetch",providerFetch);
+    const providerNow=Math.floor(Date.now()/1000);
+    const sender="923001234567";
+    const freeEvidence={fep:{sourceType:"CTWA_AD",platform:"ANDROID",clickIdHash:"d".repeat(64),referralAt:new Date((providerNow-120)*1000).toISOString(),firstBusinessResponseAt:new Date((providerNow-60)*1000).toISOString(),expiryVerified:true,verifiedAt:new Date((providerNow-30)*1000).toISOString(),verifiedExpiresAt:new Date((providerNow+6*24*60*60)*1000).toISOString(),expiryEvidenceRef:"synthetic-meta-expiry-evidence"},pricing:{verified:true,billable:false,basis:"FEP",type:"free_entry_point",category:"REFERRAL_CONVERSION",messageCategory:"SERVICE",pricingModel:"PMP",form:"FREEFORM",evidenceRef:"synthetic-meta-pricing-evidence",observedAt:new Date((providerNow-30)*1000).toISOString(),verifiedAt:new Date((providerNow-30)*1000).toISOString(),validUntil:new Date((providerNow+60*60)*1000).toISOString()}};
+    sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at) VALUES(?,?,'NEW',?,?,?)").run("synthetic-resume-conversation",sender,JSON.stringify({freeMessagingEvidence:freeEvidence}),now,now);
+    const firstId="synthetic-resume-start";
+    const secondId="synthetic-resume-language";
+    const body=JSON.stringify({object:"whatsapp_business_account",entry:[{changes:[{field:"messages",value:{metadata:{phone_number_id:"synthetic-phone-id"},messages:[
+      {from:sender,id:secondId,timestamp:String(providerNow-30),type:"interactive",interactive:{type:"button_reply",button_reply:{id:"LANG_EN",title:"English"}}},
+      {from:sender,id:firstId,timestamp:String(providerNow-60),type:"text",text:{body:"START"},referral:{source_type:"ad",ctwa_clid:"synthetic-resume-ctwa"}}
+    ]}}]}]});
+    const request=()=>new Request("https://api.example.test/webhooks/whatsapp",{method:"POST",headers:{"content-type":"application/json","x-hub-signature-256":`sha256=${createHmac("sha256","synthetic-secret").update(body).digest("hex")}`},body});
+    expect((await api.fetch(request(),recoveryEnv)).status).toBe(200);
+    const initialOrderCount=sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get();
+    const payloadHash=createHash("sha256").update(body).digest("hex");
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,recoveryEnv);
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-resume-start'").get()).toEqual({status:"RECOVERY_SUPPRESSED"});
+    expect(sentBodies).toHaveLength(0);
+    sqlite.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_RESUMING' WHERE provider_event_id=?").run(`recovery-payload:${payloadHash}`);
+    sqlite.prepare("UPDATE whatsapp_events SET status='RECOVERY_RESUME_PROCESSING' WHERE payload_hash=? AND provider_event_id IN (?,?)").run(payloadHash,`message:${firstId}`,`message:${secondId}`);
+
+    const normalEnv=Object.assign({},recoveryEnv,{RECOVERY_MODE:"false"}) as never;
+    const resumeTime=Date.now();
+    await Promise.all([
+      api.scheduled({scheduledTime:resumeTime} as ScheduledController,normalEnv),
+      api.scheduled({scheduledTime:resumeTime} as ScheduledController,normalEnv)
+    ]);
+    for(const job of queuedJobs){
+      const queuedMessage={body:job,attempts:0,ack:vi.fn(),retry:vi.fn()};
+      await api.queue({messages:[queuedMessage]} as never,normalEnv);
+      expect(queuedMessage.retry).not.toHaveBeenCalled();
+    }
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({status:"RECOVERY_PAYLOAD_RESUMED"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${firstId}`)).toEqual({status:"RESPONSE_ACCEPTED"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${secondId}`)).toEqual({status:"RESPONSE_ACCEPTED"});
+    expect(sentBodies).toHaveLength(2);
+    expect(sqlite.prepare("SELECT state,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").get(sender)).toEqual({state:"OFFER",last_inbound_at:new Date((providerNow-30)*1000).toISOString()});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-resume-start'").get()).toEqual({status:"RESPONSE_ACCEPTED"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-resume-language'").get()).toEqual({status:"RESPONSE_ACCEPTED"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({status:"RECOVERY_PAYLOAD_RESUMED"});
+    expect(sentBodies).toHaveLength(2);
+    expect(queueSend).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual(initialOrderCount);
+
+    expect((await api.fetch(request(),normalEnv)).status).toBe(200);
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalEnv);
+    expect(sentBodies).toHaveLength(2);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE provider_message_id IS NOT NULL").get()).toEqual({count:2});
+    expect(Buffer.from(recoveryStore.objects.get(`recovery-inbound/${payloadHash}.json`)!.body).toString("utf8")).toBe(body);
+  });
+
+  it("restarts an interrupted event replay without resending an unknown accepted message", async () => {
+    migrate();
+    const DB=dbAdapter();
+    const recoveryStore=createMemoryR2();
+    const queueSend=vi.fn();
+    const env={DB,EVENTS:{send:queueSend},RECEIPTS:recoveryStore.bucket,DEPLOYMENT_STATE:"LOCAL",RECOVERY_MODE:"false",WHATSAPP_PROVIDER:"meta",META_PROVIDER_ENABLED:"true",META_PHONE_NUMBER_ID:"synthetic-phone-id",META_APP_SECRET:"synthetic-secret",META_ACCESS_TOKEN:"synthetic-token",META_CAPI_ENABLED:"false",PAYMENT_CHOICE_RECOVERY_ENABLED:"false",ORDER_INTENT_AUTOMATION_ENABLED:"false"} as never;
+    const providerFetch=vi.fn(async()=>{throw new DOMException("Synthetic accepted request timeout","AbortError");});
+    vi.stubGlobal("fetch",providerFetch);
+    const providerNow=Math.floor(Date.now()/1000);
+    const body=JSON.stringify({object:"whatsapp_business_account",entry:[{changes:[{field:"messages",value:{metadata:{phone_number_id:"synthetic-phone-id"},messages:[{from:"923001234568",id:"synthetic-resume-unknown",timestamp:String(providerNow-10),type:"text",text:{body:"START"}}]}}]}]});
+    const payloadHash=createHash("sha256").update(body).digest("hex");
+    await storeRecoveryWebhookPayload(recoveryStore.bucket,new TextEncoder().encode(body).buffer as ArrayBuffer);
+    sqlite.prepare("INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES(?,?,?,?,?,?,?)").run("synthetic-resume-marker",`recovery-payload:${payloadHash}`,"RECOVERY_PAYLOAD",payloadHash,"RECOVERY_PAYLOAD_RECONCILED","synthetic-recovery",new Date(providerNow*1000).toISOString());
+    sqlite.prepare("INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES(?,?,?,?,?,?,?)").run("synthetic-resume-event","message:synthetic-resume-unknown","MESSAGE",payloadHash,"RECOVERY_RESUME_PROCESSING","synthetic-recovery",new Date(providerNow*1000).toISOString());
+    sqlite.prepare("INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES(?,?,?,?,?,?,?)").run("synthetic-resume-lock","recovery-resume-global-lock","RECOVERY_RESUME_LOCK","release-031","LOCKED","release-031",new Date(Date.now()-10*60_000).toISOString());
+    sqlite.prepare("INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES(?,?,?,?,?,?,?)").run("synthetic-resume-marker-lock",`recovery-resume-lock:${payloadHash}`,"RECOVERY_RESUME_LOCK",payloadHash,"LOCKED","synthetic-recovery",new Date(Date.now()-10*60_000).toISOString());
+    sqlite.prepare("INSERT INTO outbound_messages(id,idempotency_key,kind,status,attempt_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").run("synthetic-resume-send","conversation_reply:synthetic-resume-unknown","CONVERSATION_REPLY","SENDING",1,new Date(Date.now()-10*60_000).toISOString(),new Date(Date.now()-10*60_000).toISOString());
+
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,env);
+    expect(providerFetch).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?").get("conversation_reply:synthetic-resume-unknown")).toEqual({status:"UNKNOWN_ACCEPTANCE"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-resume-unknown")).toEqual({status:"UNRESOLVED_UNKNOWN_ACCEPTANCE"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({status:"RECOVERY_PAYLOAD_RESUMED"});
+  });
+
+  it("quarantines CAPI backlog in capped batches and never sends or redrives dead letters", async () => {
+    migrate();
+    const DB=dbAdapter();
+    const recoveryStore=createMemoryR2();
+    const queueSend=vi.fn();
+    const env={DB,EVENTS:{send:queueSend},RECEIPTS:recoveryStore.bucket,DEPLOYMENT_STATE:"LOCAL",RECOVERY_MODE:"false",WHATSAPP_PROVIDER:"meta",META_PROVIDER_ENABLED:"true",META_PHONE_NUMBER_ID:"synthetic-phone-id",META_APP_SECRET:"synthetic-secret",META_ACCESS_TOKEN:"synthetic-token",META_CAPI_ENABLED:"true",PAYMENT_CHOICE_RECOVERY_ENABLED:"false",ORDER_INTENT_AUTOMATION_ENABLED:"false"} as never;
+    const noNetwork=vi.fn(()=>{throw new Error("CAPI release guard must prevent provider access");});
+    vi.stubGlobal("fetch",noNetwork);
+    const at=new Date().toISOString();
+    const seed=(key:string,status:string,kind="CAPI_LEAD")=>{
+      sqlite.prepare("INSERT INTO capi_events(id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES(?,?,?,?,?,'PENDING',?,?)").run(`capi-row-${key}`,key,kind==="CAPI_LEAD"?"Lead":"Purchase","cod","synthetic-customer",at,at);
+      sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)").run(`capi-job-${key}`,key,kind,"cod","{}",status,0,at,at,at);
+    };
+    seed("queue-capi","PENDING");
+    for(let index=0;index<101;index++)seed(`capi-${index}`,"PENDING");
+    seed("dead-purchase-1","DEAD_LETTER","CAPI_PURCHASE");
+    seed("dead-purchase-2","DEAD_LETTER","CAPI_PURCHASE");
+
+    const queueMessage={body:{kind:"CAPI_LEAD",idempotencyKey:"queue-capi",entityId:"entity-queue-capi",schemaVersion:1 as const},attempts:0,ack:vi.fn(),retry:vi.fn()};
+    await api.queue({messages:[queueMessage]} as never,env);
+    expect(queueMessage.ack).toHaveBeenCalledOnce();
+    expect(queueMessage.retry).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key='queue-capi'").get()).toEqual({status:"QUARANTINED_CAPI_RELEASE_OFF"});
+
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,env);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_LEAD' AND status='QUARANTINED_CAPI_RELEASE_OFF'").get()).toEqual({count:101});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_LEAD' AND status='PENDING'").get()).toEqual({count:1});
+    await api.scheduled({scheduledTime:Date.now()+60_000} as ScheduledController,env);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_LEAD' AND status='QUARANTINED_CAPI_RELEASE_OFF'").get()).toEqual({count:102});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='CAPI_PURCHASE' AND status='DEAD_LETTER'").get()).toEqual({count:2});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events WHERE send_status='QUARANTINED_CAPI_RELEASE_OFF'").get()).toEqual({count:102});
+    expect(noNetwork).not.toHaveBeenCalled();
+    expect(queueSend).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on schema0048 until the0052 accounting ledger exists", async () => {
+    migrateThrough(48);
+    const DB=dbAdapter();
+    const send=vi.fn();
+    const now=new Date().toISOString();
+    sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES(?,?,?,?,?,'PENDING',0,?,?,?)")
+      .run("schema48-capi-job","schema48-capi","CAPI_LEAD","synthetic-only","{}",now,now,now);
+    const env={DB,EVENTS:{send},RECOVERY_MODE:"false",META_CAPI_ENABLED:"true",DEPLOYMENT_STATE:"LOCAL"} as never;
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,env);
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key='schema48-capi'").get()).toEqual({status:"PENDING"});
+    const message={body:{kind:"CAPI_LEAD",idempotencyKey:"schema48-capi",entityId:"synthetic-only",schemaVersion:1 as const},attempts:0,ack:vi.fn(),retry:vi.fn()};
+    await api.queue({messages:[message]} as never,env);
+    expect(message.retry).toHaveBeenCalledWith({delaySeconds:300});
+    expect(message.ack).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key='schema48-capi'").get()).toEqual({status:"PENDING"});
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it.each([48, 49, 50, 51])( "holds schema-%s status callbacks for retry, then captures billable evidence after 0052", async (schemaVersion) => {
     if (schemaVersion > 48) migrateThrough(schemaVersion);

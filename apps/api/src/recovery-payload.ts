@@ -44,3 +44,50 @@ export async function storeRecoveryWebhookPayload(bucket: R2Bucket, rawBody: Arr
 export async function readRecoveryWebhookPayload(bucket: R2Bucket, payloadHash: string): Promise<ArrayBuffer> {
   return readVerifiedRecoveryPayload(bucket, payloadHash);
 }
+
+function hex(bytes: Uint8Array): string {
+  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function constantTimeHexEqual(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return difference === 0;
+}
+
+async function recoveryHmac(secret: string, value: string | ArrayBuffer): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  return hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes)));
+}
+
+export async function signRecoveryWebhook(rawBody: ArrayBuffer, secret: string): Promise<string> {
+  return `sha256=${await recoveryHmac(secret, rawBody)}`;
+}
+
+export async function createRecoveryResumeProof(secret: string, payloadHash: string, messageId: string): Promise<string> {
+  return recoveryHmac(secret, `GFS-RECOVERY-RESUME-001\n${payloadHash}\n${messageId}`);
+}
+
+export async function verifyRecoveryResumeProof(secret: string, payloadHash: string, messageId: string, proof: string): Promise<boolean> {
+  return constantTimeHexEqual(await createRecoveryResumeProof(secret, payloadHash, messageId), proof);
+}
+
+export function recoveryMessagePayload(payload: unknown, messageId: string): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const root = structuredClone(payload) as { entry?: Array<{ changes?: Array<{ value?: { messages?: Array<{ id?: string }>; statuses?: unknown[] } }> }> };
+  let matches = 0;
+  const entries = (root.entry ?? []).flatMap((entry) => {
+    const changes = (entry.changes ?? []).flatMap((change) => {
+      const messages = change.value?.messages ?? [];
+      const selected = messages.filter((message) => message.id === messageId);
+      matches += selected.length;
+      if (!selected.length || !change.value) return [];
+      return [{ ...change, value: { ...change.value, messages: selected, statuses: [] } }];
+    });
+    return changes.length ? [{ ...entry, changes }] : [];
+  });
+  if (matches !== 1) return null;
+  return JSON.stringify({ ...root, entry: entries });
+}

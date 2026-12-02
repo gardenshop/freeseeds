@@ -1,13 +1,14 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { paymentReceivedText } from "./payment-confirmation";
-import { readRecoveryWebhookPayload, storeRecoveryWebhookPayload } from "./recovery-payload";
+import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
+import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
@@ -184,8 +185,6 @@ async function reconcileRecoveryInboundAccounting(db: D1Database, payloadHash: s
 }
 
 async function replayRecoveryPayloads(db: D1Database, bucket: R2Bucket): Promise<number> {
-  const storagePending = await db.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_STORE_PENDING'").first<{ count: number }>();
-  if (Number(storagePending?.count ?? 0) > 0) throw new Error("RECOVERY_PAYLOAD_STORE_PENDING");
   if (!(await recoveryAccountingAvailable(db))) return 0;
   const pending = await db.prepare(`SELECT id,payload_hash,correlation_id FROM whatsapp_events
     WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_PENDING_0052'
@@ -207,6 +206,309 @@ async function replayRecoveryPayloads(db: D1Database, bucket: R2Bucket): Promise
     replayed += Number(result.meta.changes ?? 0);
   }
   return replayed;
+}
+
+async function holdRecoveryPayloadIntegrityFailure(db:D1Database,markerId:string,payloadHash:string):Promise<void>{
+  await db.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_HOLD_INTEGRITY' WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND payload_hash=?")
+    .bind(markerId,payloadHash).run();
+  if(!(await recoveryAccountingAvailable(db)))return;
+  const related=await db.prepare("SELECT provider_event_id FROM whatsapp_events WHERE payload_hash=? AND event_type='MESSAGE' AND status IN ('RECOVERY_LEAD_PENDING_0052','RECOVERY_SUPPRESSED','RECOVERY_RESUME_PROCESSING')")
+    .bind(payloadHash).all<{provider_event_id:string}>();
+  for(const event of related.results??[])await recordInboundLeadOutcome(db,event.provider_event_id.slice("message:".length),"UNRESOLVED_MALFORMED_INBOUND","RECOVERY_PAYLOAD_INTEGRITY_FAILED");
+}
+
+async function repairPendingRecoveryPayloadStores(db:D1Database,bucket:R2Bucket,limit=100):Promise<number>{
+  const rows=await db.prepare("SELECT provider_event_id,payload_hash FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_STORE_PENDING' ORDER BY created_at,id LIMIT ?")
+    .bind(limit).all<{provider_event_id:string;payload_hash:string}>();
+  let repaired=0;
+  for(const marker of rows.results??[]){
+    try{
+      await readRecoveryWebhookPayload(bucket,marker.payload_hash);
+      await markRecoveryPayloadStored(db,marker.payload_hash);
+      repaired+=1;
+    }catch(error){
+      const reason=error instanceof Error?error.message:"RECOVERY_PAYLOAD_UNAVAILABLE";
+      if(reason.includes("HASH_MISMATCH")||reason.includes("METADATA_MISMATCH"))await holdRecoveryPayloadIntegrityFailure(db,marker.provider_event_id,marker.payload_hash);
+    }
+  }
+  return repaired;
+}
+
+async function quarantineCapiOutboxJob(db: D1Database, idempotencyKey: string, now: string): Promise<void> {
+  const job = await db.prepare(`SELECT j.kind,j.status,j.attempts,j.created_at,c.send_status,c.provider_response_id
+    FROM outbox_jobs j LEFT JOIN capi_events c ON c.event_id=j.idempotency_key WHERE j.idempotency_key=? AND j.kind IN ('CAPI_LEAD','CAPI_PURCHASE')`)
+    .bind(idempotencyKey).first<{ kind:string;status:string;attempts:number;created_at:string;send_status:string|null;provider_response_id:string|null }>();
+  if (!job || isTerminalOutboxStatus(job.status)) return;
+  const providerEvidence = Boolean(job.provider_response_id) || job.send_status === "SENT" ? "ACCEPTED"
+    : job.send_status === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN" : "NONE";
+  const disposition = classifyReleaseOutboxDisposition({ kind:job.kind,status:job.status,attempts:Number(job.attempts??0),ageMs:Date.now()-Date.parse(job.created_at),providerEvidence });
+  if (disposition === "PRESERVE_ACCEPTED") {
+    await db.prepare("UPDATE outbox_jobs SET status='SENT',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ')").bind(now,idempotencyKey).run();
+    return;
+  }
+  if (disposition === "HOLD_UNKNOWN_ACCEPTANCE") {
+    await db.batch([
+      db.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ')").bind(now,idempotencyKey),
+      db.prepare("UPDATE capi_events SET send_status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE event_id=? AND provider_response_id IS NULL AND send_status NOT IN ('SENT','DELIVERED','READ')").bind(now,idempotencyKey)
+    ]);
+    return;
+  }
+  if (disposition === "QUARANTINE_CAPI_RELEASE_OFF") {
+    await db.batch([
+      db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_CAPI_RELEASE_OFF',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE')").bind(now,idempotencyKey),
+      db.prepare("UPDATE capi_events SET send_status='QUARANTINED_CAPI_RELEASE_OFF',updated_at=? WHERE event_id=? AND provider_response_id IS NULL AND send_status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE')").bind(now,idempotencyKey)
+    ]);
+  }
+}
+
+async function quarantinePendingCapiOutbox(db: D1Database, now: string, limit = 100): Promise<number> {
+  if (RELEASE_CAPI_TRANSMISSION_ENABLED) return 0;
+  const rows = await db.prepare(`SELECT idempotency_key FROM outbox_jobs WHERE kind IN ('CAPI_LEAD','CAPI_PURCHASE')
+    AND status IN ('PENDING','RETRY','QUEUED') ORDER BY created_at,id LIMIT ?`).bind(limit).all<{ idempotency_key:string }>();
+  for (const row of rows.results ?? []) await quarantineCapiOutboxJob(db,row.idempotency_key,now);
+  return rows.results?.length ?? 0;
+}
+
+async function dispatchPendingPaymentInstructions(db:D1Database,events:Env["Bindings"]["EVENTS"]|undefined,now:string,stale:string,limit=100):Promise<number>{
+  if(!events)return 0;
+  const jobs=await db.prepare(`SELECT idempotency_key,entity_id,payload_json,status,attempts,created_at,last_error FROM outbox_jobs
+    WHERE kind='WHATSAPP_PAYMENT_INSTRUCTIONS' AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?))
+    ORDER BY available_at,id LIMIT ?`).bind(now,stale,limit).all<{idempotency_key:string;entity_id:string;payload_json:string;status:string;attempts:number;created_at:string;last_error:string|null}>();
+  let dispatched=0;
+  for(const job of jobs.results??[]){
+    const knownNonAcceptance=["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","PAYMENT_QR_NOT_FOUND","PAYMENT_QR_READ_FAILED","QUEUE_DISPATCH_FAILED"].includes(job.last_error??"");
+    if(Number(job.attempts??0)>0&&!knownNonAcceptance){
+      await db.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(now,job.idempotency_key).run();
+      continue;
+    }
+    let payload:{orderId?:string;orderNumber?:string;amount?:number;method?:PaymentMethod;locale?:"en"|"ur";recipient?:string;requestKey?:string};
+    try{payload=JSON.parse(job.payload_json) as typeof payload;}catch{
+      await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_PAYLOAD_INVALID',last_error=COALESCE(last_error,'PAYMENT_INSTRUCTIONS_JSON_INVALID'),updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(now,job.idempotency_key).run();
+      continue;
+    }
+    if(!payload.orderId||!payload.orderNumber||typeof payload.amount!=="number"||!Number.isSafeInteger(payload.amount)||!payload.method||!payload.locale||!payload.recipient||payload.orderId!==job.entity_id||(payload.requestKey??job.idempotency_key)!==job.idempotency_key){
+      await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_PAYLOAD_INVALID',last_error=COALESCE(last_error,'PAYMENT_INSTRUCTIONS_PAYLOAD_MISMATCH'),updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(now,job.idempotency_key).run();
+      continue;
+    }
+    const orderReason=await currentPaymentInstructionOrderReason(db,payload.orderId,payload.orderNumber,payload.amount,payload.method);
+    if(orderReason){
+      await db.prepare("UPDATE outbox_jobs SET status=?,last_error=COALESCE(last_error,?),updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(orderReason,orderReason,now,job.idempotency_key).run();
+      continue;
+    }
+    const free=await evaluateStoredFreeWhatsAppOutbound(db,payload.recipient,payload.locale);
+    if(!free.eligible){
+      await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_NOT_FREE_ELIGIBLE',last_error=COALESCE(last_error,?),updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(free.reason,now,job.idempotency_key).run();
+      continue;
+    }
+    const attempt=await classifyPaymentInstructionOutbound(db,job.idempotency_key,new Date(now));
+    if(attempt==="UNKNOWN_ACCEPTANCE"){
+      await db.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(now,job.idempotency_key).run();
+      continue;
+    }
+    if(attempt==="PERMANENT_FAILURE"){
+      await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_PART_TERMINAL',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(now,job.idempotency_key).run();
+      continue;
+    }
+    if(attempt==="IN_PROGRESS"){
+      await db.prepare("UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(now,job.idempotency_key).run();
+      continue;
+    }
+    const claim=await db.prepare("UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED') AND available_at<=?").bind(now,job.idempotency_key,now).run();
+    if(Number(claim.meta?.changes??0)!==1)continue;
+    try{
+      await events.send({kind:"WHATSAPP_PAYMENT_INSTRUCTIONS",idempotencyKey:job.idempotency_key,entityId:job.entity_id,schemaVersion:1});
+      dispatched+=1;
+    }catch{
+      await db.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_FAILED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'")
+        .bind(new Date(Date.parse(now)+60_000).toISOString(),now,job.idempotency_key).run();
+    }
+  }
+  return dispatched;
+}
+
+async function reconcileRecoveryResumeInbound(db:D1Database,inboundId:string):Promise<void>{
+  const event=await db.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${inboundId}`).first<{status:string}>();
+  if(!event||!["RECOVERY_RESUME_PROCESSING","RETRYABLE_PROVIDER_REJECTION","ELIGIBLE_RESPONSE_ATTEMPTED"].includes(event.status))return;
+  const keys=[`welcome_reply:${inboundId}`,`conversation_reply:${inboundId}`];
+  const outbound=await db.prepare("SELECT idempotency_key,status,provider_message_id,last_error,attempt_count,updated_at FROM outbound_messages WHERE idempotency_key IN (?,?) ORDER BY idempotency_key")
+    .bind(...keys).all<{idempotency_key:string;status:string;provider_message_id:string|null;last_error:string|null;attempt_count:number;updated_at:string}>();
+  const rows=outbound.results??[];
+  const accepted=rows.find((row)=>Boolean(row.provider_message_id)||["SENT","DELIVERED","READ"].includes(row.status));
+  if(accepted){await recordInboundLeadOutcome(db,inboundId,"RESPONSE_ACCEPTED",undefined,accepted.provider_message_id??undefined);return;}
+  const unknown=rows.find((row)=>row.status==="UNKNOWN_ACCEPTANCE");
+  if(unknown){await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_UNKNOWN_ACCEPTANCE",unknown.last_error??"META_MESSAGE_ACCEPTANCE_UNKNOWN");return;}
+  const sending=rows.find((row)=>row.status==="SENDING");
+  if(sending){
+    if(Date.now()-Date.parse(sending.updated_at)<5*60_000)return;
+    await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='RECOVERY_RESUME_STALE_SENDING_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='SENDING' AND provider_message_id IS NULL").bind(new Date().toISOString(),sending.idempotency_key).run();
+    await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_UNKNOWN_ACCEPTANCE","RECOVERY_RESUME_STALE_SENDING_UNKNOWN_ACCEPTANCE");
+    return;
+  }
+  const retryable=rows.find((row)=>(row.status==="FAILED"||row.status==="RETRY")&&["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE"].includes(row.last_error??""));
+  if(retryable){
+    if(Number(retryable.attempt_count??0)>=5){await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_PROVIDER_RETRIES_EXHAUSTED",retryable.last_error??"PROVIDER_RETRIES_EXHAUSTED");return;}
+    await recordInboundLeadOutcome(db,inboundId,"RETRYABLE_PROVIDER_REJECTION",retryable.last_error??"META_MESSAGE_SEND_429");
+    await db.prepare("UPDATE whatsapp_events SET status='RECOVERY_RESUME_PROCESSING' WHERE provider_event_id=? AND status='RETRYABLE_PROVIDER_REJECTION'").bind(`message:${inboundId}`).run();
+    return;
+  }
+  if(rows.some((row)=>row.status==="PERMANENT_FAILURE"||row.status==="SKIPPED")){
+    await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_PROVIDER_REJECTION",rows.find((row)=>row.status==="PERMANENT_FAILURE"||row.status==="SKIPPED")?.last_error??"PROVIDER_REJECTED");
+    return;
+  }
+  const queued=await db.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key IN (?,?) ORDER BY idempotency_key LIMIT 1").bind(...keys).first<{status:string}>();
+  if(queued&&["PENDING","QUEUED","RETRY","PROCESSING"].includes(queued.status)){
+    await recordInboundLeadOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED","RECOVERY_RESUME_DURABLE_OUTBOX_PENDING");
+    return;
+  }
+  if(event.status==="ELIGIBLE_RESPONSE_ATTEMPTED"){
+    await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_NO_RESPONSE","RECOVERY_RESUME_ATTEMPT_WITHOUT_OUTBOUND_EVIDENCE");
+    return;
+  }
+  await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_NO_RESPONSE","RECOVERY_RESUME_NO_ACCEPTED_OUTBOUND");
+}
+
+async function resumeRecoveredPayloads(db:D1Database,bucket:R2Bucket,env:Env["Bindings"],controller:ScheduledController,executionContext:ExecutionContext):Promise<number>{
+  if(!env.META_APP_SECRET||!(await recoveryAccountingAvailable(db)))return 0;
+  const now=new Date(controller.scheduledTime).toISOString();
+  const staleBefore=new Date(Date.parse(now)-5*60_000).toISOString();
+  const globalLockKey="recovery-resume-global-lock";
+  const globalLock=await db.prepare(`INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at)
+    VALUES(?,?,'RECOVERY_RESUME_LOCK','release-031','LOCKED','release-031',?)
+    ON CONFLICT(provider_event_id) DO UPDATE SET status='LOCKED',created_at=excluded.created_at
+    WHERE whatsapp_events.status='RELEASED' OR (whatsapp_events.status='LOCKED' AND whatsapp_events.created_at<=?)`)
+    .bind(crypto.randomUUID(),globalLockKey,now,staleBefore).run();
+  if(Number(globalLock.meta?.changes??0)!==1)return 0;
+  try{
+  const markers=await db.prepare(`SELECT provider_event_id,payload_hash,correlation_id,status,created_at FROM whatsapp_events
+    WHERE event_type='RECOVERY_PAYLOAD' AND status IN ('RECOVERY_PAYLOAD_RECONCILED','RECOVERY_PAYLOAD_RESUMING')
+    ORDER BY created_at,id LIMIT 100`).all<{provider_event_id:string;payload_hash:string;correlation_id:string;status:string;created_at:string}>();
+  let processed=0;
+  const rateLimitedRecipients=new Set<string>();
+  for(const marker of markers.results??[]){
+    if(processed>=100)break;
+    const lockKey=`recovery-resume-lock:${marker.payload_hash}`;
+    const lock=await db.prepare(`INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at)
+      VALUES(?,?,'RECOVERY_RESUME_LOCK',?,'LOCKED',?,?)
+      ON CONFLICT(provider_event_id) DO UPDATE SET status='LOCKED',correlation_id=excluded.correlation_id,created_at=excluded.created_at
+      WHERE whatsapp_events.status='RELEASED' OR (whatsapp_events.status='LOCKED' AND whatsapp_events.created_at<=?)`)
+      .bind(crypto.randomUUID(),lockKey,marker.payload_hash,marker.correlation_id,now,staleBefore).run();
+    if(Number(lock.meta?.changes??0)!==1)continue;
+    try{
+      await db.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_RESUMING' WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND payload_hash=? AND status IN ('RECOVERY_PAYLOAD_RECONCILED','RECOVERY_PAYLOAD_RESUMING')")
+        .bind(marker.provider_event_id,marker.payload_hash).run();
+      let raw:ArrayBuffer;
+      let payload:unknown;
+      try{
+        raw=await readRecoveryWebhookPayload(bucket,marker.payload_hash);
+        payload=JSON.parse(new TextDecoder().decode(raw));
+      }catch(error){
+        const reason=error instanceof Error?error.message:"RECOVERY_PAYLOAD_UNAVAILABLE";
+        if(reason.includes("HASH_MISMATCH")||reason.includes("METADATA_MISMATCH")){
+          await db.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_HOLD_INTEGRITY' WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND payload_hash=?")
+            .bind(marker.provider_event_id,marker.payload_hash).run();
+          const related=await db.prepare("SELECT provider_event_id FROM whatsapp_events WHERE payload_hash=? AND provider_event_id LIKE 'message:%' AND status IN ('RECOVERY_SUPPRESSED','RECOVERY_RESUME_PROCESSING')")
+            .bind(marker.payload_hash).all<{provider_event_id:string}>();
+          for(const item of related.results??[]){
+            const inboundId=item.provider_event_id.slice("message:".length);
+            await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_MALFORMED_INBOUND","RECOVERY_PAYLOAD_INTEGRITY_FAILED");
+          }
+        }
+        continue;
+      }
+      const provider=whatsappProvider(env,"meta",true);
+      const inbound=provider.parseInboundEvent(payload).map((event,index)=>({event,index,time:event.providerTimestamp?Date.parse(event.providerTimestamp):Number.NaN}))
+        .sort((left,right)=>(Number.isFinite(left.time)?left.time:Number.MAX_SAFE_INTEGER)-(Number.isFinite(right.time)?right.time:Number.MAX_SAFE_INTEGER)||left.index-right.index);
+      const seen=new Set<string>();
+      for(const {event} of inbound){
+        if(processed>=100)break;
+        if(seen.has(event.id))continue;
+        seen.add(event.id);
+        const stored=await db.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=? AND payload_hash=?")
+          .bind(`message:${event.id}`,marker.payload_hash).first<{status:string}>();
+        if(!stored||!["RECOVERY_SUPPRESSED","RECOVERY_RESUME_PROCESSING","UNRESOLVED_RATE_LIMITED","RETRYABLE_PROVIDER_REJECTION"].includes(stored.status))continue;
+        if(rateLimitedRecipients.has(event.from))continue;
+        const timestamp=event.providerTimestamp?Date.parse(event.providerTimestamp):Number.NaN;
+        if(!Number.isFinite(timestamp)||timestamp>Date.now()+5*60_000){
+          await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_MALFORMED_INBOUND","RECOVERY_PROVIDER_TIMESTAMP_INVALID");
+          await db.prepare("UPDATE whatsapp_events SET status='UNRESOLVED_PROVIDER_TIMESTAMP_INVALID' WHERE provider_event_id=? AND payload_hash=?")
+            .bind(`message:${event.id}`,marker.payload_hash).run();
+          processed+=1;
+          continue;
+        }
+        const previous=stored.status==="RECOVERY_RESUME_PROCESSING"?await recoveryResumeAttemptDisposition(db,event.id,now):"REPROCESS";
+        if(previous==="ACCEPTED"){
+          const accepted=await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key IN (?,?) AND provider_message_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1")
+            .bind(`welcome_reply:${event.id}`,`conversation_reply:${event.id}`).first<{provider_message_id:string}>();
+          await recordInboundLeadOutcome(db,event.id,"RESPONSE_ACCEPTED","RECOVERY_RESUME_ACCEPTED_EVIDENCE",accepted?.provider_message_id);
+          processed+=1;
+          continue;
+        }
+        if(previous==="UNKNOWN_ACCEPTANCE"){
+          await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_UNKNOWN_ACCEPTANCE","RECOVERY_RESUME_ACCEPTANCE_UNKNOWN");
+          processed+=1;
+          continue;
+        }
+        if(previous==="IN_PROGRESS")continue;
+        if(previous==="OUTBOX_PENDING"){
+          await recordInboundLeadOutcome(db,event.id,"ELIGIBLE_RESPONSE_ATTEMPTED","RECOVERY_RESUME_DURABLE_OUTBOX_PENDING");
+          processed+=1;
+          continue;
+        }
+        if(previous==="TERMINAL_OUTBOX"){
+          await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_OUTBOUND_TERMINAL","RECOVERY_RESUME_EXISTING_OUTBOX_TERMINAL");
+          processed+=1;
+          continue;
+        }
+        const isolated=recoveryMessagePayload(payload,event.id);
+        if(!isolated){
+          await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_MALFORMED_INBOUND","RECOVERY_MESSAGE_NOT_ISOLATED");
+          processed+=1;
+          continue;
+        }
+        const claim=await db.prepare(`UPDATE whatsapp_events SET status='RECOVERY_RESUME_PROCESSING' WHERE provider_event_id=? AND payload_hash=? AND status IN ('RECOVERY_SUPPRESSED','UNRESOLVED_RATE_LIMITED','RETRYABLE_PROVIDER_REJECTION','RECOVERY_RESUME_PROCESSING')`)
+          .bind(`message:${event.id}`,marker.payload_hash).run();
+        if(Number(claim.meta?.changes??0)!==1)continue;
+        const requestBody=toArrayBuffer(new TextEncoder().encode(isolated));
+        const headers=new Headers({"content-type":"application/json","x-hub-signature-256":await signRecoveryWebhook(requestBody,env.META_APP_SECRET),"x-gfs-recovery-payload-hash":marker.payload_hash,"x-gfs-recovery-message-id":event.id,"x-gfs-recovery-proof":await createRecoveryResumeProof(env.META_APP_SECRET,marker.payload_hash,event.id),"x-correlation-id":`recovery-${marker.payload_hash.slice(0,20)}`});
+        const response=await app.fetch(new Request("https://recovery.internal/webhooks/whatsapp",{method:"POST",headers,body:requestBody}),env,executionContext);
+        await reconcileRecoveryResumeInbound(db,event.id);
+        if(response.status===429)rateLimitedRecipients.add(event.from);
+        processed+=1;
+      }
+      const pending=await db.prepare(`SELECT COUNT(*) AS count FROM whatsapp_events WHERE payload_hash=? AND provider_event_id LIKE 'message:%'
+        AND status IN ('RECOVERY_SUPPRESSED','RECOVERY_RESUME_PROCESSING','UNRESOLVED_RATE_LIMITED','RETRYABLE_PROVIDER_REJECTION')`).bind(marker.payload_hash).first<{count:number}>();
+      if(Number(pending?.count??0)===0)await db.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_RESUMED' WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND payload_hash=? AND status='RECOVERY_PAYLOAD_RESUMING'")
+        .bind(marker.provider_event_id,marker.payload_hash).run();
+    }finally{
+      await db.prepare("UPDATE whatsapp_events SET status='RELEASED',created_at=? WHERE provider_event_id=? AND event_type='RECOVERY_RESUME_LOCK' AND status='LOCKED'")
+        .bind(now,lockKey).run();
+    }
+  }
+  return processed;
+  }finally{
+    await db.prepare("UPDATE whatsapp_events SET status='RELEASED',created_at=? WHERE provider_event_id=? AND status='LOCKED'").bind(now,globalLockKey).run();
+  }
+}
+
+async function recoveryResumeAttemptDisposition(db:D1Database,inboundId:string,now:string):Promise<"REPROCESS"|"ACCEPTED"|"UNKNOWN_ACCEPTANCE"|"IN_PROGRESS"|"OUTBOX_PENDING"|"TERMINAL_OUTBOX">{
+  const keys=[`welcome_reply:${inboundId}`,`conversation_reply:${inboundId}`];
+  const outbounds=await db.prepare("SELECT idempotency_key,status,provider_message_id,last_error,updated_at FROM outbound_messages WHERE idempotency_key IN (?,?) ORDER BY updated_at DESC")
+    .bind(...keys).all<{idempotency_key:string;status:string;provider_message_id:string|null;last_error:string|null;updated_at:string}>();
+  if((outbounds.results??[]).some((row)=>Boolean(row.provider_message_id)||["SENT","DELIVERED","READ"].includes(row.status)))return "ACCEPTED";
+  if((outbounds.results??[]).some((row)=>row.status==="UNKNOWN_ACCEPTANCE"))return "UNKNOWN_ACCEPTANCE";
+  const sending=(outbounds.results??[]).find((row)=>row.status==="SENDING");
+  if(sending){
+    if(Date.parse(now)-Date.parse(sending.updated_at)<5*60_000)return "IN_PROGRESS";
+    await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='RECOVERY_RESUME_STALE_SENDING_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='SENDING' AND provider_message_id IS NULL")
+      .bind(now,sending.idempotency_key).run();
+    return "UNKNOWN_ACCEPTANCE";
+  }
+  const jobs=await db.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key IN (?,?) ORDER BY created_at DESC").bind(...keys).all<{status:string}>();
+  if((jobs.results??[]).some((job)=>job.status==="UNKNOWN_ACCEPTANCE"))return "UNKNOWN_ACCEPTANCE";
+  if((jobs.results??[]).some((job)=>job.status==="SENT"))return "ACCEPTED";
+  if((jobs.results??[]).some((job)=>["PENDING","QUEUED","RETRY","PROCESSING"].includes(job.status)))return "OUTBOX_PENDING";
+  if((jobs.results??[]).some((job)=>job.status==="DEAD_LETTER"||job.status==="PERMANENT_FAILURE"||job.status.startsWith("QUARANTINED_")))return "TERMINAL_OUTBOX";
+  return "REPROCESS";
 }
 
 function inboundIdFromInitialReplyKey(key: string): string | undefined {
@@ -683,19 +985,50 @@ async function saveCustomerTransactionReference(db: D1Database, waId: string, or
   }
 }
 
-type PaymentPartStatus = "SENT" | "SKIPPED" | "FAILED" | "BLOCKED";
-type PaymentDeliveryResult = { textSent: boolean; qrStatus: PaymentPartStatus };
+type PaymentPartStatus = "SENT" | "SKIPPED" | "FAILED" | "BLOCKED" | "RETRYABLE" | "UNKNOWN_ACCEPTANCE" | "IN_PROGRESS" | "PERMANENT_FAILURE";
+type PaymentDeliveryResult = { textSent: boolean; qrStatus: PaymentPartStatus; disposition?: string };
+
+async function currentPaymentInstructionOrderReason(db:D1Database,orderId:string,orderNumber:string,amount:number,method:PaymentMethod):Promise<string|null>{
+  const order=await db.prepare(`SELECT o.order_number,o.total_payable,o.state,o.payment_status,o.archived_at,p.method AS selected_method,p.review_state,p.customer_transaction_reference,
+      EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
+      EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS is_cod
+    FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=?`).bind(orderId).first<PaymentInstructionOrderSnapshot>();
+  return classifyPaymentInstructionOrder(order,{orderNumber,amount,method});
+}
 
 async function sendPaymentPart(db: D1Database, to: string, orderId: string, key: string, kind: string, send: (formattedText?: string) => Promise<{ providerMessageId: string }>, locale: "en" | "ur", messageText?: string): Promise<PaymentPartStatus> {
-  const existing = await db.prepare("SELECT id,status,provider_message_id,updated_at FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; updated_at?: string }>();
+  const existing = await db.prepare("SELECT id,status,provider_message_id,updated_at,last_error,attempt_count FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; updated_at?: string;last_error:string|null;attempt_count:number }>();
   if (existing?.provider_message_id || (existing && ["SENT", "DELIVERED", "READ"].includes(existing.status))) return "SENT";
   if (existing?.status === "SKIPPED") return "SKIPPED";
+  if (existing?.status === "UNKNOWN_ACCEPTANCE" || existing?.status === "PERMANENT_FAILURE") return existing.status;
   const now = new Date().toISOString();
   if (!existing) await db.prepare("INSERT OR IGNORE INTO outbound_messages (id,idempotency_key,order_id,kind,status,attempt_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), key, orderId, kind, "PENDING", 0, now, now).run();
-  const row = await db.prepare("SELECT id,status,provider_message_id,updated_at FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; updated_at?: string }>();
-  const staleSending = row?.status === "SENDING" && row.updated_at && Date.now() - Date.parse(row.updated_at) > 5 * 60 * 1000;
+  const row = await db.prepare("SELECT id,status,provider_message_id,updated_at,last_error,attempt_count FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; updated_at?: string;last_error:string|null;attempt_count:number }>();
   if (row?.provider_message_id || (row && ["SENT", "DELIVERED", "READ"].includes(row.status))) return "SENT";
-  if (!row || (!staleSending && !["PENDING", "FAILED", "RETRY"].includes(row.status))) return "FAILED";
+  if (!row) return "FAILED";
+  if (row.status === "SENDING") {
+    const staleSending = row.updated_at && Date.now() - Date.parse(row.updated_at) > 5 * 60 * 1000;
+    if (!staleSending) return "IN_PROGRESS";
+    await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='PAYMENT_OUTBOUND_STALE_SENDING_UNKNOWN_ACCEPTANCE',updated_at=? WHERE id=? AND status='SENDING' AND provider_message_id IS NULL")
+      .bind(new Date().toISOString(),row.id).run();
+    return "UNKNOWN_ACCEPTANCE";
+  }
+  if (row.status === "FAILED" || row.status === "RETRY") {
+    if (["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","PAYMENT_QR_NOT_FOUND","PAYMENT_QR_READ_FAILED"].includes(row.last_error ?? "")) {
+      if (Number(row.attempt_count ?? 0) >= 5) {
+        await db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error='PAYMENT_OUTBOUND_RETRIES_EXHAUSTED',updated_at=? WHERE id=? AND provider_message_id IS NULL").bind(new Date().toISOString(),row.id).run();
+        return "PERMANENT_FAILURE";
+      }
+    } else if (/^META_MESSAGE_SEND_4\d\d$/.test(row.last_error ?? "") || /^META_MEDIA_UPLOAD_4\d\d$/.test(row.last_error ?? "")) return "PERMANENT_FAILURE";
+    else {
+      await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error=COALESCE(last_error,'PAYMENT_OUTBOUND_PRIOR_ATTEMPT_UNKNOWN'),updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('FAILED','RETRY')")
+        .bind(new Date().toISOString(),row.id).run();
+      return "UNKNOWN_ACCEPTANCE";
+    }
+  } else if (row.status === "PENDING" && Number(row.attempt_count ?? 0) > 0) {
+    await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error=COALESCE(last_error,'PAYMENT_OUTBOUND_PRIOR_ATTEMPT_UNKNOWN'),updated_at=? WHERE id=? AND provider_message_id IS NULL AND status='PENDING'").bind(new Date().toISOString(),row.id).run();
+    return "UNKNOWN_ACCEPTANCE";
+  } else if (row.status !== "PENDING") return "FAILED";
   const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
   if (!freeDecision.eligible) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
@@ -709,10 +1042,47 @@ async function sendPaymentPart(db: D1Database, to: string, orderId: string, key:
     await db.prepare("UPDATE outbound_messages SET provider_message_id=?,status='SENT',last_error=NULL,updated_at=? WHERE id=?").bind(sent.providerMessageId, new Date().toISOString(), row.id).run();
     return "SENT";
   } catch (error) {
-    const safe = error instanceof Error ? error.message.slice(0, 160) : "PAYMENT_OUTBOUND_FAILED";
-    await db.prepare("UPDATE outbound_messages SET status='FAILED',last_error=?,updated_at=? WHERE id=?").bind(safe, new Date().toISOString(), row.id).run();
-    return "FAILED";
+    const disposition = classifyProviderSendFailure(error);
+    const status = disposition.kind === "RETRYABLE" ? "RETRY" : disposition.kind === "PERMANENT" ? "PERMANENT_FAILURE" : disposition.kind === "POLICY" ? "SKIPPED" : "UNKNOWN_ACCEPTANCE";
+    await db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL")
+      .bind(status,disposition.reason,new Date().toISOString(),row.id).run();
+    return status === "RETRY" ? "RETRYABLE" : status === "SKIPPED" ? "BLOCKED" : status;
   }
+}
+
+async function classifyPaymentInstructionOutbound(db:D1Database,requestKey:string,now=new Date()):Promise<"ACCEPTED"|"UNKNOWN_ACCEPTANCE"|"IN_PROGRESS"|"RETRYABLE_PROVIDER_REJECTION"|"PERMANENT_FAILURE"|"NO_ACCEPTANCE_EVIDENCE">{
+  const rows=await db.prepare("SELECT id,idempotency_key,status,provider_message_id,last_error,attempt_count,updated_at FROM outbound_messages WHERE idempotency_key IN (?,?) ORDER BY idempotency_key")
+    .bind(`${requestKey}:text`,`${requestKey}:qr`).all<{id:string;idempotency_key:string;status:string;provider_message_id:string|null;last_error:string|null;attempt_count:number;updated_at:string}>();
+  if((rows.results??[]).some((row)=>row.status==="UNKNOWN_ACCEPTANCE"))return "UNKNOWN_ACCEPTANCE";
+  for(const row of rows.results??[])if(row.status==="SENDING"){
+    if(now.getTime()-Date.parse(row.updated_at)<5*60_000)return "IN_PROGRESS";
+    await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='PAYMENT_INSTRUCTION_STALE_SENDING_UNKNOWN_ACCEPTANCE',updated_at=? WHERE id=? AND status='SENDING' AND provider_message_id IS NULL").bind(now.toISOString(),row.id).run();
+    return "UNKNOWN_ACCEPTANCE";
+  }
+  const retryable=(rows.results??[]).some((row)=>["FAILED","RETRY"].includes(row.status)&&["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","PAYMENT_QR_NOT_FOUND","PAYMENT_QR_READ_FAILED"].includes(row.last_error??"")&&Number(row.attempt_count??0)<5);
+  if(retryable)return "RETRYABLE_PROVIDER_REJECTION";
+  if((rows.results??[]).some((row)=>row.status==="FAILED"||row.status==="PERMANENT_FAILURE"||row.status==="SKIPPED"))return "PERMANENT_FAILURE";
+  const text=rows.results?.find((row)=>row.idempotency_key.endsWith(":text"));
+  if(text&&(Boolean(text.provider_message_id)||["SENT","DELIVERED","READ"].includes(text.status)))return "ACCEPTED";
+  if((rows.results??[]).some((row)=>row.status==="PENDING"&&Number(row.attempt_count??0)>0))return "UNKNOWN_ACCEPTANCE";
+  return "NO_ACCEPTANCE_EVIDENCE";
+}
+
+async function inspectOutboundAttempt(db:D1Database,key:string,now=new Date()):Promise<"ACCEPTED"|"UNKNOWN_ACCEPTANCE"|"IN_PROGRESS"|"RETRYABLE_PROVIDER_REJECTION"|"PERMANENT_FAILURE"|"NO_ACCEPTANCE_EVIDENCE">{
+  const row=await db.prepare("SELECT status,provider_message_id,last_error,attempt_count,updated_at FROM outbound_messages WHERE idempotency_key=?")
+    .bind(key).first<{status:string;provider_message_id:string|null;last_error:string|null;attempt_count:number;updated_at:string}>();
+  if(!row)return "NO_ACCEPTANCE_EVIDENCE";
+  if(row.provider_message_id||["SENT","DELIVERED","READ"].includes(row.status))return "ACCEPTED";
+  if(row.status==="UNKNOWN_ACCEPTANCE")return "UNKNOWN_ACCEPTANCE";
+  if(row.status==="SENDING"){
+    if(now.getTime()-Date.parse(row.updated_at)<5*60_000)return "IN_PROGRESS";
+    await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='STALE_SENDING_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='SENDING' AND provider_message_id IS NULL").bind(now.toISOString(),key).run();
+    return "UNKNOWN_ACCEPTANCE";
+  }
+  if((row.status==="FAILED"||row.status==="RETRY")&&["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE"].includes(row.last_error??""))return Number(row.attempt_count??0)<5?"RETRYABLE_PROVIDER_REJECTION":"PERMANENT_FAILURE";
+  if(row.status==="PERMANENT_FAILURE"||row.status==="SKIPPED"||/^META_MESSAGE_SEND_4\d\d$/.test(row.last_error??""))return "PERMANENT_FAILURE";
+  if(Number(row.attempt_count??0)>0)return "UNKNOWN_ACCEPTANCE";
+  return "NO_ACCEPTANCE_EVIDENCE";
 }
 
 async function markPaymentPartSkipped(db: D1Database, orderId: string, key: string, kind: string, reason: string): Promise<PaymentPartStatus> {
@@ -751,6 +1121,12 @@ async function paymentQrFromR2(db: D1Database, bucket: R2Bucket, config: ReturnT
 async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, orderId: string, orderNumber: string, amount: number, method: PaymentMethod, locale: "en" | "ur", message: string, requestKey: string, config: ReturnType<typeof normalizePaymentMethodRow>): Promise<PaymentDeliveryResult> {
   const textKey = `${requestKey}:text`;
   const qrKey = `${requestKey}:qr`;
+  const orderReason=await currentPaymentInstructionOrderReason(db,orderId,orderNumber,amount,method);
+  if (orderReason) {
+    await Promise.all([markPaymentPartSkipped(db,orderId,textKey,"WHATSAPP_PAYMENT_TEXT",orderReason),markPaymentPartSkipped(db,orderId,qrKey,"WHATSAPP_PAYMENT_QR",orderReason)]);
+    await db.prepare("UPDATE outbox_jobs SET status=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(orderReason,new Date().toISOString(),requestKey).run();
+    return { textSent:false,qrStatus:"SKIPPED",disposition:orderReason };
+  }
   const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
   if (!freeDecision.eligible) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
@@ -758,9 +1134,9 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     await markPaymentPartSkipped(db, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", reason);
     await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", reason);
     await db.batch([textKey,qrKey].map((key) => db.prepare("UPDATE outbound_messages SET status='SKIPPED',last_error=?,updated_at=? WHERE idempotency_key=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY')").bind(reason,blockedAt,key)));
-    await db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','SUCCEEDED','DEAD_LETTER')").bind(reason,blockedAt,requestKey).run();
+    await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_NOT_FREE_ELIGIBLE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','SUCCEEDED','DEAD_LETTER','UNKNOWN_ACCEPTANCE')").bind(blockedAt,requestKey).run();
     await db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "WHATSAPP_FREE_MESSAGE_SUPPRESSED", "SYSTEM", "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ reason }), blockedAt).run();
-    return { textSent: false, qrStatus: "BLOCKED" };
+    return { textSent: false, qrStatus: "BLOCKED", disposition:"QUARANTINED_NOT_FREE_ELIGIBLE" };
   }
   const order = await db.prepare("SELECT o.order_number,o.total_payable,o.state,o.payment_status,p.method AS selected_method FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=?").bind(orderId).first<Record<string, unknown>>();
   const currentRow = await db.prepare("SELECT pm.* FROM payment_methods pm JOIN payment_qr_assets qa ON qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND TRIM(qa.independent_evidence_ref)<>'' WHERE pm.method=? AND pm.enabled=1 AND pm.qr_owner_verified=1").bind(method).first<Record<string, unknown>>();
@@ -773,17 +1149,30 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
   if (!orderStillPending || !currentConfig?.qrOwnerVerified || !sameSettings || currentMessage !== message) {
     await markPaymentPartSkipped(db, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", "PAYMENT_METHOD_NO_LONGER_ELIGIBLE");
     await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", "PAYMENT_METHOD_NO_LONGER_ELIGIBLE");
-    return { textSent: false, qrStatus: "SKIPPED" };
+    await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_METHOD_NO_LONGER_ELIGIBLE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(new Date().toISOString(),requestKey).run();
+    return { textSent: false, qrStatus: "SKIPPED", disposition:"QUARANTINED_PAYMENT_METHOD_NO_LONGER_ELIGIBLE" };
   }
   const textStatus = await sendPaymentPart(db, to, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", (text) => provider.sendText(to, text ?? ""), locale, currentMessage);
+  if (textStatus !== "SENT") {
+    const disposition = textStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE"
+      : textStatus === "IN_PROGRESS" ? "IN_PROGRESS"
+        : textStatus === "RETRYABLE" ? "RETRYABLE_PROVIDER_REJECTION" : "QUARANTINED_PAYMENT_TEXT_NOT_SENT";
+    if (disposition !== "IN_PROGRESS") await db.prepare("UPDATE outbox_jobs SET status=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','DEAD_LETTER','PERMANENT_FAILURE')")
+      .bind(disposition === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : disposition === "RETRYABLE_PROVIDER_REJECTION" ? "RETRY" : "QUARANTINED_PAYMENT_TEXT_NOT_SENT",new Date().toISOString(),requestKey).run();
+    return { textSent:false,qrStatus:textStatus,disposition };
+  }
   const completedQr = await db.prepare("SELECT status,provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(qrKey).first<{ status: string; provider_message_id: string | null }>();
   let qrStatus: PaymentPartStatus;
   if (completedQr?.provider_message_id || (completedQr && ["SENT", "DELIVERED", "READ"].includes(completedQr.status))) {
     qrStatus = "SENT";
   } else if (completedQr?.status === "SKIPPED") {
     qrStatus = "SKIPPED";
-  } else if (completedQr && isTerminalOutboxStatus(completedQr.status)) {
-    qrStatus = "FAILED";
+  } else if (completedQr?.status === "UNKNOWN_ACCEPTANCE") {
+    qrStatus = "UNKNOWN_ACCEPTANCE";
+  } else if (completedQr?.status === "SENDING") {
+    qrStatus = "IN_PROGRESS";
+  } else if (completedQr?.status === "PERMANENT_FAILURE") {
+    qrStatus = "PERMANENT_FAILURE";
   } else if (!currentConfig.qrR2Key) {
     qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", "PAYMENT_QR_NOT_CONFIGURED");
   } else {
@@ -794,13 +1183,20 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
       const reason = error instanceof Error ? error.message.slice(0, 160) : "PAYMENT_QR_DELIVERY_BLOCKED";
       qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", reason);
       await db.prepare("UPDATE outbound_messages SET status='FAILED',last_error=?,updated_at=? WHERE idempotency_key=? AND status='SKIPPED'").bind(reason, new Date().toISOString(), qrKey).run();
-      qrStatus = "FAILED";
+      qrStatus = reason === "PAYMENT_QR_NOT_FOUND" ? "RETRYABLE" : "PERMANENT_FAILURE";
       await db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "PAYMENT_QR_DELIVERY_BLOCKED", "SYSTEM", "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ method, orderNumber, reason }), new Date().toISOString()).run();
     }
   }
-  const freeBlocked = textStatus === "BLOCKED" || qrStatus === "BLOCKED";
-  await db.prepare("UPDATE outbox_jobs SET status=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','SUCCEEDED','PERMANENT_FAILURE','DEAD_LETTER')").bind(freeBlocked ? "PERMANENT_FAILURE" : textStatus === "SENT" && qrStatus !== "FAILED" ? "SENT" : "RETRY", freeBlocked ? "FREE_MESSAGE_BLOCKED" : qrStatus === "FAILED" ? "PAYMENT_QR_DELIVERY_BLOCKED" : null, new Date().toISOString(), requestKey).run();
-  return { textSent: textStatus === "SENT", qrStatus };
+  const disposition = qrStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE"
+    : qrStatus === "IN_PROGRESS" ? "IN_PROGRESS"
+      : qrStatus === "RETRYABLE" ? "RETRYABLE_LOCAL_DEPENDENCY"
+        : qrStatus === "PERMANENT_FAILURE" || qrStatus === "FAILED" ? "QUARANTINED_PAYMENT_QR_FAILED" : undefined;
+  if (disposition !== "IN_PROGRESS") {
+    const qrFailure=qrStatus==="PERMANENT_FAILURE"||qrStatus==="FAILED"?await db.prepare("SELECT last_error FROM outbound_messages WHERE idempotency_key=?").bind(qrKey).first<{last_error:string|null}>():null;
+    await db.prepare("UPDATE outbox_jobs SET status=?,last_error=COALESCE(last_error,?),updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','SUCCEEDED','PERMANENT_FAILURE','DEAD_LETTER')")
+      .bind(disposition === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : disposition === "RETRYABLE_LOCAL_DEPENDENCY" ? "RETRY" : disposition ?? "SENT",qrFailure?.last_error??null,new Date().toISOString(),requestKey).run();
+  }
+  return { textSent: textStatus === "SENT", qrStatus, disposition };
 }
 
 type CodPolicyRow = { enabled: number; fee_pkr: number; revision: string; collection_policy_hash: string | null; remittance_policy_hash: string | null; updated_by: string | null; updated_at: string; audited: number };
@@ -1518,6 +1914,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) !== 1) return true;
   if (paymentSelection) {
     const delivery = await deliverPaymentInstructions(db, bucket, provider, event.from, paymentSelection.orderId, paymentSelection.orderNumber, paymentSelection.amount, paymentSelection.method, paymentSelection.locale, paymentSelection.message, paymentSelection.idempotencyKey, paymentSelection.config);
+    const paymentText = await db.prepare("SELECT status,provider_message_id,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`${paymentSelection.idempotencyKey}:text`).first<{status:string;provider_message_id:string|null;last_error:string|null}>();
+    if(paymentText?.provider_message_id||["SENT","DELIVERED","READ"].includes(paymentText?.status??"")) await recordInboundLeadOutcome(db,event.id,"RESPONSE_ACCEPTED",undefined,paymentText?.provider_message_id??undefined);
+    else if(paymentText?.status==="UNKNOWN_ACCEPTANCE"||delivery.disposition==="UNKNOWN_ACCEPTANCE") await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_UNKNOWN_ACCEPTANCE",paymentText?.last_error??"PAYMENT_INSTRUCTION_UNKNOWN_ACCEPTANCE");
+    else if(delivery.disposition==="RETRYABLE_PROVIDER_REJECTION") await recordInboundLeadOutcome(db,event.id,"ELIGIBLE_RESPONSE_ATTEMPTED","PAYMENT_INSTRUCTION_RETRY_QUEUED");
+    else if(delivery.disposition!=="IN_PROGRESS") await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_NO_RESPONSE",delivery.disposition??paymentText?.last_error??"PAYMENT_INSTRUCTIONS_NOT_SENT");
     try { if (events) await events.send({ kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", idempotencyKey: paymentSelection.idempotencyKey, entityId: paymentSelection.orderId, schemaVersion: 1 }); } catch { /* the durable outbox remains authoritative */ }
     if (delivery.textSent && delivery.qrStatus !== "FAILED") {
       return true;
@@ -1574,8 +1975,7 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   const associationEvidence=paymentReplyMatched?"PAYMENT_REPLY_WAMID":message.context?.id?"UNMATCHED_REPLY_UNIQUE_SENDER_PAYMENT":data.orderId?"ACTIVE_CONVERSATION_ORDER":"UNIQUE_SENDER_PAYMENT";
   const existing=await db.prepare("SELECT id,order_id FROM payment_receipts WHERE provider_media_id=? LIMIT 1").bind(mediaId).first<{id:string;order_id:string}>();
   if(existing && existing.order_id!==record.id){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"MEDIA_ALREADY_ASSOCIATED","ORDER_ASSOCIATION");return true}
-  if(existing)return true;
-  if(!existing){
+   if(!existing){
     let media:Awaited<ReturnType<typeof provider.downloadMedia>>,stored:{objectKey:string;sha256:string};
     try{media=await provider.downloadMedia(mediaId)}catch{await recordReceiptMediaDiagnostic(db,event.id,mediaId,"META_MEDIA_DOWNLOAD_FAILED","MEDIA_DOWNLOAD");throw new Error("RECEIPT_MEDIA_DOWNLOAD_FAILED")}
     try{stored=await storeReceipt(bucket,record.order_number,media)}catch{await recordReceiptMediaDiagnostic(db,event.id,mediaId,"PRIVATE_R2_WRITE_FAILED","R2_WRITE");throw new Error("RECEIPT_R2_WRITE_FAILED")}
@@ -1696,13 +2096,31 @@ app.post("/webhooks/whatsapp", async (c) => {
     for (const event of parsedInbound) inbound.push({ ...event, providerRecipient: recipient, from: conversationKey });
   } else for (const event of parsedInbound) inbound.push({ ...event, providerRecipient: event.from });
   if (!c.env.DB) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
+  const suppliedResumePayloadHash = c.req.header("x-gfs-recovery-payload-hash");
+  const resumeMessageId = c.req.header("x-gfs-recovery-message-id");
+  const resumeProof = c.req.header("x-gfs-recovery-proof");
+  const hasResumeHeaders = suppliedResumePayloadHash !== undefined || resumeMessageId !== undefined || resumeProof !== undefined;
+  const resumePayloadHash = hasResumeHeaders ? suppliedResumePayloadHash : undefined;
+  let recoveryResumeEventId: string | undefined;
+  if (hasResumeHeaders) {
+    const resumeSecret=c.env.META_APP_SECRET;
+    if (recoveryMode || testMode || hasRelayProof || !resumePayloadHash || !/^[a-f0-9]{64}$/.test(resumePayloadHash) || !resumeMessageId || !resumeProof || inbound.length !== 1 || inbound[0]?.id !== resumeMessageId || !resumeSecret) return c.text("Forbidden", 403);
+    const marker = await c.env.DB.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND payload_hash=?").bind(`recovery-payload:${resumePayloadHash}`,resumePayloadHash).first<{status:string}>();
+    const savedEvent = await c.env.DB.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=? AND payload_hash=?").bind(`message:${resumeMessageId}`,resumePayloadHash).first<{status:string}>();
+    if (marker?.status !== "RECOVERY_PAYLOAD_RESUMING" || savedEvent?.status !== "RECOVERY_RESUME_PROCESSING" || !(await verifyRecoveryResumeProof(resumeSecret,resumePayloadHash,resumeMessageId,resumeProof))) return c.text("Forbidden",403);
+    recoveryResumeEventId = resumeMessageId;
+  }
   const orderIntentAutomationEnabled = c.env.ORDER_INTENT_AUTOMATION_ENABLED === "true";
   const captureIntentReceipts = !recoveryMode || Boolean(await c.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_delivery_receipts'").first());
-  const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts, captureLeadAccounting);
-  if (recoveryMode && !testMode && hasRecoveryWebhookEvents(payload)) {
-    const payloadHash = await webhookPayloadHash(raw);
+  const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts, captureLeadAccounting, resumePayloadHash);
+  const payloadHash = await webhookPayloadHash(raw);
+  const pendingPayloadStore = !recoveryMode && !testMode ? await c.env.DB.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_STORE_PENDING'").bind(`recovery-payload:${payloadHash}`).first<{status:string}>() : null;
+  if (!testMode && ((recoveryMode && hasRecoveryWebhookEvents(payload)) || pendingPayloadStore)) {
     try {
-      await persistRecoveryPayloadMarker(c.env.DB, payloadHash, correlationId, new Date().toISOString());
+      const receivedAt = new Date().toISOString();
+      const sourceTimes = inbound.map((event) => event.providerTimestamp ? Date.parse(event.providerTimestamp) : Number.NaN).filter(Number.isFinite);
+      const payloadOrderAt = sourceTimes.length ? new Date(Math.min(...sourceTimes)).toISOString() : receivedAt;
+      await persistRecoveryPayloadMarker(c.env.DB, payloadHash, correlationId, payloadOrderAt);
       await storeRecoveryWebhookPayload(c.env.RECEIPTS, raw);
       await markRecoveryPayloadStored(c.env.DB, payloadHash);
     } catch {
@@ -1710,12 +2128,6 @@ app.post("/webhooks/whatsapp", async (c) => {
       return c.json({ error: "RECOVERY_WEBHOOK_PAYLOAD_DURABILITY_UNAVAILABLE" }, 503);
     }
   }
-  if (!testMode && !recoveryMode && c.env.DB && inbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
-    await Promise.all(inbound.map((event) => recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_RATE_LIMITED", "DURABLE_SENDER_ADMISSION_LIMIT")));
-    c.header("Retry-After", "60");
-    return c.json({ error: "WHATSAPP_SENDER_RATE_LIMITED", retryAfterSeconds: 60 }, 429);
-  }
-  if (!testMode && !recoveryMode && inbound.length) await Promise.all(inbound.map((event) => resetRateLimitedLead(c.env.DB, event.id)));
   if (recoveryMode && !testMode) {
     if (c.env.DB) for (const event of inbound) {
       if (event.kind === "media") {
@@ -1747,7 +2159,27 @@ app.post("/webhooks/whatsapp", async (c) => {
   const activeInbound: typeof inbound = [];
   for (const event of inbound) {
     const stored = c.env.DB ? await c.env.DB.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${event.id}`).first<{ status: string }>() : null;
-    if (stored?.status !== "RECOVERY_SUPPRESSED") activeInbound.push(event);
+    if (recoveryResumeEventId === event.id && stored?.status === "RECOVERY_RESUME_PROCESSING") { activeInbound.push(event); continue; }
+    if (stored?.status === "UNRESOLVED_RATE_LIMITED") {
+      await resetRateLimitedLead(c.env.DB,event.id);
+      const reset = await c.env.DB.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${event.id}`).first<{status:string}>();
+      if (reset?.status === "RECEIVED") activeInbound.push(event);
+      continue;
+    }
+    if(stored?.status==="RETRYABLE_PROVIDER_REJECTION"&&await inspectOutboundAttempt(c.env.DB,`conversation_reply:${event.id}`)==="RETRYABLE_PROVIDER_REJECTION"){
+      activeInbound.push(event);
+      continue;
+    }
+    if (stored?.status === "RECEIVED") activeInbound.push(event);
+  }
+  activeInbound.sort((left,right) => {
+    const leftTime = left.providerTimestamp ? Date.parse(left.providerTimestamp) : Number.NaN, rightTime = right.providerTimestamp ? Date.parse(right.providerTimestamp) : Number.NaN;
+    return (Number.isFinite(leftTime) ? leftTime : Number.MAX_SAFE_INTEGER) - (Number.isFinite(rightTime) ? rightTime : Number.MAX_SAFE_INTEGER);
+  });
+  if (!testMode && activeInbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB,activeInbound))) {
+    await Promise.all(activeInbound.map((event) => recordInboundLeadOutcome(c.env.DB,event.id,"UNRESOLVED_RATE_LIMITED","DURABLE_SENDER_ADMISSION_LIMIT")));
+    c.header("Retry-After","60");
+    return c.json({error:"WHATSAPP_SENDER_RATE_LIMITED",retryAfterSeconds:60},429);
   }
   await persistInboundConversationActivity(c.env.DB, activeInbound);
   if (c.env.DB) {
@@ -1804,6 +2236,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     handledEvents+=1;
   }
   await reconcileUnaccountedInbound(c.env.DB, activeInbound);
+  if(recoveryResumeEventId)await reconcileRecoveryResumeInbound(c.env.DB,recoveryResumeEventId);
   await recordWebhookRuntimeObservation(c.env.DB, c.env.CF_VERSION_METADATA, correlationId, eventCount, handledEvents, autoReplies);
   if (testRelayPayload !== undefined) {
     try {
@@ -1915,16 +2348,7 @@ app.post("/flows/get-free-seeds", async (c) => {
       totalPayablePkr: result.quote.totalPayablePkr,
       paymentMethods: result.quote.paymentMethods
     } : await getPersistedOrderSummary(c.env.DB, result.orderId);
-    let queued = false;
-    try {
-      if (c.env.EVENTS) {
-        await c.env.EVENTS.send({ kind: "CAPI_LEAD", idempotencyKey: `lead_${result.orderNumber}`, entityId: result.orderId, schemaVersion: 1 });
-        queued = true;
-      }
-    } catch {
-      // The durable outbox remains authoritative when Queue delivery is temporarily unavailable.
-    }
-    return c.json({ screen: "PAYMENT_METHOD", data: { accepted: true, orderId: result.orderId, orderNumber: result.orderNumber, orderSummary, paymentMethods: orderSummary.paymentMethods, paymentMethodOptions: orderSummary.paymentMethods.map((name) => ({ id: name, title: name })), capiQueue: queued ? "QUEUED" : "DEFERRED" } });
+    return c.json({ screen: "PAYMENT_METHOD", data: { accepted: true, orderId: result.orderId, orderNumber: result.orderNumber, orderSummary, paymentMethods: orderSummary.paymentMethods, paymentMethodOptions: orderSummary.paymentMethods.map((name) => ({ id: name, title: name })), capiQueue: "DISABLED" } });
   } catch (error) {
     if (isD1QuotaError(error)) return c.json({ error: "D1_QUOTA_EXHAUSTED", message: "D1 is temporarily unavailable. No order confirmation was issued; retry after the quota reset." }, 503);
     return c.json({ error: error instanceof Error ? error.message : "INVALID_FLOW_SUBMISSION" }, 400);
@@ -2029,9 +2453,10 @@ function clearerReceiptText(orderNumber: string, locale: "en" | "ur", reasonCode
 
 async function suppressOrderIntentStage(env: Env["Bindings"], message: Message<{kind:string;idempotencyKey:string;entityId:string;schemaVersion:1}>, attempt: number, intentId: string | undefined, stageMinutes: number | undefined, reason: string): Promise<void> {
   const now=new Date().toISOString();
+  const unknown=reason==="META_MESSAGE_ACCEPTANCE_UNKNOWN"||reason==="RECOVERY_RESUME_STALE_SENDING_UNKNOWN_ACCEPTANCE";
   const statements=[
-    env.DB.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',attempts=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(attempt,reason,now,message.body.idempotencyKey),
-    ...(intentId&&stageMinutes?[env.DB.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error=?,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(reason,now,intentId,stageMinutes)]:[]),
+    env.DB.prepare("UPDATE outbox_jobs SET status=?,attempts=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER','UNKNOWN_ACCEPTANCE')").bind(unknown?"UNKNOWN_ACCEPTANCE":"QUARANTINED_ORDER_INTENT_STAGE",attempt,reason,now,message.body.idempotencyKey),
+    ...(intentId&&stageMinutes?[env.DB.prepare("UPDATE order_confirmation_intent_stages SET status=?,last_error=?,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED','SENDING')").bind(unknown?"UNKNOWN_ACCEPTANCE":"SUPPRESSED",reason,now,intentId,stageMinutes)]:[]),
     env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"ORDER_INTENT_STAGE_SUPPRESSED","SYSTEM","ORDER",message.body.entityId,crypto.randomUUID(),JSON.stringify({reason,stageMinutes:stageMinutes??null}),now)
   ];
   await env.DB.batch(statements);
@@ -2092,7 +2517,13 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    const provider=whatsappProvider(env,"meta");
    const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,options,message.body.idempotencyKey,{orderId:current.order_id,kind:`ORDER_INTENT_T${stageMinutes}`,locale});
   if(!sent.sent){
-    const outbound=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
+    const outbound=await env.DB.prepare("SELECT status,last_error,updated_at FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null;updated_at:string}>();
+    if(outbound?.status==="SENDING"){
+      if(Date.now()-Date.parse(outbound.updated_at)<5*60_000){message.retry({delaySeconds:60});return;}
+      await env.DB.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='ORDER_INTENT_STALE_SENDING_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='SENDING' AND provider_message_id IS NULL").bind(new Date().toISOString(),message.body.idempotencyKey).run();
+      await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"RECOVERY_RESUME_STALE_SENDING_UNKNOWN_ACCEPTANCE");
+      return;
+    }
     if(!outbound||isTerminalOutboxStatus(outbound.status)||outbound.last_error==="WHATSAPP_SERVICE_WINDOW_CLOSED"){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,outbound?.last_error??"ORDER_INTENT_MESSAGE_SUPPRESSED");return;}
     await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error='ORDER_INTENT_MESSAGE_RETRY',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(attempt,new Date(now.getTime()+retryDelaySeconds(attempt)*1000).toISOString(),nowIso,message.body.idempotencyKey).run();
     message.retry({delaySeconds:retryDelaySeconds(attempt)});return;
@@ -2136,7 +2567,7 @@ async function handlePaymentConfirmedMessage(message: Message<{kind:string;idemp
     const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,{buttons},message.body.idempotencyKey,{orderId:current.order_id,customerId:current.customer_id,kind:"PAYMENT_RECEIVED",locale:payload.locale});
     if(sent.sent){await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(attempt,new Date().toISOString(),message.body.idempotencyKey).run();message.ack();return;}
     const outbound=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
-    if(!outbound||isTerminalOutboxStatus(outbound.status)||outbound.last_error==="WHATSAPP_SERVICE_WINDOW_CLOSED"){await suppress(outbound?.last_error??"PAYMENT_CONFIRMATION_SUPPRESSED");return;}
+     if(!outbound||isTerminalOutboxStatus(outbound.status)||["SKIPPED","PERMANENT_FAILURE"].includes(outbound.status)||outbound.last_error==="WHATSAPP_SERVICE_WINDOW_CLOSED"||outbound.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")){await suppress(outbound?.last_error??"PAYMENT_CONFIRMATION_SUPPRESSED");return;}
     if(attempt>=5){await env.DB.prepare("UPDATE outbox_jobs SET status='DEAD_LETTER',attempts=?,last_error='PAYMENT_CONFIRMATION_RETRIES_EXHAUSTED',updated_at=? WHERE idempotency_key=?").bind(attempt,new Date().toISOString(),message.body.idempotencyKey).run();message.ack();return;}
     await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error='PAYMENT_CONFIRMATION_RETRY',available_at=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','QUEUED','RETRY')").bind(attempt,new Date(Date.now()+retryDelaySeconds(attempt)*1000).toISOString(),new Date().toISOString(),message.body.idempotencyKey).run();
     message.retry({delaySeconds:retryDelaySeconds(attempt)});
@@ -2163,19 +2594,30 @@ app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
 export default {
   fetch: app.fetch,
-  async scheduled(controller: ScheduledController, env: Env["Bindings"]): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
     if (env.WHATSAPP_TEST_MODE === "true") return;
     if (isRecoveryMode(env)) {
-      if (env.DB && env.RECEIPTS) await replayRecoveryPayloads(env.DB, env.RECEIPTS);
+      if (env.DB && env.RECEIPTS) {
+        await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
+        await replayRecoveryPayloads(env.DB, env.RECEIPTS);
+      }
       return;
     }
+    if(!(await recoveryAccountingAvailable(env.DB)))return;
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";
     const recoveryEnabled = env.PAYMENT_CHOICE_RECOVERY_ENABLED === "true";
      const orderIntentAutomationEnabled = env.ORDER_INTENT_AUTOMATION_ENABLED === "true";
     const now = new Date(controller.scheduledTime).toISOString();
     const stale = new Date(Date.parse(now) - 5 * 60_000).toISOString();
-     const intentNow=new Date(controller.scheduledTime);
-      await expireDueOrderIntents(env.DB,intentNow);
+      const intentNow=new Date(controller.scheduledTime);
+       await expireDueOrderIntents(env.DB,intentNow);
+       await quarantinePendingCapiOutbox(env.DB,now);
+       if (env.RECEIPTS) {
+         await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
+         await replayRecoveryPayloads(env.DB,env.RECEIPTS);
+         await resumeRecoveredPayloads(env.DB,env.RECEIPTS,env,controller,ctx ?? ({waitUntil:()=>{},passThroughOnException:()=>{}} as unknown as ExecutionContext));
+       }
+       await dispatchPendingPaymentInstructions(env.DB,env.EVENTS,now,stale);
       if(orderIntentAutomationEnabled){
       await queueDueOrderIntentReminders(env.DB,intentNow);
       const intentJobs=await env.DB.prepare(`SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE'
@@ -2261,7 +2703,8 @@ export default {
       }
       try {
         if (!env.DB) { message.retry({ delaySeconds: 60 }); continue; }
-        const job = await env.DB.prepare("SELECT status, attempts FROM outbox_jobs WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{ status: string; attempts: number }>();
+        if(!(await recoveryAccountingAvailable(env.DB))){message.retry({delaySeconds:300});continue;}
+        const job = await env.DB.prepare("SELECT status,attempts,created_at,updated_at,last_error,payload_json FROM outbox_jobs WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{ status:string;attempts:number;created_at:string;updated_at:string;last_error:string|null;payload_json:string }>();
         if (!job) {
           const orphanedAt = new Date().toISOString();
           await env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "QUEUE_ORPHANED_OUTBOX_MESSAGE", "SYSTEM", "OUTBOX_JOB", message.body.entityId, crypto.randomUUID(), JSON.stringify({ reason: "OUTBOX_ROW_MISSING", kind: message.body.kind }), orphanedAt).run();
@@ -2273,7 +2716,43 @@ export default {
           continue;
         }
         if (isTerminalOutboxStatus(job.status)) { message.ack(); continue; }
+        if(job.status==="PROCESSING"){
+          if(Date.now()-Date.parse(job.updated_at)<5*60_000){message.retry({delaySeconds:60});continue;}
+          const staleAt=new Date().toISOString();
+          await env.DB.batch([
+            env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',last_error='OUTBOX_PROCESSING_STALE_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='PROCESSING'").bind(staleAt,message.body.idempotencyKey),
+            env.DB.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='OUTBOX_PROCESSING_STALE_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='SENDING' AND provider_message_id IS NULL").bind(staleAt,message.body.idempotencyKey)
+          ]);
+          if(message.body.kind==="WHATSAPP_INITIAL_LEAD_REPLY"){
+            let inboundId:string|undefined;
+            try{inboundId=(JSON.parse(job.payload_json) as {inboundId?:string}).inboundId;}catch{inboundId=undefined;}
+            inboundId=inboundId??inboundIdFromInitialReplyKey(message.body.idempotencyKey);
+            if(inboundId)await recordInboundLeadOutcome(env.DB,inboundId,"UNRESOLVED_UNKNOWN_ACCEPTANCE","OUTBOX_PROCESSING_STALE_UNKNOWN_ACCEPTANCE");
+          }
+          message.ack();
+          continue;
+        }
+        if (message.body.kind === "CAPI_LEAD" || message.body.kind === "CAPI_PURCHASE") {
+          await quarantineCapiOutboxJob(env.DB,message.body.idempotencyKey,new Date().toISOString());
+          message.ack();
+          continue;
+        }
         const nextAttempt = Number(job.attempts ?? 0) + 1;
+        const outboundFailure=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
+        const knownNoAcceptance = ["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","PAYMENT_QR_NOT_FOUND","PAYMENT_QR_READ_FAILED"].includes(job.last_error ?? "")
+          || job.last_error==="ORDER_INTENT_MESSAGE_RETRY"&&outboundFailure?.status==="FAILED"&&["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE"].includes(outboundFailure.last_error??"");
+        const outboxDisposition = classifyReleaseOutboxDisposition({kind:message.body.kind,status:job.status,attempts:Number(job.attempts??0),ageMs:Date.now()-Date.parse(job.created_at),providerEvidence:knownNoAcceptance?"NOT_ACCEPTED":"NONE"});
+        if (outboxDisposition === "QUARANTINE_UNSUPPORTED_KIND" || outboxDisposition === "QUARANTINE_AGED") {
+          const quarantine = outboxDisposition === "QUARANTINE_UNSUPPORTED_KIND" ? "QUARANTINED_UNSUPPORTED_KIND" : "QUARANTINED_AGED_RELEASE_JOB";
+          await env.DB.prepare("UPDATE outbox_jobs SET status=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(quarantine,new Date().toISOString(),message.body.idempotencyKey).run();
+          message.ack();
+          continue;
+        }
+        if (outboxDisposition === "HOLD_UNKNOWN_ACCEPTANCE") {
+          await env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','DEAD_LETTER','PERMANENT_FAILURE')").bind(new Date().toISOString(),message.body.idempotencyKey).run();
+          message.ack();
+          continue;
+        }
         if (message.body.kind.startsWith("WHATSAPP_") && (env.DEPLOYMENT_STATE === "WHATSAPP_NUMBER_PENDING" || env.DEPLOYMENT_STATE === "WHATSAPP_NUMBER_AUTHORIZED_PENDING_ONBOARDING" || env.DEPLOYMENT_STATE === "WHATSAPP_PHONE_VERIFICATION_PENDING" || env.DEPLOYMENT_STATE === "WHATSAPP_OTP_REQUIRED" || env.DEPLOYMENT_STATE === "WHATSAPP_NUMBER_SLOT_BLOCKED" || env.DEPLOYMENT_STATE === "META_ASSETS_PENDING")) {
           await env.DB.prepare("UPDATE outbox_jobs SET status='DEFERRED', last_error=?, updated_at=? WHERE idempotency_key=?").bind("WHATSAPP_ONBOARDING_PENDING", new Date().toISOString(), message.body.idempotencyKey).run();
           message.ack();
@@ -2306,7 +2785,7 @@ export default {
           }
           const provider=whatsappProvider(env,"meta");
           const result=await sendConversationReply(env.DB,provider,conversation.wa_id,payload.inboundId,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},message.body.idempotencyKey,{kind:"LANGUAGE_SELECTION",locale:payload.locale});
-          if(result.sent){message.ack();continue;}
+          if(result.sent){await recordInboundLeadOutcome(env.DB,payload.inboundId,"RESPONSE_ACCEPTED",undefined,result.messageId);message.ack();continue;}
           const failed=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
           if(failed?.status==="FAILED"&&failed.last_error==="META_MESSAGE_SEND_429"){
             if(nextAttempt>=5){await env.DB.batch([
@@ -2336,9 +2815,8 @@ export default {
             if (!response.ok) throw new Error(`META_LEAD_FETCH_${response.status}`);
             const lead = parseMetaInstantFormLead(await response.json());
             if (lead.pageId !== env.META_PAGE_ID || lead.formId !== env.META_INSTANT_FORM_ID) throw new Error("META_LEAD_ALLOWLIST_REJECTED");
-            const persisted = await persistInstantFormSubmission(env.DB, lead);
+            await persistInstantFormSubmission(env.DB, lead);
             await env.DB.prepare("UPDATE outbox_jobs SET status='SENT', attempts=?, last_error=NULL, updated_at=? WHERE idempotency_key=?").bind(nextAttempt, new Date().toISOString(), message.body.idempotencyKey).run();
-            if (!persisted.duplicate) await env.EVENTS.send({ kind: "CAPI_LEAD", idempotencyKey: `lead_${persisted.orderNumber}`, entityId: persisted.orderId, schemaVersion: 1 });
             message.ack();
             continue;
           } catch (error) {
@@ -2403,10 +2881,26 @@ export default {
             const values: Record<string,string> = { orderNumber: current.order_number, amount: String(current.total_payable), items, delivery: String((await env.DB.prepare("SELECT delivery_fee FROM orders WHERE id=?").bind(payload.orderId).first<{ delivery_fee:number }>())?.delivery_fee ?? 0), codFee: "125", codTotal: String(Number(current.total_payable) + 125) };
             const rendered = template.body.replace(/\{(orderNumber|amount|items|delivery|codFee|codTotal)\}/g, (_match, name: string) => values[name] ?? "");
              const provider = whatsappProvider(env, "meta");
-             const send = Number(payload.stageMinutes) === 240 ? (text?:string) => provider.sendInteractive(current.wa_id!, text ?? "", [{ id:"CONFIRM_COD", title: locale === "ur" ? "COD کی تصدیق" : "Confirm COD" }, { id:"KEEP_ADVANCE", title: locale === "ur" ? "ایڈوانس برقرار" : "Keep Advance" }, { id:"CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ" : "Cancel Order" }]) : (text?:string) => provider.sendText(current.wa_id!, text ?? "");
-             const delivered = await sendPaymentPart(env.DB, current.wa_id, payload.orderId!, message.body.idempotencyKey, "WHATSAPP_PAYMENT_REMINDER", send, locale, rendered);
-             if (delivered === "BLOCKED") { await blockReminder("FREE_MESSAGE_BLOCKED", "SKIPPED"); continue; }
-             if (delivered !== "SENT") throw new Error("PAYMENT_REMINDER_SEND_FAILED");
+              const send = Number(payload.stageMinutes) === 240 ? (text?:string) => provider.sendInteractive(current.wa_id!, text ?? "", [{ id:"CONFIRM_COD", title: locale === "ur" ? "COD کی تصدیق" : "Confirm COD" }, { id:"KEEP_ADVANCE", title: locale === "ur" ? "ایڈوانس برقرار" : "Keep Advance" }, { id:"CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ" : "Cancel Order" }]) : (text?:string) => provider.sendText(current.wa_id!, text ?? "");
+              const delivered = await sendPaymentPart(env.DB, current.wa_id, payload.orderId!, message.body.idempotencyKey, "WHATSAPP_PAYMENT_REMINDER", send, locale, rendered);
+              if (delivered === "BLOCKED") { await blockReminder("FREE_MESSAGE_BLOCKED", "SKIPPED"); continue; }
+              if(delivered==="UNKNOWN_ACCEPTANCE"){
+                const blockedAt=new Date().toISOString();
+                await env.DB.batch([env.DB.prepare("UPDATE payment_reminder_v2_stages SET status='UNKNOWN_ACCEPTANCE',last_error='PAYMENT_REMINDER_UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(blockedAt,message.body.idempotencyKey),env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ')").bind(blockedAt,message.body.idempotencyKey)]);
+                message.ack();
+                continue;
+              }
+              if(delivered==="IN_PROGRESS"){message.retry({delaySeconds:60});continue;}
+              if(delivered==="RETRYABLE"){
+                if(nextAttempt>=5){await blockReminder("PAYMENT_REMINDER_RETRIES_EXHAUSTED","SKIPPED");continue;}
+                const retryable=await env.DB.prepare("SELECT last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{last_error:string|null}>();
+                const retryAt=new Date(Date.now()+retryDelaySeconds(nextAttempt)*1000).toISOString();
+                await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,retryable?.last_error??"META_MESSAGE_SEND_429",retryAt,new Date().toISOString(),message.body.idempotencyKey).run();
+                message.retry({delaySeconds:retryDelaySeconds(nextAttempt)});
+                continue;
+              }
+              if(delivered==="PERMANENT_FAILURE"){await blockReminder("PAYMENT_REMINDER_PROVIDER_PERMANENT_FAILURE","SKIPPED");continue;}
+              if (delivered !== "SENT") throw new Error("PAYMENT_REMINDER_SEND_FAILED");
             const sentAt = new Date().toISOString();
             await env.DB.batch([
               env.DB.prepare("UPDATE payment_reminder_v2_stages SET status='SENT',template_name='SERVICE_WINDOW',locale=?,template_version=?,rendered_text=?,sent_at=?,last_error=NULL,updated_at=? WHERE id=? AND status='QUEUED'").bind(locale, template.version, rendered, sentAt, sentAt, payload.stageId),
@@ -2417,22 +2911,32 @@ export default {
           } catch (error) {
             const failure = error instanceof Error && /^[A-Z0-9_:-]{1,120}$/.test(error.message) ? error.message : "PAYMENT_REMINDER_SEND_FAILED";
             const failedAt = new Date().toISOString();
-            if (nextAttempt >= 5) { await env.DB.batch([env.DB.prepare("UPDATE payment_reminder_v2_stages SET status='DEAD_LETTER',last_error=?,completed_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(failure, failedAt, failedAt, message.body.idempotencyKey), env.DB.prepare("UPDATE outbox_jobs SET status='DEAD_LETTER',attempts=?,last_error=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, failedAt, message.body.idempotencyKey)]); message.ack(); continue; }
-            const retryAt = new Date(Date.now() + retryDelaySeconds(nextAttempt) * 1000).toISOString();
-            await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, retryAt, failedAt, message.body.idempotencyKey).run();
-            message.retry({ delaySeconds: retryDelaySeconds(nextAttempt) });
+            const disposition=await inspectOutboundAttempt(env.DB,message.body.idempotencyKey).catch(()=>"UNKNOWN_ACCEPTANCE" as const);
+            if(disposition==="UNKNOWN_ACCEPTANCE"){
+              await env.DB.batch([env.DB.prepare("UPDATE payment_reminder_v2_stages SET status='UNKNOWN_ACCEPTANCE',last_error=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(failure,failedAt,message.body.idempotencyKey),env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ')").bind(failedAt,message.body.idempotencyKey)]);
+              message.ack();
+              continue;
+            }
+            if(disposition==="IN_PROGRESS"){message.retry({delaySeconds:60});continue;}
+            if(disposition==="RETRYABLE_PROVIDER_REJECTION"&&nextAttempt<5){
+              const retryAt=new Date(Date.now()+retryDelaySeconds(nextAttempt)*1000).toISOString();
+              await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,failure,retryAt,failedAt,message.body.idempotencyKey).run();
+              message.retry({delaySeconds:retryDelaySeconds(nextAttempt)});
+              continue;
+            }
+            await blockReminder(failure,"SKIPPED");
             continue;
           }
         }
         if (message.body.kind === "WHATSAPP_PAYMENT_CHOICE_RECOVERY") {
           let recoveryStageMinutes: number | undefined;
-          const failRecovery = async (reason: string, status: "FAILED" | "BLOCKED_WINDOW" | "SKIPPED" = "FAILED") => {
+          const failRecovery = async (reason: string, status: "FAILED" | "BLOCKED_WINDOW" | "SKIPPED" | "UNKNOWN_ACCEPTANCE" | "QUARANTINED" = "FAILED") => {
             const failedAt = new Date().toISOString();
             const recoveryStatus = recoveryStageMinutes === 15 || recoveryStageMinutes === 210
               ? env.DB.prepare("UPDATE payment_choice_recovery_stages SET status=?,last_error=?,updated_at=? WHERE order_id=? AND stage_minutes=? AND status IN ('PENDING','CLAIMED','QUEUED','SENDING','FAILED')").bind(status, reason, failedAt, message.body.entityId, recoveryStageMinutes)
               : env.DB.prepare("UPDATE payment_choice_recoveries SET status=?,last_error=?,updated_at=? WHERE order_id=? AND status IN ('PENDING','SENDING','FAILED')").bind(status, reason, failedAt, message.body.entityId);
             await env.DB.batch([
-              env.DB.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',attempts=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(nextAttempt, reason, failedAt, message.body.idempotencyKey),
+              env.DB.prepare("UPDATE outbox_jobs SET status=?,attempts=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER')").bind(status === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : status === "QUARANTINED" ? "QUARANTINED_PAYMENT_CHOICE_RECOVERY" : "PERMANENT_FAILURE",nextAttempt, reason, failedAt, message.body.idempotencyKey),
               recoveryStatus,
               env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), status === "BLOCKED_WINDOW" ? "WHATSAPP_SERVICE_WINDOW_BLOCKED" : "PAYMENT_CHOICE_RECOVERY_SUPPRESSED", "SYSTEM", "ORDER", message.body.entityId, crypto.randomUUID(), JSON.stringify({ reason, stage: "PAYMENT_CHOICE_RECOVERY" }), failedAt)
             ]);
@@ -2488,55 +2992,92 @@ export default {
             }
             const failure = await env.DB.prepare("SELECT last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{ last_error:string|null }>();
             if (failure?.last_error === "WHATSAPP_SERVICE_WINDOW_CLOSED") { await failRecovery("WHATSAPP_SERVICE_WINDOW_CLOSED", "BLOCKED_WINDOW"); continue; }
-            if (nextAttempt >= 5) { await failRecovery("PAYMENT_CHOICE_RECOVERY_SEND_FAILED"); continue; }
-            if (recoveryStageMinutes) await env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='PENDING',last_error='PAYMENT_CHOICE_RECOVERY_SEND_FAILED',updated_at=? WHERE order_id=? AND stage_minutes=?").bind(new Date().toISOString(), current.order_id, recoveryStageMinutes).run();
-            else await env.DB.prepare("UPDATE payment_choice_recoveries SET status='PENDING',last_error='PAYMENT_CHOICE_RECOVERY_SEND_FAILED',updated_at=? WHERE order_id=?").bind(new Date().toISOString(), current.order_id).run();
-            await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error='PAYMENT_CHOICE_RECOVERY_SEND_FAILED',available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, new Date(Date.now() + retryDelaySeconds(nextAttempt) * 1000).toISOString(), new Date().toISOString(), message.body.idempotencyKey).run();
+            const disposition=await inspectOutboundAttempt(env.DB,message.body.idempotencyKey);
+            if(disposition==="ACCEPTED"){
+              const accepted=await env.DB.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{provider_message_id:string|null}>();
+              const sentAt=new Date().toISOString();
+              await env.DB.batch([
+                env.DB.prepare("UPDATE outbox_jobs SET status='SENT',updated_at=? WHERE idempotency_key=?").bind(sentAt,message.body.idempotencyKey),
+                recoveryStageMinutes?env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='SENT',provider_message_id=?,updated_at=? WHERE order_id=? AND stage_minutes=?").bind(accepted?.provider_message_id??null,sentAt,current.order_id,recoveryStageMinutes):env.DB.prepare("UPDATE payment_choice_recoveries SET status='SENT',provider_message_id=?,updated_at=? WHERE order_id=?").bind(accepted?.provider_message_id??null,sentAt,current.order_id)
+              ]);
+              message.ack();
+              continue;
+            }
+            if(disposition==="UNKNOWN_ACCEPTANCE"){await failRecovery(failure?.last_error??"META_MESSAGE_ACCEPTANCE_UNKNOWN","UNKNOWN_ACCEPTANCE");continue;}
+            if(disposition==="IN_PROGRESS"){message.retry({delaySeconds:60});continue;}
+            if(disposition!=="RETRYABLE_PROVIDER_REJECTION"||nextAttempt>=5){await failRecovery(failure?.last_error??"PAYMENT_CHOICE_RECOVERY_NO_SAFE_RETRY","QUARANTINED");continue;}
+            if (recoveryStageMinutes) await env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='PENDING',last_error=?,updated_at=? WHERE order_id=? AND stage_minutes=?").bind(failure?.last_error??"META_MESSAGE_SEND_429",new Date().toISOString(), current.order_id, recoveryStageMinutes).run();
+            else await env.DB.prepare("UPDATE payment_choice_recoveries SET status='PENDING',last_error=?,updated_at=? WHERE order_id=?").bind(failure?.last_error??"META_MESSAGE_SEND_429",new Date().toISOString(), current.order_id).run();
+            await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,failure?.last_error??"META_MESSAGE_SEND_429",new Date(Date.now() + retryDelaySeconds(nextAttempt) * 1000).toISOString(), new Date().toISOString(), message.body.idempotencyKey).run();
             message.retry({ delaySeconds: retryDelaySeconds(nextAttempt) });
             continue;
           } catch (error) {
             const failure = error instanceof Error ? error.message.slice(0, 120) : "PAYMENT_CHOICE_RECOVERY_SEND_FAILED";
-            if (nextAttempt >= 5) { await failRecovery(failure); continue; }
-            if (recoveryStageMinutes) await env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='PENDING',last_error=?,updated_at=? WHERE order_id=? AND stage_minutes=?").bind(failure, new Date().toISOString(), message.body.entityId, recoveryStageMinutes).run();
-            else await env.DB.prepare("UPDATE payment_choice_recoveries SET status='PENDING',last_error=?,updated_at=? WHERE order_id=?").bind(failure, new Date().toISOString(), message.body.entityId).run();
-            await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, new Date(Date.now() + retryDelaySeconds(nextAttempt) * 1000).toISOString(), new Date().toISOString(), message.body.idempotencyKey).run();
-            message.retry({ delaySeconds: retryDelaySeconds(nextAttempt) });
+            let disposition:"ACCEPTED"|"UNKNOWN_ACCEPTANCE"|"IN_PROGRESS"|"RETRYABLE_PROVIDER_REJECTION"|"PERMANENT_FAILURE"|"NO_ACCEPTANCE_EVIDENCE";
+            try{disposition=await inspectOutboundAttempt(env.DB,message.body.idempotencyKey);}catch{message.retry({delaySeconds:60});continue;}
+            if(disposition==="UNKNOWN_ACCEPTANCE"){await failRecovery(failure,"UNKNOWN_ACCEPTANCE");continue;}
+            if(disposition==="IN_PROGRESS"){message.retry({delaySeconds:60});continue;}
+            if(disposition==="RETRYABLE_PROVIDER_REJECTION"&&nextAttempt<5){
+              await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error='META_MESSAGE_SEND_429',available_at=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,new Date(Date.now()+retryDelaySeconds(nextAttempt)*1000).toISOString(),new Date().toISOString(),message.body.idempotencyKey).run();
+              message.retry({delaySeconds:retryDelaySeconds(nextAttempt)});
+              continue;
+            }
+            await failRecovery(failure,"QUARANTINED");
             continue;
           }
         }
         if (message.body.kind === "WHATSAPP_PAYMENT_INSTRUCTIONS") {
           try {
-            const outbox = await env.DB.prepare("SELECT payload_json FROM outbox_jobs WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{ payload_json: string }>();
+            const outbox = await env.DB.prepare("SELECT payload_json FROM outbox_jobs WHERE idempotency_key=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS' AND entity_id=?").bind(message.body.idempotencyKey,message.body.entityId).first<{ payload_json: string }>();
             const payload = outbox ? JSON.parse(outbox.payload_json) as { orderId: string; orderNumber: string; amount: number; method: PaymentMethod; locale: "en" | "ur"; recipient?: string; requestKey?: string; message: string } : undefined;
-            if (!payload?.recipient) throw new Error("PAYMENT_RECIPIENT_REQUIRED");
-            const recipient = payload.recipient.trim();
-            const conversation = await env.DB.prepare("SELECT last_inbound_at FROM whatsapp_conversations WHERE wa_id IN (?,?) ORDER BY CASE WHEN wa_id=? THEN 0 ELSE 1 END LIMIT 1").bind(recipient, recipient.startsWith("+") ? recipient.slice(1) : `+${recipient}`, recipient).first<{ last_inbound_at: string | null }>();
-            if (!isInsideWhatsAppServiceWindow(conversation?.last_inbound_at)) {
-              const blockedAt = new Date().toISOString();
-              await env.DB.batch([
-                env.DB.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',attempts=?,last_error='WHATSAPP_SERVICE_WINDOW_CLOSED',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(nextAttempt, blockedAt, message.body.idempotencyKey),
-                env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "WHATSAPP_SERVICE_WINDOW_BLOCKED", "SYSTEM", "ORDER", message.body.entityId, crypto.randomUUID(), JSON.stringify({ reason: "WHATSAPP_SERVICE_WINDOW_CLOSED" }), blockedAt)
-              ]);
+            const payloadInvalidReason=!payload?"OUTBOX_PAYLOAD_MISSING":!payload.recipient?"RECIPIENT_MISSING":payload.orderId!==message.body.entityId?"ORDER_ID_MISMATCH":(payload.requestKey??message.body.idempotencyKey)!==message.body.idempotencyKey?"REQUEST_KEY_MISMATCH":!["JAZZCASH","EASYPAISA","BANK_TRANSFER"].includes(payload.method)?"PAYMENT_METHOD_INVALID":null;
+            if (payloadInvalidReason) {
+              await env.DB.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_PAYLOAD_INVALID',last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(payloadInvalidReason,new Date().toISOString(),message.body.idempotencyKey).run();
               message.ack();
               continue;
             }
+            if(!payload||!payload.recipient){message.ack();continue;}
             const row = await env.DB.prepare("SELECT * FROM payment_methods WHERE method=?").bind(payload.method).first<Record<string, unknown>>();
-            if (!row) throw new Error("PAYMENT_METHOD_NOT_CONFIGURED");
-             const provider = whatsappProvider(env, "meta");
+            if (!row) {
+              await env.DB.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_METHOD_UNAVAILABLE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(new Date().toISOString(),message.body.idempotencyKey).run();
+              message.ack();
+              continue;
+            }
+            const provider = whatsappProvider(env, "meta");
             const delivery = await deliverPaymentInstructions(env.DB, env.RECEIPTS, provider, payload.recipient, payload.orderId, payload.orderNumber, Number(payload.amount), payload.method, payload.locale ?? "en", payload.message, payload.requestKey ?? message.body.idempotencyKey, normalizePaymentMethodRow(row));
-            if (!delivery.textSent || delivery.qrStatus === "FAILED") throw new Error(delivery.textSent ? "PAYMENT_QR_DELIVERY_BLOCKED" : "PAYMENT_TEXT_DELIVERY_FAILED");
-            await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, new Date().toISOString(), message.body.idempotencyKey).run();
+            if (delivery.textSent && ["SENT","SKIPPED"].includes(delivery.qrStatus)) {
+              await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,new Date().toISOString(),message.body.idempotencyKey).run();
+              message.ack();
+              continue;
+            }
+            const disposition = delivery.disposition ?? await classifyPaymentInstructionOutbound(env.DB,message.body.idempotencyKey);
+            if (disposition === "IN_PROGRESS") { message.retry({delaySeconds:60}); continue; }
+            if (disposition === "UNKNOWN_ACCEPTANCE") {
+              await env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','DEAD_LETTER')").bind(new Date().toISOString(),message.body.idempotencyKey).run();
+              message.ack();
+              continue;
+            }
+            if (["RETRYABLE_PROVIDER_REJECTION","RETRYABLE_LOCAL_DEPENDENCY"].includes(disposition) && nextAttempt < 5) {
+              const safeReason=disposition==="RETRYABLE_LOCAL_DEPENDENCY"?(await env.DB.prepare("SELECT last_error FROM outbound_messages WHERE idempotency_key=?").bind(`${message.body.idempotencyKey}:qr`).first<{last_error:string|null}>())?.last_error??"PAYMENT_QR_NOT_FOUND":(await env.DB.prepare("SELECT last_error FROM outbound_messages WHERE idempotency_key IN (?,?) ORDER BY updated_at DESC LIMIT 1").bind(`${message.body.idempotencyKey}:text`,`${message.body.idempotencyKey}:qr`).first<{last_error:string|null}>())?.last_error??"META_MESSAGE_SEND_429";
+              await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','QUEUED','RETRY')").bind(nextAttempt,safeReason,new Date(Date.now()+retryDelaySeconds(nextAttempt)*1000).toISOString(),new Date().toISOString(),message.body.idempotencyKey).run();
+              message.retry({delaySeconds:retryDelaySeconds(nextAttempt)});
+              continue;
+            }
+            const quarantine = ["RETRYABLE_PROVIDER_REJECTION","RETRYABLE_LOCAL_DEPENDENCY"].includes(disposition) ? "QUARANTINED_PAYMENT_RETRIES_EXHAUSTED" : delivery.disposition ?? "QUARANTINED_PAYMENT_INSTRUCTIONS_UNRESOLVED";
+            await env.DB.prepare("UPDATE outbox_jobs SET status=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(quarantine,new Date().toISOString(),message.body.idempotencyKey).run();
             message.ack();
             continue;
           } catch (error) {
-            const failure = error instanceof Error ? error.message.slice(0, 120) : "PAYMENT_INSTRUCTIONS_FAILED";
-            if (nextAttempt >= 5) {
-              await env.DB.prepare("UPDATE outbox_jobs SET status='DEAD_LETTER',attempts=?,last_error=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, new Date().toISOString(), message.body.idempotencyKey).run();
+            const disposition=await classifyPaymentInstructionOutbound(env.DB,message.body.idempotencyKey);
+            if(disposition==="UNKNOWN_ACCEPTANCE"){
+              await env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','DEAD_LETTER')").bind(new Date().toISOString(),message.body.idempotencyKey).run();
               message.ack();
               continue;
             }
-            await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, new Date().toISOString(), message.body.idempotencyKey).run();
-            message.retry({ delaySeconds: retryDelaySeconds(nextAttempt) });
+            if(disposition==="IN_PROGRESS"){message.retry({delaySeconds:60});continue;}
+            const safeFailure=error instanceof Error?`PAYMENT_INSTRUCTIONS_${error.name.toUpperCase().replace(/[^A-Z0-9_]/g,"")}`:"PAYMENT_INSTRUCTIONS_PROCESSING_FAILED";
+            await env.DB.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_INSTRUCTIONS_UNRESOLVED',last_error=COALESCE(last_error,?),updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER')").bind(safeFailure,new Date().toISOString(),message.body.idempotencyKey).run();
+            message.ack();
             continue;
           }
         }
@@ -2653,35 +3194,8 @@ export default {
           message.ack();
           continue;
         }
-        if (message.body.kind === "CAPI_LEAD" || message.body.kind === "CAPI_PURCHASE") {
-          try {
-            const outbox = await env.DB.prepare("SELECT payload_json FROM outbox_jobs WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{ payload_json: string }>();
-            if (!outbox) { message.ack(); continue; }
-            const event = JSON.parse(outbox.payload_json) as Parameters<MetaCapiProvider["send"]>[0];
-            const response = await new MetaCapiProvider({ enabled: env.META_CAPI_ENABLED === "true", graphVersion: env.META_GRAPH_VERSION ?? "v26.0", datasetId: env.META_DATASET_ID, accessToken: env.META_ACCESS_TOKEN }).send(event);
-            await env.DB.batch([
-              env.DB.prepare("UPDATE capi_events SET send_status='SENT', provider_response_id=?, sent_at=?, updated_at=? WHERE event_id=?").bind(response.responseId ?? null, new Date().toISOString(), new Date().toISOString(), event.eventId),
-              env.DB.prepare("UPDATE outbox_jobs SET status='SENT', attempts=?, last_error=NULL, updated_at=? WHERE idempotency_key=?").bind(nextAttempt, new Date().toISOString(), message.body.idempotencyKey)
-            ]);
-            message.ack();
-            continue;
-          } catch (error) {
-            const failure = error instanceof Error ? error.message.slice(0, 120) : "CAPI_SEND_FAILED";
-            if (nextAttempt >= 5) {
-              await env.DB.batch([
-                env.DB.prepare("UPDATE capi_events SET send_status='FAILED', attempt_count=?, last_error=?, updated_at=? WHERE event_id=?").bind(nextAttempt, failure, new Date().toISOString(), message.body.idempotencyKey),
-                env.DB.prepare("UPDATE outbox_jobs SET status='DEAD_LETTER', attempts=?, last_error=?, updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, new Date().toISOString(), message.body.idempotencyKey)
-              ]);
-              message.ack();
-              continue;
-            }
-            await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY', attempts=?, last_error=?, updated_at=? WHERE idempotency_key=?").bind(nextAttempt, failure, new Date().toISOString(), message.body.idempotencyKey).run();
-            message.retry({ delaySeconds: retryDelaySeconds(nextAttempt) });
-            continue;
-          }
-        }
-        await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY', attempts=?, last_error=?, updated_at=? WHERE idempotency_key=?").bind(nextAttempt, "PROVIDER_NOT_CONFIGURED", new Date().toISOString(), message.body.idempotencyKey).run();
-        message.retry({ delaySeconds: retryDelaySeconds(nextAttempt) });
+        await env.DB.prepare("UPDATE outbox_jobs SET status='QUARANTINED_UNSUPPORTED_KIND',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(new Date().toISOString(),message.body.idempotencyKey).run();
+        message.ack();
       } catch {
         message.retry({ delaySeconds: retryDelaySeconds(message.attempts) });
       }
