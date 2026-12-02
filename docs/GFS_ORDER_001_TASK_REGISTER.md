@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
+
+**SOURCE COMMIT `715a328` / LOCAL RECOVERY DURABILITY PASS / FULL TESTS PASS / REPLACEMENT UPLOAD BLOCKED / PRODUCTION NO-GO.** Signed inbound message/status bodies are durably archived in the existing private R2 before acknowledgment; failed persistence returns503. Recovery replay verifies SHA-256 and processes up to100 envelopes per scheduled tick only after schema0052, without sending. Full Vitest558/1 skipped, TypeScript, lint and API Recovery dry-run pass; protected hashes923/923. Corrected API artifact `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84` remains local; uploaded API Recovery `0851c4bf` predates the repair. No production mutation or upload. Admin traffic discrepancy, held financial/TID cases, postal gates, fresh backup timing and separate consolidated authorization remain open. R2 retention is indefinite until separately authorized disposition. See [final cutover gate](GFS_ORDERFLOW_FINAL_CUTOVER_GATE_029.md).
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 **RESOURCE MAPPING PASS / API+ADMIN RECOVERY VERSIONS UPLOADED INACTIVE / NO ROUTE CHANGE.** Canonical staging-named resources and corrected production/Recovery configs pass focused3/3 tests and dry-runs. API version `0851c4bf-1d85-4e0e-9a08-f94ff660aa8d` and Admin version `e377e637-c882-4e72-9999-b7e0e61214d6` are uploaded but unassigned. Metadata has_preview=true; both Worker Version URLs are disabled and Production URLs remain on. API8e9c3192 stays100%. Admin request-share/assigned-weight discrepancy is a cutover gate. No migration, deployment, live message, binding, secret or Access change occurred.

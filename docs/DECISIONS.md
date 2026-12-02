@@ -1,3 +1,11 @@
+## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
+
+- Accept the local source repair: Recovery webhook acknowledgment requires successful private R2 archive and readback/hash verification for complete signed inbound message/status bodies. Failure returns503 so the provider retries; D1 contains only the corresponding hash marker.
+- Source commit `715a328` is accepted as the Task029 implementation; its corrected API Recovery artifact remains local and has no Cloudflare version ID.
+- After schema0052, scheduled Recovery may replay at most100 verified envelopes per tick and reconcile matching existing deferred events. It must not send. Preserve the raw payload only in private existing R2 and treat retention as indefinite until separately approved disposition; do not promise seven-day delivery/expiry.
+- Corrected API Recovery artifact remains local. The already-uploaded `0851c4bf` does not contain this repair. No upload, deploy, route, traffic, migration, relay, CAPI, customer send, or financial mutation is authorized by Task029. Any upload/cutover requires new narrow approval and identity/binding/preview verification.
+- Preserve fep-003 and all prior backup evidence, existing resources, financial holds, COD Rs.125, new-number lock, and Hoja Seeds zero-connection rule. Production remains NO-GO pending Admin traffic reconciliation, financial/TID and postal gates, fresh-backup timing, and separate consolidated authorization.
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 - Owner confirmation resolves the staging/prod naming ambiguity: `getfreeseeds-api-staging`/`getfreeseeds-admin-staging` and their staging-named D1/R2/Queue resources are the canonical live resources. Corrected local `wrangler.production.jsonc` configs match exact verified IDs; no remote bindings or routes changed.

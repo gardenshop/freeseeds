@@ -1,5 +1,9 @@
 # GFS ORDERFLOW Master Plan Index / Get Free Seeds Plan
 
+## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
+
+Task029 source commit `715a328` closes the local Recovery payload durability gap: signed inbound message/status bodies are archived and read-back/hash-verified in the existing private RECEIPTS R2 bucket before acknowledgment; after schema0052, scheduled Recovery replay is capped at100 envelopes per tick and sends nothing. Full local suite558/1 skipped, TypeScript, lint and API Recovery dry-run pass. Corrected artifact SHA `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84`; config SHA `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`. Artifact is local only; API Recovery `0851c4bf` predates this fix. Production replacement upload/migration/deployment/routing/relay/send remain unauthorized and NO-GO. See [Task029 final cutover gate](GFS_ORDERFLOW_FINAL_CUTOVER_GATE_029.md).
+
 ## BACKUP-EXECUTE-008 (2026-11-29)
 
 Encrypted production backup, exact isolated restore and migration sequence0049 -> unchanged0050 ->0051 ->0052 are complete and independently verified; target is62 tables/530,408 rows with matching schema/financial fingerprints and clean integrity/FK checks. Isolated candidate API/Admin versions are uploaded but unattached; public subdomains/previews disabled, Admin unrouted. Deployed rollback checks remain. Owner authorization does not extend to production migration/deploy/restore, live sends, relay, campaign/routing or restore-check reset. No repeat export/private-input approval. [Execution record](GFS_ORDERFLOW_BACKUP_EXECUTE_008.md) supersedes historical withheld-export notes below. Launch NO-GO; Meta/API-token parity gates remain.

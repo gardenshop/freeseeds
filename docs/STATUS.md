@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
+
+**SOURCE COMMIT `715a328` / LOCAL RECOVERY PAYLOAD DURABILITY PASS / FULL REGRESSION PASS / CORRECTED API ARTIFACT LOCAL ONLY / PRODUCTION NO-GO.** Recovery Mode now archives exact signed inbound message/status bodies in the existing private `RECEIPTS` bucket by SHA-256, verifies metadata/body readback before acknowledgment, and returns503 on storage failure. Once all0052 accounting tables exist, scheduled Recovery validates and reconciles at most100 payloads/tick with no outbound send. R2 retention is indefinite until separately authorized disposition; no seven-day expiry is claimed. Full Vitest558 passed/1 skipped (46 files), `tsc --noEmit`, ESLint, and API Recovery Wrangler dry-run pass. API artifact SHA `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84`; config SHA `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`. Existing uploaded API Recovery `0851c4bf` predates this correction; replacement upload is not authorized and was not attempted. No production migration/deploy/route/traffic/relay/CAPI/message or financial mutation. Admin assignment-vs-request-share discrepancy, financial/TID holds, postal gates, fresh backup timing and consolidated cutover authorization remain open. Protected Label Printer hashes923/923. See `docs/GFS_ORDERFLOW_FINAL_CUTOVER_GATE_029.md`.
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 **CANONICAL MAPPING PASS / API+ADMIN RECOVERY VERSIONS UPLOADED INACTIVE / NO ROUTE CHANGE.** Owner-confirmed staging-named Workers are canonical. API `8e9c3192` remains100%; Admin version uploads did not create a deployment. Active D1 `getfreeseeds-staging` ID `17b7e9f6-e08b-4bff-a756-10de30b49ab1`, R2, Queue/DLQ IDs, Cron, callback and owner-only Admin Access app match the registry. Local `wrangler.production.jsonc` and Recovery profiles now target those exact resources with previews off.

@@ -1,5 +1,13 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
+
+- Task029 source commit `715a328` on `codex/gfs-order-001-rev2`; no Cloudflare version ID exists for this corrected artifact.
+- No hosted resource was created, renamed, rebound, or mutated. Recovery payloads use the existing private R2 bucket `getfreeseeds-receipts-staging`, under `recovery-inbound/<sha256>.json`; the existing D1 `whatsapp_events` stores only a hash marker. Payload objects remain until separately authorized disposition; no automatic expiry is configured or claimed.
+- Local API Recovery dry-run used Wrangler4.149.0 and `apps/api/wrangler.cutover-recovery-027.jsonc`: module `index.js` 1,375,496 bytes, SHA-256 `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84`; config SHA-256 `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`. Temp output is `C:\Users\nazim\AppData\Local\Temp\kilo\gfs-orderflow-task029-final\api-recovery`. This is not an uploaded Cloudflare version.
+- Previously uploaded API Recovery `0851c4bf-1d85-4e0e-9a08-f94ff660aa8d` and Admin Recovery `e377e637-c882-4e72-9999-b7e0e61214d6` are unchanged and neither includes Task029. Do not access their disabled version URLs. Corrected artifact upload requires narrow separate authorization and fresh account identity verification.
+- Full Vitest558/1 skipped, TypeScript, ESLint and API Recovery dry-run passed. Protected Label Printer baseline recheck: 923 identical,0 changed,0 missing. No customer payload, secret value, contact, raw event or private evidence was added to Git.
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 - Owner-confirmed canonical Workers are `getfreeseeds-api-staging` and `getfreeseeds-admin-staging` in Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. API active `8e9c3192`100%; D1 `getfreeseeds-staging` ID `17b7e9f6-e08b-4bff-a756-10de30b49ab1`; R2 `getfreeseeds-receipts-staging`; Queue `getfreeseeds-events-staging` ID `7cf7cec3e79c42cfa13a55aa3b3d5524`, DLQ `getfreeseeds-events-staging-dlq` ID `4e0ec4513b624fe5b0749ee2c5f9af7a`; API Cron `* * * * *`.
