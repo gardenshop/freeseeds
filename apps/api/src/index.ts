@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaCapiProvider, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { paymentReceivedText } from "./payment-confirmation";
+import { readRecoveryWebhookPayload, storeRecoveryWebhookPayload } from "./recovery-payload";
 import type { InboundEvent } from "@gfs/core";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
@@ -129,6 +130,25 @@ async function recoveryAccountingAvailable(db: D1Database): Promise<boolean> {
   return Number(result?.count ?? 0) === 5;
 }
 
+const RECOVERY_PAYLOAD_REPLAY_LIMIT = 100;
+
+function hasRecoveryWebhookEvents(payload: unknown): boolean {
+  const root = payload && typeof payload === "object" ? payload as { entry?: Array<{ changes?: Array<{ value?: { messages?: unknown[]; statuses?: unknown[] } }> }> } : {};
+  return (root.entry ?? []).some((entry) => (entry.changes ?? []).some((change) => Boolean(change.value?.messages?.length || change.value?.statuses?.length)));
+}
+
+async function persistRecoveryPayloadMarker(db: D1Database, payloadHash: string, correlationId: string, receivedAt: string): Promise<void> {
+  await db.prepare(`INSERT OR IGNORE INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at)
+    VALUES(?,?,'RECOVERY_PAYLOAD',?,'RECOVERY_PAYLOAD_STORE_PENDING',?,?)`)
+    .bind(crypto.randomUUID(), `recovery-payload:${payloadHash}`, payloadHash, correlationId, receivedAt).run();
+}
+
+async function markRecoveryPayloadStored(db: D1Database, payloadHash: string): Promise<void> {
+  await db.prepare(`UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_PENDING_0052'
+    WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_STORE_PENDING'`)
+    .bind(`recovery-payload:${payloadHash}`).run();
+}
+
 async function deferRecoveryInboundOutcome(db: D1Database, inboundId: string, outcome: string): Promise<void> {
   const status = outcome === "PROCESSED_RECOVERY_RECEIPT" ? "RECOVERY_RECEIPT_PENDING_0052"
     : outcome === "UNRESOLVED_RECOVERY_MEDIA" ? "RECOVERY_MEDIA_PENDING_0052"
@@ -138,17 +158,19 @@ async function deferRecoveryInboundOutcome(db: D1Database, inboundId: string, ou
     .bind(status, `message:${inboundId}`).run();
 }
 
-async function reconcileRecoveryInboundAccounting(db: D1Database): Promise<number> {
+async function reconcileRecoveryInboundAccounting(db: D1Database, payloadHash: string, payload: unknown): Promise<number> {
   if (!(await recoveryAccountingAvailable(db))) return 0;
+  const providerEventIds = new Set(parseWebhookRecords(payload).map((record) => record.providerEventId));
   const pending = await db.prepare(`SELECT id,provider_event_id,event_type,status FROM whatsapp_events
-    WHERE status IN ('RECOVERY_LEAD_PENDING_0052','RECOVERY_RECEIPT_PENDING_0052','RECOVERY_MEDIA_PENDING_0052','RECOVERY_MALFORMED_PENDING_0052')
-    ORDER BY created_at,id LIMIT 500`).all<{ id: string; provider_event_id: string; event_type: string; status: string }>();
+    WHERE payload_hash=? AND status IN ('RECOVERY_LEAD_PENDING_0052','RECOVERY_RECEIPT_PENDING_0052','RECOVERY_MEDIA_PENDING_0052','RECOVERY_MALFORMED_PENDING_0052')
+    ORDER BY created_at,id LIMIT 500`).bind(payloadHash).all<{ id: string; provider_event_id: string; event_type: string; status: string }>();
   let reconciled = 0;
   for (const event of pending.results ?? []) {
     const malformed = event.event_type === "MALFORMED_INBOUND" || event.status === "RECOVERY_MALFORMED_PENDING_0052";
     const inboundId = event.provider_event_id.startsWith("message:") ? event.provider_event_id.slice("message:".length)
       : event.provider_event_id.startsWith("malformed:") ? event.provider_event_id.slice("malformed:".length) : undefined;
     if (!inboundId) continue;
+    if (!malformed && !providerEventIds.has(event.provider_event_id)) throw new Error("RECOVERY_PAYLOAD_EVENT_MISMATCH");
     const outcome = malformed ? "UNRESOLVED_MALFORMED_INBOUND"
       : event.status === "RECOVERY_RECEIPT_PENDING_0052" ? "PROCESSED_RECOVERY_RECEIPT"
         : event.status === "RECOVERY_MEDIA_PENDING_0052" ? "UNRESOLVED_RECOVERY_MEDIA" : "SUPPRESSED_RECOVERY_MODE";
@@ -159,6 +181,32 @@ async function reconcileRecoveryInboundAccounting(db: D1Database): Promise<numbe
     reconciled += Number(saved.meta.changes ?? 0);
   }
   return reconciled;
+}
+
+async function replayRecoveryPayloads(db: D1Database, bucket: R2Bucket): Promise<number> {
+  const storagePending = await db.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_STORE_PENDING'").first<{ count: number }>();
+  if (Number(storagePending?.count ?? 0) > 0) throw new Error("RECOVERY_PAYLOAD_STORE_PENDING");
+  if (!(await recoveryAccountingAvailable(db))) return 0;
+  const pending = await db.prepare(`SELECT id,payload_hash,correlation_id FROM whatsapp_events
+    WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_PENDING_0052'
+    ORDER BY created_at,id LIMIT ?`).bind(RECOVERY_PAYLOAD_REPLAY_LIMIT).all<{ id: string; payload_hash: string; correlation_id: string }>();
+  let replayed = 0;
+  for (const marker of pending.results ?? []) {
+    const rawBody = await readRecoveryWebhookPayload(bucket, marker.payload_hash);
+    let payload: unknown;
+    try { payload = JSON.parse(new TextDecoder().decode(rawBody)); }
+    catch { throw new Error("RECOVERY_PAYLOAD_JSON_INVALID"); }
+    if (!hasRecoveryWebhookEvents(payload)) throw new Error("RECOVERY_PAYLOAD_EVENT_MISSING");
+    await persistWebhookRecords(db, payload, rawBody, marker.correlation_id, true, true);
+    await reconcileRecoveryInboundAccounting(db, marker.payload_hash, payload);
+    const outstanding = await db.prepare(`SELECT COUNT(*) AS count FROM whatsapp_events WHERE payload_hash=? AND status IN
+      ('RECOVERY_LEAD_PENDING_0052','RECOVERY_RECEIPT_PENDING_0052','RECOVERY_MEDIA_PENDING_0052','RECOVERY_MALFORMED_PENDING_0052','RECOVERY_STATUS_RECONCILIATION_REQUIRED')`).bind(marker.payload_hash).first<{ count: number }>();
+    if (Number(outstanding?.count ?? 0) > 0) throw new Error("RECOVERY_PAYLOAD_RECONCILIATION_PENDING");
+    const result = await db.prepare(`UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_RECONCILED'
+      WHERE id=? AND event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_PENDING_0052'`).bind(marker.id).run();
+    replayed += Number(result.meta.changes ?? 0);
+  }
+  return replayed;
 }
 
 function inboundIdFromInitialReplyKey(key: string): string | undefined {
@@ -1618,6 +1666,7 @@ app.post("/webhooks/whatsapp", async (c) => {
   }
   if (!c.env.DB) return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503);
   const recoveryMode = isRecoveryMode(c.env);
+  if (recoveryMode && !testMode && c.env.WHATSAPP_TEST_RELAY_ENABLED === "true") return c.json({ error: "RECOVERY_TEST_RELAY_FORBIDDEN" }, 503);
   let captureLeadAccounting = false;
   try { captureLeadAccounting = await recoveryAccountingAvailable(c.env.DB); }
   catch { return c.json({ error: "WHATSAPP_WEBHOOK_DURABILITY_UNAVAILABLE" }, 503); }
@@ -1650,6 +1699,17 @@ app.post("/webhooks/whatsapp", async (c) => {
   const orderIntentAutomationEnabled = c.env.ORDER_INTENT_AUTOMATION_ENABLED === "true";
   const captureIntentReceipts = !recoveryMode || Boolean(await c.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_delivery_receipts'").first());
   const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts, captureLeadAccounting);
+  if (recoveryMode && !testMode && hasRecoveryWebhookEvents(payload)) {
+    const payloadHash = await webhookPayloadHash(raw);
+    try {
+      await persistRecoveryPayloadMarker(c.env.DB, payloadHash, correlationId, new Date().toISOString());
+      await storeRecoveryWebhookPayload(c.env.RECEIPTS, raw);
+      await markRecoveryPayloadStored(c.env.DB, payloadHash);
+    } catch {
+      c.header("Retry-After", "60");
+      return c.json({ error: "RECOVERY_WEBHOOK_PAYLOAD_DURABILITY_UNAVAILABLE" }, 503);
+    }
+  }
   if (!testMode && !recoveryMode && c.env.DB && inbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB, inbound))) {
     await Promise.all(inbound.map((event) => recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_RATE_LIMITED", "DURABLE_SENDER_ADMISSION_LIMIT")));
     c.header("Retry-After", "60");
@@ -2106,7 +2166,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env["Bindings"]): Promise<void> {
     if (env.WHATSAPP_TEST_MODE === "true") return;
     if (isRecoveryMode(env)) {
-      if (env.DB) await reconcileRecoveryInboundAccounting(env.DB);
+      if (env.DB && env.RECEIPTS) await replayRecoveryPayloads(env.DB, env.RECEIPTS);
       return;
     }
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../apps/api/src/index";
 import admin from "../apps/admin/src/index";
 import { persistFlowSubmission } from "@gfs/core";
+import { createMemoryR2 } from "./helpers/memory-r2";
 
 // Entirely synthetic, in-memory data. No external provider or database is used.
 const sender = "923001234567";
@@ -14,6 +15,7 @@ let db: D1Database;
 let network: ReturnType<typeof vi.fn>;
 let queueSend: ReturnType<typeof vi.fn>;
 let puts: ReturnType<typeof vi.fn>;
+let recoveryR2: ReturnType<typeof createMemoryR2>;
 
 function statement(sql: string) {
   let values: SQLInputValue[] = [];
@@ -27,8 +29,16 @@ function statement(sql: string) {
 }
 
 function env(mode: string | undefined = "true") {
+  const r2 = recoveryR2.bucket as unknown as R2Bucket;
+  const receiptPut = puts as unknown as (key: string, body: ArrayBuffer, options: R2PutOptions) => Promise<unknown>;
+  const receipts = {
+    head: async (key: string) => key.startsWith("recovery-inbound/") ? r2.head(key) : null,
+    get: async (key: string) => key.startsWith("recovery-inbound/") ? r2.get(key) : null,
+    put: async (key: string, body: ArrayBuffer, options: R2PutOptions) => key.startsWith("recovery-inbound/") ? r2.put(key, body, options) : receiptPut(key, body, options),
+    delete: async (key: string) => key.startsWith("recovery-inbound/") ? r2.delete(key) : undefined
+  } as unknown as R2Bucket;
   return {
-    DB: db, RECEIPTS: { get: vi.fn(), put: puts, delete: vi.fn() }, EVENTS: { send: queueSend },
+    DB: db, RECEIPTS: receipts, EVENTS: { send: queueSend },
     DEPLOYMENT_STATE: "LOCAL", ...(mode === "absent" ? {} : { RECOVERY_MODE: mode }), WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true",
     META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret,
     META_CAPI_ENABLED: "true", META_INSTANT_FORM_ENABLED: "true", WHATSAPP_CHECKOUT_MODE: "native",
@@ -69,6 +79,7 @@ beforeEach(() => {
   } } as unknown as D1Database;
   sqlite.exec("INSERT INTO products(id,code,name,price_pkr,enabled,created_at,updated_at) VALUES('synthetic-product','FREE_5_PACK_VEGETABLE_SEEDS','SYNTHETIC',0,1,'2026-01-01','2026-01-01'); INSERT INTO province_delivery_rates(province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES('Synthetic Province',250,1,'2026-01-01','2026-01-01');");
   puts = vi.fn(async () => undefined);
+  recoveryR2 = createMemoryR2();
   queueSend = vi.fn(async () => undefined);
   network = vi.fn(async (input: RequestInfo | URL) => {
     if (String(input).includes("synthetic-recovery-media")) return Response.json({ url: "https://synthetic-media.test/receipt", mime_type: "image/png", file_size: 3 });

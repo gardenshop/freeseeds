@@ -6,6 +6,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../apps/api/src/index.js";
 import admin from "../apps/admin/src/index.js";
+import { createMemoryR2 } from "./helpers/memory-r2.js";
 
 // Synthetic, in-memory only. Explicit transactions model an atomic runner, NOT
 // proof of Wrangler import chunking, remote D1 atomicity, or a deployed rollback.
@@ -226,7 +227,8 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     const migrated = schemaVersion === 52;
     const DB = dbAdapter();
     const send = vi.fn();
-    const env = { DB, EVENTS: { send }, RECEIPTS: {}, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "true", COD_V1_ENABLED: "false", COD_ROLLOUT_MODE: "OFF", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_APP_SECRET: "synthetic-secret", META_ACCESS_TOKEN: "synthetic-token", META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", PAYMENT_CHOICE_RECOVERY_ENABLED: "true" } as never;
+    const recoveryStore = createMemoryR2();
+    const env = { DB, EVENTS: { send }, RECEIPTS: recoveryStore.bucket, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "true", COD_V1_ENABLED: "false", COD_ROLLOUT_MODE: "OFF", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_APP_SECRET: "synthetic-secret", META_ACCESS_TOKEN: "synthetic-token", META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", PAYMENT_CHOICE_RECOVERY_ENABLED: "true" } as never;
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Synthetic compatibility tests forbid network"); }));
     const response = await admin.fetch(new Request("https://admin.example.test/api/orders?tab=all", { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), env);
     expect(response.status).toBe(200);
@@ -241,6 +243,11 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     const inbound = await api.fetch(new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", "synthetic-secret").update(payload).digest("hex")}` }, body: payload }), env);
     expect(inbound.status).toBe(200);
     expect(await inbound.json()).toMatchObject({ accepted: true, recoveryMode: true, autoReplies: 0, leadAccountingDeferred: !migrated });
+    const payloadHash = createHash("sha256").update(payload).digest("hex");
+    const archived = recoveryStore.objects.get(`recovery-inbound/${payloadHash}.json`);
+    expect(archived).toBeDefined();
+    expect(Buffer.from(archived!.body).toString("utf8")).toBe(payload);
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({ status: "RECOVERY_PAYLOAD_PENDING_0052" });
     if (!migrated) {
       expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-recovery-input'").get()).toEqual({ status: "RECOVERY_LEAD_PENDING_0052" });
       expect(sqlite.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='whatsapp_lead_accounting'").get()).toBeUndefined();
@@ -249,32 +256,92 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     await api.scheduled({ scheduledTime: Date.parse(now) } as ScheduledController, env);
     expect(sqlite.prepare("SELECT outcome,reason_code FROM whatsapp_lead_accounting").get()).toEqual({ outcome: "SUPPRESSED_RECOVERY_MODE", reason_code: migrated ? "RECOVERY_MODE_INTAKE_PAUSED" : "RECOVERY_MODE_SCHEMA0052_RECONCILIATION" });
     expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-recovery-input'").get()).toEqual({ status: "RECOVERY_SUPPRESSED" });
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({ status: "RECOVERY_PAYLOAD_RECONCILED" });
     expect(send).not.toHaveBeenCalled();
     expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(["orders", "payments", "payment_receipts", "cod_order_details"].map((table) => sqlite.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all())).toEqual(financial);
     expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
-  it.each([48, 49, 50, 51])("holds schema-%s status callbacks for retry, then captures billable evidence after 0052", async (schemaVersion) => {
+  it("never acknowledges an inbound body until private R2 readback succeeds, then retries idempotently", async () => {
+    const DB = dbAdapter();
+    const recoveryStore = createMemoryR2();
+    const send = vi.fn();
+    const envFor = (RECEIPTS: R2Bucket) => ({ DB, EVENTS: { send }, RECEIPTS, DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "true", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_APP_SECRET: "synthetic-secret", META_ACCESS_TOKEN: "synthetic-token", META_CAPI_ENABLED: "false" } as never);
+    const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "synthetic-phone-id" }, messages: [{ from: "923000000000", id: "synthetic-r2-retry", timestamp: "1767225600", type: "text", text: { body: "SYNTHETIC RECOVERABLE" } }] } }] }] });
+    const request = () => new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", "synthetic-secret").update(payload).digest("hex")}` }, body: payload });
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Synthetic durability tests forbid network"); }));
+    const failingBucket = { ...recoveryStore.bucket, put: async () => { throw new Error("SYNTHETIC_R2_UNAVAILABLE"); } } as unknown as R2Bucket;
+    const failed = await api.fetch(request(), envFor(failingBucket));
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: "RECOVERY_WEBHOOK_PAYLOAD_DURABILITY_UNAVAILABLE" });
+    const payloadHash = createHash("sha256").update(payload).digest("hex");
+    expect(recoveryStore.objects.size).toBe(0);
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({ status: "RECOVERY_PAYLOAD_STORE_PENDING" });
+
+    const retry = await api.fetch(request(), envFor(recoveryStore.bucket));
+    expect(retry.status).toBe(200);
+    expect(Buffer.from(recoveryStore.objects.get(`recovery-inbound/${payloadHash}.json`)!.body).toString("utf8")).toBe(payload);
+    expect(recoveryStore.writes).toEqual([`recovery-inbound/${payloadHash}.json`]);
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({ status: "RECOVERY_PAYLOAD_PENDING_0052" });
+    migrate();
+    await api.scheduled({ scheduledTime: Date.parse(now) } as ScheduledController, envFor(recoveryStore.bucket));
+    expect(sqlite.prepare("SELECT outcome FROM whatsapp_lead_accounting").get()).toEqual({ outcome: "SUPPRESSED_RECOVERY_MODE" });
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({ status: "RECOVERY_PAYLOAD_RECONCILED" });
+    expect(send).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps backlog beyond one scheduled batch durable for the next Recovery tick", async () => {
+    migrate();
+    const DB = dbAdapter();
+    const recoveryStore = createMemoryR2();
+    const send = vi.fn();
+    const env = { DB, EVENTS: { send }, RECEIPTS: recoveryStore.bucket, DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "true", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_APP_SECRET: "synthetic-secret", META_ACCESS_TOKEN: "synthetic-token", META_CAPI_ENABLED: "false" } as never;
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Synthetic backlog tests forbid network"); }));
+    for (let index = 0; index < 101; index++) {
+      const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "synthetic-phone-id" }, messages: [{ from: `92300000${String(index).padStart(4, "0")}`, id: `synthetic-backlog-${index}`, timestamp: "1767225600", type: "text", text: { body: "SYNTHETIC RECOVERY" } }] } }] }] });
+      const signature = createHmac("sha256", "synthetic-secret").update(payload).digest("hex");
+      const response = await api.fetch(new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${signature}` }, body: payload }), env);
+      expect(response.status).toBe(200);
+    }
+    expect(recoveryStore.objects.size).toBe(101);
+    expect(send).not.toHaveBeenCalled();
+    await api.scheduled({ scheduledTime: Date.parse(now) } as ScheduledController, env);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RECONCILED'").get()).toEqual({ count: 100 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_PENDING_0052'").get()).toEqual({ count: 1 });
+    await api.scheduled({ scheduledTime: Date.parse(now) } as ScheduledController, env);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RECONCILED'").get()).toEqual({ count: 101 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE outcome='SUPPRESSED_RECOVERY_MODE'").get()).toEqual({ count: 101 });
+    expect(send).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  }, 15000);
+
+  it.each([48, 49, 50, 51])( "holds schema-%s status callbacks for retry, then captures billable evidence after 0052", async (schemaVersion) => {
     if (schemaVersion > 48) migrateThrough(schemaVersion);
     const DB = dbAdapter();
     const send = vi.fn();
-    const env = { DB, EVENTS: { send }, RECEIPTS: {}, DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "true", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_APP_SECRET: "synthetic-secret", META_ACCESS_TOKEN: "synthetic-token", META_CAPI_ENABLED: "false" } as never;
-    const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ value: { metadata: { phone_number_id: "synthetic-phone-id" }, statuses: [{ id: "synthetic-provider-message", recipient_id: "923000000000", status: "delivered", timestamp: "1767225600", pricing: { billable: true, category: "utility", pricing_model: "CBP" } }] } }] }] });
+    const recoveryStore = createMemoryR2();
+    const env = { DB, EVENTS: { send }, RECEIPTS: recoveryStore.bucket, DEPLOYMENT_STATE: "LOCAL", RECOVERY_MODE: "true", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: "synthetic-phone-id", META_APP_SECRET: "synthetic-secret", META_ACCESS_TOKEN: "synthetic-token", META_CAPI_ENABLED: "false" } as never;
+    const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "synthetic-phone-id" }, messages: [{ from: "923000000000", id: "synthetic-recovery-mixed-message", timestamp: "1767225600", type: "text", text: { body: "SYNTHETIC RECOVERY" } }], statuses: [{ id: "synthetic-provider-message", recipient_id: "923000000000", status: "delivered", timestamp: "1767225600", pricing: { billable: true, category: "utility", pricing_model: "CBP" } }] } }] }] });
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Synthetic compatibility tests forbid network"); }));
     const request = () => new Request("https://api.example.test/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", "synthetic-secret").update(payload).digest("hex")}` }, body: payload });
     const response = await api.fetch(request(), env);
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: "RECOVERY_STATUS_RECONCILIATION_REQUIRED", eventCount: 1 });
+    expect(await response.json()).toEqual({ error: "RECOVERY_STATUS_RECONCILIATION_REQUIRED", eventCount: 2 });
+    const payloadHash = createHash("sha256").update(payload).digest("hex");
+    expect(Buffer.from(recoveryStore.objects.get(`recovery-inbound/${payloadHash}.json`)!.body).toString("utf8")).toBe(payload);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE payload_hash=? AND event_type<>'RECOVERY_PAYLOAD'").get(payloadHash)).toEqual({ count: 2 });
     expect(sqlite.prepare("SELECT event_type,status FROM whatsapp_events WHERE provider_event_id LIKE 'status:%'").get()).toEqual({ event_type: "STATUS", status: "RECOVERY_STATUS_RECONCILIATION_REQUIRED" });
     expect(sqlite.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='whatsapp_billing_incidents'").get()).toBeUndefined();
     migrate();
-    const replay = await api.fetch(request(), env);
-    expect(replay.status).toBe(200);
+    await api.scheduled({ scheduledTime: Date.parse(now) } as ScheduledController, env);
     expect(sqlite.prepare("SELECT event_type,status FROM whatsapp_events WHERE provider_event_id LIKE 'status:%'").get()).toEqual({ event_type: "STATUS", status: "delivered" });
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-recovery-mixed-message'").get()).toEqual({ status: "RECOVERY_SUPPRESSED" });
+    expect(sqlite.prepare("SELECT outcome FROM whatsapp_lead_accounting").get()).toEqual({ outcome: "SUPPRESSED_RECOVERY_MODE" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_billing_incidents").get()).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_system_send_pauses WHERE status='ACTIVE'").get()).toEqual({ count: 1 });
-    await api.scheduled({ scheduledTime: Date.parse(now) } as ScheduledController, env);
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({ status: "RECOVERY_PAYLOAD_RECONCILED" });
     expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
