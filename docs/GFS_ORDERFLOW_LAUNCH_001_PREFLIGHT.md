@@ -1,16 +1,29 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 Gate (2026-12-02)
+
+| Gate | Result | Evidence / required action |
+|---|---|---|
+| Integrated Main source and overlay comparison | PASS | Commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; no blind overlays; schema0048 Recovery Mode durability repaired. |
+| Full tests/build/lint/audits/protected hashes | PASS | 553/1 skipped; Node63/63; build/lint; audits0; 923 identical. |
+| API/Admin release and Recovery bundles | PASS (dry-run only) | Exact index/config hashes in cutover-ready report; no upload/version IDs. |
+| Backup/migration rehearsal | PASS | Existing fep-003 artifact and 0049->unchanged0050->0051->0052 accepted; no repeat export/restore. |
+| Production bindings/version compatibility | BLOCKED | Last-verified `*-staging` runtime differs from `wrangler.production.jsonc` `*-prod` config; Admin source `3e4b7c26` unresolved. Reconcile target before upload. |
+| Financial reconciliation/postal | BLOCKED | Two PAID/APPROVED reconciliation cases (one PACKING) and postal tariff/settlement/provider approval remain unresolved. Preserve holds; no parcel activity. |
+| Production execution/live CTWA | NOT AUTHORIZED | No production D1/Worker/route change, no relay/CAPI/campaign/send. CTWA remains0/10; 30-minute window not started. |
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 Gate (2026-12-01)
 
 | Gate | Result | Evidence / remaining authorization |
 |---|---|---|
 | Main integrated Recovery/TID/free-only lead protections | PASS | Recovery gate blocks every Admin write/Graph path; Main contains TID, lead, billing, queue/DLQ and INTENT-030 safeguards. |
 | Build/tests/audits | PASS | Main544/1 skipped; Recovery/TID74/74; Node52/52; build/lint; full/production audits0; Worker dry-runs pass. |
-| Fresh encrypted backup | BLOCKED | New target `getfreeseeds-v2-restore-fep-003` exists, but tested launcher remains pinned to populated fep-002 and fails `RESTORE_TARGET_NOT_EMPTY`. D1 creation only was authorized; no passphrase prompt/export/fresh Time Travel ref occurred. |
-| Isolated migration rehearsal | BLOCKED | New target ID `b91257f8-a43b-4a9a-9aca-678d4a372ead` is empty/unbound; separate approval is required before configuring backup execution, restoring or migrating. Preserve all earlier targets. |
-| Production migration/full promotion | NOT AUTHORIZED | No production migration/deploy. After D1 authorization, use fresh encrypted backup then0049 forward-only, unchanged0050,0051,0052 and complete rollback/fingerprint gates. |
+| Fresh encrypted backup | PASS | fep-003 artifact SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`; encrypted bytes270,776,029; DPAPI/recovery-key verification PASS; plaintext files0. |
+| Isolated restore | PASS | Exact target `b91257f8-a43b-4a9a-9aca-678d4a372ead`; 51 tables; schema/count/financial checks, quick_check and FK checks PASS. |
+| Isolated migration rehearsal | PASS | `0049` -> unchanged `0050` -> `0051` -> `0052`; final62 tables; financial fingerprints unchanged; quick_check `ok`; FK violations0. Identity gate passed before every remote D1 write. |
+| Production migration/full promotion | NOT AUTHORIZED | No production migration/deploy. The fresh backup and migrations0049/0050/0051/0052 rehearsal passed on fep-003 only; separate production cutover authorization and compatibility gates remain required. |
 
-Preflight decision is NO-GO for production. Do not apply migrations or activate relay/provider/CAPI. The next owner action is separate authorization for target-specific encrypted backup and isolated rehearsal; the backup passphrase, if requested, is entered privately in the hidden SecureString prompt.
+Preflight decision remains NO-GO for production. No production D1 write/migration, deployment, route change, relay/provider/CAPI activation or message occurred. Only the separately authorized isolated fep-003 rehearsal was performed; a separate production cutover authorization remains required.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 Gate (2026-12-01)
 

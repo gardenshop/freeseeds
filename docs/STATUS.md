@@ -1,10 +1,18 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+**SOURCE / ISOLATED REHEARSAL PASS; PRODUCTION NO-GO.** Source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6` adds schema0048-0052 Recovery Mode inbound durability. Full tests553/1 skipped (45 files), Node safety63/63, TypeScript/build, lint, full/production audits0, and four API/Admin release/Recovery dry-runs pass. The four migration checksums and 923 protected Label Printer hashes match; no production change occurred.
+
+The Task026 fep-003 encrypted backup/restore/migration evidence remains locked at SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`; no re-export/restore was done. Overlay branches were compared by actual ranges and no stale overlay code was merged. The new synthetic Recovery Mode path holds schema0048 inbound events hash-only, reconciles after the full0052 ledger exists, and retries status callbacks until billing evidence can be stored.
+
+**Cutover blockers:** `wrangler.production.jsonc` targets different `*-prod` Workers/D1 from the last-verified effective `*-staging` runtime; active Admin source `3e4b7c26` remains unresolved after legacy100146; two prior PAID/APPROVED reconciliation cases (one PACKING) remain unresolved; postal tariff/settlement/provider authorization is still outstanding. Recovery-version artifacts exist only as local dry-runs; no uploaded version IDs/traffic route exist. CTWA attempts remain0/10 and the30-minute window has not started. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md`.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
-**SOURCE INTEGRATION PASS / FRESH BACKUP-REHEARSAL BLOCKED / NO PRODUCTION CHANGE.** Main commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds the global Admin Recovery/financial-quarantine gate and patched dev dependencies. Main544/1 skipped, Recovery/TID74/74, Node52/52, build/lint/full+production audits0, Admin/API dry-runs pass, protected hashes923/923.
+**SOURCE INTEGRATION PASS / ISOLATED BACKUP-RESTORE-MIGRATION REHEARSAL PASS / NO PRODUCTION CHANGE.** Main commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds the global Admin Recovery/financial-quarantine gate and patched dev dependencies. Main544/1 skipped, Recovery/TID74/74, Node52/52, build/lint/full+production audits0, Admin/API dry-runs pass, protected hashes923/923.
 
-The existing launcher remains pinned to populated `fep-002` and fails closed at `isolated_target_check` with `RESTORE_TARGET_NOT_EMPTY`. With owner authorization, one new unbound D1 `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) was created in Get Free Seeds and read back with zero tables/8 KiB. This authorizes creation only: no fresh Time Travel reference, passphrase prompt, export, restore or migration occurred. Separate approval is required before backup/rehearsal execution. Full WhatsApp launch remains NO-GO pending that and separate cutover approval.
+The old fep-002 target remains preserved. On owner authorization, created empty/unbound `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`), then exported encrypted artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc` (SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`, 270,776,029 bytes). DPAPI/recovery-key verification passed; no plaintext file was retained. Restored only to fep-003; migrations `0049`, unchanged `0050`, `0051`, `0052` and full-chain acceptance passed with final 62 tables, quick_check `ok`, zero FK violations, and unchanged financial fingerprints. Dashboard/account identity was verified before each remote write. No production D1 write/migration, Worker deployment, routing change, relay/CAPI activation or message occurred. Production cutover remains NO-GO pending separate authorization.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 

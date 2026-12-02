@@ -6,9 +6,13 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+**Integrated source/build/rehearsal PASS; production remains NO-GO.** Commit `581eab69b13f219edf47e5cff607c83f85fa6ec6` adds schema0048-safe Recovery Mode inbound durability and current-binding Recovery profiles. Full tests553/1 skipped, Node safety63/63, build/lint/audits/dry-runs pass. The production config files point to different Workers/D1 from the last-verified effective runtime; unresolved pending settlement and postal gates also block cutover. No production action occurred. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md`.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
-**Main integration commit `b3e3a5c` PASS; isolated target created; backup/rehearsal still BLOCKED.** Recovery Mode now blocks all Admin writes/Graph paths, and the Main dependency tree is clean. The new unbound target is `getfreeseeds-v2-restore-fep-003`; separate approval is still required before export, restore, or migration. Previous restores remain untouched. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_PREP_026.md`.
+**Main integration and fep-003 backup/restore/migration rehearsal PASS; production cutover remains NO-GO.** Recovery Mode blocks Admin writes/Graph paths. Fresh encrypted artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc` verified; fep-003 restore and `0049` -> unchanged `0050` -> `0051` -> `0052` passed integrity/fingerprint checks. No production migration or Worker change occurred. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_PREP_026.md`.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 

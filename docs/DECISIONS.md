@@ -1,9 +1,16 @@
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+- Main source consolidation is completed in commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; API/Admin overlays were compared by their actual patch ranges and not blindly merged. Recovery Mode now durably accepts schema0048 inbound events and reconciles only after full0052 accounting/billing schema; status callbacks retry and later create billing pauses.
+- The fep-003 backup/migration rehearsal is accepted; do not repeat or overwrite it. Production is NO-GO: checked-in `wrangler.production.jsonc` targets a different Worker/D1 than last-verified active config; Admin legacy source/version remains unresolved; two PAID/APPROVED reconciliation cases and postal/settlement authorization remain blocked.
+- The post-migration rollback target is a fresh Recovery Mode version from this integrated source, not V1 or inactive `8e9c3192`/`3e4b7c26`. Use newly uploaded version IDs with supported `wrangler versions deploy`, never a historical `wrangler rollback` reference that produced100146. No upload/route operation is authorized under Task027.
+- CTWA stays blocked: private recipient remains only in secured config; attempts0/10 and window not started. No live sender, new number, campaign, callback, Meta Business Agent, CAPI or relay activation.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
 - Option B coordinated REV.2 is selected for full WhatsApp/lead-accountability release. Main already contains the finalized TID, INTENT-030, lead/accounting, billing-pause, queue/DLQ and relay-off protections; the only source integration was the global Admin Recovery/financial-quarantine gate. No blind overlay merge was made.
 - Dependency corrections are integrated in Main: cross-spawn7.1.0, ws8.23.0, TypeScript-ESLint8.74.0 and minimatch11.0.10; full/production audits0.
-- Owner authorized creation only of one isolated D1; `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) now exists with zero tables/8 KiB and no Worker/Queue/R2/Access binding. No export, restore or migration authorization is implied. The tested launcher remains pinned to populated fep-002 and fails closed; obtain separate approval before target-specific backup/rehearsal execution. Preserve fep-002/restore-check/cod-compat-check and keep the passphrase private in hidden input.
-- No production migration/full promotion. After target authorization, fresh backup and rehearsal, execute `0049` forward-only -> unchanged`0050` -> `0051` -> `0052`; keep `3e4b7c26` rollback until compatibility is verified. Existing relay remains OFF; no temporary Worker or live send.
+- Owner authorized D1 fep-003 creation, encrypted export, restore only to fep-003, and the isolated `0049` -> unchanged `0050` -> `0051` -> `0052` rehearsal. Artifact hash `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`; DPAPI/recovery-key verification passed; no plaintext files. Final rehearsal acceptance is 62 tables, `quick_check=ok`, FK violations0, and unchanged financial fingerprints. Identity was checked before each remote write. Production remains out of scope; preserve fep-002 and prior backups/restores.
+- No production migration/full promotion. The authorized fresh backup and `0049` forward-only -> unchanged`0050` -> `0051` -> `0052` sequence completed only on isolated fep-003. Keep `3e4b7c26` rollback until production compatibility and separate cutover authorization are resolved. Existing relay remains OFF; no temporary Worker or live send.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 

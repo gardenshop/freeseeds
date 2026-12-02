@@ -1,10 +1,17 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+- Source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; Worker `index.js` dry-run hashes API `0b4b516daf34966f11a577a70ed4bc73c2931b5a70c260c3f384af767610db4a`, Admin `fd429ca229280388b784f674ee3ad2af3459a115bf4f218a36784c36e5695fb2`. Recovery ON/OFF source bytes match; runtime config hashes are API release `c034327b...`, recovery `2aa4491e...`; Admin release `9844d585...`, recovery `99cc6d3f...`.
+- Rehearsal target fep-003 remains at schema0052; artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc`, hash `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`. No production DB/Worker/route changed.
+- Effective last-verified config is the existing `*-staging` Worker/D1/Queue/R2 set. Alternate `wrangler.production.jsonc` hashes `6ec651d1...`/`e499ab4c...` select `getfreeseeds-prod` ID `02b707df-a10c-4645-9516-a2a4541f6fab`; not verified as active and NOT deployable until owner reconciliation. No new Cloudflare Version IDs exist because no upload occurred.
+- Task025 retained A-G reconciliation has two PAID/APPROVED rows without matching settlement/TID-hash evidence, one in PACKING; no row IDs or amounts copied here. Postal tariff/settlement/provider authorization remains pending. Keep all holds and previous restore evidence.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
 - Integrated Main commit/remote `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8`. Recovery Mode now rejects all Admin writes and Meta/Graph paths; full dependency audits0. Production API/Admin remain `8e9c3192`/`3e4b7c26`; no Worker or migration changed.
-- With owner authorization limited to D1 creation, created `getfreeseeds-v2-restore-fep-003`, ID `b91257f8-a43b-4a9a-9aca-678d4a372ead`, in verified Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; Wrangler readback `2026-12-02T03:35:23Z`, APAC, zero tables, 8 KiB. No Worker/Queue/R2/Access binding was added. The existing launcher remains pinned to populated fep-002 and fails closed; separate approval is required before export, restore or migration. Existing backups/restores remain untouched.
-- Main Admin/API dry-run hashes are `FD429CA229280388B784F674EE3AD2AF3459A115BF4F218A36784C36E5695FB2` / `6AA93DF445EB5BE08675E4C536FF36A5B34667FCBF7483943E695C36A756C80B`; config hashes `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` / `C034327B38A2E5878B83A7777017D282AC942E0BF2621EDDFF9E2BA4672000E8`. No artifact was uploaded.
+- Created `getfreeseeds-v2-restore-fep-003`, ID `b91257f8-a43b-4a9a-9aca-678d4a372ead`, in verified Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; Wrangler readback `2026-12-02T03:35:23Z`, APAC. No Worker/Queue/R2/Access binding was added. Encrypted artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc`, SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`, 270,776,029 bytes; DPAPI and recovery-key verification passed, plaintext files0. Restored to fep-003 and separately applied `0049`, unchanged`0050`, `0051`, `0052`; full acceptance: 62 tables, quick_check OK, FK violations0, financial fingerprints unchanged. Fresh Get Free Seeds dashboard/account identity gates passed before each remote write. Old fep-002 and prior evidence are unchanged. No production D1/Worker/routing/relay/CAPI/message mutation.
+- Main Admin/API dry-run hashes are `FD429CA229280388B784F674EE3AD2AF3459A115BF4F218A36784C36E5695FB2` / `6AA93DF445EB5BE08675E4C536FF36A5B34667FCBF7483943E695C36A756C80B`; config hashes `9844D585EC5D51291A1454CBA86946B2CC44E45449959008024B05582204E05A` / `C034327B38A2E5878B83A7777017D282AC942E0BF2621EDDFF9E2BA4672000E8`. No Worker artifact was uploaded.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 

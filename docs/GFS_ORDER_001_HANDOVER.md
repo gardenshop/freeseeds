@@ -1,10 +1,16 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+Integrated source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6` and current Recovery Mode profiles are locally validated. API/Admin bundles/configs, checksums, tests, rollback evidence and exact cutover sequence are in `docs/GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md`. The fep-003 encrypted backup and isolated restore/migrations remain accepted; do not repeat or overwrite.
+
+**Do not execute production cutover yet.** Resolve the `wrangler.production.jsonc` versus last-verified effective `*-staging` Worker/D1 target, identify the active Admin source, reconcile two PAID/APPROVED settlement/TID evidence cases (one PACKING) and close postal authorization. No new Recovery Version IDs exist until a separate upload authorization. Task027 performed no production write/deployment/routing change or live send. Task025 CTWA remains0/10; its30-minute window has not started.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
 Main integrated commit/remote `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` is pushed. It adds Main Admin fail-closed Recovery/financial quarantine and dev dependency fixes; TID, lead, intent, billing, queue/DLQ/free-only and relay-off code were already present. Full Main544/1 skipped, Recovery/TID74/74, Node52/52, build/lint/audits0, API/Admin dry-runs pass; protected923/923.
 
-The owner authorized only creation of a fresh isolated D1. `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) is created in the verified Get Free Seeds account, read back at zero tables/8 KiB, with no Worker/Queue/R2/Access binding. No passphrase prompt, export or fresh Time Travel reference occurred. The existing launcher remains pinned to populated fep-002 and fails closed. Separate owner approval is required before adding/using a target-specific backup configuration, exporting, restoring, or migrating; the recovery passphrase stays private in hidden input.
+`getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) was created unbound. Owner authorized encrypted export, restore only to fep-003 and isolated migrations `0049` -> unchanged `0050` -> `0051` -> `0052`. Artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc`, SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`; DPAPI/recovery-key verification passed; plaintext files0. Restore and all migrations passed schema/count/financial acceptance, final62 tables, quick_check OK, FK violations0. Get Free Seeds dashboard identity was reverified before restore and each migration. Production D1/deployment/routing/relay/CAPI/messaging remain untouched; a separate production cutover authorization is still required.
 
 No production migration/full promotion/relay activation/live send is authorized. Selected full-release strategy is Option B coordinated REV.2; it still requires fresh backup, isolated rehearsal and a separate production cutover authorization. Preserve0049 forward-only/0050 unchanged; baseline rollback remains3e4b7c26.
 

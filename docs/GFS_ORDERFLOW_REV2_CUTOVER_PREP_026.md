@@ -2,7 +2,7 @@
 
 Date: 2026-12-01
 
-**Main source integration PASS; production cutover BLOCKED pending one isolated D1 authorization.** No production migration, Worker upload, routing change, relay activation, or live message occurred.
+**Main source integration and authorized fep-003 backup/restore/migration rehearsal PASS; production cutover remains BLOCKED.** No production migration, Worker upload, routing change, relay activation, or live message occurred.
 
 ## Integrated Main Source
 
@@ -22,21 +22,19 @@ Date: 2026-12-01
 
 ## Backup And Rehearsal Gate
 
-- The existing backup launcher `scripts/run-gfs-d1-encrypted-backup.mjs --preflight-only` failed closed at `isolated_target_check` with `RESTORE_TARGET_NOT_EMPTY`; no passphrase prompt, Time Travel reference, export or write occurred.
-- Read-only metadata confirmed existing `getfreeseeds-v2-restore-fep-002`, `getfreeseeds-v2-restore-check`, and `getfreeseeds-cod-compat-check` are populated previous recovery evidence and must not be overwritten. The tested launcher remains pinned to `fep-002` and fails closed on its empty-target check.
-- After read-only identity and inventory verification, the owner authorized D1 creation only. `getfreeseeds-v2-restore-fep-003` was created in Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, ID `b91257f8-a43b-4a9a-9aca-678d4a372ead`; readback shows APAC, zero tables, 8 KiB. No Worker/Queue/R2/Access binding or local binding config was added. Separate approval is required before adding/using a target-specific backup config, requesting the hidden passphrase, obtaining a fresh Time Travel reference, exporting ciphertext, restoring or migrating. No fresh backup/rehearsal has occurred.
-- The current synthetic migration compatibility suite passed in the Main full run. It is not a rehearsal of a fresh production-data export. No production migration occurred.
+- The legacy fep-002 path remains protected; prior populated backup/restore evidence was not overwritten. Dedicated unbound fep-003 config/allowlist and restore artifact pinning pass 15/15 tests; backup preflight passed account/source/target/vault/fresh-Time-Travel checks.
+- Owner-authorized artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc` verified at SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`, ciphertext 270,776,029 bytes. DPAPI and recovery-key verification passed; no plaintext backup file was retained.
+- Snapshot was restored only to fep-003 and passed schema/count/financial, `quick_check`, and FK checks. Migrations `0049`, unchanged `0050`, `0051`, `0052` each passed exact checksum and post-state verification. Full-chain acceptance: 62 tables, financial fingerprints unchanged, `quick_check=ok`, FK violations0. Dashboard/account identity was verified before restore and before each migration write. Production writes0.
 
 ## Release Sequence And Boundaries
 
-1. Obtain separate authorization for target-specific encrypted backup and isolated rehearsal; preserve all existing backups/restores.
-2. Following that authorization, produce and verify the fresh encrypted backup; keep passphrase input in its hidden prompt and never in chat/environment logs.
-3. Restore the fresh snapshot only into fep-003. Verify checksums, source/target identity, schema48, financial fingerprints, held COD records, constraints and rollback evidence.
-4. Rehearse `0049` forward-only -> unchanged `0050` -> `0051` -> `0052` on that isolated target only after explicit migration rehearsal approval. Verify inbound durability, Recovery/financial quarantine, queue/DLQ, free-only/WABA pause, INTENT-030 and pending reconciliation.
-5. Prepare one coordinated REV.2 API/Admin authorization package. Keep Recovery and CAPI controls explicit; do not upload/deploy production code, change routing, activate relay, provision provider credentials or send under this task.
+1. Preserve the verified encrypted artifact and prior backup/restore evidence; do not record or share the recovery passphrase.
+2. Keep the accepted rehearsal on fep-003 only. All four migrations passed; no retry/reset is needed.
+3. Prepare a separate production cutover authorization package and retain `3e4b7c26` rollback until compatibility gates close.
+4. Keep Recovery and CAPI controls explicit; do not upload/deploy production code, change routing, activate relay, provision provider credentials or send under this task.
 
 Option B is selected for the full zero-missed-lead/WhatsApp release because it consolidates API/Admin protections and avoids an additional temporary relay Worker. Option A remains the smallest TID-only schema48 patch, with no migration. `0049` remains forward-only and `0050` unchanged. No production migration or full cutover is authorized under this task.
 
 ## Status
 
-S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10. Main/API/Node baselines are current; Admin overlay acceptance remains retained from Task023. Full release/WhatsApp launch is **NO-GO** until the isolated D1 authorization, fresh backup and rehearsal pass, then a separate production cutover authorization is presented.
+S0 remains80%; S1/S3 local100%; S2/S4-S9 operational exits0%; stage exits2/10. Main/API/Node baselines are current; Admin overlay acceptance remains retained from Task023. Full release/WhatsApp launch is **NO-GO** until a separate production cutover authorization is presented.

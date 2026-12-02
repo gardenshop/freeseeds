@@ -1,5 +1,11 @@
 # GFS-ORDERFLOW-BACKUP-EXECUTE-008
 
+## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 Addendum (2026-12-02)
+
+- A new owner authorization selected isolated target `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`); earlier fep-002 evidence and this document's historical checkpoint remain untouched. The dedicated fep-003 launcher/config has no Worker/Queue/R2/Access binding.
+- Encrypted artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc`; SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`; ciphertext 270,776,029 bytes. DPAPI and recovery-key decrypt verification passed; plaintext files0. Passphrase was entered only through the hidden local SecureString prompt and is not recorded.
+- Restore completed only on fep-003. Fresh Cloudflare dashboard/account identity was verified before restore and each migration write. `0049`, unchanged `0050`, `0051`, `0052` all passed their exact source checksums and isolated post-state acceptance. Final target:62 tables, schema/count/financial checks PASS, quick_check `ok`, FK violations0. No production write, Worker deployment, route change, relay/CAPI activation, or message occurred.
+
 ## Authorization And Boundaries
 
 Owner explicitly authorized one encrypted production D1 export into `%LOCALAPPDATA%\GFS-Orderflow-D1Vault`, restore only to `getfreeseeds-v2-restore-fep-002`, isolated `0049 -> unchanged0050 -> 0051 -> 0052` validation/application, and isolated candidate API/Admin uploads after restore acceptance. This supersedes earlier withheld-export statements for this scope only. No production migration/deployment/restore, live send, relay activation, campaign, callback or routing change is authorized. Do not reset `getfreeseeds-v2-restore-check`.

@@ -1,5 +1,21 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| API/Admin integrated journeys: Advance/COD Rs.125/exact payable/atomicity | PASS | Full synthetic regression; no customer data/production D1 used. |
+| TID/MO conflicts/concurrency/holds; six held COD; EN/UR | PASS (synthetic) | Main API/Admin tests; no held record was mutated. |
+| INTENT-030, Pending, inbound durability/duplicates, Queue/DLQ | PASS | Full regression plus schema-stage Recovery Mode tests; event hashes deferred on schema0048, reconciled on full0052, status callbacks retry. |
+| Free-only, billing pause, labels/tracking, Access/Recovery | PASS (local) | Full regression; CAPI/relay disabled in recovery profiles. Live provider behavior not asserted. |
+| Recovery/rollback after0049 | PASS (synthetic) / BLOCKED (production) | Synthetic migration rollback and schema-stage Recovery tests pass; V1 fixture is not COD-compatible; no remote Recovery version exists yet. |
+| Full API/Admin regression | PASS | Vitest553 passed,1 skipped across45 files. |
+| Node safety, build, lint, dependency audits | PASS | Node63/63; TypeScript/build and lint pass; full and production audit0 vulnerabilities. |
+| API/Admin release and Recovery artifacts | PASS (dry-run) | Hashes/config hashes listed in `GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md`; zero uploads. |
+| Production target binding/version compatibility | BLOCKED | `wrangler.production.jsonc` points at a different D1/Worker; active Admin source and new Version IDs unresolved. |
+| Pending settlement and postal prerequisites | BLOCKED | Two PAID/APPROVED cases (one PACKING) await reconciliation; postal tariff/settlement/provider authorization remains open. |
+| Live CTWA acceptance | BLOCKED | No live attempt; approved scope remains10 attempts/30 minutes, not started. |
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
 | Requirement | Result | Evidence / remaining gate |
@@ -7,8 +23,9 @@
 | Main Admin Recovery/financial quarantine | PASS | All non-read Admin methods return `ADMIN_RECOVERY_READ_ONLY`; Meta/Graph routes block before provider fetch. Normal mode unchanged. |
 | Source integration | PASS | Main already contains TID, lead accounting, INTENT-030, pending reconciliation, free-only/WABA pause and queue/DLQ. API relay remains OFF; no duplicate overlay code. |
 | Security dependencies | PASS | cross-spawn7.1.0, ws8.23.0, minimatch11.0.10, TypeScript-ESLint8.74.0; full and production audits0. |
-| Fresh backup | BLOCKED | New empty isolated D1 exists, but launcher remains pinned to populated fep-002 and owner authorization covered D1 creation only. No passphrase prompt, fresh reference, or export. |
-| Migration rehearsal | BLOCKED | New target `getfreeseeds-v2-restore-fep-003` exists with zero tables/8 KiB and no bindings; separate approval is required before restore/migrations. Local synthetic migration suite is not a fresh production-data rehearsal. |
+| Fresh backup | PASS | Encrypted fep-003 artifact verified by SHA-256 and DPAPI/recovery key; 270,776,029 ciphertext bytes; plaintext files0. |
+| Isolated restore | PASS | Restored only to fep-003; 51 source tables; schema/count/financial fingerprints, quick_check and FK checks pass. |
+| Migration rehearsal | PASS | `0049`, unchanged `0050`, `0051`, `0052` applied only to fep-003; full-chain acceptance 62 tables, financial fingerprints unchanged, quick_check `ok`, FK violations0. |
 | Production migration/cutover | NOT AUTHORIZED | No production D1 write/migration or Worker upload; release NO-GO. |
 
 Fresh: focused Recovery/TID74/74, full Main544 passed/1 skipped, Node52/52, build/lint, full/production audits0, Admin/API dry-runs. Retained: Admin428/1 skipped, API334/334, task024 read-only canary. Protected hashes923/923.

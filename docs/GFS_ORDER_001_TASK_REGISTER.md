@@ -1,10 +1,16 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
+
+**INTEGRATED SOURCE / SYNTHETIC ACCEPTANCE / ISOLATED REHEARSAL PASS; PRODUCTION NO-GO.** Main source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; all named REV.2 protections retained. New Recovery Mode schema0048-0052 tests prove inbound deferral/reconciliation and billing-status retry/pause. Full tests553/1 skipped, Node safety63/63, build/lint/audits and four dry-runs pass; protected Label Printer hashes923/923.
+
+Task025 read-only canary remains PASS for its limited scope only; full release was NO-GO. Task026 backup/restore/migrations are now PASS on fep-003 only, with no production writes. Task027 cutover remains BLOCKED by the active-vs-`wrangler.production.jsonc` binding mismatch, unavailable historical Admin source/legacy100146, two unresolved PAID/APPROVED reconciliation rows (one PACKING), postal requirements, and no separately authorized production upload/deployment or CTWA send.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-PREP-026 (2026-12-01)
 
-**INTEGRATED SOURCE PASS / BACKUP TARGET BLOCKED / NO PRODUCTION MIGRATION.** Commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds Main Admin Recovery quarantine and minimal dev dependency fixes; previously approved TID/lead/queue/free-only features were already present. Main544/1 skipped, Recovery/TID74/74, Node52/52, builds/lint/audits0, both Worker dry-runs pass; protected923/923.
+**INTEGRATED SOURCE PASS / ISOLATED BACKUP-RESTORE-MIGRATION REHEARSAL PASS / NO PRODUCTION MIGRATION.** Commit `b3e3a5cfc5cb6a88f7601f3a662fb4394cbea5f8` adds Main Admin Recovery quarantine and minimal dev dependency fixes; previously approved TID/lead/queue/free-only features were already present. Main544/1 skipped, Recovery/TID74/74, Node52/52, builds/lint/audits0, both Worker dry-runs pass; protected923/923.
 
-The launcher remains pinned to populated fep-002 and failed closed at `RESTORE_TARGET_NOT_EMPTY`. On 2026-12-02, the owner authorized only one new isolated D1; `getfreeseeds-v2-restore-fep-003` (`b91257f8-a43b-4a9a-9aca-678d4a372ead`) was created and read back with zero tables/8 KiB, with no bindings. No passphrase prompt, export, restore or migration occurred; separate execution approval is still required. Option B is selected; production remains NO-GO until fresh backup, rehearsal and separate cutover authorization.
+On 2026-12-02, owner authorization created unbound fep-003 (`b91257f8-a43b-4a9a-9aca-678d4a372ead`), enabled the isolated encrypted export, restore, and migration rehearsal. Artifact `gfs-orderflow-20261202053750Z-fep-003.gfsenc`, SHA-256 `0e1dd7d6ea736c53083719040282742a4854c0e6be23ac8a1c22186c8b94c2e9`; encrypted bytes270,776,029; DPAPI/recovery-key verification passed; plaintext files0. Restore and `0049` -> unchanged `0050` -> `0051` -> `0052` passed with final62 tables, schema/count/financial acceptance, quick_check OK and FK violations0. Dashboard identity was verified before each remote write. Option B is selected; production remains NO-GO pending separate cutover authorization.
 
 ## GFS-ORDERFLOW-RELEASE-CANARY-024 (2026-12-01)
 
