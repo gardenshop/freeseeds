@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+**RESOURCE MAPPING PASS / RECOVERY UPLOAD PARTIAL / PUBLIC PREVIEW BLOCKER / NO ROUTE CHANGE.** The canonical staging-named live Workers and resource IDs were verified against Dashboard/registry. Production and Recovery configs are corrected locally; config tests3/3 and dry-runs pass. API Recovery version-only upload created an inactive version, but `has_preview=true`; no URL was accessed and traffic remains on API8e9c3192 at100%. Owner authorized Worker-wide Version URLs disable, but Dashboard is temporarily unavailable. Admin Recovery upload, deployment and traffic changes remain stopped. No production migration or message occurred.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 **INTEGRATED SOURCE / SYNTHETIC ACCEPTANCE / ISOLATED REHEARSAL PASS; PRODUCTION NO-GO.** Main source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; all named REV.2 protections retained. New Recovery Mode schema0048-0052 tests prove inbound deferral/reconciliation and billing-status retry/pause. Full tests553/1 skipped, Node safety63/63, build/lint/audits and four dry-runs pass; protected Label Printer hashes923/923.

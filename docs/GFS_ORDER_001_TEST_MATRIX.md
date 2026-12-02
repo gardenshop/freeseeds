@@ -1,5 +1,16 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Canonical resource mapping | PASS | Account, active API/Admin versions, D1/R2/Queue/DLQ/Cron, callback and Admin Access match owner confirmation/registry. |
+| Corrected production/Recovery config | PASS | Focused config3/3; API/Admin dry-runs pass; exact resources, `preview_urls=false`, CAPI/relay/intent automation off. |
+| API Recovery version upload only | FAIL/BLOCKED | Version upload succeeded but remote `has_preview=true`; no traffic assignment, API remains8e9c3192 at100%. |
+| Preview containment | BLOCKED | Owner authorized Worker-wide Version URLs disable; Dashboard is temporarily unavailable, so no setting changed. |
+| Admin Recovery upload | BLOCKED | Stopped pending Version URL disable/readback. |
+| Production migration/deployment/live send | NOT AUTHORIZED | No route change, D1 migration, Admin upload, CAPI/relay activation or send. |
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 | Requirement | Result | Evidence / remaining gate |

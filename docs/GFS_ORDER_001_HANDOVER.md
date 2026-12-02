@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+Canonical staging-named resources are verified and local production/Recovery configs now match them. One API Recovery version-only upload created an inactive version, but its metadata reports `has_preview=true`; this version has production D1/R2/Queue/secret bindings. It was not deployed and its preview URL was not accessed. The API remains on8e9c3192 at100%; Admin was not uploaded or changed. The current Dashboard version menu has no disable/delete item; Wrangler4.149.0 has no `versions delete` command.
+
+Manual gate: in the authenticated Cloudflare Dashboard open **Workers & Pages → getfreeseeds-api-staging → Settings → Domains & Routes → Version URLs → Disable**. This is Worker-scoped and disables all Version URLs for that Worker; it preserves the existing workers.dev callback route and does not change traffic, bindings, secrets or Access. Do not click Promote or Split. Confirm Version URLs are disabled and the active API deployment remains8e9c3192 at100%; only then continue with Admin Recovery upload. Owner authorized the toggle, but the Dashboard reported temporarily unavailable, so no containment change was made.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 Integrated source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6` and current Recovery Mode profiles are locally validated. API/Admin bundles/configs, checksums, tests, rollback evidence and exact cutover sequence are in `docs/GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md`. The fep-003 encrypted backup and isolated restore/migrations remain accepted; do not repeat or overwrite.

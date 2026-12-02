@@ -1,5 +1,12 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+- Owner-confirmed canonical Workers are `getfreeseeds-api-staging` and `getfreeseeds-admin-staging` in Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. API active `8e9c3192`100%; D1 `getfreeseeds-staging` ID `17b7e9f6-e08b-4bff-a756-10de30b49ab1`; R2 `getfreeseeds-receipts-staging`; Queue `getfreeseeds-events-staging` ID `7cf7cec3e79c42cfa13a55aa3b3d5524`, DLQ `getfreeseeds-events-staging-dlq` ID `4e0ec4513b624fe5b0749ee2c5f9af7a`; API Cron `* * * * *`.
+- Admin active `3e4b7c26`93.8% and pre-existing `de0425d2`6.2% observed in Dashboard before upload; no Admin upload/route change. Admin shares D1/R2/Queue; Access application `Get Free Seeds Admin Staging` ID `ea91b1bf-02c1-46d3-921a-ea2f507fb150`, owner policy `b3acdd4f-9767-4d28-a55d-0a8e771d476c` covers the Admin Worker. Callback remains the canonical API staging webhook URL.
+- `wrangler.production.jsonc` API/Admin configs are corrected locally from `*-prod` to the owner-confirmed canonical staging-named Worker and exact D1/R2/Queue IDs; no resource was created, renamed, or switched. API/Admin Recovery configs use `RECOVERY_MODE=true`, CAPI/relay/automation off, `preview_urls=false`, and preserve current bindings.
+- API Recovery version upload created an inactive version whose Cloudflare metadata reports `has_preview=true`. Version ID is withheld from shared registry pending containment. It has no active traffic; API remains `8e9c3192`100%. Admin Recovery upload was not attempted. Owner authorized Worker Version URLs disable, but Dashboard is temporarily unavailable; no setting changed. Do not change traffic or visit the preview URL.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 - Source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; Worker `index.js` dry-run hashes API `0b4b516daf34966f11a577a70ed4bc73c2931b5a70c260c3f384af767610db4a`, Admin `fd429ca229280388b784f674ee3ad2af3459a115bf4f218a36784c36e5695fb2`. Recovery ON/OFF source bytes match; runtime config hashes are API release `c034327b...`, recovery `2aa4491e...`; Admin release `9844d585...`, recovery `99cc6d3f...`.

@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+**CANONICAL MAPPING PASS / API VERSION UPLOAD BLOCKED BY PUBLIC PREVIEW / NO TRAFFIC CHANGE.** Owner-confirmed staging-named Workers are canonical. API `8e9c3192` is100%; Admin baseline `3e4b7c26` was93.8% with existing `de0425d2` at6.2%; neither split was changed. Active D1 `getfreeseeds-staging` ID `17b7e9f6-e08b-4bff-a756-10de30b49ab1`, R2, Queue/DLQ IDs, Cron, callback and owner-only Admin Access app match the registry. Local `wrangler.production.jsonc` and Recovery profiles now target those exact resources with `preview_urls=false`.
+
+The API Recovery version-only upload completed, but Cloudflare `versions view` reports `has_preview=true` despite the config flag. The version is not deployed; active API traffic remains100%. No preview URL was accessed. Dashboard’s version menu offers only Promote/Split/Logs, and Wrangler has no delete command. Owner authorized Worker-wide Version URLs disable; Cloudflare Dashboard is temporarily unavailable, so no containment setting was changed. **Admin Recovery upload is blocked**; no route, binding, secret or Access change occurred. Detailed manual containment steps are in `docs/GFS_ORDERFLOW_PRODUCTION_GATE_CLOSE_028.md`.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 **SOURCE / ISOLATED REHEARSAL PASS; PRODUCTION NO-GO.** Source commit `581eab69b13f219edf47e5cff607c83f85fa6ec6` adds schema0048-0052 Recovery Mode inbound durability. Full tests553/1 skipped (45 files), Node safety63/63, TypeScript/build, lint, full/production audits0, and four API/Admin release/Recovery dry-runs pass. The four migration checksums and 923 protected Label Printer hashes match; no production change occurred.

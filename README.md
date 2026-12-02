@@ -6,6 +6,10 @@ The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Acces
 
 Read `rules.md` before making changes.
 
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+Canonical staging-named Workers/resources were verified and local production/Recovery configs corrected; focused config tests3/3 and dry-runs pass. One API Recovery version-only upload is inactive, but Cloudflare reports `has_preview=true` despite `preview_urls=false`. API remains on8e9c3192 at100%; Admin upload is stopped. Disable Worker Version URLs in the authenticated Dashboard before any further upload; do not promote/split or access the preview. See `docs/GFS_ORDERFLOW_PRODUCTION_GATE_CLOSE_028.md`.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 **Integrated source/build/rehearsal PASS; production remains NO-GO.** Commit `581eab69b13f219edf47e5cff607c83f85fa6ec6` adds schema0048-safe Recovery Mode inbound durability and current-binding Recovery profiles. Full tests553/1 skipped, Node safety63/63, build/lint/audits/dry-runs pass. The production config files point to different Workers/D1 from the last-verified effective runtime; unresolved pending settlement and postal gates also block cutover. No production action occurred. See `docs/GFS_ORDERFLOW_REV2_CUTOVER_READY_027.md`.

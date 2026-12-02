@@ -1,3 +1,9 @@
+## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
+
+- Owner confirmation resolves the staging/prod naming ambiguity: `getfreeseeds-api-staging`/`getfreeseeds-admin-staging` and their staging-named D1/R2/Queue resources are the canonical live resources. Corrected local `wrangler.production.jsonc` configs match exact verified IDs; no remote bindings or routes changed.
+- API Recovery-only version upload is inactive and route state is unchanged, but version metadata reports `has_preview=true` despite `preview_urls=false`. This violates the public-preview gate because the version carries production bindings. No preview URL was opened. Wrangler has no version-delete command; Dashboard version menu exposes only Promote/Split/Logs. Owner authorized Worker-wide Version URLs disable, but Dashboard is temporarily unavailable. Stop; do not upload Admin or deploy traffic until Version URLs are disabled/read back.
+- Production migration/activation remains NO-GO. Preserve API8e9 at100%, Admin’s existing split, all financial holds, CAPI/relay OFF and prior backup evidence. Admin upload is blocked behind preview containment.
+
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 (2026-12-02)
 
 - Main source consolidation is completed in commit `581eab69b13f219edf47e5cff607c83f85fa6ec6`; API/Admin overlays were compared by their actual patch ranges and not blindly merged. Recovery Mode now durably accepts schema0048 inbound events and reconciles only after full0052 accounting/billing schema; status callbacks retry and later create billing pauses.
