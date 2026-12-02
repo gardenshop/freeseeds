@@ -1,5 +1,19 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 Gate (2026-12-02)
+
+| Gate | Result | Evidence / next step |
+|---|---|---|
+| API Recovery corrected upload | PASS (inactive only) | `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132), Ready/unassigned; API `8e9c3192` remains100%. |
+| Corrected Recovery durability active in production | BLOCKED | Active API `8e9c3192` predates complete-body durability; upload was not deployed under Task030. Aggregate marker readback found0 `recovery-payload:` markers. |
+| Admin Recovery | PASS / REUSED | Existing `e377e637` unchanged; exact local Admin bundle/config rechecked; no upload. |
+| Admin traffic reconciliation | PASS (distinguished) | Configured assignment100/0 via latest Wrangler deployment `c3675d8f`; dashboard6.4/93.6 is observed traffic share, not configured weights. No routing change. |
+| Effective preview containment | PASS | Metadata `has_preview=true`; Worker Preview URLs switches OFF on API/Admin. Admin Access stays attached; API production webhook URL stays ON. |
+| Recovery payload privacy/retention | PASS | Existing private R2 only, public URL off, no expiry; no body read; authorized deletion policy recorded. |
+| Post-Recovery message actionability | BLOCKED | Existing suppressed events have no normal-mode replay/operator-action path; do not disable Recovery or authorize cutover. |
+| Payment/CAPI outbox resumption | BLOCKED | Aggregate counts show pending CAPI2540, pending payment instructions4 and dead-letter/permanent-failure records. Keep CAPI OFF and do not drain/retry without authorized reconciliation. |
+| Full release/CTWA | NO-GO | Production schema0048, no D1 migration/deployment/traffic change; CTWA0/10, 30-minute timer not started. |
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 Gate (2026-12-02)
 
 | Gate | Result | Evidence / next step |

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
+
+Corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` was uploaded only and remains Ready/unassigned; active API `8e9c3192` predates the durability repair and remains at100%. Existing Admin Recovery `e377e637-c882-4e72-9999-b7e0e61214d6` was verified/reused without upload. Admin's configured assignment is baseline `3e4b7c26`100% / candidate `de0425d2`0%; Dashboard traffic-share metrics are separate observations, not weights. Preview URLs remain disabled even though version metadata says `has_preview=true`. Production schema remains0048; no migration, deployment, traffic change, or message occurred. Recovery raw payloads remain private/retained until separately approved disposition. The pending-message actionability-after-resumption, inactive durability version, and outbox reconciliation gates are blocked, so production remains NO-GO. See [Task030 execution report](docs/GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md).
+
 WhatsApp-only acquisition and manual payment verification operated by Garden Shop.
 
 The system uses Cloudflare Workers, D1, private R2, Queues, and Cloudflare Access. Preserve the new-number lock in `rules.md` and Hoja Seeds zero connection. Source configuration is not proof of the authorized live sender; verify Meta identity and release gates before WhatsApp changes. Use synthetic data and mocked providers for local tests.

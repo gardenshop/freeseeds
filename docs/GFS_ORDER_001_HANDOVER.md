@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
+
+One corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132) was uploaded inactive and read back Ready/unassigned; active API `8e9c3192` remains100% and predates the durability fix. Admin Recovery `e377e637` is unchanged and compatible; do not upload a replacement. Effective Preview URLs remain OFF even though uploaded version metadata says `has_preview=true`; Admin Access remains, API production webhook URL remains on. Admin configured deployment is baseline `3e4b7c26`100% / candidate `de0425d2`0%; Dashboard6.4/93.6 request-share is not assignment. Aggregate outbox states include pending CAPI/payment instructions and dead letters; no identifiers were read, and nothing was changed. Full details, artifact/config SHA-256, R2 retention/deletion policy, focused test results, version IDs and exact eventual commands are in [Task030 execution report](GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md).
+
+**NO PRODUCTION CUTOVER:** schema remains0048, no migrations, Recovery deployment/disable, normal REV.2 deployment, traffic change, live CTWA/send, relay/CAPI or financial mutation. Hard blocker: archived `RECOVERY_SUPPRESSED` messages remain durable but are not actionable through normal processing after Recovery resumes. Keep Recovery ON until an accepted and tested disposition exists. Preserve financial/COD holds; postal and FIN-MO-002 remain deferred only if confirmed nonmandatory for launch.
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 Canonical staging-named resources are verified and local production/Recovery configs now match them. API Recovery version `0851c4bf-1d85-4e0e-9a08-f94ff660aa8d` (#131) and Admin Recovery version `e377e637-c882-4e72-9999-b7e0e61214d6` (#125) were uploaded only; both bind the verified production D1/R2/Queue and preserve secret bindings. Metadata has_preview=true, but Worker Version URLs are disabled for both and Production Worker URLs remain on. Neither version was deployed; no preview URL was accessed. API remains on8e9c3192 at100%; Admin deployment assignment was not changed.

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW Master Plan Index / Get Free Seeds Plan
 
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
+
+Task030 uploaded corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132) inactive; Admin Recovery `e377e637` was verified and reused. API remains8e9c3192 at100%; Admin assignment is3e4b7c26 at100% / de0425d2 at0%; displayed request-share metrics are not configured weights. R2 is private with no payload expiry. Source/test/package validation passes, but current source has no post-Recovery action path for `RECOVERY_SUPPRESSED` inbound events; this blocks resumption and production authorization. Schema remains0048; no production migration or traffic activation. See [Task030](GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md).
+
 ## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
 
 Task029 source commit `715a328` closes the local Recovery payload durability gap: signed inbound message/status bodies are archived and read-back/hash-verified in the existing private RECEIPTS R2 bucket before acknowledgment; after schema0052, scheduled Recovery replay is capped at100 envelopes per tick and sends nothing. Full local suite558/1 skipped, TypeScript, lint and API Recovery dry-run pass. Corrected artifact SHA `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84`; config SHA `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`. Artifact is local only; API Recovery `0851c4bf` predates this fix. Production replacement upload/migration/deployment/routing/relay/send remain unauthorized and NO-GO. See [Task029 final cutover gate](GFS_ORDERFLOW_FINAL_CUTOVER_GATE_029.md).

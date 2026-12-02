@@ -1,5 +1,26 @@
 # Test Matrix
 
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Recovery durable storage/signature/failure retry | PASS | Existing focused suites verify signed-body integrity, hash/readback before ACK,503 on R2 failure, idempotent retry and duplicate protection. |
+| 101-envelope scheduled cap | PASS | Synthetic backlog drains100+1, retains the second batch. |
+| Status/billing reconciliation and interrupted storage replay | PASS (synthetic) | Recovery/schema compatibility plus free messaging/order-intent suites; no live callbacks or customer data read. |
+| No sends during Recovery | PASS | Tests assert no provider/Queue outbound call. |
+| Pending messages actionable after Recovery | FAIL / BLOCKED | Existing test explicitly keeps a suppressed message suppressed on replay after Recovery turns off; no post-resumption handler/operator action route exists. |
+| Production Recovery durability active | BLOCKED | API `9dc3890b` is Ready/unassigned; active `8e9c3192` predates the correction. Aggregate D1 marker query returned0 corrected-payload markers. |
+| Existing outbox resume-safe | BLOCKED | Aggregate-only production snapshot has pending CAPI/payment instructions and dead-letter/permanent-failure states; no row data read. Do not enable/redrive. |
+| Focused affected regression | PASS | 187 passed,1 skipped across Recovery, payload store, release compatibility, guided lead, free messaging and order intent. |
+| Full Vitest | PASS | 558 passed,1 skipped across46 files. |
+| Node safety | PASS | 52/52 rerun from documented Task026 set; prior63/63 is historical, not rerun here. |
+| TypeScript/ESLint | PASS | `tsc --noEmit`; ESLint. |
+| Full/production dependency audit | PASS | `npm audit`:0 findings; `npm audit --omit=dev`:0 findings. |
+| API/Admin Recovery dry-runs | PASS | Exact local artifacts/configs hashed and recorded in Task030 report. |
+| API/Admin normal REV.2 dry-runs | PASS (not uploaded) | Local build only; API sets Recovery false and has payment-choice recovery true, so no resumption. |
+| Label Printer protection | PASS | Final recheck:923 identical,0 changed,0 missing. |
+| Production D1, deployment, traffic, CTWA | NOT RUN / NOT AUTHORIZED | No production migration/deploy/route/traffic/send under Task030. |
+
 ## ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 | Gate | Status | Evidence |

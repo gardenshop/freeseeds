@@ -1,3 +1,13 @@
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
+
+- Authorize only one corrected inactive API Recovery version upload; accepted version is `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132). Keep `8e9c3192` active at100%; do not deploy/split. Reuse unchanged Admin Recovery `e377e637`; no Admin upload.
+- The upload does not protect current production intake: active API `8e9c3192` predates the complete raw-body durability correction. A separate deployment authorization and current production preflight are required; Task030 explicitly did not authorize deployment.
+- Admin configured assignment remains `3e4b7c26`100% / `de0425d2`0%. Dashboard traffic-share6.4/93.6 is an observation, not the version assignment; preserve routing. API and Admin Preview URLs remain OFF despite `has_preview=true`; Admin Access remains in place.
+- RECEIPTS payload objects are private and have no expiry. Retain unresolved/expired/billing-unknown evidence indefinitely. Delete only after separate owner approval, exact marker/status/financial/legal-retention checks, and ticketed restricted audit; never silently purge or blind-replay.
+- The Task030 “actionable after resumption” condition is not met: existing Recovery-suppressed messages are stored/reconciled but are not handed back to normal lead processing. Keep Recovery ON and production NO-GO until a separately accepted, tested operator-review or free-only resumption disposition exists.
+- A read-only aggregate D1 snapshot showed pending/dead-letter outbox states, including2540 pending CAPI leads and4 pending payment-instruction jobs; `PAYMENT_CHOICE_RECOVERY_ENABLED=true` is gated by Recovery. Preserve them, keep CAPI OFF, and do not resume Queue/payment automation or retry unknown acceptance without specifically authorized reconciliation.
+- No Task030 production migration, Recovery deployment, normal Worker deployment, route/traffic change, live messaging, relay/CAPI, or financial mutation. Preserve both PAID/APPROVED conflicts, six COD holds, COD Rs.125, historical payment state, O01-O23, REV.2, FIN-MO-002, postal requirements, new-number lock, Hoja zero-connection, Label Printer and standalone MO Printing.
+
 ## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
 
 - Accept the local source repair: Recovery webhook acknowledgment requires successful private R2 archive and readback/hash verification for complete signed inbound message/status bodies. Failure returns503 so the provider retries; D1 contains only the corresponding hash marker.

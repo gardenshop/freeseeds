@@ -1,5 +1,16 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
+
+- Authorized, one-time API Recovery upload: Worker `getfreeseeds-api-staging`, version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132), ETag `d40c4e5f9c331478e993047f9300ed4f71d34c42733e49146ea4c52c52be967d`; state Ready/unassigned. Local module SHA-256 `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84`, config SHA-256 `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`. Uploaded from Task029 source `715a328`; no route/traffic/deploy.
+- Active API `8e9c3192-7206-4342-ad54-b0730cbe6138` remains100% and predates Task029 full-body durability; Task030 did not deploy the corrected artifact. The aggregate query found no `recovery-payload:` marker.
+- Existing Admin Recovery `e377e637-c882-4e72-9999-b7e0e61214d6` (#125), ETag `0004bd21e43853beee51c574785de4b5adaa9b471befb49283a7b0c4eda1df2a`, remains unchanged/reusable. Local dry-run module SHA-256 `fd429ca229280388b784f674ee3ad2af3459a115bf4f218a36784c36e5695fb2`, config SHA-256 `e4c5f4b5561616dcade3d5583f7f23e771a75d99486b7bbbb9356e7e152fc026`.
+- Current Admin deployment readback ID `c3675d8f-f2e5-4969-b54c-b7464f0ef8f9`: baseline `3e4b7c26-c36c-4d1c-baeb-d26629a9b4a1`100%, candidate `de0425d2-44b4-47ed-a276-c89eaa01c7cb`0%. Dashboard traffic-share display6.4/93.6 is not the assigned weights; no routing mutation occurred. API active `8e9c3192` remains100%.
+- Current Wrangler Queue resource IDs supersede the Task028 registry values: `getfreeseeds-events-staging` ID `7cf7cec60e0d4bd4a0a1e5af41f00dbd`, API/Admin producers, API consumer; `getfreeseeds-events-staging-dlq` ID `4e0ec3246cc048c8be71cc37ff48f0a7`. Consumer remains batch10, timeout5s, retries5; API Cron `* * * * *`. Queue/DLQ definitions were only read; no transport mutation.
+- Fresh Dashboard readback: API/Admin Preview URLs OFF; API production Worker URL ON for inbound webhook; Admin production URL protected by existing Access. API Recovery, CAPI/relay/intent/V2 payment automation and monthly allowance settings were preserved; `PAYMENT_CHOICE_RECOVERY_ENABLED=true` is still gated by Recovery. API Worker logs/traces/issues off. Existing private RECEIPTS R2 public access/custom domain off, data-access logs off, and no object-expiration rule.
+- Aggregate-only D1 outbox snapshot returned `CAPI_LEAD/PENDING=2540`, `CAPI_PURCHASE/DEAD_LETTER=2`, `WHATSAPP_PAYMENT_INSTRUCTIONS` pending4/dead25/permanent12/sent298, `WHATSAPP_PAYMENT_CHOICE_RECOVERY/SENT=926`, and `WHATSAPP_CLEARER_RECEIPT/SENT=1`; recovery-payload markers0. No IDs/payload content returned; zero writes. These are not Queue backlog or provider delivery counts. Preserve and reconcile before any resumption.
+- No payload or customer row was read. Recovery payload storage/reconciliation has no auto deletion; event hashes remain in D1. Pending actionability after Recovery resumption is an unresolved release blocker. Production schema0048; no migration or deployment.
+
 ## GFS-ORDERFLOW-FINAL-CUTOVER-GATE-029 (2026-12-02)
 
 - Task029 source commit `715a328` on `codex/gfs-order-001-rev2`; no Cloudflare version ID exists for this corrected artifact.
