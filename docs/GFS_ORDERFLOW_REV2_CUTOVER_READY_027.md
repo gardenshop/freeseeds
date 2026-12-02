@@ -1,5 +1,9 @@
 # GFS-ORDERFLOW-REV2-CUTOVER-READY-027
 
+## Task031 Runbook Supersession (2026-12-02)
+
+Use [GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031](GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md) with Task030 for the current local implementation/artifacts. All four Task031 artifacts are dry-run only and have no remote version IDs. Task030 API `9dc3890b` and Admin `e377e637` predate Task031 and must not be activated. Production API `8e9c3192` remains active; schema0048. No Task031 upload, deployment, traffic, migration, outbox write or message. The old Task027 sequence below is historical and superseded where it conflicts with the newer Recovery resume/outbox rules and authorization gates.
+
 ## Task030 Runbook Supersession (2026-12-02)
 
 Use [GFS-ORDERFLOW-CUTOVER-EXECUTION-030](GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md) as the current executable cutover package. The corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` is uploaded but unassigned; reuse Admin Recovery `e377e637-c882-4e72-9999-b7e0e61214d6`. Do not deploy, migrate, split traffic or access a preview under Task030. API `8e9c3192` remains100% and predates the durability repair; the corrected ingress is not active in production. Admin configured assignment remains `3e4b7c26`100% / `de0425d2`0%. The Dashboard's6.4/93.6 traffic-share metric is not deployment weight. Current hard blockers: `RECOVERY_SUPPRESSED` inbound events have no tested post-resumption actionability path; aggregate outbox includes pending/dead-letter CAPI and payment work that must not be resumed blindly. The historical Task027 sequence below is superseded where it conflicts with Task030 version IDs, backups, current routing, retained-event disposition or authorization boundaries.

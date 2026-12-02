@@ -1,5 +1,15 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+- Preserve complete signed inbound webhook bodies in private `RECEIPTS` R2 and verify exact SHA-256/readback before ACK. Recovery Mode must never send. After mode resumption, reconcile statuses/accounting first, then process one verified message at a time in original provider timestamp order using the existing normal workflow and a secret HMAC proof bound to original payload hash and provider event ID.
+- Preserve message/provider timestamps. Use D1 marker and global resume locking, provider ID uniqueness, and outbound idempotency. Reassess current order/conversation/payment/evidence/free eligibility at execution. A known delivered/accepted/read response is never resent; stale `SENDING` or unknown acceptance is held as `UNRESOLVED_UNKNOWN_ACCEPTANCE`. Only explicit nonacceptance may use bounded retry. Every expired, superseded, or unresolved message gets an explicit reason and remains retained; no automatic R2 deletion.
+- Expire INTENT-030 before normal-mode recovery replay. Never change/restart an expired deadline; a final expiration notice is not a new deadline.
+- CAPI is hard OFF for this release in API and Admin producers and API Queue consumer. Preserve/quarantine pending CAPI outbox records; leave dead-letter evidence intact. Payment instructions are individually revalidated for current pending order, exact method/amount, paid/COD/cancelled/expired/archived state, receipt/TID evidence, current free eligibility, and duplicate part status. Quarantine rejected work; never paid-fallback, bulk-retry, delete, or trigger a historical campaign.
+- `QUARANTINED_*`, dead-letter, permanent-failure, accepted, and unknown-acceptance records are terminal for automatic dispatch. Missing schema0052, invalid/missing R2 evidence, unknown acceptance, preview drift, Access failure, or financial/billing hold mismatch fails closed. Keep monthly allowance, CAPI, relay, Meta Business Agent, and unapproved automation disabled.
+- Task031 changes and Worker artifacts are local only. Do not upload/deploy, mutate production D1/outbox/Queue, change traffic, or send under Task031. The prior API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` predates Task031 and must not be activated. Any replacement upload, production outbox disposition, migration or cutover needs separate exact authorization and external identity verification before mutation.
+- Preserve `GFS-ZERO-MISSED-LEADS-001`, `GFS-FREE-ONLY-001`, `GFS-NO-META-AGENT-001`, new-number lock, Hoja zero-connection, payments, COD Rs.125, financial holds, O01-O23, REV.2, FIN-MO-002, postal requirements, Access, Label Printer, and standalone MO Printing.
+
 ## GFS-ORDERFLOW-ACCEPTANCE-EXECUTION-020 (2026-12-01)
 
 - Accept the user-supplied candidate health payload once (`ok=true`, `service=getfreeseeds-admin`, candidate state, `paymentConfigured=false`); do not request it again. This does not establish HTTP status, authenticated identity or Orders acceptance.

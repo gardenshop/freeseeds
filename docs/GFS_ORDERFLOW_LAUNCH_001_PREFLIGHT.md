@@ -1,5 +1,19 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 Gate (2026-12-02)
+
+| Gate | Result | Required before production |
+|---|---|---|
+| Recovery raw-body archive / hash / ACK | PASS locally | Deploy corrected API Recovery only under separate authorization; current active API8e9 predates this fix. |
+| Normal-mode message resumption | PASS locally | Per-event internal HMAC, global lock, original timestamp ordering, current-state/free-only check; duplicate/outbound idempotency. |
+| Unknown acceptance / interruption | PASS locally | Stale `SENDING` becomes `UNKNOWN_ACCEPTANCE`; known explicit nonacceptance is bounded; no blind send. |
+| INTENT-030 deadline | PASS locally | Expire first; never extend/restart. |
+| CAPI disposition | PASS locally | Hard release OFF, pending jobs quarantined in bounded batches, dead-letter/unknown evidence preserved. No production D1 row changed. |
+| Payment instruction disposition | PASS locally / BLOCKED remotely | Queue path checks each order/method/amount/paid/COD/cancelled/expiry/archive/receipt/TID/free state and duplicate parts. Live outbox state was not inspected or modified; separate authorization required. |
+| API/Admin artifacts | PASS locally | Four strict Recovery/normal dry-runs and SHA-256 recorded in Task031 report. Remote versions remain old/stale; no upload. |
+| Protected / financial | PASS (preservation) | No payment/hold/COD mutation; verify923 protected hashes before publication. |
+| Production cutover | BLOCKED | Schema0048; active API8e9; no remote outbox disposition, backup, migration, deployment, traffic, CTWA or automation resumption. |
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 Gate (2026-12-02)
 
 | Gate | Result | Evidence / next step |

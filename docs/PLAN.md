@@ -1,5 +1,9 @@
 # GFS ORDERFLOW Master Plan Index / Get Free Seeds Plan
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+Local source now reconciles retained webhook state and then processes verified inbound messages through the normal free-only path, preserving original timestamps/order, provider evidence and idempotency. Recovery stays no-send. CAPI is hard OFF and pending rows are quarantined; payment jobs revalidate current order/evidence/free eligibility. Full Vitest568/1 skipped, Node52/52, type/lint, dependency audits and four Worker dry-runs pass; actual local Workerd integration covers D1/R2/Cron and Queue handler. No deployment/upload/migration/outbox write. Existing API `8e9c3192` and uploaded Recovery versions are stale; current release remains NO-GO pending authorized production outbox disposition, corrected Recovery upload/deployment, migration, acceptance and final cutover authorization. See [Task031](GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md).
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
 
 Task030 uploaded corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132) inactive; Admin Recovery `e377e637` was verified and reused. API remains8e9c3192 at100%; Admin assignment is3e4b7c26 at100% / de0425d2 at0%; displayed request-share metrics are not configured weights. R2 is private with no payload expiry. Source/test/package validation passes, but current source has no post-Recovery action path for `RECOVERY_SUPPRESSED` inbound events; this blocks resumption and production authorization. Schema remains0048; no production migration or traffic activation. See [Task030](GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md).

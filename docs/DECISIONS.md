@@ -1,3 +1,11 @@
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+- Accept GFS-RECOVERY-RESUME-001 as local source behavior: signed payloads remain in private R2; Recovery never sends; normal-mode resumption replays one provider event at a time in source timestamp order through current free-only handlers with HMAC proof, global lock, provider/idempotency checks and explicit unresolved reasons.
+- Expired INTENT-030 deadlines are not restarted; expiry processing runs before replay. Preserve all existing receipt/status/provider acceptance evidence. Unknown acceptance is terminal for automation; no blind retry or paid fallback.
+- CAPI stays permanently OFF for this release. Pending CAPI outbox records quarantine without transmission; dead-letter/accepted/unknown records remain preserved. Payment-instruction rows are individually validated at dispatch against order/payment status, selected method, TID/receipt evidence, COD/paid/cancelled/expired state, current free eligibility, and outbound idempotency.
+- Production outbox changes, corrected inactive uploads, Recovery deployment, migration, traffic and live acceptance are separate future authorizations. Task031 makes none of them and does not request cutover approval.
+- Keep payment history, COD Rs.125, financial holds, billing pauses, monthly allowance OFF, Access, CAPI OFF, O01-O23, REV.2, FIN-MO-002, postal rules, Meta-agent prohibition, new-number lock, Hoja isolation, Label Printer and standalone MO Printing unchanged.
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
 
 - Authorize only one corrected inactive API Recovery version upload; accepted version is `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132). Keep `8e9c3192` active at100%; do not deploy/split. Reuse unchanged Admin Recovery `e377e637`; no Admin upload.

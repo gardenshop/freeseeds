@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+Task031 adds local-only, idempotent per-message resumption of verified R2 Recovery payloads, explicit expired/unresolved outcomes, per-order payment-instruction revalidation, permanent release CAPI OFF/quarantine, and unknown-acceptance no-retry guards. Full local test count is recorded in `docs/GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md`. Corrected API/Admin Recovery and normal profiles are built/dry-run only. No production outbox row, Worker version, D1 schema, route, traffic, sender or message changed. Active API `8e9c3192` and remote Recovery versions `9dc3890b`/`e377e637` predate Task031 and must not be activated. Production remains blocked on separate outbox/deployment authorization and final acceptance.
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
 
 Corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` was uploaded only and remains Ready/unassigned; active API `8e9c3192` predates the durability repair and remains at100%. Existing Admin Recovery `e377e637-c882-4e72-9999-b7e0e61214d6` was verified/reused without upload. Admin's configured assignment is baseline `3e4b7c26`100% / candidate `de0425d2`0%; Dashboard traffic-share metrics are separate observations, not weights. Preview URLs remain disabled even though version metadata says `has_preview=true`. Production schema remains0048; no migration, deployment, traffic change, or message occurred. Recovery raw payloads remain private/retained until separately approved disposition. The pending-message actionability-after-resumption, inactive durability version, and outbox reconciliation gates are blocked, so production remains NO-GO. See [Task030 execution report](docs/GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md).

@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+Local GFS-RECOVERY-RESUME-001 and release outbox safeguards are implemented and tested. The Worker now resumes SHA-verified R2 envelopes after schema0052 in original provider order, re-evaluates current free eligibility/order state, reconciles outcomes, and does not retry unknown acceptance. CAPI is hard OFF; payment instructions revalidate paid/COD/cancelled/expired/superseded/evidence state and idempotency. Full Vitest568/1 skipped, Node52/52, TS/lint, audits0, four dry-runs, local Workerd D1/R2/Cron/Queue-handler integration pass. Exact implementation, synthetic results and hashes are in [Task031 report](GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md).
+
+**NO PRODUCTION CHANGE:** active API `8e9c3192` still predates the complete-body/Task031 fix; uploaded API `9dc3890b` and Admin `e377e637` are stale. Production schema0048; no upload/deployment/migration/traffic/outbox write/live message. Current 4 payment-instruction rows and old CAPI counts were not refreshed or modified; separate production outbox authorization is required. Do not request consolidated cutover authorization until the current outbox state, approved replacement upload/deployment, fresh backup/migrations, final acceptance and financial/postal gates pass.
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
 
 One corrected API Recovery version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132) was uploaded inactive and read back Ready/unassigned; active API `8e9c3192` remains100% and predates the durability fix. Admin Recovery `e377e637` is unchanged and compatible; do not upload a replacement. Effective Preview URLs remain OFF even though uploaded version metadata says `has_preview=true`; Admin Access remains, API production webhook URL remains on. Admin configured deployment is baseline `3e4b7c26`100% / candidate `de0425d2`0%; Dashboard6.4/93.6 request-share is not assignment. Aggregate outbox states include pending CAPI/payment instructions and dead letters; no identifiers were read, and nothing was changed. Full details, artifact/config SHA-256, R2 retention/deletion policy, focused test results, version IDs and exact eventual commands are in [Task030 execution report](GFS_ORDERFLOW_CUTOVER_EXECUTION_030.md).

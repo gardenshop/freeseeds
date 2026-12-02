@@ -1,5 +1,13 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+- No remote resource/version was created or changed. Production remains on API `8e9c3192` / Admin `3e4b7c26`, D1 `getfreeseeds-staging` schema0048. Uploaded Task030 Recovery versions `9dc3890b` and `e377e637` are stale for Task031 source; do not deploy. No new remote version ID exists.
+- API Recovery/normal module SHA-256: `70f8f70a2e19d2b1fd23952aa27885856bd560d1fdee6699fb3a504fdb3fa9d1`; Recovery config SHA-256 `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`; normal config `1658d789c25ed88b194c27fbd551f6ecae493c55e64f441e9f0d976c59513ca5`.
+- Admin Recovery/normal module SHA-256: `382c5bb790b63d71225e09e1a9f64b47b8ceed4b0f9e30159c78c3c22173321c`; Recovery config SHA-256 `e4c5f4b5561616dcade3d5583f7f23e771a75d99486b7bbbb9356e7e152fc026`; normal config `4b3eef23d5c058bd1980fb0d9f0bafce20c40ff620387ba4594d8593be7f0573`. Recovery/normal module hashes match because mode/provider flags are per-version vars/config, not a source-code difference.
+- Wrangler4.149.0 dry-runs: API1,392.55 KiB, Admin1,390.93 KiB bundle upload size; all four profiles passed locally. Preview URLs remain configured off; no URLs accessed. CAPI remains hard-disabled even if a remote variable is accidentally true.
+- Task031 implements only code paths. It does not query or mutate production outbox rows; the Task030 counts are historical, not refreshed. The 4 previously observed payment instruction rows remain unclassified in live D1 pending separately authorized disposition. Production R2, Queue, Cron, Access and secrets were not changed.
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
 
 - Authorized, one-time API Recovery upload: Worker `getfreeseeds-api-staging`, version `9dc3890b-c9a4-4a0a-a667-a6245aa65b82` (#132), ETag `d40c4e5f9c331478e993047f9300ed4f71d34c42733e49146ea4c52c52be967d`; state Ready/unassigned. Local module SHA-256 `48fa1babc4993fb49bb2fbec667ee11ae9c55ccfddf96ac890f5286bab437b84`, config SHA-256 `1e8e9ee00cf77b486e845e92fbfdb88f8a66d7a7c2ea6c79f4cfa06514ea3f26`. Uploaded from Task029 source `715a328`; no route/traffic/deploy.

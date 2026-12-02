@@ -1,5 +1,24 @@
 # Test Matrix
 
+## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Signed body storage before ACK / hash integrity | PASS | Original body/signature path retained; R2 exact hash/readback and retry tests. |
+| Ordered normal-mode resumption / current-state free check | PASS | Provider timestamps sorted; current conversation/order/free eligibility re-evaluated in actual handler; expired window explicitly suppressed. |
+| Duplicate/concurrent/in-process recovery | PASS | Duplicate callback no duplicate reply/order; global D1 lock, per-event replay state, outbound idempotency; interrupted stale SENDING becomes unknown acceptance. |
+| Multi-message recipient / backlog >100 | PASS | Same-recipient events replay in provider order; synthetic101-event backlog drains100+1. |
+| Delivery/billing callbacks | PASS | Status callbacks remain monotonic/readback-preserved; schema0052 billing incidents/pause tests remain passing. |
+| INTENT-030 expiry | PASS | Expiry before replay; deadline unchanged, no new order/restart; final notice stage remains a one-time expiry notice. |
+| CAPI OFF / outbox disposition | PASS (local) | CAPI producer/consumer hard-off;101+1 pending outbox rows quarantined;2 dead-letter purchases preserved; no provider send. |
+| Payment instruction revalidation | PASS (synthetic) | Paid/COD/cancelled/expired/archive/method/TID/receipt/amount/free-window cases quarantine; eligible job sends once with text/QR duplicate protection; unknown acceptance terminal. |
+| Real local Worker integration | PASS | Wrangler Workerd local D1/R2/Cron, restart/resume, and actual API Queue handler test wrapper; synthetic expired input, provider not invoked. |
+| Production outbox rows | BLOCKED | No Task031 production row read or mutation. Task030 aggregate counts are historical; separate authorization required for any outbox write. |
+| Production Recovery active | BLOCKED | API `8e9c3192` remains active and predates this correction; replacement artifact not uploaded/deployed. |
+| Full Vitest / Node safety | PASS | 568 passed/1 skipped (47 files); documented Node set52/52. |
+| TS/ESLint / dependency audits / four dry-runs | PASS | `tsc --noEmit`, ESLint, full/production audits0, API/Admin Recovery+normal local dry-runs. |
+| Production migration/traffic/live CTWA | PASS (not performed) | No write/activation; schema0048, CTWA0/10 and timer not started. |
+
 ## GFS-ORDERFLOW-CUTOVER-EXECUTION-030 (2026-12-02)
 
 | Gate | Status | Evidence |
