@@ -7,7 +7,7 @@
 | Canonical Worker/resource mapping | PASS | Exact staging-named active Workers, D1/R2/Queue/DLQ/Cron, callback and existing Admin Access verified. |
 | Recovery profiles and previews-off config | PASS locally | API/Admin config tests3/3 and dry-runs pass; no route/binding changes. |
 | API inactive Recovery version | BLOCKED | Uploaded version has public Version URL (`has_preview=true`) despite `preview_urls=false`; no URL accessed. Owner authorized Worker-wide disable, but Dashboard is temporarily unavailable. |
-| Admin Recovery version upload | STOP | Do not upload until Worker Version URLs are disabled and read back. |
+| Admin Recovery version upload | STOP | Do not upload until Version URLs are disabled/read back on both API and Admin Workers. |
 | Traffic / production D1 | UNCHANGED | API remains8e9c3192 at100%; Admin was not touched; no production migration or message. |
 
 ## GFS-ORDERFLOW-REV2-CUTOVER-READY-027 Gate (2026-12-02)
