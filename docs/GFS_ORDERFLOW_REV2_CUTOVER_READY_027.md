@@ -1,5 +1,9 @@
 # GFS-ORDERFLOW-REV2-CUTOVER-READY-027
 
+## Task032 Current Release Boundary (2026-12-03)
+
+Use [GFS-ORDERFLOW-FINAL-RELEASE-032](GFS_ORDERFLOW_FINAL_RELEASE_032.md) with the Task030/031 execution sequence. Four Task031 profiles are dry-run only; no new remote version IDs. Existing API Recovery `9dc3890b`/Admin Recovery `e377e637` predate Task031 and must not be activated. Active API8e9@100, Admin baseline3e4b@100/candidate de0425@0, schema0048. Current aggregate outbox shows CAPI lead pending2587/dead purchase2 and payment instructions pending4 (3 no free evidence,1 method superseded); no rows changed. Four inactive uploads are explicitly authorized but blocked until existing Chrome MCP `list_pages` and effective Preview OFF/account checks are available. No activation, migration, route, traffic, outbox mutation or live send under Task032.
+
 ## Task031 Runbook Supersession (2026-12-02)
 
 Use [GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031](GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md) with Task030 for the current local implementation/artifacts. All four Task031 artifacts are dry-run only and have no remote version IDs. Task030 API `9dc3890b` and Admin `e377e637` predate Task031 and must not be activated. Production API `8e9c3192` remains active; schema0048. No Task031 upload, deployment, traffic, migration, outbox write or message. The old Task027 sequence below is historical and superseded where it conflicts with the newer Recovery resume/outbox rules and authorization gates.

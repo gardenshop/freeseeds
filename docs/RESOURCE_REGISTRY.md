@@ -1,5 +1,11 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
+
+- No Worker version was uploaded. API `8e9c3192` remains active; Admin `3e4b7c26` baseline100% / `de0425d2`0% candidate remains configured; canonical D1/R2/Queue/Cron names/IDs are unchanged. Wrangler identity matched Get Free Seeds/account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Chrome MCP `list_pages` and effective Preview URL settings were not available for fresh verification, so the four authorized uploads were blocked.
+- Four local dry-run artifact hashes: API code `70f8f70a2e19d2b1fd23952aa27885856bd560d1fdee6699fb3a504fdb3fa9d1` (Recovery config `539e4b731f494bf1c3a99c64c63f39f734e85146c5d318c828d55752a77aaf69`; normal `6a4848dc4b60bfeb75f6745a169076f949e211fe7f07897cb696dea7dc02222f`); Admin code `382c5bb790b63d71225e09e1a9f64b47b8ceed4b0f9e30159c78c3c22173321c` (Recovery config `e4c5f4b5561616dcade3d5583f7f23e771a75d99486b7bbbb9356e7e152fc026`; normal `4b3eef23d5c058bd1980fb0d9f0bafce20c40ff620387ba4594d8593be7f0573`). No new remote version IDs.
+- Current aggregate-only D1 outbox read, zero writes: CAPI lead pending2587; CAPI purchase dead-letter2; payment instructions pending4/dead25/permanent12/sent307; payment-choice recovery sent945; clearer receipt sent1. The four pending payment rows aggregate as3 current pending/no free evidence and1 method superseded, all with no outbound-part acceptance evidence. The payload/order IDs and customer data were not printed. No outbox disposition/mutation was performed.
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
 - No remote resource/version was created or changed. Production remains on API `8e9c3192` / Admin `3e4b7c26`, D1 `getfreeseeds-staging` schema0048. Uploaded Task030 Recovery versions `9dc3890b` and `e377e637` are stale for Task031 source; do not deploy. No new remote version ID exists.

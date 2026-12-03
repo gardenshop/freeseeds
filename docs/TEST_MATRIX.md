@@ -1,5 +1,21 @@
 # Test Matrix
 
+## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Frozen Task031 source/local Recovery integration | PASS | Source commit `31bf705`; D1/R2/Cron/Queue-handler Workerd test passes locally. |
+| Full Vitest | PASS | 568 passed,1 skipped. |
+| Node safety | PASS | 52/52 documented cases. |
+| TypeScript/ESLint | PASS | `tsc --noEmit`; ESLint. |
+| Full/production dependency audits | PASS (retained) | 0 findings; no dependencies changed in Task032. |
+| Four API/Admin Recovery/normal profiles | PASS local dry-run | Exact hashes/config hashes in Task032 report; no remote version IDs. |
+| Aggregate-only production outbox refresh | PASS (read-only) | 2587 pending CAPI leads,2 dead-letter purchases; payment instructions4 classified3 current/no-free-evidence,1 method-superseded; rows_written0. |
+| Chrome DevTools MCP/list_pages/effective Preview | BLOCKED | MCP tool unavailable; no Dashboard identity/Preview setting mutation/readback. |
+| Four inactive remote uploads | BLOCKED | No upload under Task032; per-mutation Chrome identity guard incomplete. |
+| Production outbox disposition / migration / deployment / live CTWA | BLOCKED / NOT PERFORMED | Separate production authorization required; no mutation or message. |
+| Protected Label Printer | PASS | Final check923 identical,0 changed,0 missing. |
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
 | Gate | Status | Evidence |

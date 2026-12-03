@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
+
+Task032 built and hashed all four API/Admin Recovery and normal profiles, but did not upload: the required Chrome DevTools MCP `list_pages` and current Dashboard Preview/account checks are not exposed in this session. Wrangler confirms canonical account and unchanged active assignments. Current aggregate outbox snapshot shows CAPI lead pending2587/dead purchase2; payment instructions pending4 (3 current pending with no free evidence,1 method superseded). No production row was changed. See [Task032](docs/GFS_ORDERFLOW_FINAL_RELEASE_032.md).
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
 Task031 adds local-only, idempotent per-message resumption of verified R2 Recovery payloads, explicit expired/unresolved outcomes, per-order payment-instruction revalidation, permanent release CAPI OFF/quarantine, and unknown-acceptance no-retry guards. Full local test count is recorded in `docs/GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md`. Corrected API/Admin Recovery and normal profiles are built/dry-run only. No production outbox row, Worker version, D1 schema, route, traffic, sender or message changed. Active API `8e9c3192` and remote Recovery versions `9dc3890b`/`e377e637` predate Task031 and must not be activated. Production remains blocked on separate outbox/deployment authorization and final acceptance.

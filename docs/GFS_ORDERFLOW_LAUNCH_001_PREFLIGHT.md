@@ -1,5 +1,17 @@
 # GFS-ORDERFLOW-LAUNCH-001-PREFLIGHT
 
+## GFS-ORDERFLOW-FINAL-RELEASE-032 Gate (2026-12-03)
+
+| Gate | Result | Required action |
+|---|---|---|
+| Source/artifact integrity | PASS | Four Task031 profiles rebuilt; hashes/config hashes in Task032 report. |
+| Wrangler account identity/current assignments | PASS (read-only) | Get Free Seeds verified by `whoami`; API8e9@100, Admin3e4b@100/de0425@0. |
+| Chrome Dashboard identity / effective Preview URLs | BLOCKED | Current session has no Chrome DevTools MCP `list_pages`; reconnect existing profile and verify before uploading. Do not use another profile/raw CDP. |
+| Four inactive profile uploads | BLOCKED | Authorized but not performed until Dashboard identity/Preview gate passes; no new remote IDs. |
+| Outbox refresh | PASS (read-only aggregate) | CAPI pending2587/dead2; payment instructions pending4 split3 free-unverified/1 method-superseded, no prior acceptance; rows_written0. |
+| Outbox mutation | BLOCKED / NOT DONE | Separate production authorization; no send/delete/retry. CAPI permanently OFF. |
+| Production cutover | NO-GO | Schema0048, active API old, no upload/deploy/migration/traffic/CTWA; fresh backup and consolidated approval remain future gates. |
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 Gate (2026-12-02)
 
 | Gate | Result | Required before production |

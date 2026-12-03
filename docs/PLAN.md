@@ -1,5 +1,9 @@
 # GFS ORDERFLOW Master Plan Index / Get Free Seeds Plan
 
+## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
+
+Task032 local build/test/outbox gates pass; four final profiles have hashes but no remote IDs. Upload-only authorization was not exercised because Chrome DevTools `list_pages`/Dashboard effective Preview verification is unavailable. Aggregate D1 outbox read: CAPI lead pending2587/dead purchase2; pending payment instructions4 split3 current-order/no-free-evidence and1 method superseded; zero row writes. No production migration/deploy/traffic/outbox mutation. Keep launch NO-GO. See [Task032](GFS_ORDERFLOW_FINAL_RELEASE_032.md).
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
 Local source now reconciles retained webhook state and then processes verified inbound messages through the normal free-only path, preserving original timestamps/order, provider evidence and idempotency. Recovery stays no-send. CAPI is hard OFF and pending rows are quarantined; payment jobs revalidate current order/evidence/free eligibility. Full Vitest568/1 skipped, Node52/52, type/lint, dependency audits and four Worker dry-runs pass; actual local Workerd integration covers D1/R2/Cron and Queue handler. No deployment/upload/migration/outbox write. Existing API `8e9c3192` and uploaded Recovery versions are stale; current release remains NO-GO pending authorized production outbox disposition, corrected Recovery upload/deployment, migration, acceptance and final cutover authorization. See [Task031](GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md).

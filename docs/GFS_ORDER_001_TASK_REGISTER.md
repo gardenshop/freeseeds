@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Task Register
 
+## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
+
+**FOUR LOCAL PROFILE BUILDS PASS / UPLOADS BLOCKED BY CHROME MCP / PRODUCTION NO-GO.** All four Task031 hashes/config hashes are in [Task032 report](GFS_ORDERFLOW_FINAL_RELEASE_032.md). Wrangler identity/deployment baseline matches target, but the required Chrome DevTools `list_pages` and effective Preview control were unavailable; no upload/new version IDs. Aggregate-only D1 read: CAPI pending2587/dead purchase2; payment instructions pending4 (3 current pending/no free evidence;1 superseded), no prior outbound acceptance. Production rows remain unchanged. Full tests568/1 skipped, Node52/52, TS/lint, audits0, four dry-runs, local Workerd integration and protected hashes pass. No migration/deploy/traffic/outbox change/live message. Cutover authorization not requested.
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
 **LOCAL RECOVERY RESUMPTION / OUTBOX SAFETY PASS / PRODUCTION BLOCKED.** Implemented GFS-RECOVERY-RESUME-001, hard CAPI OFF/quarantine, payment-instruction order/evidence/free validation, known-nonacceptance-only retry and unsupported/aged outbox quarantine. No production rows changed. Full Vitest568/1 skipped; Node52/52; type/lint; audit0; four dry-runs; local Workerd D1/R2/Cron/Queue-handler integration pass. Artifact hashes/API/Admin profile states are in [Task031](GFS_ORDERFLOW_RECOVERY_ACTIONABILITY_031.md). Active API `8e9c3192` predates the fix, uploaded API `9dc3890b` and Admin `e377e637` are stale, schema0048 remains. Historical outbox counts are not refreshed; current 4 payment instructions and pending CAPI require separate authorized production disposition. No deployment/migration/traffic/live send. Production remains NO-GO.
