@@ -2,7 +2,7 @@
 
 ## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME (2026-12-03)
 
-Owner-authorized restore target fep-004 is created/registered: `getfreeseeds-v2-restore-fep-004`, UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, WEUR, empty/unbound. Backup preflight (including vault security and fresh Time Travel) passes. API Recovery health/Cron/Queue are healthy with zero new outbound/outbox records; aggregate inbound payloads await schema0052. Admin Recovery is deployed, but authenticated `/health` is Access403 in this profile, so acceptance is incomplete. Production export/restore/migrations/normal deployment/CTWA remain stopped pending existing-profile reauthentication and hidden owner passphrase entry. See Task034 report.
+Owner-authorized restore target fep-004 is created/registered: `getfreeseeds-v2-restore-fep-004`, UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, WEUR, empty/unbound. Backup preflight and encrypted production export pass; artifact is recorded in Task034 report. API Recovery health/Cron/Queue are healthy with zero new outbound/outbox records; aggregate inbound payloads await schema0052. Admin Recovery `/health` remains Access403, and restore verification is blocked by the no-credential-extraction rule. No migrations/normal deployment/CTWA until Admin acceptance and compliant target-only restore pass.
 
 ## GFS-ORDERFLOW-TASK034 Initial Upload Snapshot (Historical; Superseded)
 

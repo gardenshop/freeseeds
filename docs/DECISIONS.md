@@ -2,7 +2,8 @@
 
 - Owner explicitly authorized one new isolated D1. `getfreeseeds-v2-restore-fep-004` was absent before create; actual UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, WEUR. Empty/unbound isolation and registration in backup/restore allowlists pass. fep-002/fep-003 and all previous artifacts remain untouched.
 - API Recovery is healthy/no-send; Cron and Queue continuity are confirmed. Aggregate inbound payloads remain durable/pending0052. Admin Recovery is active but production `/health` returns Access403 in this profile; do not bypass/change Access. Reauthenticate the existing authorized profile before backup/cutover.
-- fep-004 backup preflight passes, but production export/restore is not run until the hidden owner-only phrase is entered locally. Do not put the phrase in chat/args/environment/logs. Do not use restore code that extracts credentials. No production migration, normal deploy, CTWA or outbox mutation until Admin acceptance, encrypted export and target-only restore pass.
+- fep-004 encrypted production export completed: `gfs-orderflow-20261203120950Z-fep-004.gfsenc`, SHA-256 `a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25`,278917080 bytes. Decrypt/recovery-key/Time Travel checks pass; plaintext_files0. Passphrase was entered only in the hidden local prompt and is not recorded. fep-004 remains empty because restore has not run.
+- Admin health remains Access403. Existing restore executor extracts Wrangler OAuth material, prohibited by current rules; do not invoke it. No production migration, normal deploy, CTWA or outbox mutation until Admin acceptance and compliant target-only restore pass.
 
 ## GFS-ORDERFLOW-TASK034 Initial Upload Snapshot (Historical; Superseded)
 
