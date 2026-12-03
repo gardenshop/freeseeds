@@ -1,3 +1,10 @@
+## GFS-ORDERFLOW-TASK034 (2026-12-03)
+
+- MCP/identity and pre-upload Dashboard gates pass. Owner-authorized upload-only operations completed for the exact Task032 API/Admin Recovery and normal REV.2 profiles; UUIDs, hashes, remote ETags, bindings, flags, account and active assignments are in `GFS_ORDERFLOW_TASK034.md`.
+- New versions remain unassigned; no deployment, migration, traffic/route change, D1/outbox/Queue/R2 mutation, live message, or Access/settings change is authorized by the upload-only scope. Keep API `8e9c3192`100%, Admin `3e4b7c26`100% / `de0425d2`0%, schema0048 and Preview URLs OFF. Never activate stale Recovery `9dc3890b`/`e377e637`.
+- Preserve CAPI pending/dead-letter, four currently ineligible payment instructions, financial holds, six COD holds, payment history and billing pauses. No send, replay, bulk retry, deletion or automatic resumption. Keep all permanent FREE-ONLY, ZERO-MISSED-LEADS, NO-META-AGENT, RECOVERY-RESUME, new-number lock and Hoja isolation rules.
+- Request one consolidated authorization for the exact cutover runbook and new UUIDs. No step proceeds until authorization and each corresponding live preflight passes. Permanent MCP fallback is the owner-authorized official read-only Cloudflare API, only when it proves equivalent effective settings; never extract credentials. See Task034 report.
+
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
 - Accept GFS-RECOVERY-RESUME-001 as local source behavior: signed payloads remain in private R2; Recovery never sends; normal-mode resumption replays one provider event at a time in source timestamp order through current free-only handlers with HMAC proof, global lock, provider/idempotency checks and explicit unresolved reasons.

@@ -1,5 +1,12 @@
 # Resource Registry
 
+## GFS-ORDERFLOW-TASK034 (2026-12-03)
+
+- Existing Chrome DevTools MCP `list_pages` succeeded first. Wrangler `whoami` and the Dashboard account context verified `gisupp@gmail.com`, `Get Free Seeds` `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; other listed account was not targeted. Dashboard post-upload API/Admin effective Preview URL switches OFF, Production URLs ON; Admin Access remains protected by the existing application/policy. The policy allows only the existing authorized principal and is reused by four apps; no Access changes.
+- Four Task032-frozen profiles uploaded with `--keep-vars --strict`, account identity verified before each. API Recovery `4aabf445-9a2e-4554-9db7-c23cec6578cf` (#133, ETag `1e68887f81f88099d7351d4c6b230cd038ee1e2956932391e84d03413f90fc88`); API normal `2a6643ab-0869-44bf-9e31-5af093ac6b91` (#134, same ETag); Admin Recovery `de4ee5b1-9754-41b0-a6a7-9b213bf87046` (#126, ETag `802869c754bd4c5c24fc9b584c38f8a9fa95651b53598bf3162494299d4e2b36`); Admin normal `bb26344d-7efa-46c8-9cfc-f3b1bf0c1e4f` (#127, same ETag). Authenticated Dashboard explicitly shows each as Ready; all are unassigned and absent from active assignments. Dashboard Preview OFF despite `has_preview=true` metadata.
+- Task032 local module/config SHA-256 values are unchanged and recorded in `GFS_ORDERFLOW_TASK034.md`. Wrangler remote version detail confirms canonical D1/R2/Queue bindings, Recovery mode values and CAPI/automation false flags. No secret values were read; no returned Preview URL was printed/opened.
+- Post-upload routing readback: API `8e9c3192-7206-4342-ad54-b0730cbe6138`100%; Admin `3e4b7c26-c36d-4d1c-baeb-d26629a9b4a1`100% / `de0425d2-44b4-47ed-a276-c89eaa01c7cb`0%. Production schema0048. No D1/Queue/R2/Access/routing/outbox/messaging mutation. Task033 report not found.
+
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
 
 - No Worker version was uploaded. API `8e9c3192` remains active; Admin `3e4b7c26` baseline100% / `de0425d2`0% candidate remains configured; canonical D1/R2/Queue/Cron names/IDs are unchanged. Wrangler identity matched Get Free Seeds/account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Chrome MCP `list_pages` and effective Preview URL settings were not available for fresh verification, so the four authorized uploads were blocked.
