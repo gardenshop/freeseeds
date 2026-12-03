@@ -37,6 +37,13 @@ test("fep-003 backup config selects only the account and has no Worker bindings"
   for (const key of ["main", "d1_databases", "queues", "r2_buckets", "triggers", "routes", "route", "services"]) assert.equal(config[key], undefined);
 });
 
+test("fep-004 restore config pins only the authorized account and has no Worker bindings", () => {
+  const config = JSON.parse(readFileSync(new URL("../apps/api/wrangler.d1-restore-fep-004.jsonc", import.meta.url), "utf8"));
+  assert.equal(config.account_id, "cb5066a6d71ecdee0bd7ed8aacb4d3c2");
+  assert.equal(config.name, "gfs-d1-restore-fep-004");
+  for (const key of ["main", "d1_databases", "queues", "r2_buckets", "triggers", "routes", "route", "services"]) assert.equal(config[key], undefined);
+});
+
 test("backup prompt parses and clears a synthetic SecureString without exposing input", { skip: process.platform !== "win32" }, () => {
   const source = readFileSync(new URL("./run-gfs-d1-encrypted-backup.mjs", import.meta.url), "utf8");
   const match = source.match(/const prompt = \[([\s\S]*?)\]\.join\(";"\)/);

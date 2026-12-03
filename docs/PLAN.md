@@ -1,6 +1,10 @@
 # GFS ORDERFLOW Master Plan Index / Get Free Seeds Plan
 
-## GFS-ORDERFLOW-TASK034 (2026-12-03)
+## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME (2026-12-03)
+
+Owner-authorized restore target fep-004 is created/registered: `getfreeseeds-v2-restore-fep-004`, UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, WEUR, empty/unbound. Backup preflight (including vault security and fresh Time Travel) passes. API Recovery health/Cron/Queue are healthy with zero new outbound/outbox records; aggregate inbound payloads await schema0052. Admin Recovery is deployed, but authenticated `/health` is Access403 in this profile, so acceptance is incomplete. Production export/restore/migrations/normal deployment/CTWA remain stopped pending existing-profile reauthentication and hidden owner passphrase entry. See Task034 report.
+
+## GFS-ORDERFLOW-TASK034 Initial Upload Snapshot (Historical; Superseded)
 
 Existing Chrome MCP `list_pages`, Cloudflare Dashboard identity/Preview/Access checks, and Wrangler identity passed. Four Task032-frozen versions were uploaded and verified. The user granted conditional cutover authorization; new API/Admin Recovery versions were deployed at100%. The fresh encrypted-backup preflight stopped because both allowlisted restore targets are populated (fep-002 nonempty; fep-003 62 tables). No backup export/Time Travel, migration, normal deploy, outbox write or CTWA occurred; schema remains0048. Hold in Recovery until an approved empty isolated target passes preflight. Preserve all CAPI/payment/financial/COD holds and permanent project rules. No Task033 report was found. See [Task034](GFS_ORDERFLOW_TASK034.md).
 

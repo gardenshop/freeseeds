@@ -15,15 +15,18 @@ const id = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
 test("restore permits only the exact authorized isolated identity", () => {
   assert.doesNotThrow(() => verifyRestoreTarget(account, name, id));
   assert.doesNotThrow(() => verifyRestoreTarget(account, "getfreeseeds-v2-restore-fep-003", "b91257f8-a43b-4a9a-9aca-678d4a372ead"));
+  assert.doesNotThrow(() => verifyRestoreTarget(account, "getfreeseeds-v2-restore-fep-004", "f4b7d1ef-58d4-4e26-a4fd-82786914c430"));
   for (const target of [["wrong", name, id], [account, "getfreeseeds-staging", id], [account, "getfreeseeds-v2-restore-check", id], [account, name, "wrong"], [account, "getfreeseeds-v2-restore-fep-003", id], [undefined, name, id]]) {
     assert.throws(() => verifyRestoreTarget(...target), /EXACT_ISOLATED_RESTORE_TARGET_REQUIRED/);
   }
+  assert.throws(() => verifyRestoreTarget(account, "getfreeseeds-v2-restore-fep-004", "b91257f8-a43b-4a9a-9aca-678d4a372ead"), /EXACT_ISOLATED_RESTORE_TARGET_REQUIRED/);
 });
 
 test("restore artifact metadata is pinned to the selected isolated target", () => {
   assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261129055926Z.gfsenc", "8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46"));
   assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)));
-  for (const args of [["getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-002.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "invalid"]]) {
+  assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-004", "gfs-orderflow-20261203082303Z-fep-004.gfsenc", "a".repeat(64)));
+  for (const args of [["getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-002.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "invalid"], ["getfreeseeds-v2-restore-fep-004", "gfs-orderflow-20261203082303Z-fep-003.gfsenc", "a".repeat(64)]]) {
     assert.throws(() => verifyRestoreArtifact(...args), /RESTORE_ARTIFACT_METADATA_INVALID/);
   }
 });

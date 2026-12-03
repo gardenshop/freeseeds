@@ -19,6 +19,11 @@ const RESTORE_TARGETS = {
     id: "b91257f8-a43b-4a9a-9aca-678d4a372ead",
     config: "apps/api/wrangler.d1-restore-fep-003.jsonc",
     artifactPattern: /^gfs-orderflow-\d{14}Z-fep-003\.gfsenc$/
+  },
+  "getfreeseeds-v2-restore-fep-004": {
+    id: "f4b7d1ef-58d4-4e26-a4fd-82786914c430",
+    config: "apps/api/wrangler.d1-restore-fep-004.jsonc",
+    artifactPattern: /^gfs-orderflow-\d{14}Z-fep-004\.gfsenc$/
   }
 };
 const TARGET = process.env.GFS_D1_RESTORE_TARGET_NAME ?? "getfreeseeds-v2-restore-fep-002";

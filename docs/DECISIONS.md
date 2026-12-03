@@ -1,4 +1,10 @@
-## GFS-ORDERFLOW-TASK034 (2026-12-03)
+## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME (2026-12-03)
+
+- Owner explicitly authorized one new isolated D1. `getfreeseeds-v2-restore-fep-004` was absent before create; actual UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, WEUR. Empty/unbound isolation and registration in backup/restore allowlists pass. fep-002/fep-003 and all previous artifacts remain untouched.
+- API Recovery is healthy/no-send; Cron and Queue continuity are confirmed. Aggregate inbound payloads remain durable/pending0052. Admin Recovery is active but production `/health` returns Access403 in this profile; do not bypass/change Access. Reauthenticate the existing authorized profile before backup/cutover.
+- fep-004 backup preflight passes, but production export/restore is not run until the hidden owner-only phrase is entered locally. Do not put the phrase in chat/args/environment/logs. Do not use restore code that extracts credentials. No production migration, normal deploy, CTWA or outbox mutation until Admin acceptance, encrypted export and target-only restore pass.
+
+## GFS-ORDERFLOW-TASK034 Initial Upload Snapshot (Historical; Superseded)
 
 - MCP/identity and pre-upload Dashboard gates pass. Owner-authorized upload-only operations completed for the exact Task032 API/Admin Recovery and normal REV.2 profiles; UUIDs, hashes, remote ETags, bindings, flags, account and active assignments are in `GFS_ORDERFLOW_TASK034.md`.
 - User granted conditional cutover authorization in-session. New API Recovery `4aabf445-9a2e-4554-9db7-c23cec6578cf` and Admin Recovery `de4ee5b1-9754-41b0-a6a7-9b213bf87046` were deployed at100%. Normal versions remain Ready/unassigned. Do not use stale Recovery `9dc3890b`/`e377e637`.
