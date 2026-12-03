@@ -1,9 +1,10 @@
 ## GFS-ORDERFLOW-TASK034 (2026-12-03)
 
 - MCP/identity and pre-upload Dashboard gates pass. Owner-authorized upload-only operations completed for the exact Task032 API/Admin Recovery and normal REV.2 profiles; UUIDs, hashes, remote ETags, bindings, flags, account and active assignments are in `GFS_ORDERFLOW_TASK034.md`.
-- New versions remain unassigned; no deployment, migration, traffic/route change, D1/outbox/Queue/R2 mutation, live message, or Access/settings change is authorized by the upload-only scope. Keep API `8e9c3192`100%, Admin `3e4b7c26`100% / `de0425d2`0%, schema0048 and Preview URLs OFF. Never activate stale Recovery `9dc3890b`/`e377e637`.
+- User granted conditional cutover authorization in-session. New API Recovery `4aabf445-9a2e-4554-9db7-c23cec6578cf` and Admin Recovery `de4ee5b1-9754-41b0-a6a7-9b213bf87046` were deployed at100%. Normal versions remain Ready/unassigned. Do not use stale Recovery `9dc3890b`/`e377e637`.
+- Continue only after an approved empty backup restore target passes the existing encrypted-vault preflight. It failed at fep-002 because the target is nonempty; fep-003 is also populated (62 tables). Do not clear/delete/reuse either. Keep Recovery at100%, schema0048; no backup export/Time Travel, migration, normal deployment, outbox/Queue/R2 write, live send or Access/settings change occurred. Preview URLs remain OFF.
 - Preserve CAPI pending/dead-letter, four currently ineligible payment instructions, financial holds, six COD holds, payment history and billing pauses. No send, replay, bulk retry, deletion or automatic resumption. Keep all permanent FREE-ONLY, ZERO-MISSED-LEADS, NO-META-AGENT, RECOVERY-RESUME, new-number lock and Hoja isolation rules.
-- Request one consolidated authorization for the exact cutover runbook and new UUIDs. No step proceeds until authorization and each corresponding live preflight passes. Permanent MCP fallback is the owner-authorized official read-only Cloudflare API, only when it proves equivalent effective settings; never extract credentials. See Task034 report.
+- Consolidated authorization for the exact cutover UUIDs/runbook was granted in-session. Recovery entry proceeded, then the backup gate stopped the run; continue only after an approved empty restore target passes preflight. Permanent MCP fallback is the owner-authorized official read-only Cloudflare API, only when it proves equivalent effective settings; never extract credentials. See Task034 report.
 
 ## GFS-ORDERFLOW-RECOVERY-ACTIONABILITY-031 (2026-12-02)
 
