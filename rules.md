@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:22Z)
+
+- Cache-busted complete R2 listing passed exact-set reconciliation:547 unique valid object keys equal547 unique pending D1 hashes, identical SHA-256 fingerprints, newest timestamps3s apart, store-pending0. The earlier545-object view was stale and has been superseded.
+- API remains HTTP200/`ok=true`/`recoveryMode=true`; orders, conversation updates and outbox-created remain0. Recovery backlog remains stored, not processed.
+- Keep restore/migration stopped until the replacement token can be entered at the helper's hidden PowerShell prompt. The exposed token remains revoked; do not create a short-lived replacement with no safe input path. Preserve Recovery, backups, CAPI OFF, all financial/payment/COD holds, new-number lock and Hoja Seeds zero-connection rule.
+
 ## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:14Z)
 
 - R2 durability remains confirmed:542 unique valid R2 keys exactly match542 unique pending D1 hashes by sorted-key fingerprint; newest object/marker timestamps differ by3s and store-pending is0.

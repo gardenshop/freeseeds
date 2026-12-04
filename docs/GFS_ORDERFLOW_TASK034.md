@@ -5,6 +5,14 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:22Z)
+
+**R2 DURABILITY GATE PASSED: cache-busted full listing exactly matches current D1 marker set.**
+
+- In verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, `recovery-inbound/` contained547 unique valid keys,693240 aggregate bytes, latest modified `15:22:59Z`. D1 had547 unique valid `RECOVERY_PAYLOAD_PENDING_0052` hashes, latest marker `15:22:56Z`; fingerprints match exactly (`ee2d2787f85c5e60bec80c64cc685661f45bbe5c86fa9f93e7cf687ae73d757d`), store-pending0. A prior cached listing showed545 and was superseded after cache-busting and a full fresh pagination.
+- Recovery backlog rows: MESSAGE432,INTERACTIVE36,MEDIA7,UNSUPPORTED10 (485 inbound rows), plus547 payload markers. Orders-created0, conversation-updates0, outbox-created0. API `/health` HTTP200/`ok=true`/`recoveryMode=true`.
+- The revoked token remains unused; no replacement token was created because the hidden PowerShell input cannot be safely operated in this unattended session. Do not start restore/migration until secure local input exists. Admin Queue totals remain unverified behind Access403. No object contents, production writes, restore, migration, deployment, CAPI change or send occurred.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:14Z)
 
 **R2 DURABILITY GATE REMAINS PASSED: exact set parity repeated after continued ingress.**
