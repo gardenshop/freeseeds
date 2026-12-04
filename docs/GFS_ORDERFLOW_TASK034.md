@@ -5,6 +5,15 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:58Z)
+
+**RESTORE STOP: committed R2/D1 sets match, but a new payload store is in flight.**
+
+- Verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; full `recovery-inbound/` metadata listing contained581 unique valid keys,738089 bytes, latest modified `15:57:26Z`. D1 had581 unique valid pending payload hashes, latest marker `15:57:24Z`; fingerprints match exactly (`c72d6bab196283c8d634926072255e9e7450420fd661cb909d4e907d9893f956`).
+- An additional D1 `RECOVERY_PAYLOAD_STORE_PENDING` row was created at `15:58:40Z`; it is outside the committed set. Keep the full R2 gate closed until the in-flight row resolves and is reconciled.
+- Recovery backlog: MESSAGE466,INTERACTIVE36,MEDIA7,UNSUPPORTED11 (520 inbound rows), plus581 payload markers. Orders-created0, conversation-updates0, outbox-created0; API `/health` HTTP200/`ok=true`/`recoveryMode=true`.
+- The old token remains revoked and no replacement was created. No restore, migration, production write, deployment, CAPI change or send occurred. Preserve all backups/holds and the new-number and Hoja Seeds safeguards.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:54Z)
 
 **RESTORE STOP: committed objects match, but a new R2 store operation is in flight.**
