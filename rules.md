@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:54Z)
+
+- 578 committed R2 recovery-inbound keys match578 D1 pending payload hashes exactly, but one new `RECOVERY_PAYLOAD_STORE_PENDING` row is in flight. Keep restore/migration and replacement-token creation blocked until it resolves and is rechecked.
+- API remains HTTP200/`ok=true`/`recoveryMode=true`; orders, conversation updates and outbox-created remain0. Admin Queue totals are not verified due Access403; do not bypass.
+- Preserve Recovery, all backups, CAPI OFF, financial/payment/COD holds, new-number WhatsApp lock and Hoja Seeds zero-connection rule. The exposed token remains revoked.
+
 ## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:35Z)
 
 - R2 gate passes at this pulse:557 unique valid recovery-inbound keys match557 unique pending D1 hashes by exact sorted-key fingerprint; timestamps differ by3s; prior store-pending row resolved.

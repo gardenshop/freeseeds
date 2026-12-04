@@ -5,6 +5,15 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:54Z)
+
+**RESTORE STOP: committed objects match, but a new R2 store operation is in flight.**
+
+- Verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; full metadata-only R2 listing contained578 unique valid `recovery-inbound/` keys,733399 bytes, latest modified `15:53:56Z`. D1 had578 unique valid `RECOVERY_PAYLOAD_PENDING_0052` hashes, latest marker `15:53:54Z`; sorted fingerprints match exactly (`f54f4a6a8d36e92bc514eb6383af1205871581df2461340385722f66d97c957d`).
+- D1 also has one `RECOVERY_PAYLOAD_STORE_PENDING` row (`15:54:44Z`); it is not represented in the committed matching set. Keep R2 durability, replacement-token creation, restore and migration blocked until that row resolves and exact parity is rechecked.
+- Recovery backlog: MESSAGE463,INTERACTIVE36,MEDIA7,UNSUPPORTED11 (517 inbound rows), plus578 payload markers. Orders-created0, conversation-updates0, outbox-created0; API `/health` HTTP200/`ok=true`/`recoveryMode=true`. Admin Queue totals remain unverified behind Access403; no bypass.
+- The exposed token remains revoked. No replacement token, restore, migration, production write, deployment, CAPI change or send occurred; no object contents were opened. Preserve every backup, financial hold, CAPI OFF, new-number lock and Hoja Seeds zero-connection rule.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:35Z)
 
 **R2 DURABILITY GATE PASSED AT THIS PULSE: the prior store-pending marker resolved and the full key sets match.**
