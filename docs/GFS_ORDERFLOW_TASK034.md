@@ -5,6 +5,14 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T16:03Z)
+
+**R2 DURABILITY GATE PASSED AT THIS PULSE: the 15:58Z in-flight store resolved and the complete key set matches.**
+
+- Verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; complete metadata-only `recovery-inbound/` listing had591 unique valid keys,752771 aggregate bytes, latest modified `16:03:57Z`. D1 had591 unique valid pending payload hashes, latest marker `16:03:54Z`; sorted fingerprints match exactly (`294f797a0f24a693a7f8e128f851298fc968acf676d89eba0d135dca04fa9b71`). `RECOVERY_PAYLOAD_STORE_PENDING` count0.
+- Recovery backlog: MESSAGE474,INTERACTIVE36,MEDIA7,UNSUPPORTED12 (529 inbound rows), plus591 payload markers. Orders-created0, conversation-updates0, outbox-created0; API `/health` HTTP200/`ok=true`/`recoveryMode=true`.
+- The in-flight row recorded at15:58Z is resolved. fep-004 remains empty and the pinned artifact previously passed in-memory validation. The exposed token remains revoked; no replacement token was created. Helper is still stopped because no safe interactive hidden PowerShell input is available. Admin Queue totals remain unverified behind Access403. No restore, migration, production write, deployment, CAPI change or send occurred.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:58Z)
 
 **RESTORE STOP: committed R2/D1 sets match, but a new payload store is in flight.**
