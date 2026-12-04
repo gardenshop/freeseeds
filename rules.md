@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-EMERGENCY-CANDIDATE-036 (2026-12-04)
+
+- No emergency candidate is deployable. The local 0048 archive component is unwired and does not authorize fresh processing or sends; normal ingress still requires 0052 accounting and 0050 intents. Preserve Recovery and do not bypass free-only, financial, deduplication or backlog-isolation safeguards.
+- Keep the four historical payment jobs held, CAPI/relay off, all Recovery payloads and markers, backups, COD/financial holds, new-number lock and Hoja Seeds zero-connection rule. Queue retries alone do not guarantee retention because retry limits can move work to the DLQ.
+- Local synthetic regression: 572 passed/1 skipped, TypeScript build and lint pass, both audits zero vulnerabilities, Label Printer 923/923 hashes match. No live acceptance, upload or deployment. See `docs/GFS_ORDERFLOW_EMERGENCY_CANDIDATE_036.md`.
+
 ## GFS-ORDERFLOW-TASK034-URGENT-EXPORT (2026-12-04T17:16Z)
 
 - Private export cutoff was `2026-12-04T16:44:02.142Z`; window start `2026-12-03T07:36:41Z`. Owner-profile workbook in `LOCALAPPDATA\GFS-Orderflow-D1Vault`; only hash-verified canonical D1/R2 and actual linked D1 orders were included. No customer rows, phone numbers or payload IDs were written to Git.

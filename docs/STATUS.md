@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-ORDERFLOW-EMERGENCY-CANDIDATE-036 (2026-12-04)
+
+**BLOCKED / LOCAL ARCHIVE COMPONENT ONLY / NO PRODUCTION CHANGE.** The unwired 0048 archive component verifies signed synthetic envelopes and R2 readback, but is not a customer-processing candidate. Normal intake still fails closed on the missing 0052 accounting schema and depends on 0050 intent tables. Fresh free-only processing, idempotency, historical-job isolation, billing, payments, Queue/Cron/DLQ and rollback acceptance remain unimplemented or unverified. Vitest 572 passed/1 skipped; build, lint and both audits pass; 923 protected Label Printer hashes match. No Worker upload/deployment, migration, replay, payment or send occurred. See `docs/GFS_ORDERFLOW_EMERGENCY_CANDIDATE_036.md`.
+
 ## GFS-ORDERFLOW-TASK034-URGENT-EXPORT-AND-CUTOVER-GATE (2026-12-04T17:16Z)
 
 **LOCAL EXPORT PASS / 97.9% RAW-BODY COVERAGE / PRODUCTION CUTOVER NO-GO.** Fixed export window:03-Dec 07:36:41Z to04-Dec 16:44:02.142Z. Owner-only workbook in `%LOCALAPPDATA%\GFS-Orderflow-D1Vault`:454 identifiable leads,572 unique D1 inbound refs,560 hash-verified bodies,1 duplicate,18 actual linked orders,12 pre-Recovery D1 refs with no recovery-prefix body,454 unresolved leads. Exact missing IDs/hashes are local-only. All622 D1 Recovery payload marker objects at cutoff were individually GET/hash-verified; current D1 has644 markers,22 newer than cutoff.
