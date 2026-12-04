@@ -5,6 +5,20 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-URGENT-EXPORT-AND-FIXED-CUTOFF-RECONCILIATION (2026-12-04T17:16Z)
+
+**EXPORT PASS / COVERAGE PARTIAL / CUTOVER BLOCKED.** Workbook content is confined to the owner-only local vault; no customer names, phone numbers, message text, event IDs or payload hashes were written to Git. Export progress output contained aggregate counts only.
+
+- Export interval is `2026-12-03T07:36:41Z` through actual export start `2026-12-04T16:44:02.142Z`. Workbook: `GFS-Recovery-Leads-03-Dec-2026-to-Current.xlsx` in `%LOCALAPPDATA%\GFS-Orderflow-D1Vault`.
+- The fixed-cutoff canonical D1 set had622 Recovery payload markers. Every `recovery-inbound/<payload-hash>.json` object was individually retrieved and its SHA-256 matched its D1 marker:622/622;0 missing/invalid marker objects. This supersedes stale moving Dashboard-list counts. No destructive operation or write was used.
+- Workbook counts:454 identifiable lead phone numbers;572 unique D1 inbound event references represented in MESSAGES;560 inbound events with hash-verified R2 source bodies (97.9% body coverage);1 duplicate occurrence;18 actual linked existing orders;454 unresolved leads. RECONCILIATION distinguishes event-reference coverage from raw-body coverage.
+- Exact set difference is12 D1 event payload hashes without a readable object at the `recovery-inbound/` prefix. These are distinct D1 `RECEIVED` events in the export window,4 MESSAGE and8 INTERACTIVE, created from `2026-12-03T07:38:46.536Z` through `07:55:57.777Z`, before the first Recovery payload marker at `07:57:34Z`. Targeted GETs found0/12 bodies there. The private workbook lists the exact D1-only references/hashes; its MESSAGES rows leave original timestamp/text/eligibility UNKNOWN or blank. Four refs had a WhatsApp ID in current conversation state, but no customer-master match; remaining sender identities are unknown. Lead-accounting eligibility is unavailable because the table does not exist before migration. No order was inferred.
+- At17:15Z, D1 had644 Recovery payload markers (22 after the export cutoff), inbound pending rows MESSAGE523,INTERACTIVE37,MEDIA8,UNSUPPORTED13. Those post-cutoff records are intentionally excluded. Orders-created, conversation-updates and outbox-created since Recovery remain0. API `/health` HTTP200, `ok=true`, `recoveryMode=true`.
+- Final workbook validation passed: exact four sheet names LEADS/MESSAGES/ORDERS/RECONCILIATION, archive/XML parse and read-only Excel open passed. Final data rows: LEADS454, MESSAGES572, ORDERS18, RECONCILIATION39. File ACL lists only the owner profile, SYSTEM and Administrators. Temporary exporter/reconciliation code and object scratch files were removed; no customer data was added to the repository.
+- Rechecked the inherited923-entry Label Printer checksum manifest:923 identical,0 changed,0 missing,0 invalid paths. No Label Printer/MO/Hoja file was modified. This is read-only verification only.
+- Cutover remains NO-GO: fep-004 status is empty/quick-check OK/FK0; pinned 08:58Z artifact remains validated but predates the622-marker export set. No fresh post-snapshot backup, restore, migration, normal deployment, outbox change or send has occurred. The exposed D1 token remains revoked; no replacement was created. This unattended session cannot enter the helper's hidden local PowerShell prompt or obtain the missing pre-Recovery body contents. Current Admin health/Queue totals are not freshly verified (browser Admin endpoint is Access403); no bypass. Preserve Recovery/CAPI OFF/all financial holds/new-number lock/Hoja zero-connection.
+- Last recorded acceptance stages remain S0 80%,S1 100%,S2 0%,S3 100%,S4-S9 0%;2/10 operational exits. CTWA0/10,30-minute timer not started. These are carried forward, not revalidated in this export.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T16:03Z)
 
 **R2 DURABILITY GATE PASSED AT THIS PULSE: the 15:58Z in-flight store resolved and the complete key set matches.**

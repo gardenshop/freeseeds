@@ -1,6 +1,14 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
-## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T16:03Z)
+## GFS-ORDERFLOW-TASK034-URGENT-EXPORT (2026-12-04T17:16Z)
+
+- Private export cutoff was `2026-12-04T16:44:02.142Z`; window start `2026-12-03T07:36:41Z`. Owner-profile workbook in `LOCALAPPDATA\GFS-Orderflow-D1Vault`; only hash-verified canonical D1/R2 and actual linked D1 orders were included. No customer rows, phone numbers or payload IDs were written to Git.
+- At cutoff,622 D1 Recovery payload markers each had a matching `recovery-inbound/` R2 object retrieved and SHA-256 verified. The export has454 identifiable leads,572 unique D1 inbound refs,560 hash-verified message bodies (97.9%),1 duplicate occurrence and18 actual linked orders. Twelve earlier D1 `RECEIVED` refs (4 MESSAGE,8 INTERACTIVE) have no body at the recovery-inbound R2 path; they remain metadata-only with UNKNOWN original time/text/eligibility. Exact refs/hash differences are only in the private workbook. Now D1 has644 markers;22 post-cutoff markers are not included in that fixed export.
+- Workbook validation: four expected sheets, Excel opens it successfully, archive/XML parse passes, ACL is restricted to the owner profile/SYSTEM/Administrators. Protected Label Printer manifest was rechecked read-only:923 identical,0 changed,0 missing. No Label Printer, MO Printing or Hoja source/data modified.
+- Current read-only API health is HTTP200/`ok=true`/`recoveryMode=true`; D1 Recovery totals at17:15Z: MESSAGE523,INTERACTIVE37,MEDIA8,UNSUPPORTED13, payload markers644; orders-created0, conversation-updates0, outbox-created0.
+- Do not resume customer operations by replay, bypass or inference. CAPI OFF, all financial/payment/COD holds, backups, new-number WhatsApp lock and Hoja Seeds zero-connection rule remain. fep-004 remains empty; no replacement token, restore, migration, normal deployment or CTWA. A fresh non-overwriting backup, complete handling of missing pre-Recovery event bodies, secure hidden PowerShell token entry and current Admin/cutover gates are still required.
+
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (Historical 2026-12-04T16:03Z; superseded by urgent export addendum above)
 
 - R2 gate passes at this snapshot:591 unique valid keys match591 unique pending D1 hashes by exact fingerprint; latest timestamps differ by3s; store-pending count0. The 15:58Z in-flight store is resolved.
 - API remains HTTP200/`ok=true`/`recoveryMode=true`; orders, conversation updates and outbox-created remain0. Continue to preserve Recovery and holds.
