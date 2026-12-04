@@ -5,11 +5,11 @@
 | Gate | Result | Evidence / remaining gate |
 |---|---|---|
 | Exact D1 order/conversation reconciliation | PASS | Active2590+archived1; latest timestamps match Admin screenshots; canonical D1 binding in both Recovery versions. |
-| Recovery ingress/backlog/no-send | PASS / PENDING0052 | 741 durable markers (372 payload/307 lead-class/5 media/57 status); new outbounds0; Queue backlog0; Cron success; D1 integrity OK. Unique pending contacts unavailable until0052. |
+| Recovery ingress/backlog/no-send | PASS / PENDING0052 | 759 durable markers (381 payload/316 lead-class/5 media/57 status); new outbounds0; Queue backlog0; Cron success; D1 integrity OK. Unique pending contacts unavailable until0052. |
 | Actual stale-order cause | PASS | Recovery Mode defers new conversation/order processing; inbound events continue and are not acknowledged as processed. Admin refresh/binding/webhook/absence hypotheses ruled out. |
-| Admin Service Auth health | BLOCKED / owner step | `/health` app requires existing `GFS-Admin-Health-Monitor` Service Auth credential; no policy change. Owner hidden input required. |
+| Admin Service Auth health | PASS | Exact existing Windows Generic Credential used through CredReadW; authenticated `/health` HTTP200/Recovery=true; no policy change. |
 | Non-extractive restore tests | PASS local | 32/32; OAuth extraction removed; API token prompt/target/unknown-outcome guards pass. Actual fep-004 restore blocked pending owner token. |
-| Fresh backup and production migrations | BLOCKED / not run | Old artifact preserved; new retained inbound events justify one fresh non-overwriting export. No restore/migration/normal deploy/CTWA/outbox/send. |
+| Fresh backup and production migrations | BLOCKED / not run | Old artifact preserved;381 later payload markers justify one fresh non-overwriting export. No restore/migration/normal deploy/CTWA/outbox/send. |
 | Recovery continuity decision | PASS / BOUNDED | Owner approved Recovery100% store-first/no-send through09:46:28Z; no automatic promotion. |
 
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)

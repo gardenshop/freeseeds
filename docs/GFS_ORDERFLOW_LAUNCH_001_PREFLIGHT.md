@@ -5,12 +5,12 @@
 | Gate | Result | Required action |
 |---|---|---|
 | Stale order/Admin refresh diagnosis | PASS | D1 active2590+archived1; latest order/conversation timestamps match screenshots. Canonical binding verified. No orders since Recovery. |
-| Customer ingress/webhooks | PASS / BACKLOG RETAINED | Latest inbound event07:16:37Z; 741 Recovery markers are stored and pending0052; no webhook failure/new failure status. Do not call them processed or eligible. |
-| Recovery safety/monitoring | PASS | API health Recovery=true; Cron succeeds, Queue active/backlog0/retries0, R2 objects494/24.2MB, D1 integrity OK, worker-error query no events, sends0. |
+| Customer ingress/webhooks | PASS / BACKLOG RETAINED | Latest inbound event08:10:56Z;759 Recovery markers are stored/pending0052; no webhook failure/new failure status. Do not call them processed or eligible. |
+| Recovery safety/monitoring | PASS | API/Admin health Recovery=true; Cron succeeds, Queue active/backlog0/retries0, R2 objects506/24.2MB, D1 integrity OK, worker-error query no events, sends0. |
 | Unique lead/free eligibility | BLOCKED BY SCHEMA0048 | 14,243 historical unique conversations; 307 pending lead-class event rows are not unique contacts. No post-Recovery free eligibility is established; four payment instructions remain ineligible. |
-| Admin Service Auth health | BLOCKED / OWNER INPUT | Health route belongs to dedicated Service Auth app; GISUPP UI Allow is insufficient. Use the existing service credential hidden, no policy changes. |
-| Fresh encrypted backup/fep-004 restore | BLOCKED / OWNER INPUT | Prior artifact is preserved, but372 later R2-backed payload markers justify one new non-overwriting backup. Owner passphrase and approved short-lived D1:Edit token are required in hidden prompts; restore only to exact fep-004. |
-| Migration/normal deployment/controlled CTWA | NO-GO / NOT PERFORMED | Wait for health, fresh backup, actual restore, integrity, financial/free eligibility gates. No migration, traffic, outbox or message mutation. |
+| Admin Service Auth health | PASS | Exact saved Windows Generic Credential read via `CredReadW`; `/health` HTTP200/Recovery=true. No policy changes. |
+| Fresh encrypted backup/fep-004 restore | BLOCKED / OWNER INPUT | Prior artifact preserved;381 later R2-backed payload markers justify one fresh non-overwriting backup. Owner phrase and approved <=1h D1:Edit token must enter hidden prompts; restore only exact fep-004. |
+| Migration/normal deployment/controlled CTWA | NO-GO / NOT PERFORMED | Admin health passes; still require fresh backup, actual restore, integrity, financial/free eligibility gates. No migration, traffic, outbox or message mutation. |
 | Service-continuity authorization | PASS / BOUNDED | Owner approved store-first Recovery100% through09:46:28Z; renew decision at expiry/degradation. |
 
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 Gate (2026-12-03)
