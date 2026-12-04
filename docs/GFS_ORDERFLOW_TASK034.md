@@ -5,6 +5,14 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:09Z)
+
+**R2 DURABILITY GATE PASSED AND REPEATED: exact key-set parity held across consecutive 15:05Z and 15:09Z pulses after the earlier lag.**
+
+- In verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, the metadata-only `recovery-inbound/` listing contained539 unique valid keys,682138 bytes, latest modified `15:08:27Z`; D1 had539 unique valid pending payload hashes, latest marker `15:08:25Z`. Sorted-key SHA-256 fingerprints match exactly (`955c4c60bb05d95d068af21be37bc309a4d9db5184bb32e46ca75edc9cf5ccba`); store-pending count0. No object contents were opened.
+- Current Recovery backlog: MESSAGE426,INTERACTIVE34,MEDIA7,UNSUPPORTED10 (477 inbound event rows) plus539 payload markers. Orders-created0, conversation-updates0, outbox-created0; API `/health` HTTP200, `ok=true`, `recoveryMode=true`.
+- fep-004 remains empty and the pinned artifact passed in-memory validation. Do not create the authorized replacement D1:Write token or start the helper until a safe interactive hidden PowerShell input path is available; unattended tools cannot supply the secret without exposing it. Admin `/health` remains Access403 in this browser context; Queue totals are unverified and must not be bypassed. No restore, migration, production write, deployment, CAPI change or send occurred.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:05Z)
 
 **R2 DURABILITY GATE PASSED AT THIS SNAPSHOT: exact key-set parity re-established after the prior lag. Restore is still stopped until secure local token entry is available.**
