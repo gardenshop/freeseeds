@@ -1,8 +1,8 @@
 ## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
 
-- Admin health Access root cause is the dedicated `/health` Service Auth application/policy. Reuse only existing `GFS-Admin-Health-Monitor` service credential; no GISUPP Allow policy change, new principal or public bypass. Access log query returned no matching Ray event, so do not infer another policy defect.
+- Stale-order root cause is intentional Recovery suppression at schema0048: D1 active orders2590+archived1 and14243 unique existing conversations match the screenshots; no order/conversation updates occurred since Recovery, while741 inbound markers remain durable. Admin `/health` is a separate Service Auth application; use only existing `GFS-Admin-Health-Monitor`, not the GISUPP UI Allow policy. No policy change/new principal/public bypass. Access logs contain no matching denied event.
 - Owner approved a single temporary D1:Edit token, exact account restricted, maximum one-hour validity, fep-004 restore/import only. No independent token was found or created. The restore helper accepts it only via hidden local input, zeroes its buffer and does not extract Wrangler OAuth. API import/target verification is hard-pinned to fep-004 and stops on any uncertain outcome.
-- Existing encrypted backup remains intact;361 payload markers arrived afterward. One fresh encrypted snapshot is justified before restore/migration; preserve the old artifact. Keep fep-004 empty until an accepted fresh snapshot is restored. No D1 restore/migration/normal deploy/CTWA/outbox mutation/sends performed.
+- Existing encrypted backup remains intact;372 R2-backed payload markers arrived afterward. One fresh encrypted snapshot is justified before restore/migration; preserve the old artifact. Keep fep-004 empty until an accepted fresh snapshot is restored. No D1 restore/migration/normal deploy/CTWA/outbox mutation/sends performed.
 
 ## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME Initial Snapshot (Historical; Superseded)
 

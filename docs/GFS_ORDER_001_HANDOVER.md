@@ -1,5 +1,13 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Handover
 
+## GFS-ORDERFLOW-TASK034-URGENT-SERVICE-RECOVERY (2026-12-04)
+
+Production diagnosis: D1 active orders2590+archived1 and unique historical conversations14243 match the Admin screenshots/timestamps. No orders or conversation updates were written after Recovery began, while inbound events continue. Recovery Mode intentionally marks these events pending0052, so stale orders reflect the intentional processing hold, not a failed webhook, missing messages or wrong D1 binding. Counts are aggregate-only; 741 events remain durable (372 payload/307 lead-class/5 media/57 status), but unique pending contacts cannot be reported until schema0052 accounting.
+
+Recovery remains safe and monitored: API health OK/Recovery=true, sends0, Cron successful, Queue backlog0/retries0, R2 retained, D1 integrity OK and error-only Observability query empty. Admin `/health` is a Service Auth-only app; the existing `GFS-Admin-Health-Monitor` token is required, not the GISUPP UI Allow policy. No Access change. Owner authentication is manual/hidden.
+
+OAuth extraction is removed from the restore/observability implementations; focused32/32 passes. The owner-approved short-lived D1:Edit API token has not been created/entered. The existing encrypted backup remains intact but is stale relative to372 subsequent R2-backed payload markers, so create one fresh encrypted artifact without overwriting earlier backups before restore/migration. Restore only to fep-004. No actual restore/migration/normal deployment/CTWA/outbox write/send; current exact gates and owner steps are in `docs/GFS_ORDERFLOW_TASK034.md`.
+
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
 
 Task032 exact API/Admin Recovery/normal bundles are built and dry-run only. No remote versions uploaded; no IDs exist. Wrangler confirms Get Free Seeds, current API8e9@100 and Admin3e4b@100/de0425@0. Chrome DevTools MCP `list_pages` is unavailable in this session, so effective Dashboard Preview/account verification is blocked; four authorized inactive uploads remain pending that manual MCP reconnection. Production outbox aggregate read found CAPI pending2587/dead2; four payment instructions (3 current orders but no free evidence,1 superseded method) remain unchanged/unsent. No production migration/deploy/traffic/outbox mutation/live send. Full status/hashes and exact next steps are in [Task032 report](GFS_ORDERFLOW_FINAL_RELEASE_032.md).

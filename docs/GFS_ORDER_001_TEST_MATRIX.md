@@ -1,5 +1,16 @@
 # GFS ORDERFLOW / GFS-ORDER-001 REV.2 Test Matrix
 
+## GFS-ORDERFLOW-TASK034-URGENT-SERVICE-RECOVERY (2026-12-04)
+
+| Gate | Result | Evidence / remaining gate |
+|---|---|---|
+| Exact D1 order/conversation reconciliation | PASS | Active2590+archived1; latest timestamps match Admin screenshots; canonical D1 binding in both Recovery versions. |
+| Recovery ingress/backlog/no-send | PASS / PENDING0052 | 741 durable markers (372 payload/307 lead-class/5 media/57 status); new outbounds0; Queue backlog0; Cron success; D1 integrity OK. Unique pending contacts unavailable until0052. |
+| Actual stale-order cause | PASS | Recovery Mode defers new conversation/order processing; inbound events continue and are not acknowledged as processed. Admin refresh/binding/webhook/absence hypotheses ruled out. |
+| Admin Service Auth health | BLOCKED / owner step | `/health` app requires existing `GFS-Admin-Health-Monitor` Service Auth credential; no policy change. Owner hidden input required. |
+| Non-extractive restore tests | PASS local | 32/32; OAuth extraction removed; API token prompt/target/unknown-outcome guards pass. Actual fep-004 restore blocked pending owner token. |
+| Fresh backup and production migrations | BLOCKED / not run | Old artifact preserved; new retained inbound events justify one fresh non-overwriting export. No restore/migration/normal deploy/CTWA/outbox/send. |
+
 ## GFS-ORDERFLOW-PRODUCTION-GATE-CLOSE-028 (2026-12-02)
 
 | Requirement | Result | Evidence / remaining gate |

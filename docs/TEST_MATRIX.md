@@ -1,5 +1,20 @@
 # Test Matrix
 
+## GFS-ORDERFLOW-TASK034-URGENT-SERVICE-RECOVERY (2026-12-04)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Active Recovery API health/no-send | PASS | Health ok/Recovery=true; since entry outbound-created0, accepted0, outbox-created0. |
+| Orders/conversations stale-count diagnosis | PASS | D1 active2590 + archived1 =2591; latest order07:36:41Z and latest conversation update07:56:01Z match screenshots; both predate Recovery. Canonical D1 binding verified. |
+| Inbound/unique lead accounting | PARTIAL / PENDING0052 | 741 markers:372 payload,307 lead-class,5 media,57 status. R2/store-before-ack path verified; unique pending contacts cannot be deduced from event count; schema0052 accounting not applied. |
+| Recovery Queue/Cron/DLQ | PASS | Main Queue active/backlog0/delayed0/retries0; DLQ retained, Cron success through07:21:15Z; no new failure statuses. |
+| Worker error metrics | PASS (last hour) | Cloudflare Observability error-only query showed no events; D1 quick_check ok/FK0. |
+| Admin `/health` Service Auth | BLOCKED | Dedicated `GFS-Admin-Health-Monitoring` requires existing service token; GISUPP user Allow policy is separate. No policy change; owner hidden auth required. |
+| Non-extractive fep-004 restore path | PASS local | OAuth-file reads removed; official D1 import path hard-pins fep-004; synthetic restore, wrong target, integrity, interrupted upload, timeout and unknown outcome tests32/32. Actual restore not run. |
+| Backup/restore freshness | BLOCKED | Prior artifact verified but predates372 subsequent R2-backed payload markers; one fresh non-overwriting backup is needed before fep-004 restore/migration. |
+| Production migration/deploy/live send | NOT RUN / BLOCKED | Schema0048; no migration, normal version, outbox, CAPI, CTWA or send. |
+| Protected checkout | PASS | Label Printer hashes923/923 identical; MO Printing and Hoja untouched. |
+
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
 
 | Gate | Status | Evidence |
