@@ -5,7 +5,16 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
-## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T14:52Z)
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:03Z)
+
+**RESTORE STOP: latest R2/D1 key sets remain unmatched during live ingress.**
+
+- Verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; metadata-only dashboard listing showed531 unique valid recovery-inbound keys,671338 aggregate bytes, fingerprint `38b2b7ab512148139c16473ac7ddfb229a4eec6694789db4939420dfdca8bce7`, latest modified `15:01:33Z`.
+- D1 had532 unique valid pending payload hashes, fingerprint `caed51c3820e21986bdc469433779c3b4fed16ab189eda242ec02cca84a6512a`; one additional `RECOVERY_PAYLOAD_STORE_PENDING` row was timestamped `15:03:07Z`. Fingerprints/counts do not match; keep replacement-token creation, restore and migration stopped.
+- Other recovery-pending rows: MESSAGE420, INTERACTIVE34, MEDIA7, UNSUPPORTED10. Orders-created0, conversation-updates0, outbox-created0; API `/health` HTTP200/`ok=true`/`recoveryMode=true`. Admin `/health` from the existing browser context remains Access403; current Queue totals remain unverified and no bypass was attempted.
+- The prior 14:58Z 527/527 exact match was transient; continue the 60-second read-only pulse. No object contents, production writes, replacement token, restore, migration or send occurred.
+
+## TASK034-R2-RECONCILIATION-PULSE (Historical 2026-12-04T14:52Z; superseded above)
 
 **RESTORE STOP: current R2/D1 metadata does not reconcile. Do not create a replacement token, restore, or migrate.**
 

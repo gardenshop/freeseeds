@@ -1,6 +1,12 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
-## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T14:52Z)
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:03Z)
+
+- R2/D1 durability remains blocked under active ingress:531 unique R2 keys vs532 pending D1 payload hashes, different set fingerprints, and one `RECOVERY_PAYLOAD_STORE_PENDING` row. No replacement token, restore or migration until current exact parity is re-established and stable.
+- API health is HTTP200/`ok=true`/`recoveryMode=true`; orders, conversation updates and outbox jobs created since Recovery remain0. Current Admin Queue totals are not verified because the existing browser context receives Access403; do not bypass Access.
+- Preserve Recovery, backups, CAPI OFF, financial/payment/COD holds, new-number WhatsApp lock and Hoja Seeds zero-connection rule. The previously exposed r2 token remains revoked.
+
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (Historical 2026-12-04T14:52Z; superseded above)
 
 - Current R2/D1 durability does not reconcile: dashboard `recovery-inbound/` has523 unique valid hash keys, while D1 has524 pending payload hashes with a different sorted-set fingerprint, plus one `RECOVERY_PAYLOAD_STORE_PENDING` row. Keep restore/migration and replacement-token creation blocked.
 - Latest read-only API health is HTTP200/`ok=true`/`recoveryMode=true`; orders-created, conversation-updates and outbox-created remain0. Admin `/health` from the current browser context returned Access403; do not bypass it or infer unverified Queue totals.
