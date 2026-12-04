@@ -2,6 +2,7 @@
 
 ## GFS-ORDERFLOW-EMERGENCY-CANDIDATE-036 (2026-12-04)
 
+- Current 0048 synthetic free-only evaluation fails closed with `BILLING_BLOCK_STORAGE_UNAVAILABLE`; pause/block storage is absent until 0052. Never treat a signed referral, fresh-looking timestamp or local diagnostic as authorization to send. Do not add migration tables or bypass the billing guard under Task036.
 - No emergency candidate is deployable. The local 0048 archive component is unwired and does not authorize fresh processing or sends; normal ingress still requires 0052 accounting and 0050 intents. Preserve Recovery and do not bypass free-only, financial, deduplication or backlog-isolation safeguards.
 - Keep the four historical payment jobs held, CAPI/relay off, all Recovery payloads and markers, backups, COD/financial holds, new-number lock and Hoja Seeds zero-connection rule. Queue retries alone do not guarantee retention because retry limits can move work to the DLQ.
 - Local synthetic regression: 572 passed/1 skipped, TypeScript build and lint pass, both audits zero vulnerabilities, Label Printer 923/923 hashes match. No live acceptance, upload or deployment. See `docs/GFS_ORDERFLOW_EMERGENCY_CANDIDATE_036.md`.

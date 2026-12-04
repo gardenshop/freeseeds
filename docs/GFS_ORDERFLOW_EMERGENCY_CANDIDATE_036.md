@@ -2,6 +2,9 @@
 
 **LOCAL COMPONENT ONLY / CANDIDATE NOT READY / NO UPLOAD OR DEPLOYMENT.**
 
+- Follow-up local diagnostics add an unwired admission hold and a signed timestamp classifier. Existing event IDs, including Recovery rows, are held; a `CANDIDATE` result never authorizes processing or sending. A trustworthy activation cutoff and atomic cross-worker processing claim remain unresolved.
+- On a synthetic schema built only through 0048, the unmodified stored free-only evaluator returns `BILLING_BLOCK_STORAGE_UNAVAILABLE`: the required billing send-pause/block tables are introduced in 0052. Signed referral alone is not proof that no billing pause exists. The local outbound diagnostic always refuses to send. Enabling sends by ignoring missing billing storage would violate the free-only gate, while adding 0052 tables would violate the no-migration scope. Neither was done.
+- Latest full local regression: 51 files, 576 passed/1 skipped; TypeScript build and lint pass. These checks do not prove production D1 concurrency, Queue/DLQ retention, payment/COD acceptance, provider delivery or Recovery rollback. No integrated candidate, artifact hash or candidate Worker dry-run exists.
 - Canonical D1 read-only schema fingerprint `8b3a1eec88967d92622d8aa558db7d1f457d618a39fce099d728822f5399a6f6`, 135 non-internal schema objects, zero writes. The checked 0048 COD table and 0048 marker exist; checked 0049-0052 tables/markers are absent. This is not an exhaustive migration attestation.
 - At the read-only snapshot there were 697 Recovery payload markers and 634 pending lead/media event rows. They remain isolated; no customer data, object contents, or secret values are included here.
 - Historical API lineage is documented as `901f3f6` plus security/Cron changes; the `8aa7358` 0048 relay overlay is not a complete emergency service. It predates the durable Recovery fix. Do not deploy it as-is.

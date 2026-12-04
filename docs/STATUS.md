@@ -2,6 +2,8 @@
 
 ## GFS-ORDERFLOW-EMERGENCY-CANDIDATE-036 (2026-12-04)
 
+**LATEST: BILLING SAFETY BLOCKED ON 0048.** An unwired admission hold, conservative timestamp classifier and always-deny outbound diagnostic were added locally. The existing free-only evaluator reports `BILLING_BLOCK_STORAGE_UNAVAILABLE` on synthetic schema0048 because billing pause/block tables are introduced in0052. Task036 authorizes neither migration nor weakening this guard. Full synthetic regression 576 passed/1 skipped; build/lint pass. No operational service candidate or live delivery is available.
+
 **BLOCKED / LOCAL ARCHIVE COMPONENT ONLY / NO PRODUCTION CHANGE.** The unwired 0048 archive component verifies signed synthetic envelopes and R2 readback, but is not a customer-processing candidate. Normal intake still fails closed on the missing 0052 accounting schema and depends on 0050 intent tables. Fresh free-only processing, idempotency, historical-job isolation, billing, payments, Queue/Cron/DLQ and rollback acceptance remain unimplemented or unverified. Vitest 572 passed/1 skipped; build, lint and both audits pass; 923 protected Label Printer hashes match. No Worker upload/deployment, migration, replay, payment or send occurred. See `docs/GFS_ORDERFLOW_EMERGENCY_CANDIDATE_036.md`.
 
 ## GFS-ORDERFLOW-TASK034-URGENT-EXPORT-AND-CUTOVER-GATE (2026-12-04T17:16Z)
