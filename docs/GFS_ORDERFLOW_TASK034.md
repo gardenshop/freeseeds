@@ -5,7 +5,15 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
-## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:03Z)
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:05Z)
+
+**R2 DURABILITY GATE PASSED AT THIS SNAPSHOT: exact key-set parity re-established after the prior lag. Restore is still stopped until secure local token entry is available.**
+
+- Verified Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Metadata-only `recovery-inbound/` listing:535 unique valid keys,677698 aggregate bytes, zero invalid keys; latest object modified `15:05:23Z`. D1 `RECOVERY_PAYLOAD_PENDING_0052`:535 unique valid hashes, latest marker `15:05:19Z`. Sorted SHA-256 fingerprints exactly match (`fd01f484c33600c7ffa312e680761b7f15c98757730d0308d78fb9192ac596bb`); store-pending count0.
+- This exact match followed the15:03Z mismatch (531 R2/532 D1 plus one store-pending), so R2 is verified at this pulse, but retain the60-second monitoring while Recovery ingress continues. Inbound pending rows:MESSAGE422,INTERACTIVE34,MEDIA7,UNSUPPORTED10. Since Recovery, orders-created0, conversation-updates0, outbox-created0. API `/health` HTTP200, `ok=true`, `recoveryMode=true`.
+- Admin `/health` in the current browser context returns Access403; no bypass was attempted and current Queue totals remain unverified. The earlier one-hour token is revoked. Do not create its authorized replacement or start restore until an interactive hidden PowerShell input channel is available; unattended tools cannot safely type the replacement secret. fep-004 remains empty and the pinned artifact passed in-memory validation. No restore, migration, production write, deployment, CAPI change or send occurred.
+
+## TASK034-R2-RECONCILIATION-PULSE (Historical 2026-12-04T15:03Z; superseded above)
 
 **RESTORE STOP: latest R2/D1 key sets remain unmatched during live ingress.**
 
