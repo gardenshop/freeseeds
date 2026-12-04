@@ -1,6 +1,14 @@
 # Resource Registry
 
-## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME (2026-12-03)
+## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
+
+- API/Admin Recovery assignments remain exact UUIDs at100%; API health reports Recovery=true, send/outbox-created0 since Recovery. D1 aggregate since Recovery:361 `RECOVERY_PAYLOAD_PENDING_0052`,296 lead markers,5 media,57 status reconciliations; D1 quick_check OK/FK0. Main Queue active/backlog0/retries0; Cron success through06:38Z; R2 private bucket aggregate489 objects/24.2MB. No payload/PII read.
+- Admin `/health` hostname/path belongs to `GFS-Admin-Health-Monitoring` and its Service Auth-only policy `GFS-Admin-Health-Monitor`; the GISUPP email Allow policy protects the separate Admin UI. Existing Service Auth credential is enabled; it is not present in the approved process environment. No policy change or new credential has been made.
+- Access logs were queried through the authenticated Dashboard; one Allowed, zero Blocked, no matching request-Ray event. The browser's user-identity request does not satisfy the health app's Service Auth policy.
+- Owner approved one account-restricted D1:Edit API token with <=1h lifetime for fep-004 import. None exists/was created at report time; owner enters it only in the helper's hidden prompt. Restore code no longer reads Wrangler OAuth files and no such extraction remains in implementation code.
+- Existing encrypted artifact `gfs-orderflow-20261203120950Z-fep-004.gfsenc` remains preserved and verified (SHA-256 `a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25`,278917080 bytes). It predates361 subsequent durable inbound payloads; create one fresh non-overwriting backup before restore/migration. fep-004 remains empty; no restore/migration/normal deployment/outbox/send.
+
+## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME Initial Snapshot (Historical; Superseded)
 
 - Owner-authorized D1 `getfreeseeds-v2-restore-fep-004` created in Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`; region WEUR. Name absent pre-create; D1 info and aggregate `sqlite_schema` check verify exact UUID and0 application tables. Dedicated config contains only target name/account ID, with no Worker/main/D1/R2/Queue/route/service bindings. Production Worker bindings remain unchanged.
 - Exact UUID is registered in `run-gfs-d1-encrypted-backup.mjs`, `gfs-d1-encrypted-vault.mjs`, and `gfs-d1-isolated-restore.mjs`. Empty-target guard is unchanged. Preflight passes identity/isolation, vault ACL/capacity, DPAPI, encrypted-pipe tests and fresh Time Travel. Encrypted artifact `gfs-orderflow-20261203120950Z-fep-004.gfsenc`: SHA-256 `a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25`,278917080 bytes. Decrypt/recovery-key verification passes, plaintext files0. Independent ciphertext hash/size matches. fep-004 remains0 application tables; no restore.

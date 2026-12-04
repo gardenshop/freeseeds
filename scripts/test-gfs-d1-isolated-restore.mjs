@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { probeWranglerImportPipe, verifyCiphertextHash, verifyRestoreTarget } from "./gfs-d1-encrypted-vault.mjs";
-import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, uploadSnapshot, verifyRestoreArtifact } from "./gfs-d1-isolated-restore.mjs";
+import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, uploadSnapshot, validateApiTokenBuffer, verifyRestoreArtifact } from "./gfs-d1-isolated-restore.mjs";
 
 const account = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const name = "getfreeseeds-v2-restore-fep-002";
 const id = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
+const fep004Id = "f4b7d1ef-58d4-4e26-a4fd-82786914c430";
+const fep004Artifact = "gfs-orderflow-20261203120950Z-fep-004.gfsenc";
+const fep004Hash = "a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25";
 
 test("restore permits only the exact authorized isolated identity", () => {
   assert.doesNotThrow(() => verifyRestoreTarget(account, name, id));
@@ -25,8 +28,8 @@ test("restore permits only the exact authorized isolated identity", () => {
 test("restore artifact metadata is pinned to the selected isolated target", () => {
   assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261129055926Z.gfsenc", "8f76e7beacc27404cf3154099290b075b0a1e87710c0859fa9577fd7d2a06f46"));
   assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)));
-  assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-004", "gfs-orderflow-20261203082303Z-fep-004.gfsenc", "a".repeat(64)));
-  for (const args of [["getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-002.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "invalid"], ["getfreeseeds-v2-restore-fep-004", "gfs-orderflow-20261203082303Z-fep-003.gfsenc", "a".repeat(64)]]) {
+  assert.doesNotThrow(() => verifyRestoreArtifact("getfreeseeds-v2-restore-fep-004", fep004Artifact, fep004Hash));
+  for (const args of [["getfreeseeds-v2-restore-fep-002", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-002.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-003", "gfs-orderflow-20261202033523Z-fep-003.gfsenc", "invalid"], ["getfreeseeds-v2-restore-fep-004", "gfs-orderflow-20261203082303Z-fep-004.gfsenc", "a".repeat(64)], ["getfreeseeds-v2-restore-fep-004", fep004Artifact, "0".repeat(64)]]) {
     assert.throws(() => verifyRestoreArtifact(...args), /RESTORE_ARTIFACT_METADATA_INVALID/);
   }
 });
@@ -113,7 +116,7 @@ test("memory upload uses exact authorized import endpoint, actual length, MD5 an
   const md5 = createHash("md5").update(plaintext).digest("hex");
   const actions = [];
   const api = async (path, body) => {
-    assert.equal(path, `/accounts/${account}/d1/database/${id}/import`);
+    assert.equal(path, `/accounts/${account}/d1/database/${fep004Id}/import`);
     actions.push(body.action);
     if (body.action === "init") return { upload_url: "https://synthetic.r2.cloudflarestorage.com/test", filename: "synthetic" };
     if (body.action === "ingest") return { success: true, status: "active", at_bookmark: "synthetic-bookmark" };
@@ -129,6 +132,48 @@ test("memory upload uses exact authorized import endpoint, actual length, MD5 an
   assert.deepEqual(actions, ["init", "ingest", "poll"]);
 });
 
+test("D1 API client pins the official account/database import route and sends the token only in Authorization", async () => {
+  const token = Buffer.from("synthetic-only-d1-token-0123456789abcdef");
+  let seenUrl;
+  const api = createRestoreApi(token, async (url, options) => {
+    seenUrl = url;
+    assert.equal(options.headers.get("Authorization"), `Bearer ${token.toString("utf8")}`);
+    return { ok: true, status: 200, json: async () => ({ success: true, result: { status: "complete" } }) };
+  });
+  await api(`/accounts/${account}/d1/database/${id}/import`, { action: "poll", current_bookmark: "synthetic-bookmark" });
+  assert.equal(seenUrl, `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${id}/import`);
+  token.fill(0);
+});
+
+test("an interrupted presigned upload stops before ingest and is never retried", async () => {
+  const actions = [];
+  const api = async (_path, body) => { actions.push(body.action); return { upload_url: "https://synthetic.r2.cloudflarestorage.com/test", filename: "synthetic" }; };
+  await assert.rejects(uploadSnapshot(api, Buffer.from("synthetic SQL"), async () => { throw new Error("SYNTHETIC INTERRUPT"); }, [], { pollIntervalMs: 0 }), /RESTORE_UPLOAD_OUTCOME_UNKNOWN/);
+  assert.deepEqual(actions, ["init"]);
+});
+
+test("a D1 API timeout is sanitized and never exposes the token or provider body", async () => {
+  const token = Buffer.from("synthetic-only-d1-token-0123456789abcdef");
+  const api = createRestoreApi(token, async (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener("abort", () => reject(new Error("SYNTHETIC TOKEN TIMEOUT")), { once: true });
+  }), 5);
+  await assert.rejects(api(`/accounts/${account}/d1/database/${id}/import`, { action: "init", etag: "synthetic" }), (error) => error.message === "RESTORE_API_TRANSPORT_FAILED" && !error.message.includes("SYNTHETIC"));
+  token.fill(0);
+});
+
+test("unknown ingest outcome is not retried or reinitialized", async () => {
+  const actions = [];
+  const plaintext = Buffer.from("synthetic SQL");
+  const etag = createHash("md5").update(plaintext).digest("hex");
+  const api = async (_path, body) => {
+    actions.push(body.action);
+    if (body.action === "init") return { upload_url: "https://synthetic.r2.cloudflarestorage.com/test", filename: "synthetic" };
+    throw new Error("RESTORE_API_TRANSPORT_FAILED");
+  };
+  await assert.rejects(uploadSnapshot(api, plaintext, async () => ({ status: 200, headers: new Headers({ etag: `\"${etag}\"` }) }), [], { pollIntervalMs: 0 }), /RESTORE_IMPORT_OUTCOME_UNKNOWN/);
+  assert.deepEqual(actions, ["init", "ingest"]);
+});
+
 test("upload rejects untrusted host and mismatched uploaded hash without ingestion", async () => {
   let fetched = false;
   await assert.rejects(uploadSnapshot(async () => ({ upload_url: "https://example.com/not-authorized", filename: "synthetic" }), Buffer.from("synthetic"), async () => { fetched = true; }), /RESTORE_UPLOAD_HOST_REJECTED/);
@@ -139,8 +184,25 @@ test("upload rejects untrusted host and mismatched uploaded hash without ingesti
 });
 
 test("REST failure diagnostics do not disclose provider body or credentials", async () => {
-  const api = createRestoreApi("SYNTHETIC PRIVATE TOKEN", async () => ({ ok: false, status: 403, json: async () => ({ success: false, errors: [{ message: "SYNTHETIC PRIVATE ROW" }] }) }));
+  const token = Buffer.from("synthetic-only-d1-token-0123456789abcdef", "utf8");
+  const api = createRestoreApi(token, async () => ({ ok: false, status: 403, json: async () => ({ success: false, errors: [{ message: "SYNTHETIC PRIVATE ROW" }] }) }));
   await assert.rejects(api("/user"), (error) => error.message === "RESTORE_API_HTTP_403");
+  token.fill(0);
+});
+
+test("D1 API token is accepted only as a bounded in-memory byte buffer", () => {
+  assert.equal(validateApiTokenBuffer(Buffer.from("synthetic-only-d1-token-0123456789abcdef")), true);
+  assert.equal(validateApiTokenBuffer("synthetic-only-d1-token-0123456789abcdef"), false);
+  assert.equal(validateApiTokenBuffer(Buffer.from("short")), false);
+  assert.equal(validateApiTokenBuffer(Buffer.from(`synthetic${"a".repeat(5000)}`)), false);
+});
+
+test("restore authentication never extracts Wrangler OAuth and requires hidden API-token input", async () => {
+  const source = await readFile(new URL("./gfs-d1-isolated-restore.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /oauth_token|default\.toml|homedir\(\)/i);
+  assert.match(source, /Read-Host -AsSecureString/);
+  assert.match(source, /OpenStandardOutput\(\)\.Write/);
+  assert.match(source, /token\.fill\(0\)/);
 });
 
 test("ingestion failures retain only safe reason classes and never retry init", async () => {
@@ -149,5 +211,5 @@ test("ingestion failures retain only safe reason classes and never retry init", 
   assert.equal(calls, 1);
   await assert.rejects(uploadSnapshot(async () => ({ success: false, status: "error", error: "no such table: orders" }), Buffer.from("synthetic"), fetch, ["orders"]), (error) => error.message === "RESTORE_INGEST_SQL_TABLE_MISSING_ORDERS");
   await assert.rejects(uploadSnapshot(async () => ({ success: false, status: "error", error: "no such table: unexpected" }), Buffer.from("synthetic"), fetch, ["orders"]), (error) => error.message === "RESTORE_INGEST_SQL_TABLE_MISSING_UNEXPECTED");
-  await assert.rejects(uploadSnapshot(async () => ({ success: true, status: "running" }), Buffer.from("synthetic")), /RESTORE_INGEST_BOOKMARK_MISSING/);
+  await assert.rejects(uploadSnapshot(async () => ({ success: true, status: "running" }), Buffer.from("synthetic")), /RESTORE_IMPORT_OUTCOME_UNKNOWN/);
 });

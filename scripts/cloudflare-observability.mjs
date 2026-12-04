@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { accessHeaders, readAccessCredentials } from "./cloudflare-access-credentials.mjs";
 import { readAnalyticsToken } from "./cloudflare-analytics-credentials.mjs";
 import { diagnosticError } from "./canary-diagnostics.mjs";
@@ -28,10 +25,6 @@ const WORKERS_QUERY = `query Workers($accountTag: string!, $start: Time!, $end: 
   } }
 }`;
 
-function defaultTokenPath() {
-  return process.env.WRANGLER_CONFIG_FILE ?? path.join(os.homedir(), "AppData", "Roaming", "xdg.config", ".wrangler", "config", "default.toml");
-}
-
 function classifyGraphqlErrorMessage(message) {
   const normalized = typeof message === "string" ? message : "";
   return GRAPHQL_ERROR_PATTERNS.find(([pattern]) => pattern.test(normalized))?.[1] ?? "unknown";
@@ -43,14 +36,6 @@ export function summarizeGraphqlErrors(body) {
     count: errors.length,
     categories: [...new Set(errors.slice(0, 3).map((error) => classifyGraphqlErrorMessage(error?.message)))].filter(Boolean)
   };
-}
-
-async function readOAuthToken(filePath) {
-  let source;
-  try { source = await readFile(filePath, "utf8"); } catch { throw new Error("metrics_auth_unavailable"); }
-  const match = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m);
-  if (!match?.[1]) throw new Error("metrics_auth_unavailable");
-  return match[1];
 }
 
 function sumMetricRows(rows, { expectedScriptName } = {}) {
@@ -86,13 +71,11 @@ export function validateMetricSnapshot(metrics, { accountTag, workerName, now = 
   return { ...metrics, freshnessMs: Math.max(0, ageMs) };
 }
 
-export function createCloudflareObservability({ accountTag, tokenPath = defaultTokenPath(), analyticsToken = readAnalyticsToken(), fetchImpl = fetch, now = () => new Date(), windowMs = DEFAULT_METRICS_WINDOW_MS, ingestionLatencyMs = DEFAULT_INGESTION_LATENCY_MS, maxFutureSkewMs = DEFAULT_FUTURE_SKEW_MS, accessCredentials = readAccessCredentials() } = {}) {
+export function createCloudflareObservability({ accountTag, analyticsToken = readAnalyticsToken(), fetchImpl = fetch, now = () => new Date(), windowMs = DEFAULT_METRICS_WINDOW_MS, ingestionLatencyMs = DEFAULT_INGESTION_LATENCY_MS, maxFutureSkewMs = DEFAULT_FUTURE_SKEW_MS, accessCredentials = readAccessCredentials() } = {}) {
   if (!accountTag) throw new TypeError("accountTag is required");
   const readMetrics = async (worker, { signal } = {}) => {
-    let token = analyticsToken;
-    if (!token) {
-      try { token = await readOAuthToken(tokenPath); } catch { throw diagnosticError("metrics_auth_unavailable", { stage: "metrics", operation: "token_read" }); }
-    }
+    const token = analyticsToken;
+    if (!token) throw diagnosticError("metrics_auth_unavailable", { stage: "metrics", operation: "analytics_token_unavailable" });
     const end = now();
     const start = new Date(end.getTime() - windowMs);
     let response;

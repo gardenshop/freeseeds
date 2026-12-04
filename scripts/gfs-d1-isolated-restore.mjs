@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -23,10 +23,11 @@ const RESTORE_TARGETS = {
   "getfreeseeds-v2-restore-fep-004": {
     id: "f4b7d1ef-58d4-4e26-a4fd-82786914c430",
     config: "apps/api/wrangler.d1-restore-fep-004.jsonc",
-    artifactPattern: /^gfs-orderflow-\d{14}Z-fep-004\.gfsenc$/
+    artifact: "gfs-orderflow-20261203120950Z-fep-004.gfsenc",
+    sha256: "a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25"
   }
 };
-const TARGET = process.env.GFS_D1_RESTORE_TARGET_NAME ?? "getfreeseeds-v2-restore-fep-002";
+const TARGET = process.env.GFS_D1_RESTORE_TARGET_NAME ?? "getfreeseeds-v2-restore-fep-004";
 const TARGET_ID = process.env.GFS_D1_RESTORE_TARGET_ID ?? RESTORE_TARGETS[TARGET]?.id;
 const targetProfile = RESTORE_TARGETS[TARGET];
 const ARTIFACT = process.env.GFS_D1_RESTORE_ARTIFACT ?? targetProfile?.artifact;
@@ -42,6 +43,75 @@ const FINANCIAL_SQL = "SELECT (SELECT COALESCE(SUM(total_payable),0) FROM orders
 
 const fingerprint = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const quote = (name) => `"${name.replaceAll('"', '""')}"`;
+
+const RESTORE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const RESTORE_CONFIG = resolve(RESTORE_ROOT, targetProfile?.config ?? "");
+const WRANGLER_BIN = resolve(RESTORE_ROOT, "node_modules/wrangler/bin/wrangler.js");
+
+function requireFep004Target() {
+  if (TARGET !== "getfreeseeds-v2-restore-fep-004" || TARGET_ID !== "f4b7d1ef-58d4-4e26-a4fd-82786914c430" || !targetProfile) {
+    throw new Error("TASK034_FEP004_TARGET_REQUIRED");
+  }
+  const config = JSON.parse(readFileSync(RESTORE_CONFIG, "utf8"));
+  const bindings = ["main", "d1_databases", "queues", "r2_buckets", "triggers", "routes", "route", "services"];
+  if (config.name !== "gfs-d1-restore-fep-004" || config.account_id !== ACCOUNT || bindings.some((key) => Object.hasOwn(config, key))) {
+    throw new Error("RESTORE_TARGET_CONFIG_MISMATCH");
+  }
+}
+
+function runWranglerJson(args, failureCode) {
+  const result = spawnSync(process.execPath, [WRANGLER_BIN, ...args], {
+    cwd: RESTORE_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 120_000, maxBuffer: 2 * 1024 * 1024
+  });
+  if (result.error || result.status !== 0) throw new Error(failureCode);
+  try { return JSON.parse(result.stdout); } catch { throw new Error(`${failureCode}_INVALID`); }
+}
+
+function assertCurrentAccountAndEmptyTarget() {
+  requireFep004Target();
+  const who = runWranglerJson(["whoami", "--json", "--account", ACCOUNT], "RESTORE_CLOUDFLARE_IDENTITY_READ_FAILED");
+  const authorizedAccount = who.accounts?.find((account) => account.id === ACCOUNT && account.name === "Get Free Seeds");
+  if (who.email !== "gisupp@gmail.com" || !authorizedAccount) throw new Error("RESTORE_CLOUDFLARE_IDENTITY_MISMATCH");
+
+  const info = runWranglerJson(["d1", "info", TARGET, "--json", "--config", RESTORE_CONFIG], "RESTORE_TARGET_INFO_READ_FAILED");
+  if (!JSON.stringify(info).includes(TARGET_ID) || !JSON.stringify(info).includes(TARGET)) throw new Error("RESTORE_TARGET_IDENTITY_MISMATCH");
+  const empty = runWranglerJson([
+    "d1", "execute", TARGET, "--remote", "--json", "--config", RESTORE_CONFIG,
+    "--command", "SELECT COUNT(*) AS application_tables FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';"
+  ], "RESTORE_TARGET_EMPTY_CHECK_FAILED");
+  if (empty.length !== 1 || empty[0].success !== true || empty[0].results?.[0]?.application_tables !== 0) {
+    throw new Error("RESTORE_TARGET_NOT_EMPTY");
+  }
+}
+
+function readApiTokenSecurely() {
+  const prompt = [
+    "$ErrorActionPreference='Stop'",
+    "[Console]::Error.WriteLine('Enter the short-lived account-restricted D1:Edit API token (input is hidden):')",
+    "$secure=Read-Host -AsSecureString",
+    "$pointer=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)",
+    "try{$plain=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer);$bytes=[Text.Encoding]::UTF8.GetBytes($plain);[Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length);[Console]::OpenStandardOutput().Flush();[Array]::Clear($bytes,0,$bytes.Length);$plain=$null}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer);$secure.Dispose()}"
+  ].join(";");
+  const result = spawnSync("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", prompt], {
+    cwd: RESTORE_ROOT, encoding: null, windowsHide: false, maxBuffer: 8192, stdio: ["inherit", "pipe", "inherit"]
+  });
+  if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout)) throw new Error("RESTORE_API_TOKEN_PROMPT_FAILED");
+  const token = result.stdout;
+  result.stdout = Buffer.alloc(0);
+  if (!validateApiTokenBuffer(token)) {
+    token.fill(0);
+    throw new Error("RESTORE_API_TOKEN_INVALID");
+  }
+  return token;
+}
+
+export function validateApiTokenBuffer(token) {
+  if (!Buffer.isBuffer(token) || token.length < 24 || token.length > 4096) return false;
+  for (const byte of token) {
+    if (!((byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte === 45 || byte === 46 || byte === 95)) return false;
+  }
+  return true;
+}
 
 export function snapshotSql(sql) {
   // D1 dump table order is not dependency order; validate all FKs after loading.
@@ -359,15 +429,21 @@ async function loadSnapshot() {
   finally { container.fill(0); }
 }
 
-export function createRestoreApi(token, fetchImpl = fetch) {
+export function createRestoreApi(token, fetchImpl = fetch, timeoutMs = 120_000) {
+  if (!validateApiTokenBuffer(token)) throw new Error("RESTORE_API_TOKEN_BUFFER_REQUIRED");
   return async (suffix, body) => {
     let response;
+    let authorization;
+    const headers = new Headers({ "Content-Type": "application/json" });
     try {
+      authorization = `Bearer ${token.toString("utf8")}`;
+      headers.set("Authorization", authorization);
       response = await fetchImpl(`https://api.cloudflare.com/client/v4${suffix}`, {
-        method: body ? "POST" : "GET", redirect: "error", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(120_000)
+        method: body ? "POST" : "GET", redirect: "error", headers,
+        ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(timeoutMs)
       });
     } catch { throw new Error("RESTORE_API_TRANSPORT_FAILED"); }
+    finally { headers.delete("Authorization"); authorization = ""; }
     let json;
     try { json = await response.json(); } catch { throw new Error("RESTORE_API_INVALID_JSON"); }
     if (!response.ok || json.success !== true) throw new Error(`RESTORE_API_HTTP_${response.status}`);
@@ -375,7 +451,7 @@ export function createRestoreApi(token, fetchImpl = fetch) {
   };
 }
 
-export async function uploadSnapshot(api, plaintext, fetchImpl = fetch, knownTables = []) {
+export async function uploadSnapshot(api, plaintext, fetchImpl = fetch, knownTables = [], { pollIntervalMs = 1_000, pollLimit = 120 } = {}) {
   const endpoint = `/accounts/${ACCOUNT}/d1/database/${TARGET_ID}/import`;
   const etag = createHash("md5").update(plaintext).digest("hex");
   let result = await api(endpoint, { action: "init", etag });
@@ -384,12 +460,13 @@ export async function uploadSnapshot(api, plaintext, fetchImpl = fetch, knownTab
     if (url.protocol !== "https:" || !url.hostname.endsWith(".r2.cloudflarestorage.com") || url.username || url.password) throw new Error("RESTORE_UPLOAD_HOST_REJECTED");
     let response;
     try { response = await fetchImpl(url, { method: "PUT", redirect: "error", headers: { "Content-Length": String(plaintext.length) }, body: plaintext, signal: AbortSignal.timeout(600_000) }); }
-    catch { throw new Error("RESTORE_UPLOAD_FAILED"); }
+    catch { throw new Error("RESTORE_UPLOAD_OUTCOME_UNKNOWN"); }
     if (response.status !== 200 || response.headers.get("etag")?.replaceAll('"', "") !== etag) throw new Error("RESTORE_UPLOAD_ETAG_MISMATCH");
     if (typeof result.filename !== "string" || !result.filename) throw new Error("RESTORE_UPLOAD_FILENAME_MISSING");
-    result = await api(endpoint, { action: "ingest", filename: result.filename, etag });
+    try { result = await api(endpoint, { action: "ingest", filename: result.filename, etag }); }
+    catch { throw new Error("RESTORE_IMPORT_OUTCOME_UNKNOWN"); }
   }
-  for (let attempt = 0; attempt < 120; attempt++) {
+  for (let attempt = 0; attempt < pollLimit; attempt++) {
     if (result.success !== true || result.status === "error") {
       const text = typeof result.error === "string" ? result.error : "";
       const missing = text.match(/no such table:\s*(?:main\.)?([A-Za-z_][A-Za-z0-9_]*)/i)?.[1];
@@ -402,28 +479,27 @@ export async function uploadSnapshot(api, plaintext, fetchImpl = fetch, knownTab
       throw new Error(`RESTORE_INGEST_${category}`);
     }
     if (result.status === "complete") return;
-    if (typeof result.at_bookmark !== "string") throw new Error("RESTORE_INGEST_BOOKMARK_MISSING");
-    result = await api(endpoint, { action: "poll", current_bookmark: result.at_bookmark });
+    if (typeof result.at_bookmark !== "string") throw new Error("RESTORE_IMPORT_OUTCOME_UNKNOWN");
+    if (attempt > 0 && pollIntervalMs > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, pollIntervalMs));
+    try { result = await api(endpoint, { action: "poll", current_bookmark: result.at_bookmark }); }
+    catch { throw new Error("RESTORE_IMPORT_OUTCOME_UNKNOWN"); }
   }
-  throw new Error("RESTORE_INGEST_POLL_LIMIT");
+  throw new Error("RESTORE_IMPORT_OUTCOME_UNKNOWN");
 }
 
 async function restore(migrationVersion) {
-  verifyRestoreTarget(process.env.CLOUDFLARE_ACCOUNT_ID, process.env.GFS_D1_RESTORE_TARGET_NAME, process.env.GFS_D1_RESTORE_TARGET_ID);
+  requireFep004Target();
+  verifyRestoreTarget(ACCOUNT, TARGET, TARGET_ID);
   const verifiedAt = Date.parse(process.env.GFS_D1_BROWSER_IDENTITY_VERIFIED_AT ?? "");
   if (process.env.GFS_D1_ISOLATED_RESTORE_AUTHORIZED !== "YES" || process.env.GFS_D1_RESTORE_ISOLATION_VERIFIED !== "YES" || !Number.isFinite(verifiedAt) || verifiedAt > Date.now() || Date.now() - verifiedAt > 300_000) throw new Error("RESTORE_FRESH_BROWSER_APPROVAL_REQUIRED");
   const migrationIndex = MIGRATIONS.findIndex(([version]) => version === migrationVersion);
   if (migrationVersion && (migrationIndex < 0 || process.env.GFS_D1_ISOLATED_MIGRATION_AUTHORIZED !== migrationVersion)) throw new Error("EXACT_ISOLATED_MIGRATION_APPROVAL_REQUIRED");
+  assertCurrentAccountAndEmptyTarget();
   const { plaintext, snapshot } = await loadSnapshot();
+  let apiToken;
   try {
-    const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
-    const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
-    if (!token) throw new Error("RESTORE_AUTH_UNAVAILABLE");
-    const api = createRestoreApi(token);
-    const account = await api(`/accounts/${ACCOUNT}`);
-    const user = await api("/user");
-    const info = await api(`/accounts/${ACCOUNT}/d1/database/${TARGET_ID}`);
-    if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com" || info.uuid !== TARGET_ID || info.name !== TARGET) throw new Error("RESTORE_IDENTITY_MISMATCH");
+    apiToken = readApiTokenSecurely();
+    const api = createRestoreApi(apiToken);
     const query = async (sql) => {
       const result = await api(`/accounts/${ACCOUNT}/d1/database/${TARGET_ID}/query`, { sql });
       if (!Array.isArray(result) || result.length !== 1 || result[0].success !== true || !Array.isArray(result[0].results)) throw new Error("RESTORE_QUERY_INVALID");
@@ -462,37 +538,37 @@ async function restore(migrationVersion) {
       await accept(snapshot);
       process.stdout.write(`isolated_restore=PASS; tables=${snapshot.tables}; aggregate_rows=${snapshot.rows}; schema_counts_constraints_financial=PASS; quick_check=ok; fk_violations=0; production_writes=0; plaintext_files=0; migrations_applied=0\n`);
     }
-  } finally { plaintext.fill(0); }
+  } finally { apiToken?.fill(0); plaintext.fill(0); }
 }
 
 async function verifyCandidateIsolation(only) {
-  const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
-  const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
-  if (!token) throw new Error("WORKER_ISOLATION_AUTH_UNAVAILABLE");
-  const api = createRestoreApi(token);
-  const account = await api(`/accounts/${ACCOUNT}`);
-  const user = await api("/user");
-  if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("WORKER_ISOLATION_ACCOUNT_MISMATCH");
-  const candidates = [["API", "getfreeseeds-api-wa-test"], ["ADMIN", "getfreeseeds-admin-wa-test"]].filter(([label]) => !only || label === only);
-  for (const [label, name] of candidates) {
-    const worker = await api(`/accounts/${ACCOUNT}/workers/workers/${name}`);
-    const subdomain = worker.subdomain && typeof worker.subdomain === "object" ? worker.subdomain : {};
-    if (subdomain.enabled !== true || subdomain.previews_enabled !== false) throw new Error(`WORKER_${label}_PROTECTED_PREVIEW_SETTINGS_MISMATCH`);
-  }
-  process.stdout.write(`candidate_host_settings=PASS; cloudflare_account=PASS; ${candidates.map(([label]) => `${label.toLowerCase()}_workers_dev=true; ${label.toLowerCase()}_preview_urls=false`).join("; ")}; production_writes=0\n`);
+  const token = readApiTokenSecurely();
+  try {
+    const api = createRestoreApi(token);
+    const account = await api(`/accounts/${ACCOUNT}`);
+    const user = await api("/user");
+    if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("WORKER_ISOLATION_ACCOUNT_MISMATCH");
+    const candidates = [["API", "getfreeseeds-api-wa-test"], ["ADMIN", "getfreeseeds-admin-wa-test"]].filter(([label]) => !only || label === only);
+    for (const [label, name] of candidates) {
+      const worker = await api(`/accounts/${ACCOUNT}/workers/workers/${name}`);
+      const subdomain = worker.subdomain && typeof worker.subdomain === "object" ? worker.subdomain : {};
+      if (subdomain.enabled !== true || subdomain.previews_enabled !== false) throw new Error(`WORKER_${label}_PROTECTED_PREVIEW_SETTINGS_MISMATCH`);
+    }
+    process.stdout.write(`candidate_host_settings=PASS; cloudflare_account=PASS; ${candidates.map(([label]) => `${label.toLowerCase()}_workers_dev=true; ${label.toLowerCase()}_preview_urls=false`).join("; ")}; production_writes=0\n`);
+  } finally { token.fill(0); }
 }
 
 async function verifyProductionApiHost() {
-  const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
-  const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
-  if (!token) throw new Error("PRODUCTION_HOST_READ_AUTH_UNAVAILABLE");
-  const api = createRestoreApi(token);
-  const account = await api(`/accounts/${ACCOUNT}`);
-  const user = await api("/user");
-  if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("PRODUCTION_HOST_ACCOUNT_MISMATCH");
-  const worker = await api(`/accounts/${ACCOUNT}/workers/workers/getfreeseeds-api-staging`);
-  const subdomain = worker.subdomain && typeof worker.subdomain === "object" ? worker.subdomain : {};
-  process.stdout.write(`production_api_host_readback=PASS; account=GetFreeSeeds; workers_dev=${subdomain.enabled === true}; preview_urls=${subdomain.previews_enabled === true}; production_write=0\n`);
+  const token = readApiTokenSecurely();
+  try {
+    const api = createRestoreApi(token);
+    const account = await api(`/accounts/${ACCOUNT}`);
+    const user = await api("/user");
+    if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("PRODUCTION_HOST_ACCOUNT_MISMATCH");
+    const worker = await api(`/accounts/${ACCOUNT}/workers/workers/getfreeseeds-api-staging`);
+    const subdomain = worker.subdomain && typeof worker.subdomain === "object" ? worker.subdomain : {};
+    process.stdout.write(`production_api_host_readback=PASS; account=GetFreeSeeds; workers_dev=${subdomain.enabled === true}; preview_urls=${subdomain.previews_enabled === true}; production_write=0\n`);
+  } finally { token.fill(0); }
 }
 
 export async function disableProductionApiPreviews(api) {
@@ -516,15 +592,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } else if (process.argv[2] === "verify-production-api-host") {
       await verifyProductionApiHost();
     } else if (process.argv[2] === "disable-production-api-previews") {
-      const source = await readFile(resolve(homedir(), "AppData/Roaming/xdg.config/.wrangler/config/default.toml"), "utf8");
-      const token = source.match(/^oauth_token\s*=\s*"([^"]+)"\s*$/m)?.[1];
-      if (!token) throw new Error("PRODUCTION_HOST_READ_AUTH_UNAVAILABLE");
-      const api = createRestoreApi(token);
-      const account = await api(`/accounts/${ACCOUNT}`);
-      const user = await api("/user");
-      if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("PRODUCTION_HOST_ACCOUNT_MISMATCH");
-      const changed = await disableProductionApiPreviews(api);
-      process.stdout.write(`production_api_preview_hardening=PASS; workers_dev=${changed.workersDevEnabled}; preview_urls=${changed.previewsEnabled}; routes_callbacks_bindings_changed=0\n`);
+      const token = readApiTokenSecurely();
+      try {
+        const api = createRestoreApi(token);
+        const account = await api(`/accounts/${ACCOUNT}`);
+        const user = await api("/user");
+        if (account.id !== ACCOUNT || account.name !== "Get Free Seeds" || user.email !== "gisupp@gmail.com") throw new Error("PRODUCTION_HOST_ACCOUNT_MISMATCH");
+        const changed = await disableProductionApiPreviews(api);
+        process.stdout.write(`production_api_preview_hardening=PASS; workers_dev=${changed.workersDevEnabled}; preview_urls=${changed.previewsEnabled}; routes_callbacks_bindings_changed=0\n`);
+      } finally { token.fill(0); }
     } else if (process.argv[2] === "accept-migrated") {
       const { plaintext } = await loadSnapshot();
       try {

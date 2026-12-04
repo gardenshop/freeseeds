@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 import { createCloudflareObservability, sumMetricRows, summarizeGraphqlErrors, validateMetricSnapshot } from "./cloudflare-observability.mjs";
 import { accessHeaders, readAccessCredentials } from "./cloudflare-access-credentials.mjs";
@@ -34,25 +31,18 @@ test("fails closed for missing, malformed, stale and nonzero-error metric snapsh
 });
 
 test("classifies GraphQL HTTP200 errors, HTTP failures, invalid JSON and timeouts", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "gfs-observability-errors-"));
-  const tokenPath = path.join(directory, "wrangler.toml");
-  try {
-    await writeFile(tokenPath, 'oauth_token = "synthetic-token"\n');
-    const cases = [
-      [{ ok: true, status: 200, json: async () => ({ errors: [{ message: "redacted" }] }) }, "graphql_http200_errors"],
-      [{ ok: false, status: 429, json: async () => ({}) }, "graphql_http_failure"],
-      [{ ok: true, status: 200, json: async () => { throw new Error("bad json"); } }, "graphql_invalid_response"],
-      [new DOMException("aborted", "AbortError"), "graphql_timeout"]
-    ];
-    for (const [responseOrError, code] of cases) {
-      const observability = createCloudflareObservability({ accountTag: "account", tokenPath, fetchImpl: async () => {
-        if (responseOrError instanceof Error || responseOrError?.name === "AbortError") throw responseOrError;
-        return responseOrError;
-      } });
-      await assert.rejects(() => observability.readMetrics(worker), (error) => error.code === code);
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
+  const cases = [
+    [{ ok: true, status: 200, json: async () => ({ errors: [{ message: "redacted" }] }) }, "graphql_http200_errors"],
+    [{ ok: false, status: 429, json: async () => ({}) }, "graphql_http_failure"],
+    [{ ok: true, status: 200, json: async () => { throw new Error("bad json"); } }, "graphql_invalid_response"],
+    [new DOMException("aborted", "AbortError"), "graphql_timeout"]
+  ];
+  for (const [responseOrError, code] of cases) {
+    const observability = createCloudflareObservability({ accountTag: "account", analyticsToken: "synthetic-token", fetchImpl: async () => {
+      if (responseOrError instanceof Error || responseOrError?.name === "AbortError") throw responseOrError;
+      return responseOrError;
+    } });
+    await assert.rejects(() => observability.readMetrics(worker), (error) => error.code === code);
   }
 });
 
@@ -118,16 +108,20 @@ test("credential bridge validates both values and creates only Access headers", 
   });
 });
 
-test("dedicated Analytics token is process-scoped and preferred over Wrangler OAuth", async () => {
+test("dedicated Analytics token is required and Wrangler OAuth is never used", async () => {
   assert.equal(readAnalyticsToken({}), null);
   assert.throws(() => readAnalyticsToken({}, { required: true }), /analytics_credentials_unavailable/);
   assert.equal(readAnalyticsToken({ GFS_ANALYTICS_API_TOKEN: " dedicated-token " }), "dedicated-token");
+
+  let unauthenticatedFetches = 0;
+  const noToken = createCloudflareObservability({ accountTag: "verified-account", analyticsToken: null, fetchImpl: async () => { unauthenticatedFetches++; } });
+  await assert.rejects(() => noToken.readMetrics(worker), (error) => error.code === "metrics_auth_unavailable");
+  assert.equal(unauthenticatedFetches, 0);
 
   let authorization = null;
   const observability = createCloudflareObservability({
     accountTag: "verified-account",
     analyticsToken: "dedicated-token",
-    tokenPath: "missing-wrangler-config",
     now: () => new Date("2026-11-02T13:01:00Z"),
     fetchImpl: async (_url, options) => {
       authorization = options.headers.Authorization;
@@ -140,31 +134,24 @@ test("dedicated Analytics token is process-scoped and preferred over Wrangler OA
 });
 
 test("reads HTTP health and authenticated GraphQL metrics without exposing the token", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "gfs-observability-"));
-  const tokenPath = path.join(directory, "wrangler.toml");
-  try {
-    await writeFile(tokenPath, 'oauth_token = "synthetic-secret-not-logged"\n');
-    const calls = [];
-    const observability = createCloudflareObservability({
-      accountTag: "account",
-      tokenPath,
-      accessCredentials: { clientId: "access-id", clientSecret: "access-secret" },
-      now: () => new Date("2026-10-30T20:02:00Z"),
-      fetchImpl: async (url, options) => {
-        calls.push({ url, authorization: options?.headers?.Authorization, accessId: options?.headers?.["CF-Access-Client-Id"], accessSecret: options?.headers?.["CF-Access-Client-Secret"] });
-        if (url.endsWith("/health")) return { status: 200 };
-        return { ok: true, json: async () => ({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ dimensions: { datetime: "2026-10-30T20:01:00Z", scriptName: "getfreeseeds-admin-staging" }, sum: { requests: 2, errors: 0 } }] }] } } }) };
-      }
-    });
-    const health = await observability.readHealth(worker);
-    const metrics = await observability.readMetrics(worker);
-    assert.equal(health.httpStatus, 200);
-    assert.deepEqual(metrics, { source: "cloudflare_graphql", requests: 2, errors: 0, latestAt: "2026-10-30T20:01:00Z", accountTag: "account", worker: "getfreeseeds-admin-staging", freshnessMs: 60000 });
-    assert.equal(calls.length, 2);
-    assert.equal(calls[1].authorization, "Bearer synthetic-secret-not-logged");
-    assert.equal(calls[0].accessId, "access-id");
-    assert.equal(calls[0].accessSecret, "access-secret");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  const calls = [];
+  const observability = createCloudflareObservability({
+    accountTag: "account",
+    analyticsToken: "synthetic-secret-not-logged",
+    accessCredentials: { clientId: "access-id", clientSecret: "access-secret" },
+    now: () => new Date("2026-10-30T20:02:00Z"),
+    fetchImpl: async (url, options) => {
+      calls.push({ url, authorization: options?.headers?.Authorization, accessId: options?.headers?.["CF-Access-Client-Id"], accessSecret: options?.headers?.["CF-Access-Client-Secret"] });
+      if (url.endsWith("/health")) return { status: 200 };
+      return { ok: true, json: async () => ({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ dimensions: { datetime: "2026-10-30T20:01:00Z", scriptName: "getfreeseeds-admin-staging" }, sum: { requests: 2, errors: 0 } }] }] } } }) };
+    }
+  });
+  const health = await observability.readHealth(worker);
+  const metrics = await observability.readMetrics(worker);
+  assert.equal(health.httpStatus, 200);
+  assert.deepEqual(metrics, { source: "cloudflare_graphql", requests: 2, errors: 0, latestAt: "2026-10-30T20:01:00Z", accountTag: "account", worker: "getfreeseeds-admin-staging", freshnessMs: 60000 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].authorization, "Bearer synthetic-secret-not-logged");
+  assert.equal(calls[0].accessId, "access-id");
+  assert.equal(calls[0].accessSecret, "access-secret");
 });

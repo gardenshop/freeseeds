@@ -1,6 +1,16 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
-## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
+## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
+
+API/Admin Recovery versions remain at100%; API Recovery is healthy, no outbound/outbox rows have been created since entry, Cron succeeds and main Queue backlog is0. Aggregate inbound backlog has grown to361 payload markers,296 lead markers,5 media and57 status markers waiting for schema0052. Do not resume sends while schema0048 remains active.
+
+Admin `/health` is a distinct Service Auth-only Access application (`GFS-Admin-Health-Monitoring`), protected by the existing `GFS-Admin-Health-Monitor` service token. The user-email Allow policy belongs to the Admin UI and does not authorize this health app. Use only the existing service credential via hidden local input; no policy change/public bypass/new principal.
+
+The registered fep-004 target is `getfreeseeds-v2-restore-fep-004` (`f4b7d1ef-58d4-4e26-a4fd-82786914c430`). Existing encrypted backup remains verified/preserved, but361 subsequent inbound payloads make one new non-overwriting snapshot technically necessary before restore/migration. The restore helper uses a hidden, short-lived, account-restricted D1:Edit API token (owner-approved), never Wrangler OAuth extraction, and imports only to fep-004. Interrupted uploads, timeouts and unknown outcomes stop without retry or target clearing. No token, passphrase or PII belongs in chat, source, environment, logs or reports.
+
+Current manual gates: owner authenticates the existing Service Auth credential and confirms `/health` HTTP200/Recovery=true; owner enters the approved <=1-hour D1 token and vault phrase through hidden prompts for the fresh backup/restore. No fep-004 restore or production migration/deployment/CTWA has occurred. See [Task034 final resume](docs/GFS_ORDERFLOW_TASK034.md).
+
+## GFS-ORDERFLOW-FINAL-RELEASE-032 (Historical; Superseded)
 
 Task032 built and hashed all four API/Admin Recovery and normal profiles, but did not upload: the required Chrome DevTools MCP `list_pages` and current Dashboard Preview/account checks are not exposed in this session. Wrangler confirms canonical account and unchanged active assignments. Current aggregate outbox snapshot shows CAPI lead pending2587/dead purchase2; payment instructions pending4 (3 current pending with no free evidence,1 method superseded). No production row was changed. See [Task032](docs/GFS_ORDERFLOW_FINAL_RELEASE_032.md).
 

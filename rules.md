@@ -1,6 +1,16 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
-## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME (2026-12-03)
+## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
+
+- Admin `/health` belongs to the separate `GFS-Admin-Health-Monitoring` Access application and is protected by the existing Service Auth policy/token `GFS-Admin-Health-Monitor`. A normal GISUPP browser request is expected to receive403; do not add a user policy, public path, new principal, or bypass. Use only that existing service token through a hidden local input; never expose its client secret.
+- The Access log read returned no event matching the denied Ray ID (one unrelated allowed record; zero blocked in the queried window). Do not infer a policy failure or change policy from the missing log. The app inventory confirms exact `/health` host/path and Service Auth requirement.
+- D1 API token approval: one account-restricted `D1:Edit` token, maximum one-hour validity, approved for the fep-004 import path. Cloudflare scope is account-wide while valid. Owner creates/enters it through the restore helper's hidden PowerShell SecureString prompt; never chat, log, store or put it in an environment/command argument. Helper pins the exact fep-004 UUID and zeroes its in-memory buffer.
+- Wrangler OAuth extraction is permanently prohibited. Restore/import calls use only the owner-entered temporary D1 token; identity/target checks use existing Wrangler CLI commands (no credential reads). Import is only to empty fep-004. On timeout/interrupted upload/unknown ingest outcome, stop; never auto-retry or clear/overwrite a possibly partial target.
+- API Recovery remains healthy/no-send, Cron succeeds, main Queue backlog0, D1 quick_check `ok`/FK0. Aggregate inbound backlog has grown to361 payload markers,296 lead markers,5 media and57 status markers awaiting0052; since Recovery outbound/outbox-created remains0. Keep CAPI OFF and preserve every pending/dead-letter, payment, financial and COD hold.
+- The accepted encrypted artifact remains preserved, but it predates these new inbound events. Before restore/migration, create one fresh encrypted snapshot for the current D1 state (technical justification:361 retained payload markers arrived since the prior snapshot); do not overwrite the earlier artifact. fep-004 must remain empty until that accepted snapshot is restored and verified.
+- Current admin Access health and D1 restore require owner-entered hidden service/D1 credentials. Do not continue to production migration, normal deployment, CTWA, outbox mutation or live send until authenticated Admin health, target-only restore, and fresh backup gates pass.
+
+## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME Initial Snapshot (Historical; Superseded)
 
 - Owner-authorized fep-004 is `getfreeseeds-v2-restore-fep-004`, UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, region WEUR. Target was absent before creation, verified0 application tables, and has no Worker/R2/Queue bindings. Exact UUID is registered in existing encrypted backup/restore controls; empty-target checks remain enforced. Never clear or reuse fep-002/fep-003 or overwrite previous encrypted backups.
 - API Recovery health is `ok`, `RECOVERY_MODE=true`; zero outbound/outbox records were created since deployment. Cron succeeds, main Queue is active/backlog0, and DLQ remains registered. Signed inbound is stored in D1/R2 before acceptance; aggregate Recovery payloads await schema0052. Keep CAPI OFF and preserve all pending/dead-letter/financial/COD holds.

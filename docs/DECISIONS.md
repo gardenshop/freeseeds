@@ -1,4 +1,10 @@
-## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME (2026-12-03)
+## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
+
+- Admin health Access root cause is the dedicated `/health` Service Auth application/policy. Reuse only existing `GFS-Admin-Health-Monitor` service credential; no GISUPP Allow policy change, new principal or public bypass. Access log query returned no matching Ray event, so do not infer another policy defect.
+- Owner approved a single temporary D1:Edit token, exact account restricted, maximum one-hour validity, fep-004 restore/import only. No independent token was found or created. The restore helper accepts it only via hidden local input, zeroes its buffer and does not extract Wrangler OAuth. API import/target verification is hard-pinned to fep-004 and stops on any uncertain outcome.
+- Existing encrypted backup remains intact;361 payload markers arrived afterward. One fresh encrypted snapshot is justified before restore/migration; preserve the old artifact. Keep fep-004 empty until an accepted fresh snapshot is restored. No D1 restore/migration/normal deploy/CTWA/outbox mutation/sends performed.
+
+## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME Initial Snapshot (Historical; Superseded)
 
 - Owner explicitly authorized one new isolated D1. `getfreeseeds-v2-restore-fep-004` was absent before create; actual UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`, WEUR. Empty/unbound isolation and registration in backup/restore allowlists pass. fep-002/fep-003 and all previous artifacts remain untouched.
 - API Recovery is healthy/no-send; Cron and Queue continuity are confirmed. Aggregate inbound payloads remain durable/pending0052. Admin Recovery is active but production `/health` returns Access403 in this profile; do not bypass/change Access. Reauthenticate the existing authorized profile before backup/cutover.
