@@ -8,6 +8,8 @@ Recovery remains safe and monitored: API health OK/Recovery=true, sends0, Cron s
 
 OAuth extraction is removed from the restore/observability implementations; focused32/32 passes. The owner-approved short-lived D1:Edit API token has not been created/entered. The existing encrypted backup remains intact but is stale relative to372 subsequent R2-backed payload markers, so create one fresh encrypted artifact without overwriting earlier backups before restore/migration. Restore only to fep-004. No actual restore/migration/normal deployment/CTWA/outbox write/send; current exact gates and owner steps are in `docs/GFS_ORDERFLOW_TASK034.md`.
 
+Owner approved store-only Recovery continuity at the existing100% versions until09:46:28Z. No normal promotion, migration, outbox mutation or send is included. At expiry or any health/Queue/Cron/R2/integrity degradation, stop and request a new owner decision.
+
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)
 
 Task032 exact API/Admin Recovery/normal bundles are built and dry-run only. No remote versions uploaded; no IDs exist. Wrangler confirms Get Free Seeds, current API8e9@100 and Admin3e4b@100/de0425@0. Chrome DevTools MCP `list_pages` is unavailable in this session, so effective Dashboard Preview/account verification is blocked; four authorized inactive uploads remain pending that manual MCP reconnection. Production outbox aggregate read found CAPI pending2587/dead2; four payment instructions (3 current orders but no free evidence,1 superseded method) remain unchanged/unsent. No production migration/deploy/traffic/outbox mutation/live send. Full status/hashes and exact next steps are in [Task032 report](GFS_ORDERFLOW_FINAL_RELEASE_032.md).

@@ -11,6 +11,7 @@
 | Admin Service Auth health | BLOCKED / OWNER INPUT | Health route belongs to dedicated Service Auth app; GISUPP UI Allow is insufficient. Use the existing service credential hidden, no policy changes. |
 | Fresh encrypted backup/fep-004 restore | BLOCKED / OWNER INPUT | Prior artifact is preserved, but372 later R2-backed payload markers justify one new non-overwriting backup. Owner passphrase and approved short-lived D1:Edit token are required in hidden prompts; restore only to exact fep-004. |
 | Migration/normal deployment/controlled CTWA | NO-GO / NOT PERFORMED | Wait for health, fresh backup, actual restore, integrity, financial/free eligibility gates. No migration, traffic, outbox or message mutation. |
+| Service-continuity authorization | PASS / BOUNDED | Owner approved store-first Recovery100% through09:46:28Z; renew decision at expiry/degradation. |
 
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 Gate (2026-12-03)
 

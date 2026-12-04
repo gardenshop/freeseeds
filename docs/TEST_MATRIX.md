@@ -13,6 +13,7 @@
 | Non-extractive fep-004 restore path | PASS local | OAuth-file reads removed; official D1 import path hard-pins fep-004; synthetic restore, wrong target, integrity, interrupted upload, timeout and unknown outcome tests32/32. Actual restore not run. |
 | Backup/restore freshness | BLOCKED | Prior artifact verified but predates372 subsequent R2-backed payload markers; one fresh non-overwriting backup is needed before fep-004 restore/migration. |
 | Production migration/deploy/live send | NOT RUN / BLOCKED | Schema0048; no migration, normal version, outbox, CAPI, CTWA or send. |
+| Recovery continuity approval | PASS / BOUNDED | Owner approved current Recovery100% store-first/no-send until09:46:28Z; renew decision at expiry/degradation. |
 | Protected checkout | PASS | Label Printer hashes923/923 identical; MO Printing and Hoja untouched. |
 
 ## GFS-ORDERFLOW-FINAL-RELEASE-032 (2026-12-03)

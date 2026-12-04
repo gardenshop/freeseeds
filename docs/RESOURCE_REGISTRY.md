@@ -7,6 +7,7 @@
 - Access logs were queried through the authenticated Dashboard; one Allowed, zero Blocked, no matching request-Ray event. The browser's user-identity request does not satisfy the health app's Service Auth policy.
 - Owner approved one account-restricted D1:Edit API token with <=1h lifetime for fep-004 import. None exists/was created at report time; owner enters it only in the helper's hidden prompt. Restore code no longer reads Wrangler OAuth files and no such extraction remains in implementation code.
 - Existing encrypted artifact `gfs-orderflow-20261203120950Z-fep-004.gfsenc` remains preserved and verified (SHA-256 `a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25`,278917080 bytes). It predates372 subsequent R2-backed payload markers; create one fresh non-overwriting backup before restore/migration. fep-004 remains empty; no restore/migration/normal deployment/outbox/send.
+- Owner approved Recovery-only continuity window `2026-12-04T07:46:28Z`–`2026-12-04T09:46:28Z`; current Recovery assignments stay100%, store-first ingress only. Expiry/failure requires another decision; no auto-promotion.
 
 ## GFS-ORDERFLOW-TASK034-CUTOVER-RESUME Initial Snapshot (Historical; Superseded)
 
