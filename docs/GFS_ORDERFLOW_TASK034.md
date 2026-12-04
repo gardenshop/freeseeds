@@ -5,6 +5,15 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T14:52Z)
+
+**RESTORE STOP: current R2/D1 metadata does not reconcile. Do not create a replacement token, restore, or migrate.**
+
+- In the verified Get Free Seeds account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, the complete dashboard `recovery-inbound/` listing contained523 unique lowercase 64-hex `.json` keys,659380 aggregate bytes, zero invalid keys; sorted-key fingerprint `04f9fc8a533712439fa4492186b77a570c7c0a9e23346db6317812731f802d3d`. No object contents were opened.
+- Read-only D1 had524 `RECOVERY_PAYLOAD_PENDING_0052` markers,524 unique valid hashes; sorted-hash fingerprint `972e1fb649c0502da2c2401c9d1ce11ab1f9a557e586a2c2c6fd35283cd7066a`. The R2/D1 counts and fingerprints differ. D1 also has one `RECOVERY_PAYLOAD_STORE_PENDING` row; this does not explain or clear the mismatch. Keep the durability gate closed and refresh after the in-flight/backlog state settles.
+- Other pending inbound aggregates: MESSAGE412, INTERACTIVE34, MEDIA7, UNSUPPORTED10. Since Recovery, orders-created0, conversation-updates0, outbox-created0; API `/health` HTTP200, `ok=true`, `recoveryMode=true`. Admin `/health` via the existing browser context returned Access403; no bypass was attempted, and current Queue totals were not verified.
+- Preserve the 14:38Z historical pulse below, which recorded the prior transient 510/510 fingerprint match followed by D1 advancing to512. Token replacement remains deferred; the exposed r2 token is revoked. No restore/migration/deployment/send occurred.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T14:38Z)
 
 **RESTORE STOP: one exact R2/D1 key-set match was observed, but a later D1 aggregate advanced by two markers. Reconfirm current parity and integrity before creating a replacement token or restoring.**

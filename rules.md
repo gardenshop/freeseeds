@@ -1,6 +1,13 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
-## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T14:38Z)
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T14:52Z)
+
+- Current R2/D1 durability does not reconcile: dashboard `recovery-inbound/` has523 unique valid hash keys, while D1 has524 pending payload hashes with a different sorted-set fingerprint, plus one `RECOVERY_PAYLOAD_STORE_PENDING` row. Keep restore/migration and replacement-token creation blocked.
+- Latest read-only API health is HTTP200/`ok=true`/`recoveryMode=true`; orders-created, conversation-updates and outbox-created remain0. Admin `/health` from the current browser context returned Access403; do not bypass it or infer unverified Queue totals.
+- D1 inbound rows remain in Recovery markers: MESSAGE412, INTERACTIVE34, MEDIA7, UNSUPPORTED10. Preserve Recovery, all backups, CAPI OFF, financial/payment/COD holds, new-number WhatsApp lock, and Hoja Seeds zero-connection rule.
+- The previously exposed `GFS-ORDERFLOW-fep004-import-r2-20261204` token is revoked; never use/reproduce it. Create the already-authorized replacement only after fresh exact R2/D1 parity and all restore gates pass.
+
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (Historical 2026-12-04T14:38Z; superseded above)
 
 - Restore remains blocked until a fresh current snapshot proves exact R2 `recovery-inbound/` key-set parity with D1 `RECOVERY_PAYLOAD_PENDING_0052`. One 510/510 hash-fingerprint match was observed, then D1 advanced to512 while the latest complete R2 listing was510; do not treat a transient match as stable durability.
 - Verified Cloudflare account is Get Free Seeds `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Dashboard R2 aggregate showed600 objects/24.33MB; the recovery-inbound listing had510 unique 64-hex `.json` keys. Wrangler `r2 bucket info` returned0/0; do not infer loss or access object contents. Use only sanitized metadata and exact-set fingerprints, never output key names or payloads.
