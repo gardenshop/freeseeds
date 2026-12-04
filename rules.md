@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-EMERGENCY-MIGRATION-037 (2026-12-04)
+
+- The owner selected the rehearsed `0049 -> unchanged 0050 -> 0051 -> 0052` path; all four local file hashes match the accepted rehearsal. This does not waive the fresh backup, isolated restore, current retained-payload integrity, Admin health or production cutover gates. Do not run a migration or change Worker traffic before they pass and applicable authorization is reconfirmed.
+- Backup preflight passed for canonical D1 and empty fep-004, but no fresh export or restore ran. The backup recovery phrase and replacement D1:Edit token must be entered only through the approved hidden local prompts. The old exposed token stays revoked. A new backup requires a reviewed helper pin and tested restore before migration.
+- The Windows Credential Manager health bridge was blocked by local PowerShell script-execution policy. Do not bypass policy, expose credentials, change Access or claim current Admin health. Preserve CAPI OFF, financial/COD holds, Recovery backlog, backups, new-number WhatsApp lock and Hoja Seeds zero-connection. See `docs/GFS_ORDERFLOW_EMERGENCY_MIGRATION_037.md`.
+
 ## GFS-ORDERFLOW-EMERGENCY-CANDIDATE-036 (2026-12-04)
 
 - Current 0048 synthetic free-only evaluation fails closed with `BILLING_BLOCK_STORAGE_UNAVAILABLE`; pause/block storage is absent until 0052. Never treat a signed referral, fresh-looking timestamp or local diagnostic as authorization to send. Do not add migration tables or bypass the billing guard under Task036.
