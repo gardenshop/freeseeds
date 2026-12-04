@@ -1,5 +1,11 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:14Z)
+
+- R2 durability remains confirmed:542 unique valid R2 keys exactly match542 unique pending D1 hashes by sorted-key fingerprint; newest object/marker timestamps differ by3s and store-pending is0.
+- API remains HTTP200/`ok=true`/`recoveryMode=true`; order, conversation-update and outbox-created counts remain0. Recovery event backlog is pending and must not be processed before approved migration gates.
+- The exposed token remains revoked. Defer replacement creation until the hidden PowerShell input can be operated securely; no restore/migration yet. Preserve Recovery, all backups, CAPI OFF, financial/payment/COD holds, new-number WhatsApp lock and Hoja Seeds zero-connection rule.
+
 ## GFS-ORDERFLOW-TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:09Z)
 
 - R2 durability is confirmed across consecutive post-lag snapshots:539 unique valid recovery-inbound keys equal539 unique pending D1 hashes with identical fingerprints; newest object/marker timestamps differ by2s and store-pending is0.

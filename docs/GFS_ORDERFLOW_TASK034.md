@@ -5,6 +5,14 @@ Repository: `gardenshop/freeseeds`
 Branch: `codex/gfs-order-001-rev2`
 Source baseline: `0c12a52819551f636bdfb0b5a3255fe2256fa331`
 
+## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:14Z)
+
+**R2 DURABILITY GATE REMAINS PASSED: exact set parity repeated after continued ingress.**
+
+- In verified account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, metadata-only `recovery-inbound/` listing contained542 unique valid keys,686154 bytes, latest modified `15:13:08Z`; D1 had542 unique valid pending hashes, latest marker `15:13:05Z`. Sorted-key fingerprints matched exactly (`83ab369799f01029b1d712bffb41a9035a7e7fd76c1f1665b122e4185e7fc784`); store-pending count0. No object contents were opened.
+- Pending inbound event rows: MESSAGE428,INTERACTIVE35,MEDIA7,UNSUPPORTED10 (480 total), plus542 payload markers. Since Recovery: orders-created0, conversation-updates0, outbox-created0. API `/health` HTTP200, `ok=true`, `recoveryMode=true`.
+- Restore remains blocked only at safe secret entry: the previous token is revoked and the approved replacement must not be created until an interactive hidden PowerShell prompt is available. No replacement token, restore, migration, production write, deployment, CAPI change or send occurred. Admin Queue totals remain unavailable in the current browser context (Access403); do not bypass.
+
 ## TASK034-R2-RECONCILIATION-PULSE (2026-12-04T15:09Z)
 
 **R2 DURABILITY GATE PASSED AND REPEATED: exact key-set parity held across consecutive 15:05Z and 15:09Z pulses after the earlier lag.**
