@@ -1,5 +1,11 @@
 # Resource Registry
 
+## Task039 Quota and Live Resource Check (2026-12-05T17:58Z)
+
+- Cloudflare/Get Free Seeds and Meta Business identity matched registered profiles. Current WABA Phone Numbers UI reports connected/quality state; Message Pricing Insights exposes no exact quota and Advanced Insights is not enabled.
+- Canonical D1 remains schema0052,2,591 orders (2,590 active+1 archived). Recovery marker ledger has748 RESUMED/12 RECONCILED; lead accounting has799 hashes/549 hashed recipients. Local outbound/outbox has no pending or unknown-acceptance rows; monthly `SERVICE_ALLOWANCE` evidence rows0.
+- Meta service tier is first1,000 delivered messages per phone/month, shared across all senders. Local events cannot prove external sender/human consumption or atomically reserve quota; direct/referral service sends remain held. FEP remains separately eligibility-gated.
+- The Admin Orders and Conversations routes, filters, pagination and auto-refresh are operational. Private lead workbook remains stale; only an orders-only CSV route is maintained, so no partial export was substituted.
 ## Task038 Context Repair Deployment (2026-12-05T16:33Z)
 
 - Latest controlled run: initial language selection delivered under FEP; next interactive event remained unresolved, no context proof/queue/outbox delivery, and no order. Current FEP remains pending. No contact data is recorded. Do not resend or reset the existing thread.
