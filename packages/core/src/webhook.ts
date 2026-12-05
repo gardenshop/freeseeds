@@ -161,19 +161,22 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
   for(const status of statuses){
     if(!status.recipientId)continue;
     const waId=status.recipientId.startsWith("+")?status.recipientId.slice(1):status.recipientId;
+    const applyStatus=async ():Promise<boolean>=>{
     const conversation=await db.prepare("SELECT id,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(waId).first<{id:string;state_data:string|null}>();
-    if(!conversation?.state_data)continue;
+    if(!conversation?.state_data)return true;
     let state:{freeMessagingEvidence?:{openingResponse?:Record<string,unknown>;fep?:unknown;pricing?:unknown}};
-    try{state=JSON.parse(conversation.state_data) as typeof state;}catch{continue;}
+    try{state=JSON.parse(conversation.state_data) as typeof state;}catch{return true;}
     const opening=state.freeMessagingEvidence?.openingResponse;
-    if(!opening||opening.sourceType!=="CTWA_AD"||opening.policyVerified!==true||opening.policyRef!==FEP_OPENING_POLICY_VERSION||typeof opening.firstResponseMessageIdHash!=="string")continue;
+    if(!opening||opening.sourceType!=="CTWA_AD"||opening.policyVerified!==true||opening.policyRef!==FEP_OPENING_POLICY_VERSION||typeof opening.firstResponseMessageIdHash!=="string")return true;
     const providerIdHashBytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(status.providerMessageId)));
     const providerIdHash=[...providerIdHashBytes].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
-    if(providerIdHash!==opening.firstResponseMessageIdHash)continue;
+    if(providerIdHash!==opening.firstResponseMessageIdHash)return true;
+    const save=async ()=>(await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run()).meta.changes===1;
     if(status.status==="FAILED"){
-      if(opening.fepPending){delete opening.fepPending;opening.firstResponseFailedAt=receivedAt;await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();}
-      continue;
+      if(opening.fepPending){delete opening.fepPending;opening.firstResponseFailedAt=receivedAt;return save();}
+      return true;
     }
+    if(opening.fepRejectedAt)return true;
     type PendingFep={sentAt?:string;deliveredAt?:string;readAt?:string;expiresAt?:string;originType?:string;conversationIdHash?:string;expiryEvidenceRef?:string;interactionEvidenceRef?:string;responseAt?:string;pricingObservedAt?:string;evidenceRef?:string;pricing?:{billable?:boolean;pricingModel?:string;type?:string;category?:string;subtype?:string;observedAt?:string;evidenceRef?:string}};
     const pending={...((opening.fepPending&&typeof opening.fepPending==="object")?opening.fepPending as PendingFep:{})};
     if(status.status==="SENT")pending.sentAt=status.providerTimestamp;
@@ -183,7 +186,7 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
       const sentAt=Date.parse(pending.sentAt??"");
       const replyAt=Date.parse(status.providerTimestamp);
       const observedAt=Date.parse(receivedAt);
-      if(status.status!=="DELIVERED"||! /^[a-f0-9]{64}$/i.test(status.interactionEvidenceRef)||!Number.isFinite(sentAt)||!Number.isFinite(replyAt)||replyAt<sentAt||!Number.isFinite(observedAt)||replyAt>observedAt+60_000)continue;
+      if(status.status!=="DELIVERED"||! /^[a-f0-9]{64}$/i.test(status.interactionEvidenceRef)||!Number.isFinite(sentAt)||!Number.isFinite(replyAt)||replyAt<sentAt||!Number.isFinite(observedAt)||replyAt>observedAt+60_000)return true;
       pending.interactionEvidenceRef=status.interactionEvidenceRef;
     }
     if(status.conversationExpiresAt){pending.expiresAt=status.conversationExpiresAt;pending.expiryEvidenceRef=payloadHash;}
@@ -191,14 +194,15 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
     if(status.conversationId){
       const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(status.conversationId)));
       const conversationIdHash=[...digest].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
-      if(pending.conversationIdHash&&pending.conversationIdHash!==conversationIdHash){delete opening.fepPending;await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();continue;}
+      if(pending.conversationIdHash&&pending.conversationIdHash!==conversationIdHash){delete opening.fepPending;return save();}
       pending.conversationIdHash=conversationIdHash;
     }
     if(status.pricing){
       if(status.pricing.billable===true||(status.pricing.type&&status.pricing.type!=="free_entry_point")||(status.pricing.category&&status.pricing.category!=="referral_conversion")){
         delete opening.fepPending;opening.fepRejectedAt=receivedAt;
-        await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();
-        continue;
+        delete state.freeMessagingEvidence?.fep;
+        delete state.freeMessagingEvidence?.pricing;
+        return save();
       }
       pending.pricing={...pending.pricing,...status.pricing,observedAt:status.providerTimestamp,evidenceRef:payloadHash};
     }
@@ -207,14 +211,13 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
     const pricingVerified=pricing?.billable!==true&&pricing?.pricingModel==="PMP"&&pricing.type==="free_entry_point"&&pricing.category==="referral_conversion"&&pending.originType==="referral_conversion"&&Boolean(pending.expiresAt);
     const businessResponseAt=pending.sentAt??(typeof opening.firstBusinessResponseAt==="string"?opening.firstBusinessResponseAt:pending.responseAt);
     if(!pricingVerified||!pending.sentAt||(!pending.deliveredAt&&!pending.readAt)||!businessResponseAt){
-      await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();
-      continue;
+      return save();
     }
     const candidate={expiresAt:pending.expiresAt,responseAt:businessResponseAt,pricingObservedAt:pricing.observedAt??pending.pricingObservedAt,evidenceRef:pricing.evidenceRef??pending.evidenceRef,expiryEvidenceRef:pending.expiryEvidenceRef,deliveryEvidenceRef:pending.interactionEvidenceRef,conversationIdHash:pending.conversationIdHash,pricing};
     const expiry=Date.parse(candidate.expiresAt??"");
     const responseAt=Date.parse(candidate.responseAt??"");
     const referralAt=Date.parse(String(opening.referralAt??""));
-    if(!Number.isFinite(expiry)||!Number.isFinite(responseAt)||!Number.isFinite(referralAt)||referralAt>responseAt||responseAt-referralAt>24*60*60*1000||expiry<=responseAt||expiry<=Date.parse(receivedAt)+60_000||expiry-responseAt>7*24*60*60*1000)continue;
+    if(!Number.isFinite(expiry)||!Number.isFinite(responseAt)||!Number.isFinite(referralAt)||referralAt>responseAt||responseAt-referralAt>24*60*60*1000||expiry<=responseAt||expiry<=Date.parse(receivedAt)+60_000||expiry-responseAt>7*24*60*60*1000)return true;
     state.freeMessagingEvidence??={};
     state.freeMessagingEvidence.fep={
       sourceType:"CTWA_AD",clickIdHash:opening.clickIdHash,referralAt:opening.referralAt,
@@ -226,7 +229,11 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
       evidenceRef:candidate.evidenceRef??payloadHash,observedAt:candidate.pricingObservedAt??candidate.responseAt,verifiedAt:receivedAt,validUntil:candidate.expiresAt
     };
     delete opening.fepPending;
-    await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();
+    return save();
+    };
+    let saved=false;
+    for(let attempt=0;attempt<5&&!saved;attempt++)saved=await applyStatus();
+    if(!saved)throw new Error("FEP_EVIDENCE_CONCURRENT_UPDATE");
   }
 }
 
