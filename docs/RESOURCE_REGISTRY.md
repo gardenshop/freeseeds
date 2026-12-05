@@ -7,6 +7,7 @@
 - API version `895226d7-809d-46cd-8754-8b07e0285f24` is normal-mode100% with D1/R2/Queue bindings preserved; canonical D1 stays `17b7e9f6-e08b-4bff-a756-10de30b49ab1`. `RECOVERY_RESUME_AUTOMATION_ENABLED=false`; CAPI/payment/order automation flags stay OFF. Admin normal version/URL unchanged.
 - Context-match repair uses provider-signed interactive `context.id` only in memory, hashes it against `firstResponseMessageIdHash`, and persists only the event payload hash when all existing nonbillable FEP/expiry checks pass. No direct D1 data correction or resend was performed.
 - Pre-fix 15:50 interactive conversation evidence remains pending; prior raw context was not stored, so events are not replayed. The attempted post-fix click had no exact stored context match. Do not use the prior REVIEW conversation or reset deadlines; GO remains blocked.
+- Latest D1 aggregate:790 inbound event hashes/549 hashed recipients,41 accepted/76 delivered/108 read outcomes;2591 orders total,0 new since activation,0 duplicates. The owner’s interactive event still has no matched FEP proof, so no follow-up is authorized by the record.
 ## Task037 Controlled CTWA Result (2026-12-05T10:47Z)
 
 - Existing normal API/Admin versions remain active on the canonical D1. The15:34 PKT message mapped to a pre-existing `REVIEW` conversation. No opening CTWA/pricing evidence was persisted; outbound was blocked pre-attempt with `FREE_BILLING_UNKNOWN_OR_MISMATCHED`. No queue job/delivery receipt exists for that event and no paid send occurred.

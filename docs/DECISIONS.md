@@ -3,6 +3,7 @@
 - Accept the context-correlation repair: only a signed interactive inbound whose `context.id` hash exactly equals the stored first-response message hash can confirm delivery. It still requires existing CTWA policy, verified nonbillable PMP/FEP pricing and unexpired status evidence. No text-only, mismatched, paid, expired or missing evidence is promoted.
 - Keep scheduled `resumeRecoveredPayloads` disabled by default (`RECOVERY_RESUME_AUTOMATION_ENABLED=false`) to prevent further batch recovery sends. The pre-fix normal scheduler had already marked748 payloads RESUMED;12 were RECONCILED. Do not replay or reset those historical events.
 - The first fresh CTWA language response was delivered with nonbillable FEP/expiry. The owner’s next interactive event still did not produce an exact context-hash match and was blocked before attempt; raw provider context is unavailable, so do not infer whether it was absent or mismatched. Do not resend or reset the existing thread. GO remains blocked until a verified context-bound free follow-up; no order confirmation. Keep the10/30-minute cap and all permanent GFS protections.
+- Latest aggregate:790 inbound event hashes/549 hashed recipients;41 accepted,76 delivered,108 read outcomes;2591 existing orders,0 new and0 duplicate groups. These aggregates do not identify customers.
 
 ## GFS-ORDERFLOW-TASK037 CTWA Gate (2026-12-05T10:47Z)
 
