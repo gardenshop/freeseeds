@@ -12,8 +12,8 @@ const account = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const name = "getfreeseeds-v2-restore-fep-002";
 const id = "ad9523b1-4cd3-42ca-833a-2c8d462c366e";
 const fep004Id = "f4b7d1ef-58d4-4e26-a4fd-82786914c430";
-const fep004Artifact = "gfs-orderflow-20261203120950Z-fep-004.gfsenc";
-const fep004Hash = "a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25";
+const fep004Artifact = "gfs-orderflow-20261204211411Z-fep-004.gfsenc";
+const fep004Hash = "7fc84ba78299c949164c90d6ccdd48d222799928f8bbda1dc021f858f93294b7";
 
 test("restore permits only the exact authorized isolated identity", () => {
   assert.doesNotThrow(() => verifyRestoreTarget(account, name, id));

@@ -23,8 +23,8 @@ const RESTORE_TARGETS = {
   "getfreeseeds-v2-restore-fep-004": {
     id: "f4b7d1ef-58d4-4e26-a4fd-82786914c430",
     config: "apps/api/wrangler.d1-restore-fep-004.jsonc",
-    artifact: "gfs-orderflow-20261203120950Z-fep-004.gfsenc",
-    sha256: "a255c64574858585951eb4b79c23d2357385d5e432f36621a8f11159af678f25"
+    artifact: "gfs-orderflow-20261204211411Z-fep-004.gfsenc",
+    sha256: "7fc84ba78299c949164c90d6ccdd48d222799928f8bbda1dc021f858f93294b7"
   }
 };
 const TARGET = process.env.GFS_D1_RESTORE_TARGET_NAME ?? "getfreeseeds-v2-restore-fep-004";

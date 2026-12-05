@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task037 Backup Acceptance (2026-12-05)
+
+**BACKUP/TESTS PASS; RESTORE AND CUTOVER BLOCKED.** The new fep-004 backup's ciphertext hash/size and in-memory quick/FK checks pass. The backup's fixed 697 payloads and 31 later markers from one read-only D1 snapshot were independently GET/hash-verified with zero failures; later ingress and exact export cutoff remain open. The restore-helper pin has passed 17/17 focused and 22/22 combined tests. Existing-browser Chrome DevTools MCP is unavailable in this resumed session; account identity, health and target emptiness must be refreshed before any external mutation. No new token, restore, migration, normal Worker deployment or send occurred. See `docs/GFS_ORDERFLOW_EMERGENCY_MIGRATION_037.md`.
+
 ## GFS-ORDERFLOW-EMERGENCY-CANDIDATE-036 (2026-12-04)
 
 **LATEST: BILLING SAFETY BLOCKED ON 0048.** An unwired admission hold, conservative timestamp classifier and always-deny outbound diagnostic were added locally. The existing free-only evaluator reports `BILLING_BLOCK_STORAGE_UNAVAILABLE` on synthetic schema0048 because billing pause/block tables are introduced in0052. Task036 authorizes neither migration nor weakening this guard. Full synthetic regression 576 passed/1 skipped; build/lint pass. No operational service candidate or live delivery is available.

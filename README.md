@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Task037 Backup Acceptance (2026-12-05)
+
+The owner-produced fep-004 encrypted backup matches its supplied hash and size and passes in-memory integrity checks. Its 697 fixed Recovery payload objects plus 31 subsequent objects from one read-only D1 snapshot passed individual R2 GET/SHA-256 checks. This does not establish an exact export cutoff or cover later ingress. The helper is pinned to the new artifact; no restore, production migration, deployment or send has run. Fresh browser identity and other release gates remain mandatory; see [Task037](docs/GFS_ORDERFLOW_EMERGENCY_MIGRATION_037.md).
+
 ## GFS-ORDERFLOW-TASK034-URGENT-EXPORT-AND-CLOSURE (2026-12-04)
 
 Owner-only local export is complete for the fixed interval03-Dec-2026 07:36:41Z through04-Dec-2026 16:44:02.142Z. The workbook contains454 identifiable leads,572 D1 inbound references,560 inbound message events with hash-verified R2 bodies (97.9% body coverage),1 duplicate occurrence and18 actual linked orders. Twelve pre-Recovery D1 event references have no body in `recovery-inbound/`; they are included as metadata-only rows with unknown text/original time/eligibility and exact refs remain local-only. All622 Recovery payload markers at cutoff individually matched and passed SHA-256 verification; current D1 markers644 (22 after cutoff, excluded). Workbook validation and owner-profile ACL pass.

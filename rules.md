@@ -1,5 +1,12 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## TASK037 Backup Acceptance Update (2026-12-05)
+
+- Encrypted fep-004 artifact `gfs-orderflow-20261204211411Z-fep-004.gfsenc` matches SHA-256 `7fc84ba78299c949164c90d6ccdd48d222799928f8bbda1dc021f858f93294b7`, 279498021 bytes; DPAPI in-memory inspection, quick check and FK checks passed. Exact export cutoff is not independently established. Preserve all prior backups; no repeat export is authorized merely because a check is stale.
+- The fixed backup's 697 Recovery payload objects and 31 post-snapshot objects from one subsequent D1 read passed targeted GET/SHA-256 checks; this does not cover later ingress. No identifiers or contents were logged. Restore helper/test pin is updated; 17/17 focused and 22/22 combined tests passed.
+- Before any restore or production mutation, refresh existing-browser account identity with exposed Chrome DevTools MCP, fep-004 emptiness/isolation, current API/Admin Recovery health, and later ingress coverage. Chrome DevTools MCP is not exposed in this resumed session. No token was created; no restore, migration or deployment occurred. Do not assume old time-limited approvals are current.
+- Preserve CAPI OFF, financial/COD holds, pending payment evidence, backups, new-number WhatsApp lock and Hoja Seeds zero-connection. The 12 pre-Recovery D1 event references remain unresolved separately and must not be labeled lost without proof.
+
 ## GFS-ORDERFLOW-EMERGENCY-MIGRATION-037 (2026-12-04)
 
 - The owner selected the rehearsed `0049 -> unchanged 0050 -> 0051 -> 0052` path; all four local file hashes match the accepted rehearsal. This does not waive the fresh backup, isolated restore, current retained-payload integrity, Admin health or production cutover gates. Do not run a migration or change Worker traffic before they pass and applicable authorization is reconfirmed.

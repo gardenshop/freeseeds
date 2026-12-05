@@ -1,5 +1,18 @@
 # GFS ORDERFLOW Emergency Migration 037
 
+## Backup Acceptance Update (2026-12-05T06:07Z)
+
+**FIXED-SNAPSHOT R2 INTEGRITY PASS / ISOLATED RESTORE NOT RUN / CURRENT RELEASE GATES OPEN.**
+
+- Owner-produced encrypted artifact `gfs-orderflow-20261204211411Z-fep-004.gfsenc` was independently verified at 279498021 bytes, SHA-256 `7fc84ba78299c949164c90d6ccdd48d222799928f8bbda1dc021f858f93294b7`. In-memory DPAPI decrypt and SQL inspection passed: 51 tables, 603142 aggregate rows, quick check OK, FK violations 0, no plaintext files. The exact export snapshot timestamp is not embedded in the inspected artifact; latest included Recovery marker `2026-12-04T19:56:05Z` is only a lower bound, not a proven cutoff. The owner reported fresh Time Travel and recovery-key verification; these are not independently repeated.
+- The restore helper and its test now pin the exact new filename/hash, with prior backups preserved. Focused helper tests passed 17/17; combined backup/prompt/restore tests passed 22/22. No restore/import was executed.
+- D1 markers extracted from the encrypted snapshot formed a fixed set of 697. In the subsequent read-only snapshot, D1 had all 697 plus 31 additional unique markers. Every fixed object and each of the 31 additional objects was individually retrieved from the private Recovery prefix and verified against its marker SHA-256: fixed 697/697, additional 31/31, GET failures 0, hash mismatches 0, verifier cleanup failures 0. This evidence covers that single D1 read, not later ingress. No message contents or identifiers were reported.
+- At the prior 2026-12-04 check, the approved exact Windows Generic Credential was read through the current-user Credential Manager API in memory; authenticated Admin `/health` returned HTTP 200, `ok=true`, `recoveryMode=true`, without policy or Access changes. That health result and the previous browser identity/target-emptiness checks are now stale and must be refreshed before a restore or release.
+- Chrome DevTools MCP is not exposed in the resumed session. Do not substitute raw CDP or a new browser profile: restore requires fresh `list_pages` and visible Get Free Seeds identity, fresh API/Admin health, D1/R2 post-snapshot coverage, exact fep-004 identity/emptiness, and secure hidden token input. No new token, restore, migration, deployment, CAPI action, replay, or send occurred. The 12 pre-Recovery D1 references remain separate and unresolved; absence of a body at the Recovery prefix is not proof of loss.
+- The inherited `migrate` branch remains unverified; its initial empty-target guard appears incompatible with running against a populated restored target. Do not treat this helper branch as a tested migration path or clear/overwrite an uncertain target. Preserve all backups, payment/COD holds, CAPI OFF, new-number lock and Hoja zero-connection.
+
+## Historical Preflight (2026-12-04)
+
 **BACKUP PREFLIGHT PASS / RESTORE AND PRODUCTION CUTOVER BLOCKED. No production migration, restore, deployment, replay, or customer send has occurred under Task037.**
 
 - The user selected the accepted `0049 -> unchanged 0050 -> 0051 -> 0052` sequence. Current local files match the accepted SHA-256 values: `0049` `01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6`; `0050` `d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4`; `0051` `900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a`; `0052` `2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0`. `0051` directly corrects `0050` triggers; `0049` is forward-only. Never blindly retry an interrupted remote SQL import.
