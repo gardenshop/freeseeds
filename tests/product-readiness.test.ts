@@ -20,8 +20,9 @@ describe("product readiness safeguards", () => {
 
   it("parses referral attribution without fabricating absent values", () => {
     const provider = new MetaWhatsAppProvider({ enabled: false, graphVersion: "v26.0" });
-    const events = provider.parseInboundEvent({ entry: [{ changes: [{ value: { messages: [{ id: "synthetic-message", from: "synthetic-user", type: "text", referral: { ctwa_clid: "synthetic-ctwa" } }] } }] }] });
-    expect(events[0]).toMatchObject({ id: "synthetic-message", referral: { ctwaClid: "synthetic-ctwa" } });
+    const events = provider.parseInboundEvent({ entry: [{ changes: [{ value: { messages: [{ id: "synthetic-message", from: "synthetic-user", type: "interactive", context: { id: "synthetic-first-response" }, referral: { ctwa_clid: "synthetic-ctwa" } }] } }] }] });
+    expect(events[0]).toMatchObject({ id: "synthetic-message", contextMessageId: "synthetic-first-response", referral: { ctwaClid: "synthetic-ctwa" } });
+    expect(events[0]).not.toHaveProperty("context");
     expect(provider.parseInboundEvent({ entry: [] })).toEqual([]);
   });
 

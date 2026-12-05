@@ -19,6 +19,7 @@ type Env = {
     EVENTS: Queue;
     DEPLOYMENT_STATE: string;
     RECOVERY_MODE?: string;
+    RECOVERY_RESUME_AUTOMATION_ENABLED?: string;
     WHATSAPP_PROVIDER: string;
     META_PROVIDER_ENABLED: string;
     WHATSAPP_CHECKOUT_MODE?: string;
@@ -2612,11 +2613,11 @@ export default {
       const intentNow=new Date(controller.scheduledTime);
        await expireDueOrderIntents(env.DB,intentNow);
        await quarantinePendingCapiOutbox(env.DB,now);
-       if (env.RECEIPTS) {
-         await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
-         await replayRecoveryPayloads(env.DB,env.RECEIPTS);
-         await resumeRecoveredPayloads(env.DB,env.RECEIPTS,env,controller,ctx ?? ({waitUntil:()=>{},passThroughOnException:()=>{}} as unknown as ExecutionContext));
-       }
+        if (env.RECEIPTS) {
+          await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
+          await replayRecoveryPayloads(env.DB,env.RECEIPTS);
+          if(env.RECOVERY_RESUME_AUTOMATION_ENABLED==="true")await resumeRecoveredPayloads(env.DB,env.RECEIPTS,env,controller,ctx ?? ({waitUntil:()=>{},passThroughOnException:()=>{}} as unknown as ExecutionContext));
+        }
        await dispatchPendingPaymentInstructions(env.DB,env.EVENTS,now,stale);
       if(orderIntentAutomationEnabled){
       await queueDueOrderIntentReminders(env.DB,intentNow);

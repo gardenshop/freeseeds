@@ -1,4 +1,4 @@
-export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; referral?: { ctwaClid?: string; campaignId?: string; adSetId?: string; adId?: string; sourceType?: string; platform?: string } };
+export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; contextMessageId?: string; referral?: { ctwaClid?: string; campaignId?: string; adSetId?: string; adId?: string; sourceType?: string; platform?: string } };
 export type MediaResult = { mimeType: string; size: number; body: ArrayBuffer; mediaId: string };
 export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png"; filename?: string };
 export type InteractiveButton = { id: string; title: string };
@@ -80,7 +80,8 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
         sourceType: message.referral.source_type
       } : undefined;
       const providerTimestamp=normalizeMetaTimestamp(message.timestamp);
-      result.push({ id: message.id, from: message.from, kind, payload: message, ...(providerTimestamp?{providerTimestamp}:{}), ...(referral ? { referral } : {}) });
+      const contextMessageId=typeof message.context?.id==="string"&&message.context.id.length>0&&message.context.id.length<=256?message.context.id:undefined;
+      result.push({ id: message.id, from: message.from, kind, payload: message, ...(providerTimestamp?{providerTimestamp}:{}), ...(contextMessageId?{contextMessageId}:{}), ...(referral ? { referral } : {}) });
     }
     return result;
   }

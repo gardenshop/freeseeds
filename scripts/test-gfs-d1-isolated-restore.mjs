@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { probeWranglerImportPipe, verifyCiphertextHash, verifyRestoreTarget } from "./gfs-d1-encrypted-vault.mjs";
-import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, uploadSnapshot, validateApiTokenBuffer, verifyRestoreArtifact } from "./gfs-d1-isolated-restore.mjs";
+import { createRestoreApi, disableProductionApiPreviews, prepareD1ImportSql, snapshotSql, testNativeTokenDialog, uploadSnapshot, validateApiTokenBuffer, verifyRestoreArtifact } from "./gfs-d1-isolated-restore.mjs";
 
 const account = "cb5066a6d71ecdee0bd7ed8aacb4d3c2";
 const name = "getfreeseeds-v2-restore-fep-002";
@@ -197,12 +197,26 @@ test("D1 API token is accepted only as a bounded in-memory byte buffer", () => {
   assert.equal(validateApiTokenBuffer(Buffer.from(`synthetic${"a".repeat(5000)}`)), false);
 });
 
-test("restore authentication never extracts Wrangler OAuth and requires hidden API-token input", async () => {
+test("restore authentication uses a masked paste-capable native dialog without extracting Wrangler OAuth", async () => {
   const source = await readFile(new URL("./gfs-d1-isolated-restore.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(source, /oauth_token|default\.toml|homedir\(\)/i);
-  assert.match(source, /Read-Host -AsSecureString/);
-  assert.match(source, /OpenStandardOutput\(\)\.Write/);
+  assert.doesNotMatch(source, /Read-Host -AsSecureString/);
+  assert.match(source, /UseSystemPasswordChar = \$true/);
+  assert.match(source, /ShortcutsEnabled = \$false/);
+  assert.match(source, /\$pasteButton\.Text = 'Paste Token'/);
+  assert.match(source, /\$statusLabel\.Text = "Token length:/);
+  assert.match(source, /Clipboard\]::GetText/);
+  assert.match(source, /Keys\]::V/);
+  assert.match(source, /Keys\]::Insert/);
+  assert.match(source, /MaxLength = 4096/);
+  assert.match(source, /"-STA"/);
+  assert.match(source, /\$stdout\.Write\(\$bytes/);
   assert.match(source, /token\.fill\(0\)/);
+});
+
+test("native token dialog transfers and validates synthetic pasted input without credentials", () => {
+  if (process.platform !== "win32") return;
+  assert.equal(testNativeTokenDialog(), true);
 });
 
 test("ingestion failures retain only safe reason classes and never retry init", async () => {

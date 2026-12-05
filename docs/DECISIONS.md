@@ -1,3 +1,21 @@
+## GFS-ORDERFLOW-TASK038 Context-Bound FEP Gate (2026-12-05T16:33Z)
+
+- Accept the context-correlation repair: only a signed interactive inbound whose `context.id` hash exactly equals the stored first-response message hash can confirm delivery. It still requires existing CTWA policy, verified nonbillable PMP/FEP pricing and unexpired status evidence. No text-only, mismatched, paid, expired or missing evidence is promoted.
+- Keep scheduled `resumeRecoveredPayloads` disabled by default (`RECOVERY_RESUME_AUTOMATION_ENABLED=false`) to prevent further batch recovery sends. The pre-fix normal scheduler had already marked748 payloads RESUMED;12 were RECONCILED. Do not replay or reset those historical events.
+- The first fresh CTWA language response was delivered with nonbillable FEP/expiry. The owner’s next interactive event still did not produce an exact context-hash match and was blocked before attempt; raw provider context is unavailable, so do not infer whether it was absent or mismatched. Do not resend or reset the existing thread. GO remains blocked until a verified context-bound free follow-up; no order confirmation. Keep the10/30-minute cap and all permanent GFS protections.
+
+## GFS-ORDERFLOW-TASK037 CTWA Gate (2026-12-05T10:47Z)
+
+- Treat the15:34 PKT event as unresolved free eligibility on an existing REVIEW conversation, not a qualifying CTWA opening. No opening/pricing evidence persisted; the send was blocked before attempt. Normal API mode is active; do not disable gates, use paid fallback, resend, or restart the old conversation.
+- Require a fresh owner-approved CTWA ad opening in a clean test conversation to prove a free response. Keep10/30-minute limit; verify billing/expiry/EN-UR and stop before any test order confirmation before declaring GO.
+
+## GFS-ORDERFLOW-TASK037 Production Restore and Activation (2026-12-05T10:23Z)
+
+- Record isolated fep-004 restore PASS, temporary D1 token revoked/clipboard cleared, canonical migrations0049→unchanged0050→0051→0052 PASS, and exact normal API/Admin version assignments100% to the existing Workers/canonical D1. Financial fingerprint,2,590 order eligibility locks,1,392 COD-held orders, quick_check and FK integrity remain unchanged.
+- Keep CAPI and proactive order/payment automations OFF. Current API free-eligibility and service-window guards suppress any unverified/paid/stale response. No successful response or new order has been recorded after activation; wait for controlled CTWA acceptance before resuming approved automation.
+- Reconcile only with idempotent current application processing; do not bulk replay. At latest read Recovery markers748 total (76 pending,614 reconciled,57 resumed,1 in progress); keep12 historical unresolved separate. Current lead accounting has611 unique event hashes/489 recipient hashes, zero response attempts/acceptances/deliveries.
+- Security record: one expired token was accidentally rolled during dashboard navigation; it was deleted immediately without use and treated as exposed/revoked. The separate scoped restore token was revoked after restore. No token value is recorded.
+
 ## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
 
 - Stale-order root cause is intentional Recovery suppression at schema0048: D1 active orders2590+archived1 and14243 unique existing conversations match the screenshots; no order/conversation updates occurred since Recovery, while759 markers (381 payload,316 lead-class,5 media,57 status) remain durable. Admin `/health` is a separate Service Auth app; exact existing Windows credential returned HTTP200/Recovery=true. No policy change/new principal/public bypass. Access logs contain no matching denied event.
@@ -3411,3 +3429,17 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 - Preserve API8e9@100, Admin3e4b@100/de0425@0, current routes, Access, schema0048 and all resources. Old API Recovery9dc/Admin Recovery e377 predate Task031 and must not be activated.
 - Refresh aggregate-only outbox state; CAPI lead pending2587/dead purchase2 remain preserved/CAPI OFF. Four pending payment instructions classify3 current orders with no free evidence and1 superseded method; all four lack outbound-part acceptance evidence. Keep them held and make no row changes until separate authorization. No bulk retry or deletion.
 - Do not request consolidated cutover authorization until Dashboard/preview verification, upload readbacks, explicit outbox disposition, fresh backup, migrations, coordinated deployment and live acceptance are ready. Task032 performed no upload/deploy/migration/traffic/outbox mutation/live message.
+## GFS-ORDERFLOW-TASK037 Current Runtime Acceptance (2026-12-05T08:32Z)
+
+- Accept the protected fixed737-reference coverage without repetition. Incremental D1/R2 check passed at cutoff `2026-12-05T08:32:46.249Z`:741 pending markers,4 beyond baseline, with only those4 objects fetched and hash-verified; keep12 historical references unresolved separately.
+- Approve the bounded isolation alternative: current runtime inventory of all12 account Workers plus the Pages production bindings, together with an operational freeze on Worker/Pages deployment and binding changes through restore verification. Readback found no fep-004 binding and no Pages bindings. This does not waive current Admin Service Auth health or claim historical-version inventory. Do not create or use the restore token until both restore gates pass.
+- Preserve the existing website, account, production D1, callback, Access, CAPI OFF, financial/COD holds, number lock, Hoja isolation and protected sibling projects. No restore, migration, deployment, customer processing, order/lead mutation, outbox change or send is authorized by this read-only acceptance update.
+- Record the protected Label Printer manifest comparison PASS at923/923 unchanged. Keep Label Printer and MO runtimes/source untouched.
+## GFS-ORDERFLOW-TASK037 Authentication and Restore Gate (2026-12-05T08:49Z)
+
+- Accept the native saved-credential health method: `scripts/gfs-admin-health-probe.cs` uses synthetic self-tests before exact `CredReadW` lookup, in-memory Service Auth GET, no redirects, sanitized output. Synthetic3/3 and Admin HTTP200/`ok=true`/Recovery=true pass. Keep effective Restricted PowerShell policy unchanged; never bypass it or weaken Access.
+- Accept latest incremental ingress through08:49:34.106Z:742 pending references, only1 new since08:32, R2 SHA verification1/1. Prior fixed737 and the prior delta were not refetched. Preserve12 historical unresolved references separately.
+- Accept restore preflight only: pinned artifact verified, fep-004 identity/emptiness passed,0 rows written; snapshot integrity/financial fingerprints, quick_check and FK passed. The actual restore is not complete until owner privately enters a short-lived account-scoped D1:Edit token at the hidden helper prompt and post-import acceptance passes. No token in chat/log/Git.
+- Keep production schema and Workers unchanged until the isolated restore is accepted and each authorized production migration is verified independently. Preserve existing Admin URL/canonical D1, deployment/binding freeze, CAPI OFF, financial/COD holds, new-number lock and Hoja zero-connection.
+- The restore helper's first token prompt was lost to the tool's 10-minute interactive wait limit. Do not treat this as an import attempt; latest fep-004 readback is empty/0 rows written. Owner must launch the exact restore command in a native interactive PowerShell session and enter the token privately at the hidden prompt.
+- Latest pre-restore delta is743 pending markers through09:18:10.300Z; one new R2 object verified1/1. No further snapshot/body check is needed until another new marker or restore execution. The current tool cannot keep interactive stdin alive; complete the prepared prompt from native PowerShell, then revoke the token immediately after acceptance.

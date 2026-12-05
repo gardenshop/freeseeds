@@ -317,7 +317,13 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     expect(send).not.toHaveBeenCalled();
     expect(globalThis.fetch).not.toHaveBeenCalled();
 
-    const normalEnv=Object.assign({},env,{RECOVERY_MODE:"false"}) as never;
+    const normalDefaultEnv=Object.assign({},env,{RECOVERY_MODE:"false"}) as never;
+    await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalDefaultEnv);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RESUMED'").get()).toEqual({count:0});
+    expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM whatsapp_events WHERE provider_event_id LIKE 'message:synthetic-backlog-%' GROUP BY status ORDER BY status").all()).toEqual([{status:"RECOVERY_SUPPRESSED",count:101}]);
+    expect(send).not.toHaveBeenCalled();
+
+    const normalEnv=Object.assign({},normalDefaultEnv,{RECOVERY_RESUME_AUTOMATION_ENABLED:"true"}) as never;
     await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalEnv);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RESUMED'").get()).toEqual({count:100});
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RECONCILED'").get()).toEqual({count:1});
@@ -358,7 +364,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     sqlite.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_RESUMING' WHERE provider_event_id=?").run(`recovery-payload:${payloadHash}`);
     sqlite.prepare("UPDATE whatsapp_events SET status='RECOVERY_RESUME_PROCESSING' WHERE payload_hash=? AND provider_event_id IN (?,?)").run(payloadHash,`message:${firstId}`,`message:${secondId}`);
 
-    const normalEnv=Object.assign({},recoveryEnv,{RECOVERY_MODE:"false"}) as never;
+    const normalEnv=Object.assign({},recoveryEnv,{RECOVERY_MODE:"false",RECOVERY_RESUME_AUTOMATION_ENABLED:"true"}) as never;
     const resumeTime=Date.now();
     await Promise.all([
       api.scheduled({scheduledTime:resumeTime} as ScheduledController,normalEnv),
@@ -393,7 +399,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     const DB=dbAdapter();
     const recoveryStore=createMemoryR2();
     const queueSend=vi.fn();
-    const env={DB,EVENTS:{send:queueSend},RECEIPTS:recoveryStore.bucket,DEPLOYMENT_STATE:"LOCAL",RECOVERY_MODE:"false",WHATSAPP_PROVIDER:"meta",META_PROVIDER_ENABLED:"true",META_PHONE_NUMBER_ID:"synthetic-phone-id",META_APP_SECRET:"synthetic-secret",META_ACCESS_TOKEN:"synthetic-token",META_CAPI_ENABLED:"false",PAYMENT_CHOICE_RECOVERY_ENABLED:"false",ORDER_INTENT_AUTOMATION_ENABLED:"false"} as never;
+    const env={DB,EVENTS:{send:queueSend},RECEIPTS:recoveryStore.bucket,DEPLOYMENT_STATE:"LOCAL",RECOVERY_MODE:"false",RECOVERY_RESUME_AUTOMATION_ENABLED:"true",WHATSAPP_PROVIDER:"meta",META_PROVIDER_ENABLED:"true",META_PHONE_NUMBER_ID:"synthetic-phone-id",META_APP_SECRET:"synthetic-secret",META_ACCESS_TOKEN:"synthetic-token",META_CAPI_ENABLED:"false",PAYMENT_CHOICE_RECOVERY_ENABLED:"false",ORDER_INTENT_AUTOMATION_ENABLED:"false"} as never;
     const providerFetch=vi.fn(async()=>{throw new DOMException("Synthetic accepted request timeout","AbortError");});
     vi.stubGlobal("fetch",providerFetch);
     const providerNow=Math.floor(Date.now()/1000);

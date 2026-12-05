@@ -7,7 +7,7 @@ import worker, { finalizeCodOrder } from "../apps/api/src/index.js";
 import { enqueueDuePaymentChoiceRecoveryStages } from "../apps/api/src/payment-choice-recovery.js";
 import { persistInboundLeadAccounting } from "../packages/core/src/webhook.js";
 import { parseWhatsAppDeliveryReceipts, persistInboundConversationActivity, persistWebhookRecords } from "../packages/core/src/webhook.js";
-import { evaluateStoredFreeWhatsAppOutbound } from "../packages/core/src/free-messaging.js";
+import { evaluateStoredFreeWhatsAppOutbound, FEP_OPENING_POLICY_VERSION } from "../packages/core/src/free-messaging.js";
 import { createMemoryR2 } from "./helpers/memory-r2.js";
 
 let sqlite: DatabaseSync;
@@ -265,6 +265,63 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(await evaluateStoredFreeWhatsAppOutbound(makeDb(),"synthetic-wa-id","en",new Date(start+60_000))).toMatchObject({eligible:true,basis:"FEP",locale:"en"});
   });
 
+  it("uses only a context-matched interactive reply as first-response delivery proof", async () => {
+    const start=Date.parse("2026-11-25T10:00:00.000Z");
+    const sentAt=new Date(start).toISOString();
+    const expiresAt=new Date(start+72*60*60_000).toISOString();
+    const providerMessageId="wamid-synthetic-first-response";
+    const providerMessageIdHash=createHash("sha256").update(providerMessageId).digest("hex");
+    const opening=(billable=false,expiry=expiresAt)=>({
+      sourceType:"CTWA_AD" as const,clickIdHash:"a".repeat(64),referralAt:new Date(start-60_000).toISOString(),
+      policyVerified:true as const,policyRef:FEP_OPENING_POLICY_VERSION,sourceEvidenceRef:"synthetic-opening-proof",
+      firstResponseAttemptedAt:sentAt,firstResponseKeyHash:"synthetic-key-hash",firstBusinessResponseAt:sentAt,
+      firstResponseMessageIdHash:providerMessageIdHash,
+      fepPending:{sentAt,expiresAt:expiry,originType:"referral_conversion",expiryEvidenceRef:"synthetic-expiry-proof",pricing:{billable,pricingModel:"PMP",type:"free_entry_point",category:"referral_conversion",observedAt:sentAt,evidenceRef:"synthetic-pricing-proof"}}
+    });
+    seedIntent(sentAt,"en");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening()}}));
+    const insertEvent=sqlite.prepare("INSERT INTO whatsapp_events(provider_event_id,event_type,payload_hash,status,created_at) VALUES(?,?,?,?,?)");
+    const replyAt=new Date(start+60_000).toISOString();
+    insertEvent.run("message:reply-mismatch","INTERACTIVE","b".repeat(64),"RECEIVED",replyAt);
+    insertEvent.run("message:reply-text","MESSAGE","c".repeat(64),"RECEIVED",replyAt);
+    insertEvent.run("message:reply-matched","INTERACTIVE","d".repeat(64),"RECEIVED",replyAt);
+
+    vi.useFakeTimers();
+    vi.setSystemTime(start+90_000);
+    const db=makeDb();
+    await persistInboundConversationActivity(db,[
+      {id:"reply-mismatch",from:"synthetic-wa-id",kind:"interactive",providerTimestamp:replyAt,contextMessageId:"wamid-unmatched"},
+      {id:"reply-text",from:"synthetic-wa-id",kind:"text",providerTimestamp:replyAt,contextMessageId:providerMessageId}
+    ]);
+    let state=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(state.freeMessagingEvidence.fep).toBeUndefined();
+    expect(state.freeMessagingEvidence.openingResponse.fepPending).toBeDefined();
+
+    await persistInboundConversationActivity(db,[{id:"reply-matched",from:"synthetic-wa-id",kind:"interactive",providerTimestamp:replyAt,contextMessageId:providerMessageId}]);
+    state=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(state.freeMessagingEvidence.fep).toMatchObject({sourceType:"CTWA_AD",expiryVerified:true,verifiedExpiresAt:expiresAt,expiryEvidenceRef:"synthetic-expiry-proof",deliveryEvidenceRef:"d".repeat(64)});
+    expect(state.freeMessagingEvidence.pricing).toMatchObject({verified:true,billable:false,type:"free_entry_point",category:"REFERRAL_CONVERSION",pricingModel:"PMP"});
+    expect(state.freeMessagingEvidence.openingResponse).not.toHaveProperty("fepPending");
+    expect(JSON.stringify(state)).not.toContain(providerMessageId);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages").get()).toEqual({count:0});
+    expect(await evaluateStoredFreeWhatsAppOutbound(db,"synthetic-wa-id","en",new Date(start+100_000))).toMatchObject({eligible:true,basis:"FEP",locale:"en"});
+
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening(true)}}));
+    insertEvent.run("message:reply-billable","INTERACTIVE","e".repeat(64),"RECEIVED",replyAt);
+    await persistInboundConversationActivity(db,[{id:"reply-billable",from:"synthetic-wa-id",kind:"interactive",providerTimestamp:replyAt,contextMessageId:providerMessageId}]);
+    state=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(state.freeMessagingEvidence.fep).toBeUndefined();
+    expect(await evaluateStoredFreeWhatsAppOutbound(db,"synthetic-wa-id","en",new Date(start+100_000))).toMatchObject({eligible:false,reason:"FREE_BILLING_UNKNOWN_OR_MISMATCHED"});
+
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening(false,new Date(start+30_000).toISOString())}}));
+    insertEvent.run("message:reply-expired","INTERACTIVE","f".repeat(64),"RECEIVED",replyAt);
+    await persistInboundConversationActivity(db,[{id:"reply-expired",from:"synthetic-wa-id",kind:"interactive",providerTimestamp:replyAt,contextMessageId:providerMessageId}]);
+    state=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(state.freeMessagingEvidence.fep).toBeUndefined();
+    expect(await evaluateStoredFreeWhatsAppOutbound(db,"synthetic-wa-id","en",new Date(start+100_000))).toMatchObject({eligible:false});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages").get()).toEqual({count:0});
+  });
+
   it("applies 0049 then unchanged 0050 then 0051 without backfilling legacy orders or adding inventory tables", async () => {
     const now = new Date("2026-11-25T10:00:00.000Z").toISOString();
     sqlite.prepare("INSERT INTO customers(id,wa_id,normalized_address_hash) VALUES('legacy-customer','legacy-wa-id','legacy-household')").run();
@@ -474,7 +531,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     await worker.scheduled({scheduledTime:nowMs} as ScheduledController,recoveryEnv);
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({state:"COD_CONFIRM_PENDING",deadline_at:originalDeadline});
 
-    const normalEnv=Object.assign({},recoveryEnv,{RECOVERY_MODE:"false"}) as never;
+    const normalEnv=Object.assign({},recoveryEnv,{RECOVERY_MODE:"false",RECOVERY_RESUME_AUTOMATION_ENABLED:"true"}) as never;
     await worker.scheduled({scheduledTime:nowMs+1} as ScheduledController,normalEnv);
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({state:"EXPIRED",deadline_at:originalDeadline});
     expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-synthetic'").get()).toEqual({state:"EXPIRED",payment_status:"EXPIRED"});

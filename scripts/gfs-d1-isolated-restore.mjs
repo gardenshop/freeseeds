@@ -84,16 +84,155 @@ function assertCurrentAccountAndEmptyTarget() {
   }
 }
 
+const tokenDialogScript = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$validator = { param([string]$value) [regex]::IsMatch($value, '\A[A-Za-z0-9._-]{24,4096}\z', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) }
+$box = New-Object System.Windows.Forms.TextBox
+$box.UseSystemPasswordChar = $true
+$box.ShortcutsEnabled = $false
+$box.MaxLength = 4096
+$errorLabel = New-Object System.Windows.Forms.Label
+$insertToken = {
+  param([string]$value)
+  if ($null -eq $value -or ($box.TextLength - $box.SelectionLength + $value.Length) -gt $box.MaxLength) { return $false }
+  $box.SelectedText = $value
+  return $true
+}
+$pasteToken = {
+  param([string]$syntheticText, [bool]$testMode = $false)
+  $clipboardText = $null
+  try {
+    if ($testMode) { $clipboardText = $syntheticText }
+    else {
+      if (-not [System.Windows.Forms.Clipboard]::ContainsText()) { return 'CLIPBOARD_EMPTY' }
+      $clipboardText = [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::UnicodeText)
+    }
+    if (-not (& $insertToken $clipboardText)) { return 'PASTE_TOO_LONG' }
+    return 'PASS'
+  } catch { return 'CLIPBOARD_FAILED' }
+  finally { $clipboardText = $null }
+}
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Get Free Seeds - Isolated D1 Restore'
+$form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+$form.MaximizeBox = $false
+$form.MinimizeBox = $false
+$form.ClientSize = New-Object System.Drawing.Size(600, 185)
+$label = New-Object System.Windows.Forms.Label
+$label.Text = 'Paste the authorized D1:Edit token. Input stays masked and in memory only.'
+$label.Location = New-Object System.Drawing.Point(16, 14)
+$label.Size = New-Object System.Drawing.Size(570, 24)
+$box.Location = New-Object System.Drawing.Point(16, 44)
+$box.Size = New-Object System.Drawing.Size(390, 24)
+$pasteButton = New-Object System.Windows.Forms.Button
+$pasteButton.Text = 'Paste Token'
+$pasteButton.Location = New-Object System.Drawing.Point(420, 42)
+$pasteButton.Size = New-Object System.Drawing.Size(120, 28)
+$statusLabel = New-Object System.Windows.Forms.Label
+$statusLabel.Location = New-Object System.Drawing.Point(16, 76)
+$statusLabel.Size = New-Object System.Drawing.Size(570, 22)
+$statusLabel.Text = 'Token length: 0 | Validation: empty'
+$continue = New-Object System.Windows.Forms.Button
+$continue.Text = 'Continue'
+$continue.Location = New-Object System.Drawing.Point(404, 132)
+$continue.Size = New-Object System.Drawing.Size(86, 30)
+$cancel = New-Object System.Windows.Forms.Button
+$cancel.Text = 'Cancel'
+$cancel.Location = New-Object System.Drawing.Point(500, 132)
+$cancel.Size = New-Object System.Drawing.Size(86, 30)
+$cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+$syntheticText = $null
+$performPaste = {
+  if ($env:GFS_D1_TOKEN_DIALOG_TEST -eq 'YES') { $pasteResult = & $pasteToken $syntheticText $true }
+  else { $pasteResult = & $pasteToken }
+  if ($pasteResult -eq 'PASS') { $statusLabel.Text = "Token length: $($box.TextLength) | Validation: valid" }
+  elseif ($pasteResult -eq 'PASTE_TOO_LONG') { $statusLabel.Text = "Token length: $($box.TextLength) | Validation: paste rejected" }
+  elseif ($pasteResult -eq 'CLIPBOARD_EMPTY') { $statusLabel.Text = "Token length: $($box.TextLength) | Validation: clipboard empty" }
+  else { $statusLabel.Text = "Token length: $($box.TextLength) | Validation: paste failed" }
+  $pasteResult = $null
+}
+$box.Add_TextChanged({
+  if ($box.TextLength -eq 0) { $state = 'empty' }
+  elseif (& $validator $box.Text) { $state = 'valid' }
+  else { $state = 'invalid' }
+  $statusLabel.Text = "Token length: $($box.TextLength) | Validation: $state"
+  $state = $null
+})
+$pasteButton.Add_Click($performPaste)
+$box.Add_KeyDown({
+  if (($_.Control -and $_.KeyCode -eq [System.Windows.Forms.Keys]::V) -or ($_.Shift -and $_.KeyCode -eq [System.Windows.Forms.Keys]::Insert)) {
+    $_.SuppressKeyPress = $true
+    & $performPaste
+  } elseif ($_.Control -and $_.KeyCode -eq [System.Windows.Forms.Keys]::A) {
+    $_.SuppressKeyPress = $true
+    $box.SelectAll()
+  }
+})
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+$pasteItem = $menu.Items.Add('Paste Token')
+$pasteItem.Add_Click($performPaste)
+$box.ContextMenuStrip = $menu
+$continue.Add_Click({
+  if (& $validator $box.Text) { $form.DialogResult = [System.Windows.Forms.DialogResult]::OK; $form.Close() }
+  else { $statusLabel.Text = "Token length: $($box.TextLength) | Validation: invalid" }
+})
+$form.AcceptButton = $continue
+$form.CancelButton = $cancel
+$form.Controls.AddRange(@($label, $box, $pasteButton, $statusLabel, $continue, $cancel))
+$form.Add_Shown({ [void]$form.Activate(); [void]$box.Focus() })
+if ($env:GFS_D1_TOKEN_DIALOG_TEST -eq 'YES') {
+  $dummy = 'synthetic-only-' + ('a' * (4096 - 15))
+  $syntheticText = $dummy
+  & $performPaste
+  $bytes = [Text.Encoding]::UTF8.GetBytes($box.Text)
+  $roundTrip = [Text.Encoding]::UTF8.GetString($bytes)
+  $passed = $statusLabel.Text -eq "Token length: $($dummy.Length) | Validation: valid" -and $pasteButton.Text -eq 'Paste Token' -and $box.UseSystemPasswordChar -and -not $box.ShortcutsEnabled -and $box.MaxLength -eq 4096 -and (& $validator $dummy) -and $roundTrip -ceq $dummy -and -not $statusLabel.Text.Contains($dummy)
+  $shortRejected = -not (& $validator 'short')
+  $longRejected = -not (& $validator ('a' * 4097))
+  $invalidRejected = -not (& $validator ('a' * 30 + '!'))
+  $box.Clear()
+  $pasteTooLong = & $pasteToken ('a' * 4097) $true
+  $tooLongRejected = $pasteTooLong -eq 'PASTE_TOO_LONG' -and $box.TextLength -eq 0
+  [Array]::Clear($bytes, 0, $bytes.Length)
+  $box.Clear(); $dummy = $null; $syntheticText = $null; $form.Dispose(); $menu.Dispose()
+  if ($passed -and $shortRejected -and $longRejected -and $invalidRejected -and $tooLongRejected) { [Console]::Out.Write('SYNTHETIC_TOKEN_DIALOG_PASS') }
+  else { [Console]::Error.Write('synthetic_token_dialog_failed'); exit 1 }
+  exit 0
+}
+$dialogResult = $form.ShowDialog()
+if ($dialogResult -ne [System.Windows.Forms.DialogResult]::OK) {
+  $box.Clear(); $form.Dispose(); $menu.Dispose(); exit 1
+}
+$value = $box.Text
+if (-not (& $validator $value)) { $box.Clear(); $value = $null; $form.Dispose(); $menu.Dispose(); exit 1 }
+$bytes = [Text.Encoding]::UTF8.GetBytes($value)
+try {
+  $stdout = [Console]::OpenStandardOutput()
+  $stdout.Write($bytes, 0, $bytes.Length)
+  $stdout.Flush()
+} finally {
+  [Array]::Clear($bytes, 0, $bytes.Length)
+  $box.Clear(); $value = $null; $stdout = $null
+  $form.Dispose(); $menu.Dispose()
+}
+`;
+
+export function testNativeTokenDialog(spawn = spawnSync) {
+  const env = { ...process.env, GFS_D1_TOKEN_DIALOG_TEST: "YES" };
+  const result = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-STA", "-Command", tokenDialogScript], {
+    cwd: RESTORE_ROOT, env, encoding: null, windowsHide: false, maxBuffer: 8192, stdio: ["ignore", "pipe", "ignore"]
+  });
+  return !result.error && result.status === 0 && Buffer.isBuffer(result.stdout) && result.stdout.toString("ascii") === "SYNTHETIC_TOKEN_DIALOG_PASS";
+}
+
 function readApiTokenSecurely() {
-  const prompt = [
-    "$ErrorActionPreference='Stop'",
-    "[Console]::Error.WriteLine('Enter the short-lived account-restricted D1:Edit API token (input is hidden):')",
-    "$secure=Read-Host -AsSecureString",
-    "$pointer=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)",
-    "try{$plain=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer);$bytes=[Text.Encoding]::UTF8.GetBytes($plain);[Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length);[Console]::OpenStandardOutput().Flush();[Array]::Clear($bytes,0,$bytes.Length);$plain=$null}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer);$secure.Dispose()}"
-  ].join(";");
-  const result = spawnSync("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", prompt], {
-    cwd: RESTORE_ROOT, encoding: null, windowsHide: false, maxBuffer: 8192, stdio: ["inherit", "pipe", "inherit"]
+  if (!testNativeTokenDialog()) throw new Error("RESTORE_API_TOKEN_DIALOG_SELF_TEST_FAILED");
+  const env = { ...process.env };
+  delete env.GFS_D1_TOKEN_DIALOG_TEST;
+  const result = spawnSync("powershell.exe", ["-NoLogo", "-NoProfile", "-STA", "-Command", tokenDialogScript], {
+    cwd: RESTORE_ROOT, env, encoding: null, windowsHide: false, maxBuffer: 8192, stdio: ["ignore", "pipe", "inherit"]
   });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout)) throw new Error("RESTORE_API_TOKEN_PROMPT_FAILED");
   const token = result.stdout;
@@ -585,6 +724,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     if (process.argv[2] === "verify-candidate-isolation") {
       await verifyCandidateIsolation();
+    } else if (process.argv[2] === "test-token-dialog") {
+      const passed = testNativeTokenDialog();
+      process.stdout.write(`native_token_dialog_synthetic=${passed ? "PASS" : "FAIL"}; checks=5; actual_credential_read=0\n`);
+      if (!passed) process.exitCode = 1;
     } else if (process.argv[2] === "verify-api-candidate") {
       await verifyCandidateIsolation("API");
     } else if (process.argv[2] === "verify-admin-candidate") {

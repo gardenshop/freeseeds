@@ -1,5 +1,42 @@
 # Resource Registry
 
+## Task038 Context Repair Deployment (2026-12-05T16:33Z)
+
+- Latest controlled run: initial language selection delivered under FEP; next interactive event remained unresolved, no context proof/queue/outbox delivery, and no order. Current FEP remains pending. No contact data is recorded. Do not resend or reset the existing thread.
+- Post-fix API version895226d7 is active and normal; `RECOVERY_RESUME_AUTOMATION_ENABLED=false`. Prior normal scheduled resume had already marked748 payloads RESUMED; further scheduled resume is blocked.
+- API version `895226d7-809d-46cd-8754-8b07e0285f24` is normal-mode100% with D1/R2/Queue bindings preserved; canonical D1 stays `17b7e9f6-e08b-4bff-a756-10de30b49ab1`. `RECOVERY_RESUME_AUTOMATION_ENABLED=false`; CAPI/payment/order automation flags stay OFF. Admin normal version/URL unchanged.
+- Context-match repair uses provider-signed interactive `context.id` only in memory, hashes it against `firstResponseMessageIdHash`, and persists only the event payload hash when all existing nonbillable FEP/expiry checks pass. No direct D1 data correction or resend was performed.
+- Pre-fix 15:50 interactive conversation evidence remains pending; prior raw context was not stored, so events are not replayed. The attempted post-fix click had no exact stored context match. Do not use the prior REVIEW conversation or reset deadlines; GO remains blocked.
+## Task037 Controlled CTWA Result (2026-12-05T10:47Z)
+
+- Existing normal API/Admin versions remain active on the canonical D1. The15:34 PKT message mapped to a pre-existing `REVIEW` conversation. No opening CTWA/pricing evidence was persisted; outbound was blocked pre-attempt with `FREE_BILLING_UNKNOWN_OR_MISMATCHED`. No queue job/delivery receipt exists for that event and no paid send occurred.
+- Production is not globally disabled; normal mode and free/service-window guards are active. Raw provider body is not retained, so only the persisted-evidence result is asserted. Use a fresh approved ad-click conversation; do not reset or resend the old REVIEW event.
+
+## Task037 Activated Production Resources (2026-12-05T10:23Z)
+
+- Canonical D1 remains `Get Free Seeds` / `17b7e9f6-e08b-4bff-a756-10de30b49ab1`; fep-004 holds only the verified isolated restore. Canonical schema custom marker0052. Migration checks preserved the same financial fingerprint,2,590 eligibility locks,1,392 COD-held orders, quick_check and FK integrity.
+- API normal `2a6643ab-0869-44bf-9e31-5af093ac6b91` and Admin normal `bb26344d-7efa-46c8-9cfc-f3b1bf0c1e4f` are100% on the existing Worker names and canonical D1. The original Admin URL and `/api/orders` both return200. API and authenticated Admin normal-mode health pass.
+- Proactive CAPI/order-intent/payment/payment-choice/reminder flags remain OFF. `sendConversationReply` continues to require current service-window and free eligibility; no post-activation responses were attempted/accepted/delivered. CTWA mobile acceptance is pending.
+- Latest aggregate accounting:611 inbound event hashes/489 hashed recipients; outcome suppression/unresolved counts are in Task037 report;0 new orders,0 successful outbound. Recovery payload states748 total;12 historical refs remain separate. No PII, phone number, recipient ID or export is stored here.
+- Restore token revoked/clipboard cleared. An expired token was inadvertently rolled then immediately deleted unused; considered exposed but revoked, no value recorded.
+
+## Task037 Authenticated Restore Readiness (2026-12-05T08:49Z)
+
+- Latest incremental D1 snapshot `2026-12-05T09:18:10.300Z`:743 pending markers, one new after09:07:49.784Z, R2 SHA-verified1/1. Keep12 historical refs separate; no old bodies refetched.
+- Existing Admin Service Auth health now passes through `scripts/gfs-admin-health-probe.cs`: synthetic tests3/3, then exact saved `GFS-Admin-Health-Monitor` credential via native `CredReadW`, HTTP200/`ok=true`/Recovery=true. Effective PowerShell policy is Restricted with all scopes Undefined; no policy or Access mutation occurred and no secret was emitted.
+- Latest incremental read is742 pending D1 markers at08:49:34.106Z; the one post-08:32 marker's R2 object passed hash verification. No earlier object was refetched. Keep12 unresolved historical references separately tracked.
+- Follow-up D1 read at09:07:49.784Z remains742; zero new markers since08:49 and no R2 re-fetch.
+- Restore preflight pins accepted artifact/target; account matches Get Free Seeds, fep-004 remains empty (0 schema/application tables,0 rows written), decrypted snapshot has51 tables/603142 rows, quick_check `ok`, FK0. Tool timeout ended the hidden D1:Edit prompt; fresh read confirms the target remains empty. Rerun only from the native interactive PowerShell command documented in `rules.md`; do not reuse production D1 or clear a partial target.
+- The normal API/Admin versions remain unassigned; canonical Recovery versions and D1 location remain unchanged until isolated restore and separately verified schema migration/cutover.
+
+## Task037 Current Runtime Isolation (2026-12-05T08:32Z)
+
+- Cloudflare Dashboard and Wrangler identity match `gisupp@gmail.com` / Get Free Seeds / `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Read-only official CLI deployment/version readbacks covered all12 current Worker services. No current runtime D1 binding references registered fep-004 UUID `f4b7d1ef-58d4-4e26-a4fd-82786914c430`; historical inactive versions are not claimed covered. The sole Pages project's production Bindings section is empty. No account resource or binding was changed.
+- Canonical API/Admin Recovery deployments remain100%. Both current versions bind canonical production D1 `17b7e9f6-e08b-4bff-a756-10de30b49ab1`, not fep-004. API health is HTTP200/`ok=true`/Recovery=true. Admin browser403 is expected; the approved Windows Service Auth bridge could not run under the local PowerShell policy, so authenticated health is BLOCKED.
+- Owner approved a bounded current-runtime isolation alternative and temporary operational freeze on deployment/binding changes through restore verification. This does not establish historical-version absence or change Access policy. The exact registered fep-004 remains the only restore target.
+- The protected fixed manifest remains737 markers. Incremental read-only D1 snapshot at08:32:46.249Z contains741; four new R2 objects verified4/4 by SHA-256. No full recheck or backup export was repeated; the12 historical unresolved references remain separate.
+- Protected Label Printer baseline comparison remains923/923 identical,0 changed/missing/invalid; no sibling project file or runtime was modified.
+
 ## GFS-ORDERFLOW-TASK034-FINAL-CUTOVER-RESUME-02 (2026-12-04)
 
 - API/Admin Recovery assignments remain exact UUIDs at100%; API/Admin health report Recovery=true, send/outbox-created0 since Recovery. D1 aggregates:2591 orders (2590 active/1 archived),14,243 distinct historical conversations; no orders/conversation updates since Recovery. Current pending markers759:381 `RECOVERY_PAYLOAD_PENDING_0052`,316 lead-class,5 media,57 status; latest inbound08:10:56Z, oldest pending07:57:34Z on03-Dec. D1 quick_check OK/FK0. Main Queue active/backlog0/retries0; Cron succeeds through08:10Z; R2 private bucket aggregate506 objects/24.2MB. No payload/PII read.

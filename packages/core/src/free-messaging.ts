@@ -26,6 +26,7 @@ export type FreeMessagingEvidence = {
     verifiedAt: string;
     verifiedExpiresAt: string;
     expiryEvidenceRef: string;
+    deliveryEvidenceRef?: string;
   };
   pricing?: {
     verified: true;

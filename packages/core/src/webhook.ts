@@ -59,6 +59,7 @@ export type WhatsAppFreeWindowStatus = {
   conversationId?: string;
   conversationExpiresAt?: string;
   conversationOriginType?: string;
+  interactionEvidenceRef?: string;
   pricing?: { billable?: boolean; pricingModel?: string; type?: string; category?: string; subtype?: string };
 };
 export type WhatsAppBillableDeliverySignal = { providerMessageId: string; recipientId?: string; status: "DELIVERED" | "READ"; pricing: { billable: true; category?: string } };
@@ -173,11 +174,18 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
       if(opening.fepPending){delete opening.fepPending;opening.firstResponseFailedAt=receivedAt;await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();}
       continue;
     }
-    type PendingFep={sentAt?:string;deliveredAt?:string;readAt?:string;expiresAt?:string;originType?:string;conversationIdHash?:string;expiryEvidenceRef?:string;responseAt?:string;pricingObservedAt?:string;evidenceRef?:string;pricing?:{billable?:boolean;pricingModel?:string;type?:string;category?:string;subtype?:string;observedAt?:string;evidenceRef?:string}};
+    type PendingFep={sentAt?:string;deliveredAt?:string;readAt?:string;expiresAt?:string;originType?:string;conversationIdHash?:string;expiryEvidenceRef?:string;interactionEvidenceRef?:string;responseAt?:string;pricingObservedAt?:string;evidenceRef?:string;pricing?:{billable?:boolean;pricingModel?:string;type?:string;category?:string;subtype?:string;observedAt?:string;evidenceRef?:string}};
     const pending={...((opening.fepPending&&typeof opening.fepPending==="object")?opening.fepPending as PendingFep:{})};
     if(status.status==="SENT")pending.sentAt=status.providerTimestamp;
     if(status.status==="DELIVERED")pending.deliveredAt=status.providerTimestamp;
     if(status.status==="READ")pending.readAt=status.providerTimestamp;
+    if(status.interactionEvidenceRef){
+      const sentAt=Date.parse(pending.sentAt??"");
+      const replyAt=Date.parse(status.providerTimestamp);
+      const observedAt=Date.parse(receivedAt);
+      if(status.status!=="DELIVERED"||! /^[a-f0-9]{64}$/i.test(status.interactionEvidenceRef)||!Number.isFinite(sentAt)||!Number.isFinite(replyAt)||replyAt<sentAt||!Number.isFinite(observedAt)||replyAt>observedAt+60_000)continue;
+      pending.interactionEvidenceRef=status.interactionEvidenceRef;
+    }
     if(status.conversationExpiresAt){pending.expiresAt=status.conversationExpiresAt;pending.expiryEvidenceRef=payloadHash;}
     if(status.conversationOriginType)pending.originType=status.conversationOriginType;
     if(status.conversationId){
@@ -202,16 +210,16 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
       await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run();
       continue;
     }
-    const candidate={expiresAt:pending.expiresAt,responseAt:businessResponseAt,pricingObservedAt:pricing.observedAt??pending.pricingObservedAt,evidenceRef:pricing.evidenceRef??pending.evidenceRef,expiryEvidenceRef:pending.expiryEvidenceRef,conversationIdHash:pending.conversationIdHash,pricing};
+    const candidate={expiresAt:pending.expiresAt,responseAt:businessResponseAt,pricingObservedAt:pricing.observedAt??pending.pricingObservedAt,evidenceRef:pricing.evidenceRef??pending.evidenceRef,expiryEvidenceRef:pending.expiryEvidenceRef,deliveryEvidenceRef:pending.interactionEvidenceRef,conversationIdHash:pending.conversationIdHash,pricing};
     const expiry=Date.parse(candidate.expiresAt??"");
     const responseAt=Date.parse(candidate.responseAt??"");
     const referralAt=Date.parse(String(opening.referralAt??""));
-    if(!Number.isFinite(expiry)||!Number.isFinite(responseAt)||!Number.isFinite(referralAt)||referralAt>responseAt||responseAt-referralAt>24*60*60*1000||expiry<=responseAt||expiry-responseAt>7*24*60*60*1000)continue;
+    if(!Number.isFinite(expiry)||!Number.isFinite(responseAt)||!Number.isFinite(referralAt)||referralAt>responseAt||responseAt-referralAt>24*60*60*1000||expiry<=responseAt||expiry<=Date.parse(receivedAt)+60_000||expiry-responseAt>7*24*60*60*1000)continue;
     state.freeMessagingEvidence??={};
     state.freeMessagingEvidence.fep={
       sourceType:"CTWA_AD",clickIdHash:opening.clickIdHash,referralAt:opening.referralAt,
       firstBusinessResponseAt:candidate.responseAt,expiryVerified:true,verifiedAt:receivedAt,verifiedExpiresAt:candidate.expiresAt,
-      ...(candidate.conversationIdHash?{conversationIdHash:candidate.conversationIdHash}:{}),expiryEvidenceRef:candidate.expiryEvidenceRef??payloadHash
+      ...(candidate.conversationIdHash?{conversationIdHash:candidate.conversationIdHash}:{}),expiryEvidenceRef:candidate.expiryEvidenceRef??payloadHash,...(candidate.deliveryEvidenceRef?{deliveryEvidenceRef:candidate.deliveryEvidenceRef}:{})
     };
     state.freeMessagingEvidence.pricing={
       verified:true,...(candidate.pricing.billable===false?{billable:false}:{}),basis:"FEP",type:"free_entry_point",category:"REFERRAL_CONVERSION",messageCategory:"SERVICE",pricingModel:"PMP",form:"FREEFORM",
@@ -303,7 +311,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
   return Number(inserted?.count ?? 0);
 }
 
-export async function persistInboundConversationActivity(db: D1Database, events: Array<{ id: string; from: string; providerTimestamp?: string; referral?: {ctwaClid?:string;sourceType?:string} }>): Promise<void> {
+export async function persistInboundConversationActivity(db: D1Database, events: Array<{ id: string; from: string; kind?: string; providerTimestamp?: string; contextMessageId?:string; referral?: {ctwaClid?:string;sourceType?:string} }>): Promise<void> {
   if (!events.length) return;
   const statements=[];
   for(const event of events){
@@ -340,4 +348,11 @@ export async function persistInboundConversationActivity(db: D1Database, events:
       .bind(crypto.randomUUID(),event.from,initialState,event.id,providerTimestamp,`message:${event.id}`,openingJson,normalizedReferralAt,normalizedReferralAt,openingJson));
   }
   await db.batch(statements);
+  for(const event of events){
+    if(event.kind!=="interactive"||!event.contextMessageId||!event.providerTimestamp||!Number.isFinite(Date.parse(event.providerTimestamp)))continue;
+    const source=await db.prepare("SELECT payload_hash FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${event.id}`).first<{payload_hash:string|null}>();
+    if(!source?.payload_hash||!/^[a-f0-9]{64}$/i.test(source.payload_hash))continue;
+    // A signed interactive reply proves receipt only when it references this exact FEP opening message.
+    await persistFirstResponseFreeWindowEvidence(db,[{providerMessageId:event.contextMessageId,recipientId:event.from,status:"DELIVERED",providerTimestamp:event.providerTimestamp,interactionEvidenceRef:source.payload_hash}],source.payload_hash,new Date().toISOString());
+  }
 }
