@@ -191,6 +191,12 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
     }
     if(status.conversationExpiresAt){pending.expiresAt=status.conversationExpiresAt;pending.expiryEvidenceRef=payloadHash;}
     if(status.conversationOriginType)pending.originType=status.conversationOriginType;
+    if(status.pricing&&(status.pricing.billable===true||(status.pricing.type&&status.pricing.type!=="free_entry_point")||(status.pricing.category&&status.pricing.category!=="referral_conversion"))){
+      delete opening.fepPending;opening.fepRejectedAt=receivedAt;
+      delete state.freeMessagingEvidence?.fep;
+      delete state.freeMessagingEvidence?.pricing;
+      return save();
+    }
     if(status.conversationId){
       const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(status.conversationId)));
       const conversationIdHash=[...digest].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
@@ -198,12 +204,6 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
       pending.conversationIdHash=conversationIdHash;
     }
     if(status.pricing){
-      if(status.pricing.billable===true||(status.pricing.type&&status.pricing.type!=="free_entry_point")||(status.pricing.category&&status.pricing.category!=="referral_conversion")){
-        delete opening.fepPending;opening.fepRejectedAt=receivedAt;
-        delete state.freeMessagingEvidence?.fep;
-        delete state.freeMessagingEvidence?.pricing;
-        return save();
-      }
       pending.pricing={...pending.pricing,...status.pricing,observedAt:status.providerTimestamp,evidenceRef:payloadHash};
     }
     opening.fepPending=pending;

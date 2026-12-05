@@ -373,9 +373,24 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages").get()).toEqual({count:0});
     expect(await evaluateStoredFreeWhatsAppOutbound(db,"synthetic-wa-id","en",new Date(start+100_000))).toMatchObject({eligible:true,basis:"FEP",locale:"en"});
 
+    const verifiedState=JSON.stringify(state);
+    const pendingStatus={entry:[{changes:[{value:{statuses:[{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"sent",timestamp:String(Math.floor(start/1000)),conversation:{id:"synthetic-conversation-a"}}]}}]}]};
+    await persistWebhookRecords(db,pendingStatus,new TextEncoder().encode(JSON.stringify(pendingStatus)).buffer as ArrayBuffer,"synthetic-pending-conversation",false);
+    const mismatchBillable={entry:[{changes:[{value:{statuses:[{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"sent",timestamp:String(Math.floor((start+95_000)/1000)),conversation:{id:"synthetic-conversation-b"},pricing:{billable:true}}]}}]}]};
+    await persistWebhookRecords(db,mismatchBillable,new TextEncoder().encode(JSON.stringify(mismatchBillable)).buffer as ArrayBuffer,"synthetic-mismatch-billable",false);
+    state=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(state.freeMessagingEvidence.openingResponse.fepRejectedAt).toBeDefined();
+    expect(state.freeMessagingEvidence.openingResponse.fepPending).toBeUndefined();
+    expect(state.freeMessagingEvidence.fep).toBeUndefined();
+    expect(state.freeMessagingEvidence.pricing).toBeUndefined();
+    expect(await evaluateStoredFreeWhatsAppOutbound(db,"synthetic-wa-id","en",new Date(start+100_000))).toMatchObject({eligible:false,reason:"FREE_BILLING_UNKNOWN_OR_MISMATCHED"});
+
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(verifiedState);
     const contradictory={entry:[{changes:[{value:{statuses:[{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"sent",timestamp:String(Math.floor((start+95_000)/1000)),pricing:{billable:true}}]}}]}]};
     await persistWebhookRecords(db,contradictory,new TextEncoder().encode(JSON.stringify(contradictory)).buffer as ArrayBuffer,"synthetic-contradictory-status",false);
     state=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(state.freeMessagingEvidence.openingResponse.fepRejectedAt).toBeDefined();
+    expect(state.freeMessagingEvidence.openingResponse.fepPending).toBeUndefined();
     expect(state.freeMessagingEvidence.fep).toBeUndefined();
     expect(state.freeMessagingEvidence.pricing).toBeUndefined();
     expect(await evaluateStoredFreeWhatsAppOutbound(db,"synthetic-wa-id","en",new Date(start+100_000))).toMatchObject({eligible:false,reason:"FREE_BILLING_UNKNOWN_OR_MISMATCHED"});
