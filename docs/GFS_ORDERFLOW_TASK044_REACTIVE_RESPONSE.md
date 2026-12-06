@@ -23,6 +23,13 @@
 - `/health` returns `ok:true`, WhatsApp enabled and Recovery false. Read-only D1 preflight found one exact approved-contact conversation with latest inbound `2026-12-06T14:57:30Z`; reactive reservation count and reserved cost are both0 before live acceptance.
 - No final order confirmation is authorized by the activation. No proactive message or server-initiated greeting is permitted.
 
+## Live Journey Evidence (2026-12-06)
+
+- The authenticated WhatsApp Web profile matched the approved private contact. One customer-side `Hello` was sent in the existing `@FreeSeeds` chat; no additional greeting or reset was issued.
+- Actual device evidence: Welcome/language prompt delivered; English selection delivered; offer/fertilizer prompt delivered; `Free Seeds Only` selection delivered; current state is `PROVINCE` with a province-selection modal displayed.
+- D1 accounting recorded four `ELIGIBLE_RESPONSE_ATTEMPTED` rows with `REACTIVE_SERVICE_WINDOW`; four reactive reservations are `SENT` with eight reserved cents total. There is no unknown-acceptance hold, no new order, and no D1/order mutation.
+- The journey is paused before province selection because the customer’s actual province is not known to the agent. Do not choose a province, address, payment method or final confirmation on the customer’s behalf. The owner must select the actual province in the open mobile modal to continue the authorized test.
+
 ## Manual Mobile Gate
 
 The owner must perform one genuine customer-initiated action from the approved phone through the existing CTWA entry point:
