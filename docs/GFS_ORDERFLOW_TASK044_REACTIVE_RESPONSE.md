@@ -36,6 +36,12 @@
 - Canonical D1 state is `COD_CONFIRM`; no order was created. Reactive reservations are 12 `SENT` rows totaling 24 cents. No unknown acceptance, payment, D1 mutation or final confirmation occurred.
 - The test stopped before `Confirm Order`, which is the live-order creation boundary. Advance/PKR250 and COD/PKR375 including COD125 were not selected or claimed because this flow does not present payment options before that final confirmation action. No live order was fabricated.
 
+## Task045 Payment Boundary Finding (2026-12-06)
+
+- The live nonbinding journey reached `COD_CONFIRM` with the review message and explicit `Confirm Order`/`Cancel Order` controls. The implementation does not expose Advance/JazzCash/Easypaisa/Bank Transfer/COD method selection before that final confirmation action.
+- No payment method, receipt upload, TID, COD confirmation or final order action was performed. The expected COD PKR375 calculation therefore remains a synthetic/configuration assertion, not live device evidence. No payment-flow defect was repaired or deployed in this test.
+- Current live acceptance result: reactive reply delivery and guided progression PASS; payment-method branch and final order creation intentionally BLOCKED by the no-live-order boundary.
+
 ## Manual Mobile Gate
 
 The owner must perform one genuine customer-initiated action from the approved phone through the existing CTWA entry point:
