@@ -1436,6 +1436,25 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     }
   });
 
+  it("uses the owner-authorized reactive budget for a genuine service-window journey when free allowance is unknown", async () => {
+    injectSyntheticFreeEvidence = false;
+    const reactiveRuntime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_REACTIVE_RESPONSE_ENABLED: "true", WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID: "GFS-REACTIVE-RESPONSE-001", WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS: "500", WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS: "2" } as never;
+    try {
+      const startResponse = await callback([{ from: sender, id: "synthetic-reactive-start", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "START" } }], [], reactiveRuntime);
+      expect(startResponse.status).toBe(200);
+      expect(conversation()?.state).toBe("LANGUAGE");
+      expect(sends).toHaveLength(1);
+      const providerMessageId = String(sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get()?.provider_message_id);
+      const languageResponse = await callback([{ from: sender, id: "synthetic-reactive-language", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: providerMessageId }, interactive: tap("LANG_EN") }], [], reactiveRuntime);
+      expect(languageResponse.status).toBe(200);
+      expect(conversation()?.state).toBe("OFFER");
+      expect(sends).toHaveLength(2);
+      expect(sqlite.prepare("SELECT COUNT(*) AS n,SUM(attempt_count) AS cents FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 2, cents: 4 });
+    } finally {
+      injectSyntheticFreeEvidence = true;
+    }
+  });
+
   it("retains a valid selection on blocked follow-up without presenting actionable controls", async () => {
     await inbound("START");
     await inbound(tap("LANG_EN"));

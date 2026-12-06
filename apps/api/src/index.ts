@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
@@ -57,6 +57,10 @@ type Env = {
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID?: string;
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
     ORDER_INTENT_AUTOMATION_ENABLED?: string;
+    WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
+    WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID?: string;
+    WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS?: string;
+    WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS?: string;
     CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
   };
 };
@@ -670,7 +674,7 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
 }
 
 type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string } };
-type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue };
+type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings };
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
   WELCOME: { en: "Welcome to Get Free Seeds! Tap below to begin your order.", ur: "گٹ فری سیڈز میں خوش آمدید! آرڈر شروع کرنے کے لیے نیچے دبائیں۔" },
@@ -873,8 +877,20 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   const knownRetry = existing?.status === "FAILED" && existing.provider_message_id === null && ["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","WHATSAPP_TEST_RETRYABLE_FAILURE"].includes(existing.last_error ?? "");
   const knownRetryKeyHash = knownRetry ? await hashSourceEvidence(key) : undefined;
   const freeDecision = await evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY", knownRetry, knownRetryKeyHash, recipientWaId);
+  let reactiveReservationKey: string | undefined;
+  let reactiveBlockReason: string | undefined;
   if (!freeDecision.eligible) {
-    const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
+    if (!options.flow && association.reactiveBudget?.enabled && isReactiveFreeEligibilityReason(freeDecision.reason)) {
+      const reservation = await reserveReactiveResponse(db, association.reactiveBudget, inboundId, now);
+      if (reservation.allowed) {
+        reactiveReservationKey = reservation.reservationKey;
+      } else reactiveBlockReason = reservation.reason;
+    }
+    if (reactiveReservationKey) {
+      // The reactive reservation is the explicit owner-authorized budget path
+      // for a service-window reply when free allowance evidence is unknown.
+    } else {
+    const reason = `FREE_MESSAGE_BLOCKED:${reactiveBlockReason ?? freeDecision.reason}`;
     await db.batch([
       db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(reason, new Date().toISOString(), outboundId),
       db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','PROCESSING','RETRY','QUEUED')").bind(reason, new Date().toISOString(), key),
@@ -883,6 +899,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     const outcome=freeDecision.reason==="FREE_BILLING_UNKNOWN_OR_MISMATCHED"||freeDecision.reason==="QUALIFYING_CTWA_EVIDENCE_UNKNOWN"||freeDecision.reason==="FREE_SERVICE_ALLOWANCE_DISABLED"||freeDecision.reason==="FREE_SERVICE_ALLOWANCE_UNVERIFIED"?"UNRESOLVED_FREE_ELIGIBILITY":"SUPPRESSED_FREE_MESSAGE";
     await recordInboundLeadOutcome(db,inboundId,outcome,freeDecision.reason);
     return { sent: false };
+    }
   }
   if(options.flow){
     const reason="WHATSAPP_FLOW_LOCALE_VARIANT_UNVERIFIED";
@@ -896,11 +913,11 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   const claim = await db.prepare("UPDATE outbound_messages SET status='SENDING',attempt_count=attempt_count+1,updated_at=? WHERE idempotency_key=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY')").bind(now, key).run();
   if (!claim.meta.changes) return { sent: false };
-  const openingResponseKeyHash=freeDecision.basis==="FEP_OPENING_RESPONSE"?await hashSourceEvidence(key):undefined;
+  const openingResponseKeyHash=freeDecision.eligible&&freeDecision.basis==="FEP_OPENING_RESPONSE"?await hashSourceEvidence(key):undefined;
   const openingResponseClaimHash=openingResponseKeyHash&&!knownRetry?openingResponseKeyHash:undefined;
   if(openingResponseClaimHash){
     const openingClaim=await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt',?,'$.freeMessagingEvidence.openingResponse.firstResponseKeyHash',?),updated_at=?
-      WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.sourceEvidenceRef')=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt') IS NULL`).bind(new Date().toISOString(),openingResponseClaimHash,new Date().toISOString(),conversationKey,freeDecision.evidenceRef).run();
+      WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.sourceEvidenceRef')=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt') IS NULL`).bind(new Date().toISOString(),openingResponseClaimHash,new Date().toISOString(),conversationKey,freeDecision.eligible?freeDecision.evidenceRef:"").run();
     if(Number(openingClaim.meta?.changes??0)!==1){
       const reason="FEP_OPENING_RESPONSE_ALREADY_CLAIMED";
       await db.batch([
@@ -912,14 +929,15 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       return {sent:false};
     }
   }
-  await recordInboundLeadOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",freeDecision.basis);
+  await recordInboundLeadOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? "REACTIVE_SERVICE_WINDOW" : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=association.kind==="LANGUAGE_SELECTION"?formatNeutralLanguagePrompt():formatWhatsAppText(body,freeDecision.locale);
+  const formattedBody=association.kind==="LANGUAGE_SELECTION"?formatNeutralLanguagePrompt():formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   try {
     sent = options.list ? await provider.sendList(to, formattedBody, options.list.buttonText, options.list.rows, options.image) : options.buttons?.length ? await provider.sendInteractive(to, formattedBody, options.buttons, options.image) : options.image ? await provider.sendImage(to, formattedBody, options.image) : await provider.sendText(to, formattedBody);
   } catch (error) {
       const failure=classifyProviderSendFailure(error);
-      const failedAt=new Date().toISOString();
+       const failedAt=new Date().toISOString();
+       if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, failure.kind === "UNKNOWN" ? "UNKNOWN_ACCEPTANCE" : "REJECTED", failure.reason, failedAt);
       const outboxStatus=outboxLeadJobStatus(failure.kind);
       const availableAt=failure.kind==="RETRYABLE"?new Date(Date.now()+retryDelaySeconds(1)*1000).toISOString():failedAt;
       await db.batch([
@@ -930,7 +948,8 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       await recordInboundLeadOutcome(db,inboundId,failure.kind==="UNKNOWN"?"UNRESOLVED_UNKNOWN_ACCEPTANCE":failure.kind==="RETRYABLE"?"RETRYABLE_PROVIDER_REJECTION":failure.kind==="POLICY"?"SUPPRESSED_TEST_POLICY":"UNRESOLVED_PROVIDER_REJECTION",failure.reason);
       return { sent: false };
   }
-  if(!sent){await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_PROVIDER_SEND","SEND_RESULT_MISSING");return {sent:false};}
+   if(!sent){if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "UNKNOWN_ACCEPTANCE", "SEND_RESULT_MISSING");await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_PROVIDER_SEND","SEND_RESULT_MISSING");return {sent:false};}
+   if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "SENT", null);
   // Provider acceptance is the irreversible boundary. Retry only its D1
   // acknowledgement; never classify an accepted send as failed or resend it.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -1276,7 +1295,7 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
   return results.every((result) => Number(result.meta?.changes ?? 0) === 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
 
-async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false): Promise<boolean> {
+async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings): Promise<boolean> {
   const sessionContent = (key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}) => contentFor(db, key, fallback, values, `CHAT:${event.from}`, data.language ?? "en");
   const message = event.payload && typeof event.payload === "object" ? event.payload as { text?: { body?: string }; interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }; button?: { payload?: string; text?: string }; context?: { id?: string } } : {};
   const interaction = message.interactive?.button_reply ?? message.interactive?.list_reply;
@@ -1986,8 +2005,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     return true;
   }
   const association: ConversationOutboundAssociation = data.orderId
-    ? { orderId: data.orderId, intentId: showOrderIntentOptions ? data.intentId : undefined, kind: showOrderIntentOptions ? "ORDER_INTENT_OPTIONS" : nextState === "PAYMENT_METHOD" ? "PAYMENT_CHOICE" : "CONVERSATION_REPLY", locale: data.language }
-    : { kind: nextState === "LANGUAGE" ? "LANGUAGE_SELECTION" : nextState === "OFFER" ? "CONVERSATION_OFFER" : nextState === "REVIEW" ? "CONVERSATION_REVIEW" : nextState === "CANCELLED" ? "CANCELLATION_FEEDBACK" : "CONVERSATION_REPLY", locale: data.language ?? (nextState === "LANGUAGE" ? "en" : undefined), ...(nextState === "LANGUAGE"&&events?{events}:{}) };
+    ? { orderId: data.orderId, intentId: showOrderIntentOptions ? data.intentId : undefined, kind: showOrderIntentOptions ? "ORDER_INTENT_OPTIONS" : nextState === "PAYMENT_METHOD" ? "PAYMENT_CHOICE" : "CONVERSATION_REPLY", locale: data.language, reactiveBudget }
+    : { kind: nextState === "LANGUAGE" ? "LANGUAGE_SELECTION" : nextState === "OFFER" ? "CONVERSATION_OFFER" : nextState === "REVIEW" ? "CONVERSATION_REVIEW" : nextState === "CANCELLED" ? "CANCELLATION_FEEDBACK" : "CONVERSATION_REPLY", locale: data.language ?? (nextState === "LANGUAGE" ? "en" : undefined), ...(nextState === "LANGUAGE"&&events?{events}:{ }), reactiveBudget };
   const sendIdempotencyKey = showOrderIntentOptions ? `order_intent_options:${data.intentId}` : `conversation_reply:${event.id}`;
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply, options, sendIdempotencyKey, association);
   const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string;last_error:string|null}>();
@@ -2287,6 +2306,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     await recordWebhookRuntimeObservation(c.env.DB, c.env.CF_VERSION_METADATA, correlationId, eventCount, handledEvents, autoReplies);
     return c.json({ accepted: true, testMode: true, eventCount, handledEvents, autoReplies });
   }
+  const reactiveBudget = parseReactiveResponseBudgetSettings(c.env as unknown as Record<string, string | undefined>);
   for (const event of activeInbound) {
     if (event.kind === "unsupported") { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE"); handledEvents += 1; continue; }
     if (event.kind === "media") {
@@ -2295,10 +2315,10 @@ app.post("/webhooks/whatsapp", async (c) => {
       else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
       continue;
     }
-    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled)) { handledEvents += 1; continue; }
+    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget)) { handledEvents += 1; continue; }
     const activeConversation = c.env.DB ? await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>() : null;
     if (activeConversation) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNHANDLED_INPUT", "ACTIVE_CONVERSATION_NO_HANDLER"); handledEvents += 1; continue; }
-    const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS});
+    const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS,reactiveBudget});
     if(sent.sent)autoReplies+=1;
     handledEvents+=1;
   }
