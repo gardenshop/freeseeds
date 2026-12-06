@@ -1021,7 +1021,10 @@ async function currentPaymentInstructionOrderReason(db:D1Database,orderId:string
 async function sendPaymentPart(db: D1Database, to: string, orderId: string, key: string, kind: string, send: (formattedText?: string) => Promise<{ providerMessageId: string }>, locale: "en" | "ur", messageText?: string, reactiveAuthorized = false): Promise<PaymentPartStatus> {
   const existing = await db.prepare("SELECT id,status,provider_message_id,updated_at,last_error,attempt_count FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; updated_at?: string;last_error:string|null;attempt_count:number }>();
   if (existing?.provider_message_id || (existing && ["SENT", "DELIVERED", "READ"].includes(existing.status))) return "SENT";
-  if (existing?.status === "SKIPPED") return "SKIPPED";
+  if (existing?.status === "SKIPPED") {
+    if (!reactiveAuthorized || !existing.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) return "SKIPPED";
+    await db.prepare("UPDATE outbound_messages SET status='PENDING',last_error=NULL,attempt_count=0,updated_at=? WHERE id=? AND status='SKIPPED' AND last_error LIKE 'FREE_MESSAGE_BLOCKED:%'").bind(new Date().toISOString(), existing.id).run();
+  }
   if (existing?.status === "UNKNOWN_ACCEPTANCE" || existing?.status === "PERMANENT_FAILURE") return existing.status;
   const now = new Date().toISOString();
   if (!existing) await db.prepare("INSERT OR IGNORE INTO outbound_messages (id,idempotency_key,order_id,kind,status,attempt_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), key, orderId, kind, "PENDING", 0, now, now).run();
@@ -1194,11 +1197,11 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
       .bind(disposition === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : disposition === "RETRYABLE_PROVIDER_REJECTION" ? "RETRY" : "QUARANTINED_PAYMENT_TEXT_NOT_SENT",new Date().toISOString(),requestKey).run();
     return { textSent:false,qrStatus:textStatus,disposition };
   }
-  const completedQr = await db.prepare("SELECT status,provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(qrKey).first<{ status: string; provider_message_id: string | null }>();
+  const completedQr = await db.prepare("SELECT status,provider_message_id,last_error FROM outbound_messages WHERE idempotency_key=?").bind(qrKey).first<{ status: string; provider_message_id: string | null; last_error: string | null }>();
   let qrStatus: PaymentPartStatus;
   if (completedQr?.provider_message_id || (completedQr && ["SENT", "DELIVERED", "READ"].includes(completedQr.status))) {
     qrStatus = "SENT";
-  } else if (completedQr?.status === "SKIPPED") {
+  } else if (completedQr?.status === "SKIPPED" && !(reactiveReservationKey && completedQr.last_error?.startsWith("FREE_MESSAGE_BLOCKED:"))) {
     qrStatus = "SKIPPED";
   } else if (completedQr?.status === "UNKNOWN_ACCEPTANCE") {
     qrStatus = "UNKNOWN_ACCEPTANCE";
