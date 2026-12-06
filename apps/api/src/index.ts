@@ -1506,6 +1506,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     || intentCancelAction
     || preSubmitCancellation
     || (state === "OFFER" && /^(CONTINUE_ORDER|CANCEL_OFFER|CANCEL_ORDER)$/.test(normalized))
+    || (state === "FERTILIZER" && normalized === "CONTINUE_ORDER")
     || (state === "NEW" && normalized === "GET_FREE_PACKS")
     || (state === "CANCELLED" && (normalized === "START"
       || (feedback?.phase === "REASON" && (Boolean(feedbackReason) || normalized === "SKIP_FEEDBACK"))
@@ -1530,6 +1531,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let showPaymentChoice = false;
   let showAdvanceMethods = false;
   let showOrderIntentOptions = false;
+  let mergedOfferFertilizer = false;
   let feedbackOptions: ConversationReplyOptions | undefined;
   let pendingCancellationEvent: PendingCancellationEvent | undefined;
   let pendingCancellationFeedback: PendingCancellationFeedback | undefined;
@@ -1632,9 +1634,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   else if (state === "CANCELLED" && normalized === "START") { nextState = "LANGUAGE"; data = { freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = LANGUAGE_SELECTION_PROMPT; }
   else if (state === "NEW" && (normalized === "START" || Boolean(text))) { nextState = "LANGUAGE"; reply = LANGUAGE_SELECTION_PROMPT; }
-  else if (state === "LANGUAGE" && (normalized === "LANG_EN" || normalized === "LANG_UR")) { data.language = normalized === "LANG_UR" ? "ur" : "en"; nextState = "OFFER"; reply = (await sessionContent("OFFER", "Choose whether to continue your free seed order or cancel this unsubmitted request.")).text; }
+  else if (state === "LANGUAGE" && (normalized === "LANG_EN" || normalized === "LANG_UR")) { data.language = normalized === "LANG_UR" ? "ur" : "en"; nextState = "FERTILIZER"; mergedOfferFertilizer = true; reply = (await sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?")).text; }
   else if (state === "LANGUAGE") { reply = LANGUAGE_SELECTION_PROMPT; }
-  else if (state === "OFFER" && normalized === "CONTINUE_ORDER") { if (orderIntentAutomationEnabled && checkoutMode === "guided") data.checkoutId ??= crypto.randomUUID(); nextState = checkoutMode === "guided" ? "FERTILIZER" : "FLOW_ACTIVE"; reply = (await sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?")).text; }
+  else if ((state === "OFFER" || state === "FERTILIZER") && normalized === "CONTINUE_ORDER") { if (state === "OFFER" && orderIntentAutomationEnabled && checkoutMode === "guided") data.checkoutId ??= crypto.randomUUID(); nextState = checkoutMode === "guided" ? "FERTILIZER" : "FLOW_ACTIVE"; reply = (await sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?")).text; }
   else if (state === "OFFER" && normalized === "CANCEL_ORDER") { nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = data.language === "ur" ? "یہ غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔ دوبارہ شروع کرنے کے لیے START لکھیں۔" : "This unsubmitted order entry is cancelled. No order or payment was created. Reply START to begin again."; }
   else if (state === "FULL_NAME") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid full name.")).text; else { data.fullName = text; nextState = "ADDRESS"; reply = (await sessionContent("FIELD_DELIVERY_ADDRESS", "Please reply with your complete delivery address.")).text; } }
   else if (state === "ADDRESS") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a complete delivery address.")).text; else { data.deliveryAddress = text; nextState = "NEARBY"; reply = (await sessionContent("FIELD_NEARBY_PLACE", "Please reply with a nearby famous place.")).text; } }
@@ -1944,7 +1946,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       { id: "CANCEL_OFFER", title: data.language === "ur" ? "آفر منسوخ کریں." : "Cancel Offer" }
     ] };
   } else if (nextState === "FERTILIZER") {
-    options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer, "SEEDS_ONLY") }] };
+    options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer, "SEEDS_ONLY") }, ...(mergedOfferFertilizer ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں." : "Cancel Order" }] : [])] };
   } else if (nextState === "PROVINCE" && provinceRows.length) {
     options = { list: { buttonText: province.listButtonLabel!, rows: provinceRows } };
   } else if (showOrderIntentOptions) {

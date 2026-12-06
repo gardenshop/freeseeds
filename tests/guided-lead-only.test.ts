@@ -140,11 +140,8 @@ async function reachReview(locale: "en" | "ur", fertilizer = false, waId = sende
   await inbound("START", undefined, waId);
   expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
   await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"), undefined, waId);
-  expect(conversation(waId)?.state).toBe("OFFER");
-  expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
-  await inbound(tap("CONTINUE_ORDER"), undefined, waId);
   expect(conversation(waId)?.state).toBe("FERTILIZER");
-  expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY"]);
+  expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY", "CANCEL_ORDER"]);
   await inbound(tap(fertilizer ? "ADD_FERTILIZER" : "SEEDS_ONLY"), undefined, waId);
   expect(sends.at(-1)).toMatchObject({ interactive: { type: "list", action: { sections: [{ rows: [{ id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" }] }] } } });
   await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } }, undefined, waId);
@@ -1178,8 +1175,8 @@ describe("GFS-474 interrupted checkout resume", () => {
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
 
     await inbound("resume offer");
-    expect(conversation()).toMatchObject({ state: "OFFER", data: { language: locale } });
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(conversation()).toMatchObject({ state: "FERTILIZER", data: { language: locale } });
+    expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY"]);
 
     await inbound(tap("CONTINUE_ORDER"));
     await inbound("resume fertilizer");
@@ -1374,7 +1371,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     expect(conversation()?.state).toBe(current.state);
     expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
     await inbound(tap("LANG_EN"), "synthetic-refreshed-language-action");
-    expect(conversation()?.state).toBe("OFFER");
+    expect(conversation()?.state).toBe("FERTILIZER");
     const otherWa = "923001234568";
     await inbound("START", "synthetic-other-start", otherWa);
     const crossConversation = { from: otherWa, id: "synthetic-cross-conversation-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentPromptId }, interactive: tap("LANG_EN") };
@@ -1389,7 +1386,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     const action = { from: sender, id: "synthetic-concurrent-language-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: promptId }, interactive: tap("LANG_EN") };
     const results = await Promise.all([callback([action]), callback([action])]);
     expect(results.every((result) => result.status === 200)).toBe(true);
-    expect(conversation()?.state).toBe("OFFER");
+    expect(conversation()?.state).toBe("FERTILIZER");
     expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-concurrent-language-action")).toEqual({ status: "ELIGIBLE_RESPONSE_ATTEMPTED" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE idempotency_key LIKE 'conversation_reply:synthetic-concurrent-language-action%'").get()).toEqual({ count: 1 });
   });
@@ -1401,10 +1398,10 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     const oldPromptHash = [...new Uint8Array(promptDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const action = (id: string) => ({ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: promptId }, interactive: tap("LANG_EN") });
     await Promise.all([callback([action("synthetic-prompt-race-a")]), callback([action("synthetic-prompt-race-b")])]);
-    expect(conversation()?.state).toBe("OFFER");
+    expect(conversation()?.state).toBe("FERTILIZER");
     expect(conversation()?.data.consumedPromptHash).toMatch(/^[a-f0-9]{64}$/);
     expect(conversation()?.data.currentPromptHash).not.toBe(oldPromptHash);
-    expect(conversation()?.data.currentPromptState).toBe("OFFER");
+    expect(conversation()?.data.currentPromptState).toBe("FERTILIZER");
   });
 
   it("rejects a correctly contextualized action after its prompt expires and refreshes the current prompt", async () => {
@@ -1429,7 +1426,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
       expect(sends).toHaveLength(0);
       expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("conversation_reply:synthetic-free-blocked-start")).toMatchObject({ status: "PERMANENT_FAILURE", last_error: "FREE_MESSAGE_BLOCKED:FREE_BILLING_UNKNOWN_OR_MISMATCHED" });
       await inbound("LANG_EN", "synthetic-free-blocked-language");
-      expect(conversation()?.state).toBe("OFFER");
+      expect(conversation()?.state).toBe("FERTILIZER");
       expect(sends).toHaveLength(0);
     } finally {
       injectSyntheticFreeEvidence = true;
@@ -1447,7 +1444,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
       const providerMessageId = String(sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get()?.provider_message_id);
       const languageResponse = await callback([{ from: sender, id: "synthetic-reactive-language", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: providerMessageId }, interactive: tap("LANG_EN") }], [], reactiveRuntime);
       expect(languageResponse.status).toBe(200);
-      expect(conversation()?.state).toBe("OFFER");
+      expect(conversation()?.state).toBe("FERTILIZER");
       expect(sends).toHaveLength(2);
       expect(sqlite.prepare("SELECT COUNT(*) AS n,SUM(attempt_count) AS cents FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 2, cents: 4 });
     } finally {
@@ -1455,7 +1452,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     }
   });
 
-  it("retains a valid selection on blocked follow-up without presenting actionable controls", async () => {
+  it("retains a valid selection on blocked follow-up and refreshes current controls", async () => {
     await inbound("START");
     await inbound(tap("LANG_EN"));
     const oldPromptId = String(conversation()?.data.currentPromptHash);
@@ -1464,20 +1461,20 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     await inbound(tap("CONTINUE_ORDER"), "synthetic-blocked-follow-up");
     const selected = conversation();
     expect(selected?.state).toBe("FERTILIZER");
-    expect(selected?.data.currentPromptHash).toBeUndefined();
-    expect(selected?.data.currentPromptActionIds).toBeUndefined();
+    expect(selected?.data.currentPromptHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(selected?.data.currentPromptActionIds).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY", "CANCEL_ORDER"]);
     const replay = { from: sender, id: "synthetic-unpresented-next-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentOutbound.provider_message_id }, interactive: tap("SEEDS_ONLY") };
     expect(oldPromptId).toMatch(/^[a-f0-9]{64}$/);
     await callback([replay]);
-    expect(conversation()?.state).toBe("FERTILIZER");
+    expect(conversation()?.state).toBe("PROVINCE");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
   });
 
   it.each(["en", "ur"] as const)("offers bilingual Continue/Cancel and safely restarts after $language cancellation", async (language) => {
     await inbound("START");
     await inbound(tap(language === "ur" ? "LANG_UR" : "LANG_EN"));
-    expect(conversation()?.state).toBe("OFFER");
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(conversation()?.state).toBe("FERTILIZER");
+    expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY", "CANCEL_ORDER"]);
     const cancel = await inbound(tap("CANCEL_ORDER"), `synthetic-cancel-${language}`);
     expect(conversation()?.state).toBe("CANCELLED");
     expect(body()).toContain(language === "ur" ? "منسوخ" : "cancelled");
@@ -2002,14 +1999,14 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
   it.each(["en", "ur"] as const)("uses the distinct OFFER action and completes optional %s feedback without creating an order", async (locale) => {
     await inbound("START");
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
-    expect(buttonTitles()[1]).toBe(locale === "ur" ? "آفر منسوخ کریں." : "Cancel Offer");
+    expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY", "CANCEL_ORDER"]);
+    expect(buttonTitles()[2]).toBe(locale === "ur" ? "آرڈر منسوخ کریں." : "Cancel Order");
 
-    await inbound(tap("CANCEL_OFFER"), `gfs403-cancel-${locale}`);
+    await inbound(tap("CANCEL_ORDER"), `gfs403-cancel-${locale}`);
     expect(conversation()?.state).toBe("CANCELLED");
     if (locale === "ur") expect(body()).toContain("منسوخ");
     expect(listRows().map((row) => row.id)).toContain("SKIP_FEEDBACK");
-    expect(sqlite.prepare("SELECT original_stage,language,order_id,masked_conversation_ref FROM checkout_cancellation_events").get()).toEqual({ original_stage: "OFFER", language: locale, order_id: null, masked_conversation_ref: "***4567" });
+    expect(sqlite.prepare("SELECT original_stage,language,order_id,masked_conversation_ref FROM checkout_cancellation_events").get()).toEqual({ original_stage: "OTHER_PRE_SUBMISSION", language: locale, order_id: null, masked_conversation_ref: "***4567" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
 
@@ -2031,7 +2028,7 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
     await inbound("START");
     await inbound(tap("LANG_EN"));
     await inbound(tap("CANCEL_ORDER"), "gfs403-legacy-offer");
-    expect(sqlite.prepare("SELECT original_stage FROM checkout_cancellation_events WHERE provider_event_id='message:gfs403-legacy-offer'").get()).toEqual({ original_stage: "OFFER" });
+    expect(sqlite.prepare("SELECT original_stage FROM checkout_cancellation_events WHERE provider_event_id='message:gfs403-legacy-offer'").get()).toEqual({ original_stage: "OTHER_PRE_SUBMISSION" });
 
     const reviewWa = "923001234568";
     await reachReview("en", false, reviewWa);
@@ -2051,9 +2048,9 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
   it("deduplicates cancellation callbacks, ignores stale cancellation actions, and allows skip without pressure", async () => {
     await inbound("START");
     await inbound(tap("LANG_EN"));
-    await inbound(tap("CANCEL_OFFER"), "gfs403-dedupe");
-    await inbound(tap("CANCEL_OFFER"), "gfs403-dedupe");
-    await inbound(tap("CANCEL_OFFER"), "gfs403-stale-cancel");
+    await inbound(tap("CANCEL_ORDER"), "gfs403-dedupe");
+    await inbound(tap("CANCEL_ORDER"), "gfs403-dedupe");
+    await inbound(tap("CANCEL_ORDER"), "gfs403-stale-cancel");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM checkout_cancellation_events").get()).toEqual({ count: 1 });
     await inbound({ type: "list_reply", list_reply: { id: "SKIP_FEEDBACK", title: "Skip" } }, "gfs403-skip");
     expect((conversation()?.data.cancellationFeedback as { phase?: string }).phase).toBe("COMPLETE");
