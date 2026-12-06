@@ -32,3 +32,10 @@
 - Bank Transfer: BLOCKED pending verified ownership/QR evidence.
 - English flow: live progression and payment text PASS through held order.
 - Urdu flow: not run; separate test authorization/order would be required.
+
+## Urdu Acceptance Follow-up (2026-12-06)
+
+- A separate bounded Urdu journey was authorized and progressed through RTL welcome/content, Punjab/Rs250, synthetic name/address/nearby/city/contact inputs and a review summary. Urdu wording and RTL rendering were visible and delivered.
+- The live pre-deploy confirmation response exposed a real defect: the published confirmation content contained review-only placeholders (`orderSummaryItems`, `deliveryFee`, `orderTotal`). The API guard was corrected to reject those placeholders for `CONFIRMATION` and use the verified localized fallback.
+- Corrected API version `ef1d97b9-3d9d-4af2-bc2b-8c186c21322c` is deployed at100%; no new order, payment, settlement, dispatch or migration occurred. The old malformed confirmation was not replayed.
+- Urdu test order creation remains held at the explicit confirmation boundary; no final order exists from this Urdu journey. The corrected confirmation will require a fresh authorized customer action if further live evidence is needed.

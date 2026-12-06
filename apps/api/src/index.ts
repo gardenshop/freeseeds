@@ -701,7 +701,7 @@ const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: st
 async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}, sessionKey?: string, locale: "en" | "ur" = "en") {
   const content = await publishedWhatsAppContent(db, key, locale, sessionKey);
   const localizedFallback = LOCALE_FALLBACKS[key]?.[locale] ?? fallback;
-  const confirmationTemplate = key === "CONFIRMATION" && (!content?.text.includes("{codFee}") || !content?.text.includes("{orderNumber}") || !content?.text.includes("{totalPkr}"))
+  const confirmationTemplate = key === "CONFIRMATION" && (!content?.text.includes("{codFee}") || !content?.text.includes("{orderNumber}") || !content?.text.includes("{totalPkr}") || content.text.includes("{orderSummaryItems}") || content.text.includes("{deliveryFee}") || content.text.includes("{orderTotal}"))
     ? localizedFallback
     : content?.text ?? localizedFallback;
   const codAvailable = values.codFee !== undefined && values.codFee !== null && String(values.codFee).trim() !== "";
