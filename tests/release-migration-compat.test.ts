@@ -377,20 +377,20 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     }
     expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({status:"RECOVERY_PAYLOAD_RESUMED"});
     expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${firstId}`)).toEqual({status:"RESPONSE_ACCEPTED"});
-    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${secondId}`)).toEqual({status:"UNRESOLVED_NO_RESPONSE"});
-    expect(sentBodies).toHaveLength(1);
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${secondId}`)).toEqual({status:"RESPONSE_ACCEPTED"});
+    expect(sentBodies).toHaveLength(2);
     expect(sqlite.prepare("SELECT state,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").get(sender)).toEqual({state:"LANGUAGE",last_inbound_at:new Date((providerNow-30)*1000).toISOString()});
     expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-resume-start'").get()).toEqual({status:"RESPONSE_ACCEPTED"});
-    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-resume-language'").get()).toEqual({status:"UNRESOLVED_NO_RESPONSE"});
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id='message:synthetic-resume-language'").get()).toEqual({status:"RESPONSE_ACCEPTED"});
     expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`recovery-payload:${payloadHash}`)).toEqual({status:"RECOVERY_PAYLOAD_RESUMED"});
-    expect(sentBodies).toHaveLength(1);
+    expect(sentBodies).toHaveLength(2);
     expect(queueSend).not.toHaveBeenCalled();
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual(initialOrderCount);
 
     expect((await api.fetch(request(),normalEnv)).status).toBe(200);
     await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalEnv);
-    expect(sentBodies).toHaveLength(1);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE provider_message_id IS NOT NULL").get()).toEqual({count:1});
+    expect(sentBodies).toHaveLength(2);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE provider_message_id IS NOT NULL").get()).toEqual({count:2});
     expect(Buffer.from(recoveryStore.objects.get(`recovery-inbound/${payloadHash}.json`)!.body).toString("utf8")).toBe(body);
   });
 

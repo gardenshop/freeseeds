@@ -1359,16 +1359,22 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
 });
 
 describe("GFS-178 simulated signed-webhook lead-only journey", () => {
-  it("rejects stale and cross-conversation structured actions without advancing", async () => {
+  it("rejects stale and cross-conversation structured actions without advancing, then refreshes safe state controls", async () => {
     await inbound("START");
     const current = conversation()!;
+    const sendsBeforeStale = sends.length;
     const currentPromptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
     const stale = { from: sender, id: "synthetic-stale-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: "synthetic-unrelated-provider-message" }, interactive: tap("LANG_EN") };
     expect((await callback([stale])).status).toBe(200);
-    expect(conversation()).toEqual(current);
+    expect(conversation()?.state).toBe(current.state);
+    expect(sends.length).toBe(sendsBeforeStale + 1);
+    expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
     const unrelated = { from: sender, id: "synthetic-unrelated-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentPromptId }, interactive: tap("COD") };
     expect((await callback([unrelated])).status).toBe(200);
-    expect(conversation()).toEqual(current);
+    expect(conversation()?.state).toBe(current.state);
+    expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
+    await inbound(tap("LANG_EN"), "synthetic-refreshed-language-action");
+    expect(conversation()?.state).toBe("OFFER");
     const otherWa = "923001234568";
     await inbound("START", "synthetic-other-start", otherWa);
     const crossConversation = { from: otherWa, id: "synthetic-cross-conversation-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentPromptId }, interactive: tap("LANG_EN") };
@@ -1401,16 +1407,33 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     expect(conversation()?.data.currentPromptState).toBe("OFFER");
   });
 
-  it("rejects a correctly contextualized action after its prompt expires", async () => {
+  it("rejects a correctly contextualized action after its prompt expires and refreshes the current prompt", async () => {
     await inbound("START");
     const promptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
     sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.currentPromptPresentedAt',?) WHERE wa_id=?").run(new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(), sender);
     const before = conversation();
+    const sendsBeforeExpired = sends.length;
     const expired = { from: sender, id: "synthetic-expired-prompt-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: promptId }, interactive: tap("LANG_EN") };
     await callback([expired]);
     expect(conversation()?.state).toBe(before?.state);
     expect(conversation()?.data.language).toBeUndefined();
-    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-expired-prompt-action")).toEqual({ status: "UNRESOLVED_NO_RESPONSE" });
+    expect(sends.length).toBe(sendsBeforeExpired + 1);
+    expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
+  });
+
+  it("preserves valid text-driven state when the free-message gate blocks only the reply", async () => {
+    injectSyntheticFreeEvidence = false;
+    try {
+      await inbound("START", "synthetic-free-blocked-start");
+      expect(conversation()?.state).toBe("LANGUAGE");
+      expect(sends).toHaveLength(0);
+      expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("conversation_reply:synthetic-free-blocked-start")).toMatchObject({ status: "PERMANENT_FAILURE", last_error: "FREE_MESSAGE_BLOCKED:FREE_BILLING_UNKNOWN_OR_MISMATCHED" });
+      await inbound("LANG_EN", "synthetic-free-blocked-language");
+      expect(conversation()?.state).toBe("OFFER");
+      expect(sends).toHaveLength(0);
+    } finally {
+      injectSyntheticFreeEvidence = true;
+    }
   });
 
   it("retains a valid selection on blocked follow-up without presenting actionable controls", async () => {

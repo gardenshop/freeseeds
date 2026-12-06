@@ -1303,6 +1303,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let data: ConversationData = {};
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
   const structuredAction = Boolean(message.interactive?.button_reply || message.interactive?.list_reply || message.button?.payload);
+  let structuredActionInvalid = false;
   let structuredContextValid = true;
   if (structuredAction) {
     const contextHash = message.context?.id ? await hashSourceEvidence(message.context.id) : "";
@@ -1324,7 +1325,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       && await hashSourceEvidence(currentPrompt.provider_message_id) === contextHash
       && Array.isArray(currentActionIds) && currentActionIds.includes(interactionId));
     structuredContextValid = currentPromptMatches;
-    if (!structuredContextValid) return true;
+    const canRefreshStructuredPrompt = ["NEW", "LANGUAGE", "OFFER", "FERTILIZER", "PRODUCT", "PROVINCE", "FULL_NAME", "ADDRESS", "NEARBY", "CITY", "CONTACT", "REVIEW"].includes(state);
+    if (!structuredContextValid && !canRefreshStructuredPrompt) return true;
+    if (!structuredContextValid) {
+      structuredActionInvalid = true;
+      normalized = "INVALID_CALLBACK";
+    }
+    if (structuredContextValid) {
     const consumedData = { ...data } as ConversationData & { currentPromptHash?: string; currentPromptActionIds?: string[]; currentPromptState?: string; currentPromptPresentedAt?: string; consumedPromptHash?: string };
     consumedData.consumedPromptHash = currentPromptHash;
     delete consumedData.currentPromptHash;
@@ -1336,13 +1343,20 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       WHERE wa_id=? AND state=? AND state_data=? AND json_extract(state_data,'$.currentPromptHash')=?
         AND json_extract(state_data,'$.currentPromptState')=? AND EXISTS(SELECT 1 FROM whatsapp_events WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE'))`)
       .bind(consumedStateData, new Date().toISOString(), event.from, state, originalStateData, currentPromptHash, state, `message:${event.id}`).run();
-    if (Number(claimed.meta?.changes ?? 0) !== 1) return true;
+    if (Number(claimed.meta?.changes ?? 0) !== 1) { structuredActionInvalid = true; normalized = "INVALID_CALLBACK"; }
+    if (structuredActionInvalid) {
+      originalStateData = row?.state_data ?? "{}";
+    } else {
     const eventClaim = await db.prepare(`UPDATE whatsapp_events SET status='GUIDED_ACTION_CONSUMED'
       WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE')`).bind(`message:${event.id}`).run();
-    if (Number(eventClaim.meta?.changes ?? 0) !== 1) return true;
-    originalStateData = consumedStateData;
-    data = consumedData;
-  }
+    if (Number(eventClaim.meta?.changes ?? 0) !== 1) { structuredActionInvalid = true; normalized = "INVALID_CALLBACK"; }
+    if (!structuredActionInvalid) {
+      originalStateData = consumedStateData;
+      data = consumedData;
+    }
+    }
+   }
+   }
   const sessionFreeMessagingEvidence = data.freeMessagingEvidence;
   let intentRow = data.intentId ? await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(data.intentId).first<{ intent_id:string;workflow_version:string;order_id:string;state:string;advance_total_pkr:number;cod_enabled:number;cod_fee_pkr:number|null;cod_total_pkr:number|null;cod_policy_revision:string|null;collection_policy_hash:string|null;remittance_policy_hash:string|null;presentation_message_id:string|null;presented_at:string|null;deadline_at:string|null;locale:"en"|"ur"|null;order_number:string;total_payable:number }>():undefined;
@@ -1477,7 +1491,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     || (state === "COD_PENDING" && normalized === "ADVANCE_PAYMENT")
     || (state === "PAYMENT_GRACE" && Boolean(data.orderId) && /^(CONFIRM_COD|KEEP_ADVANCE|CANCEL_ORDER)$/.test(normalized));
   const semanticAction = /^(START|GET_FREE_PACKS|LANG_.*|PAY_.*|PAYMENT_HELP|PROVINCE_.*|ADD_FERTILIZER|SEEDS_ONLY|PLACE_ORDER|CONFIRM(_ORDER)?|BACK|CONTINUE_ORDER|CANCEL(_ORDER|_OFFER)?|CANCEL_REASON_.*|SKIP_FEEDBACK|ADD_SUGGESTION|SKIP_SUGGESTION|FLOW_SUBMIT|ADVANCE_PAYMENT|COD|CONFIRM_COD_ORDER|KEEP_ADVANCE|CONFIRM_COD)$/.test(normalized) || Boolean(paymentMethodFromAction(normalized));
-  const invalidAction = Boolean(message.interactive || message.button || semanticAction) && !actionAllowed;
+  const invalidAction = structuredActionInvalid || (Boolean(message.interactive || message.button || semanticAction) && !actionAllowed);
   let paymentSelection: { orderId: string; orderNumber: string; amount: number; method: PaymentMethod; locale: "en" | "ur"; message: string; idempotencyKey: string; config: ReturnType<typeof normalizePaymentMethodRow> } | undefined;
   let completePaymentMethods: Awaited<ReturnType<typeof completeEnabledPaymentMethods>> = [];
   let showPaymentChoice = false;
@@ -1976,8 +1990,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     : { kind: nextState === "LANGUAGE" ? "LANGUAGE_SELECTION" : nextState === "OFFER" ? "CONVERSATION_OFFER" : nextState === "REVIEW" ? "CONVERSATION_REVIEW" : nextState === "CANCELLED" ? "CANCELLATION_FEEDBACK" : "CONVERSATION_REPLY", locale: data.language ?? (nextState === "LANGUAGE" ? "en" : undefined), ...(nextState === "LANGUAGE"&&events?{events}:{}) };
   const sendIdempotencyKey = showOrderIntentOptions ? `order_intent_options:${data.intentId}` : `conversation_reply:${event.id}`;
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply, options, sendIdempotencyKey, association);
-  const failedReply=sent.sent?null:await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string}>();
-  if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(state, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
+  const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string;last_error:string|null}>();
+  const freePolicyBlocked = failedReply?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") ?? false;
+  if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(state, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
   if (sent.sent && sent.messageId) {
     const promptHash = await hashSourceEvidence(sent.messageId);
     const actionIds = [...(options.buttons ?? []).map(({ id }) => id), ...(options.list?.rows ?? []).map(({ id }) => id)];
