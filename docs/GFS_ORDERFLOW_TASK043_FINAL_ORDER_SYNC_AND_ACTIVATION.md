@@ -46,7 +46,7 @@
 | Orders/Conversations Admin | PASS | Orders filters, pagination, auto-update, refresh and page-2 navigation verified. Conversations filters, 589-page pagination, COD_PENDING filter and auto-update verified using aggregates. |
 | Live WhatsApp acceptance | BLOCKED | Approved contact matched, but live test mode is off and no active budget window exists. No reset/send/live order. |
 | Private Excel refresh | BLOCKED / NON-BLOCKING | Historical workbook remains; source exporter is unavailable. Current exact manifest is in the protected owner vault. |
-| Git commit/push and remote SHA | PASS (source commit) | Scoped source commit `bd16c2dc1b9bd5d0d0cfc6c013c6618308cf4360` is pushed and verified on `origin/codex/gfs-order-001-rev2`; inherited staged/unstaged work is excluded. |
+| Git commit/push and remote SHA | PASS | Scoped source commit `bd16c2dc1b9bd5d0d0cfc6c013c6618308cf4360` and report follow-up are pushed to `origin/codex/gfs-order-001-rev2`; final remote SHA is included in session closeout. Inherited staged/unstaged work is excluded. |
 
 ## Milestone Completion
 
@@ -62,8 +62,8 @@ These percentages are Task043 milestone completion estimates, not production rea
 | S5 Verified order restoration | 100% | 0% |
 | S6 Corrected API/Admin deployment | 100% | 0% |
 | S7 Live WhatsApp/device acceptance | 0% | 100% |
-| S8 Required record synchronization | 100% | 0% |
-| S9 Scoped commit/push and remote SHA | 0% | 100% |
+| S8 Required record synchronization | 80% | 20% |
+| S9 Scoped commit/push and remote SHA | 100% | 0% |
 
 No percentage implies production acceptance. No customer data, phone number, order identifier, provider identifier, raw message, or secret is recorded in this report.
 
