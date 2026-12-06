@@ -21,7 +21,7 @@ describe("reactive response budget", () => {
     expect(await reserveReactiveResponse(db, settings, "disabled-until-auth", "2026-12-06T15:00:00.000Z")).toMatchObject({ allowed: true, reservedCents: 2 });
   });
 
-  it("atomically caps reservations and deduplicates an inbound event", async () => {
+  it("keeps reservations warning-only and deduplicates an inbound event", async () => {
     const { db, sqlite } = fixture();
     const settings = { enabled: true, budgetId: "GFS-REACTIVE-RESPONSE-001", ceilingCents: 4, maxCostCents: 2 };
     const first = await reserveReactiveResponse(db, settings, "inbound-1", "2026-12-06T15:00:00.000Z");
@@ -33,16 +33,17 @@ describe("reactive response budget", () => {
     expect(second).toMatchObject({ allowed: true });
     if (!second.allowed) throw new Error("second reservation fixture failed");
     await settleReactiveResponse(db, second.reservationKey, "SENT", null, "2026-12-06T15:00:02.500Z");
-    expect(await reserveReactiveResponse(db, settings, "inbound-3", "2026-12-06T15:00:03.000Z")).toMatchObject({ allowed: false, reason: "REACTIVE_RESPONSE_BUDGET_EXHAUSTED" });
-    expect(sqlite.prepare("SELECT COUNT(*) AS n,SUM(attempt_count) AS cents FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 2, cents: 4 });
+    expect(await reserveReactiveResponse(db, settings, "inbound-3", "2026-12-06T15:00:03.000Z")).toMatchObject({ allowed: true, warning: "REACTIVE_RESPONSE_ESTIMATED_COST_ABOVE_WARNING_THRESHOLD" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n,SUM(attempt_count) AS cents FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 3, cents: 6 });
   });
 
-  it("holds subsequent sends after unknown provider acceptance", async () => {
+  it("holds duplicate retry after unknown provider acceptance without blocking a new inbound", async () => {
     const { db } = fixture();
     const settings = { enabled: true, budgetId: "GFS-REACTIVE-RESPONSE-001", ceilingCents: 500, maxCostCents: 2 };
     const first = await reserveReactiveResponse(db, settings, "inbound-unknown", "2026-12-06T15:00:00.000Z");
     if (!first.allowed) throw new Error("reservation fixture failed");
     await settleReactiveResponse(db, first.reservationKey, "UNKNOWN_ACCEPTANCE", "META_ACCEPTANCE_UNKNOWN", "2026-12-06T15:00:01.000Z");
-    expect(await reserveReactiveResponse(db, settings, "inbound-next", "2026-12-06T15:00:02.000Z")).toMatchObject({ allowed: false, reason: "REACTIVE_RESPONSE_UNKNOWN_ACCEPTANCE_HOLD" });
+    expect(await reserveReactiveResponse(db, settings, "inbound-unknown", "2026-12-06T15:00:02.000Z")).toMatchObject({ allowed: false, reason: "REACTIVE_RESPONSE_UNKNOWN_ACCEPTANCE_HOLD" });
+    expect(await reserveReactiveResponse(db, settings, "inbound-next", "2026-12-06T15:00:03.000Z")).toMatchObject({ allowed: true });
   });
 });

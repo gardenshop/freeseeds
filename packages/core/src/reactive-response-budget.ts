@@ -6,7 +6,7 @@ export type ReactiveResponseBudgetSettings = {
 };
 
 export type ReactiveReservationResult =
-  | { allowed: true; reservationKey: string; reservedCents: number }
+  | { allowed: true; reservationKey: string; reservedCents: number; warning?: string }
   | { allowed: false; reason: string };
 
 const RESERVATION_KIND = "WHATSAPP_REACTIVE_RESERVATION";
@@ -35,19 +35,18 @@ export async function reserveReactiveResponse(db: D1Database, settings: Reactive
     if (["RESERVED", "SENT", "REJECTED"].includes(existing.status)) return { allowed: true, reservationKey, reservedCents: Number(existing.attempt_count) || settings.maxCostCents };
     return { allowed: false, reason: existing.status === "UNKNOWN_ACCEPTANCE" ? "REACTIVE_RESPONSE_UNKNOWN_ACCEPTANCE_HOLD" : "REACTIVE_RESPONSE_RESERVATION_TERMINAL" };
   }
+  const estimatedBefore = await db.prepare("SELECT COALESCE(SUM(attempt_count),0) AS cents FROM outbound_messages WHERE kind=? AND idempotency_key LIKE ? || '%'").bind(RESERVATION_KIND, `${RESERVATION_PREFIX}${settings.budgetId}:`).first<{ cents: number }>();
+  const estimatedAfter = Number(estimatedBefore?.cents ?? 0) + settings.maxCostCents;
   const inserted = await db.prepare(`INSERT INTO outbound_messages (id,idempotency_key,kind,status,attempt_count,last_error,created_at,updated_at)
     SELECT ?,?,?, 'RESERVED', ?, ?, ?, ?
-    WHERE NOT EXISTS(SELECT 1 FROM outbound_messages WHERE kind=? AND status IN ('RESERVED','SENDING','UNKNOWN_ACCEPTANCE') AND idempotency_key<>? )
-      AND COALESCE((SELECT SUM(attempt_count) FROM outbound_messages WHERE kind=? AND idempotency_key LIKE ? || '%'),0) + ? <= ?`)
-    .bind(crypto.randomUUID(), reservationKey, RESERVATION_KIND, settings.maxCostCents, `RESERVED_CENTS=${settings.maxCostCents}`, now, now, RESERVATION_KIND, reservationKey, RESERVATION_KIND, `${RESERVATION_PREFIX}${settings.budgetId}:`, settings.maxCostCents, settings.ceilingCents)
+    WHERE NOT EXISTS(SELECT 1 FROM outbound_messages WHERE idempotency_key=? AND kind=?)`)
+    .bind(crypto.randomUUID(), reservationKey, RESERVATION_KIND, settings.maxCostCents, `ESTIMATED_CENTS=${settings.maxCostCents}`, now, now, reservationKey, RESERVATION_KIND)
     .run();
   if (Number(inserted.meta?.changes ?? 0) !== 1) {
-    const unknown = await db.prepare("SELECT status FROM outbound_messages WHERE kind=? AND status='UNKNOWN_ACCEPTANCE' AND idempotency_key<>? LIMIT 1").bind(RESERVATION_KIND, reservationKey).first<{ status: string }>();
-    if (unknown) return { allowed: false, reason: "REACTIVE_RESPONSE_UNKNOWN_ACCEPTANCE_HOLD" };
-    const held = await db.prepare("SELECT status FROM outbound_messages WHERE kind=? AND status IN ('RESERVED','SENDING','UNKNOWN_ACCEPTANCE') AND idempotency_key<>? LIMIT 1").bind(RESERVATION_KIND, reservationKey).first<{ status: string }>();
-    return { allowed: false, reason: held ? "REACTIVE_RESPONSE_CONCURRENT_OR_UNKNOWN_HOLD" : "REACTIVE_RESPONSE_BUDGET_EXHAUSTED" };
+    const duplicate = await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=? AND kind=?").bind(reservationKey, RESERVATION_KIND).first<{ status: string }>();
+    return duplicate?.status === "UNKNOWN_ACCEPTANCE" ? { allowed: false, reason: "REACTIVE_RESPONSE_UNKNOWN_ACCEPTANCE_HOLD" } : { allowed: false, reason: "REACTIVE_RESPONSE_RESERVATION_DUPLICATE" };
   }
-  return { allowed: true, reservationKey, reservedCents: settings.maxCostCents };
+  return { allowed: true, reservationKey, reservedCents: settings.maxCostCents, ...(estimatedAfter > settings.ceilingCents ? { warning: "REACTIVE_RESPONSE_ESTIMATED_COST_ABOVE_WARNING_THRESHOLD" } : {}) };
 }
 
 export async function settleReactiveResponse(db: D1Database, reservationKey: string, status: "SENT" | "REJECTED" | "UNKNOWN_ACCEPTANCE", reason: string | null, now = new Date().toISOString()): Promise<void> {

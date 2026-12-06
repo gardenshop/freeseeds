@@ -1018,7 +1018,7 @@ async function currentPaymentInstructionOrderReason(db:D1Database,orderId:string
   return classifyPaymentInstructionOrder(order,{orderNumber,amount,method});
 }
 
-async function sendPaymentPart(db: D1Database, to: string, orderId: string, key: string, kind: string, send: (formattedText?: string) => Promise<{ providerMessageId: string }>, locale: "en" | "ur", messageText?: string): Promise<PaymentPartStatus> {
+async function sendPaymentPart(db: D1Database, to: string, orderId: string, key: string, kind: string, send: (formattedText?: string) => Promise<{ providerMessageId: string }>, locale: "en" | "ur", messageText?: string, reactiveAuthorized = false): Promise<PaymentPartStatus> {
   const existing = await db.prepare("SELECT id,status,provider_message_id,updated_at,last_error,attempt_count FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; updated_at?: string;last_error:string|null;attempt_count:number }>();
   if (existing?.provider_message_id || (existing && ["SENT", "DELIVERED", "READ"].includes(existing.status))) return "SENT";
   if (existing?.status === "SKIPPED") return "SKIPPED";
@@ -1052,7 +1052,7 @@ async function sendPaymentPart(db: D1Database, to: string, orderId: string, key:
     return "UNKNOWN_ACCEPTANCE";
   } else if (row.status !== "PENDING") return "FAILED";
   const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
-  if (!freeDecision.eligible) {
+  if (!freeDecision.eligible && !reactiveAuthorized) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
     await db.prepare("UPDATE outbound_messages SET status='SKIPPED',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(reason, new Date().toISOString(), row.id).run();
     return "BLOCKED";
@@ -1140,7 +1140,7 @@ async function paymentQrFromR2(db: D1Database, bucket: R2Bucket, config: ReturnT
   return { body, mimeType: config.qrMimeType };
 }
 
-async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, orderId: string, orderNumber: string, amount: number, method: PaymentMethod, locale: "en" | "ur", message: string, requestKey: string, config: ReturnType<typeof normalizePaymentMethodRow>): Promise<PaymentDeliveryResult> {
+async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, orderId: string, orderNumber: string, amount: number, method: PaymentMethod, locale: "en" | "ur", message: string, requestKey: string, config: ReturnType<typeof normalizePaymentMethodRow>, reactiveBudget?: ReactiveResponseBudgetSettings): Promise<PaymentDeliveryResult> {
   const textKey = `${requestKey}:text`;
   const qrKey = `${requestKey}:qr`;
   const orderReason=await currentPaymentInstructionOrderReason(db,orderId,orderNumber,amount,method);
@@ -1150,7 +1150,17 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     return { textSent:false,qrStatus:"SKIPPED",disposition:orderReason };
   }
   const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
-  if (!freeDecision.eligible) {
+  let reactiveReservationKey: string | undefined;
+  if (!freeDecision.eligible && reactiveBudget?.enabled && isReactiveFreeEligibilityReason(freeDecision.reason)) {
+    const reservation = await reserveReactiveResponse(db, reactiveBudget, requestKey);
+    if (reservation.allowed) reactiveReservationKey = reservation.reservationKey;
+    else {
+      await markPaymentPartSkipped(db, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", `REACTIVE_RESPONSE_BLOCKED:${reservation.reason}`);
+      await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", `REACTIVE_RESPONSE_BLOCKED:${reservation.reason}`);
+      return { textSent: false, qrStatus: "BLOCKED", disposition: "QUARANTINED_NOT_FREE_ELIGIBLE" };
+    }
+  }
+  if (!freeDecision.eligible && !reactiveReservationKey) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
     const blockedAt = new Date().toISOString();
     await markPaymentPartSkipped(db, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", reason);
@@ -1174,7 +1184,8 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_METHOD_NO_LONGER_ELIGIBLE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(new Date().toISOString(),requestKey).run();
     return { textSent: false, qrStatus: "SKIPPED", disposition:"QUARANTINED_PAYMENT_METHOD_NO_LONGER_ELIGIBLE" };
   }
-  const textStatus = await sendPaymentPart(db, to, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", (text) => provider.sendText(to, text ?? ""), locale, currentMessage);
+  const textStatus = await sendPaymentPart(db, to, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", (text) => provider.sendText(to, text ?? ""), locale, currentMessage, Boolean(reactiveReservationKey));
+  if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, textStatus === "SENT" ? "SENT" : textStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : "REJECTED", textStatus === "SENT" ? null : `PAYMENT_TEXT_${textStatus}`);
   if (textStatus !== "SENT") {
     const disposition = textStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE"
       : textStatus === "IN_PROGRESS" ? "IN_PROGRESS"
@@ -1990,7 +2001,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (!savedConversation.meta.changes) return true;
   if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) !== 1) return true;
   if (paymentSelection) {
-    const delivery = await deliverPaymentInstructions(db, bucket, provider, event.from, paymentSelection.orderId, paymentSelection.orderNumber, paymentSelection.amount, paymentSelection.method, paymentSelection.locale, paymentSelection.message, paymentSelection.idempotencyKey, paymentSelection.config);
+    const delivery = await deliverPaymentInstructions(db, bucket, provider, event.from, paymentSelection.orderId, paymentSelection.orderNumber, paymentSelection.amount, paymentSelection.method, paymentSelection.locale, paymentSelection.message, paymentSelection.idempotencyKey, paymentSelection.config, reactiveBudget);
     const paymentText = await db.prepare("SELECT status,provider_message_id,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`${paymentSelection.idempotencyKey}:text`).first<{status:string;provider_message_id:string|null;last_error:string|null}>();
     if(paymentText?.provider_message_id||["SENT","DELIVERED","READ"].includes(paymentText?.status??"")) await recordInboundLeadOutcome(db,event.id,"RESPONSE_ACCEPTED",undefined,paymentText?.provider_message_id??undefined);
     else if(paymentText?.status==="UNKNOWN_ACCEPTANCE"||delivery.disposition==="UNKNOWN_ACCEPTANCE") await recordInboundLeadOutcome(db,event.id,"UNRESOLVED_UNKNOWN_ACCEPTANCE",paymentText?.last_error??"PAYMENT_INSTRUCTION_UNKNOWN_ACCEPTANCE");
@@ -3131,7 +3142,7 @@ export default {
               continue;
             }
             const provider = whatsappProvider(env, "meta");
-            const delivery = await deliverPaymentInstructions(env.DB, env.RECEIPTS, provider, payload.recipient, payload.orderId, payload.orderNumber, Number(payload.amount), payload.method, payload.locale ?? "en", payload.message, payload.requestKey ?? message.body.idempotencyKey, normalizePaymentMethodRow(row));
+            const delivery = await deliverPaymentInstructions(env.DB, env.RECEIPTS, provider, payload.recipient, payload.orderId, payload.orderNumber, Number(payload.amount), payload.method, payload.locale ?? "en", payload.message, payload.requestKey ?? message.body.idempotencyKey, normalizePaymentMethodRow(row), parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>));
             if (delivery.textSent && ["SENT","SKIPPED"].includes(delivery.qrStatus)) {
               await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,new Date().toISOString(),message.body.idempotencyKey).run();
               message.ack();
