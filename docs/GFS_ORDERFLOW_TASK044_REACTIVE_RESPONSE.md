@@ -30,6 +30,12 @@
 - D1 accounting recorded four `ELIGIBLE_RESPONSE_ATTEMPTED` rows with `REACTIVE_SERVICE_WINDOW`; four reactive reservations are `SENT` with eight reserved cents total. There is no unknown-acceptance hold, no new order, and no D1/order mutation.
 - The journey is paused before province selection because the customer’s actual province is not known to the agent. Do not choose a province, address, payment method or final confirmation on the customer’s behalf. The owner must select the actual province in the open mobile modal to continue the authorized test.
 
+## Final Nonbinding Checkout Boundary (2026-12-06)
+
+- The owner-authorized nonbinding selections progressed through Punjab (delivery Rs250), synthetic full name/address/nearby place/city/contact inputs, and the bot delivered the order review. WhatsApp Web displayed Free Seeds Only as FREE, delivery PKR250, total PKR250, and explicit Confirm Order/Cancel Order controls.
+- Canonical D1 state is `COD_CONFIRM`; no order was created. Reactive reservations are 12 `SENT` rows totaling 24 cents. No unknown acceptance, payment, D1 mutation or final confirmation occurred.
+- The test stopped before `Confirm Order`, which is the live-order creation boundary. Advance/PKR250 and COD/PKR375 including COD125 were not selected or claimed because this flow does not present payment options before that final confirmation action. No live order was fabricated.
+
 ## Manual Mobile Gate
 
 The owner must perform one genuine customer-initiated action from the approved phone through the existing CTWA entry point:
