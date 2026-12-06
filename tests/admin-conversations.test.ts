@@ -69,6 +69,11 @@ describe("GFS-341 read-only conversation viewer", () => {
     const filteredBody = await filtered.json() as { conversations: Array<{ customerRef: string; latestOrder: { orderNumber: string } }> };
     expect(filteredBody.conversations).toEqual([expect.objectContaining({ customerRef: "***9999", latestOrder: expect.objectContaining({ orderNumber: "FS-TEST-0002" }) })]);
     expect(JSON.stringify(filteredBody)).not.toContain("FS-TEST-0001");
+    const secondPageResponse = await app.fetch(new Request("https://admin.example.test/api/conversations?page=2&pageSize=1", { headers: auth }), env(db));
+    const secondPage = await secondPageResponse.json() as { conversations: Array<{ conversationId: string }>; pagination: Record<string, number> };
+    expect(secondPage.pagination).toMatchObject({ page: 2, pageSize: 1, total: 2, totalPages: 2 });
+    expect(secondPage.conversations).toHaveLength(1);
+    expect(secondPage.conversations[0].conversationId).toBe("conv-1");
   });
 
   it("returns only captured future fields and enforces monotonic status", async () => {
@@ -120,6 +125,13 @@ describe("GFS-341 read-only conversation viewer", () => {
     expect(html).toContain("manualRefreshQueued");
     expect(html).toContain("Refresh queued; checking after current update.");
     expect(html).toContain("requestManualRefresh");
+    expect(html).toContain('aria-label="Conversation pages"');
+    expect(html).toContain("id=\"previous\"");
+    expect(html).toContain("id=\"next\"");
+    expect(html).toContain("p.set('page',String(page))");
+    expect(html).toContain("let page=Number.isInteger(requestedPage)");
+    expect(html).toContain("page=1;history.replaceState");
+    expect(html).toContain("document.querySelector('#next').onclick");
     expect(html).toContain("reason==='manual'||");
     expect(html).not.toContain("async function refresh(reason){if(inFlight)return;");
     expect(html).toContain("gfs_admin_conversations_auto_update");

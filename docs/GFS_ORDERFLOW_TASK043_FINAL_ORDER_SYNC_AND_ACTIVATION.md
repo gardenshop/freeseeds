@@ -1,0 +1,68 @@
+# GFS-ORDERFLOW-TASK043 Final Order Sync and Activation
+
+## Execution Status
+
+**API AND ADMIN DEPLOYED; ORDER COHORT RECONCILED READ-ONLY; LIVE DEVICE ACCEPTANCE BLOCKED.** This follow-up preserves inherited Task037/038/039 records and supersedes the earlier Task043 checkpoint below. The Task043 report was added during this execution.
+
+### Callback Ordering
+
+- Implemented hash-only retention for provider status callbacks that arrive before `firstResponseMessageIdHash` is stored. After the accepted first response records its ID hash, reconciliation processes only matching callbacks; mismatches are discarded. The queue is bounded, overflow fails closed, CAS retries preserve concurrent state changes, and provider IDs/conversation IDs are not persisted.
+- Reconciliation rechecks current expiry and preserves the existing exact CTWA policy, first-response match, non-billable pricing, interactive-context, prompt-state, prompt-expiry, atomic-consumption, and conversation-CAS protections. No billing or interactive guard was weakened.
+- Added synthetic regressions for callback-before-hash ordering, mismatched IDs, contradictory pricing, and existing duplicate/concurrent/missing-context protections.
+- Focused callback/recovery/Admin suites: 186 passed, 1 skipped; final Admin pagination assertion: 7/7. Full Vitest suite: 587 passed, 1 skipped. `npm.cmd run build`, `tsc --noEmit`, changed-file ESLint, `git diff --check`, API/Admin production-config dry-runs pass.
+- Updated only the development `cross-spawn` override to 7.1.1; `npm audit` now reports 0 vulnerabilities. No production dependency change or production exposure.
+- Existing protected manifest rechecked against the authorized Label Printer workspace: 923/923 hashes match. No sibling files were modified.
+
+### Order Synchronization
+
+- Window: `2026-12-03T07:36:41.000Z` through `2026-12-06T01:07:13.592Z`. A local, read-only processor examined 29 target conversations in memory and saved the exact private manifest under the owner-only D1 vault as `GFS-Task043-Order-Reconciliation-20261206T010713Z.json`; ACL validation passed. No raw customer row or message body was emitted to AI or persisted in Git.
+- Classifications: 28 existing linked orders; 0 incorrect links; 0 genuine missing submitted orders; 0 incomplete journeys; 0 duplicates; 1 unresolved record with no exact customer linkage. All 18 reported COD_PENDING conversations map one-to-one to existing linked orders with WHATSAPP_SUBMITTED evidence, COD confirmation evidence, COD fee PKR 125 and consistent quote arithmetic. The unresolved record remains untouched.
+- Before/after cohort counts are identical because there were no D1 writes. Conversations: COD_PENDING 18, PAYMENT_PENDING 1, PAYMENT_REVIEW 3, REVIEW 1, PAYMENT_METHOD 2, PAYMENT_REFERENCE 3, NEW 1. Linked orders: COD_PENDING 18, DETAILS_COMPLETED 3, PAYMENT_PENDING 1, PAYMENT_REVIEW 6. Payment review states: COD_PENDING 18, PENDING 4, REVIEW 6.
+- Recovery comparison: 17 linked retained payload bodies passed SHA-256 verification and their original provider timestamps were parsed locally; 22 candidate event references had no RECOVERY_PAYLOAD marker. No marker was replayed, no object was written, and no hash mismatch was found. D1 `whatsapp_lead_accounting.received_at` is processing time, not provider event time; the 22 unmarked references remain unresolved for payload-level timing and were not treated as order submission evidence.
+- An Admin accessibility response exposed row-level content. No row content or identifiers were copied into this report or source; subsequent checks used aggregates only. The private manifest is owner-ACL protected.
+- No order, audit, payment, receipt, Recovery, D1 or customer state was mutated. Since no missing orders or incorrect links were verified, no order mutation approval was needed and no restoration was performed.
+
+### Deployment and WhatsApp
+
+- API Worker `getfreeseeds-api-staging` is deployed at 100% on final version `5b6b7076-a5ee-471e-8ba1-82e162b9f7f9`; `/health` returned `ok=true`, `recoveryMode=false`. Admin Worker is deployed at 100% on corrected version `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`. The first Admin pagination version and first API callback version were caught by smoke/review and replaced under separate hash-pinned approvals. Both retain canonical D1, Queue/R2 bindings, URLs, routes and live vars; schema0052 is unchanged. No migration or D1 write occurred.
+- Exact deployed artifacts: API SHA-256 `374ae6fff91598f5f00c68db20fce25620aee7b3f105ebdabc07b16876b21301`; corrected Admin SHA-256 `f2ba0a2b55b8d26e25330f58ebd1fe5274d8a66ccf64c4b516d59e2facf31ff4`. Production config hashes: API `d4ef55936d80c967058ec0ade06372bf4c12fbc25a1faa94262ef97ab2ada735`; Admin `4b3eef23d5c058bd1980fb0d9f0bafce20c40ff620387ba4594d8593be7f0573`.
+- The corrected contact exactly matches the existing private E2E approval record and its active cooldown exemption. However, live `WHATSAPP_TEST_MODE` is false and there is no active test-budget window. The remaining budget is therefore unavailable/unverifiable; no send, budget reset, repeated greeting, or live order occurred. Live device progression, actual delivery/billing proof and actual-order-flow acceptance remain BLOCKED.
+- Existing protections remain unchanged: CAPI OFF, payment automation/reminders OFF, financial/COD holds, payment methods, new-number lock, Hoja Seeds zero-connection, protected Label Printer, standalone MO Printing, and canonical schema0052.
+
+## Task043 Acceptance Matrix
+
+| Requirement | Status | Evidence / blocker |
+| --- | --- | --- |
+| Read rules and required project records | PASS | `rules.md`, PLAN, STATUS, RESOURCE_REGISTRY, DECISIONS, Task041 and Task042 read; Task043 report was absent. |
+| Callback-before-first-response-hash defect | PASS (local) | Hash-only bounded retention, exact-hash reconciliation, expiry/CAS protection and synthetic tests. Not deployed. |
+| Focused and full local regression | PASS | 177 passed/1 skipped focused; 585 passed/1 skipped full; build, typecheck, lint, diff check passed. |
+| Dependency audit | PASS | `cross-spawn` pinned to fixed 7.1.1; full audit reports 0 vulnerabilities. |
+| Worker dry-run and deployment | PASS | Final API `5b6b7076-a5ee-471e-8ba1-82e162b9f7f9` and corrected Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`, each at 100%; vars/routes/bindings preserved. |
+| Protected Label Printer hashes | PASS | Existing manifest matched 923/923; no sibling writes. |
+| Registered account identity | PARTIAL | GitHub/Cloudflare accounts and Meta business/WABA context match registered resources; no Meta mutation was performed. |
+| 18 COD_PENDING and subsequent order reconciliation | PASS WITH ONE UNRESOLVED | 29 candidates classified; all 18 COD_PENDING cases have existing linked orders. One separate record lacks exact customer linkage. |
+| Missing-order restoration | PASS / NOT REQUIRED | No verified missing order or incorrect link; zero order mutations. |
+| API and Admin deployment | PASS | New versions live and read back at 100%; API health green. |
+| Orders/Conversations Admin | PASS | Orders filters, pagination, auto-update, refresh and page-2 navigation verified. Conversations filters, 589-page pagination, COD_PENDING filter and auto-update verified using aggregates. |
+| Live WhatsApp acceptance | BLOCKED | Approved contact matched, but live test mode is off and no active budget window exists. No reset/send/live order. |
+| Private Excel refresh | BLOCKED / NON-BLOCKING | Historical workbook remains; source exporter is unavailable. Current exact manifest is in the protected owner vault. |
+| Git commit/push and remote SHA | PENDING | Scoped commit/push still to be performed; inherited staged and unstaged work must remain untouched. |
+
+## Milestone Completion
+
+These percentages are Task043 milestone completion estimates, not production readiness:
+
+| Milestone | Complete | Remaining |
+| --- | ---: | ---: |
+| S0 Safety rules and scope | 100% | 0% |
+| S1 Callback/pagination repairs | 100% | 0% |
+| S2 Regression, audit, build and protected hashes | 100% | 0% |
+| S3 Account/resource preflight | 100% | 0% |
+| S4 Order cohort reconciliation | 100% | 0% |
+| S5 Verified order restoration | 100% | 0% |
+| S6 Corrected API/Admin deployment | 100% | 0% |
+| S7 Live WhatsApp/device acceptance | 0% | 100% |
+| S8 Required record synchronization | 100% | 0% |
+| S9 Scoped commit/push and remote SHA | 0% | 100% |
+
+No percentage implies production acceptance. No customer data, phone number, order identifier, provider identifier, raw message, or secret is recorded in this report.

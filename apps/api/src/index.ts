@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
@@ -949,12 +949,14 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
         WHERE intent_id=? AND workflow_version=? AND presentation_message_id IS NULL AND state NOT IN ('EXPIRED','CANCELLED','PRESENTATION_FAILED')`).bind(sent.providerMessageId, now, association.intentId, ORDER_INTENT_VERSION));
       const saved = await db.batch(statements);
       if (Number(saved[0]?.meta?.changes ?? 0)) {
+        if(openingResponseKeyHash)await reconcileFirstResponseFreeWindowStatuses(db,conversationKey);
         if (association.intentId) await anchorOrderIntentOnDelivery(db, association.intentId, sent.providerMessageId, new Date(now));
         if (isInitialLeadResponse) await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
         return { sent: true, messageId: sent.providerMessageId };
       }
       const current = await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ provider_message_id: string | null }>();
       if (current?.provider_message_id === sent.providerMessageId) {
+        if(openingResponseKeyHash)await reconcileFirstResponseFreeWindowStatuses(db,conversationKey);
         if (association.intentId) await linkOrderIntentPresentation(db, association.intentId, sent.providerMessageId);
         if (isInitialLeadResponse) await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
         return { sent: true, messageId: sent.providerMessageId };
@@ -1297,9 +1299,50 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     else if (state === "FERTILIZER") normalized = normalized === "1" ? "ADD_FERTILIZER" : "SEEDS_ONLY";
     else if (state === "REVIEW") normalized = normalized === "1" ? "PLACE_ORDER" : "BACK";
   }
-  const originalStateData = row?.state_data ?? "{}";
+  let originalStateData = row?.state_data ?? "{}";
   let data: ConversationData = {};
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
+  const structuredAction = Boolean(message.interactive?.button_reply || message.interactive?.list_reply || message.button?.payload);
+  let structuredContextValid = true;
+  if (structuredAction) {
+    const contextHash = message.context?.id ? await hashSourceEvidence(message.context.id) : "";
+    const currentPromptHash = typeof (data as ConversationData & { currentPromptHash?: unknown }).currentPromptHash === "string"
+      ? (data as ConversationData & { currentPromptHash: string }).currentPromptHash : "";
+    const promptState = (data as ConversationData & { currentPromptState?: unknown }).currentPromptState;
+    const presentedAt = (data as ConversationData & { currentPromptPresentedAt?: unknown }).currentPromptPresentedAt;
+    const storedActionIds = (data as ConversationData & { currentPromptActionIds?: unknown }).currentPromptActionIds;
+    let currentActionIds: unknown = storedActionIds;
+    if (typeof storedActionIds === "string") {
+      try { currentActionIds = JSON.parse(storedActionIds) as unknown; } catch { currentActionIds = null; }
+    }
+    const currentPrompt = message.context?.id ? await db.prepare(`SELECT provider_message_id,status FROM outbound_messages
+      WHERE provider_message_id=? AND status IN ('SENT','DELIVERED','READ') LIMIT 1`).bind(message.context.id)
+      .first<{ provider_message_id: string; status: string }>() : null;
+    const promptAge = typeof presentedAt === "string" ? Date.now() - Date.parse(presentedAt) : NaN;
+    const currentPromptMatches = Boolean(row && currentPrompt && contextHash && contextHash === currentPromptHash
+      && promptState === state && Number.isFinite(promptAge) && promptAge >= 0 && promptAge <= 24 * 60 * 60 * 1000
+      && await hashSourceEvidence(currentPrompt.provider_message_id) === contextHash
+      && Array.isArray(currentActionIds) && currentActionIds.includes(interactionId));
+    structuredContextValid = currentPromptMatches;
+    if (!structuredContextValid) return true;
+    const consumedData = { ...data } as ConversationData & { currentPromptHash?: string; currentPromptActionIds?: string[]; currentPromptState?: string; currentPromptPresentedAt?: string; consumedPromptHash?: string };
+    consumedData.consumedPromptHash = currentPromptHash;
+    delete consumedData.currentPromptHash;
+    delete consumedData.currentPromptActionIds;
+    delete consumedData.currentPromptState;
+    delete consumedData.currentPromptPresentedAt;
+    const consumedStateData = JSON.stringify(consumedData);
+    const claimed = await db.prepare(`UPDATE whatsapp_conversations SET state_data=?,updated_at=?
+      WHERE wa_id=? AND state=? AND state_data=? AND json_extract(state_data,'$.currentPromptHash')=?
+        AND json_extract(state_data,'$.currentPromptState')=? AND EXISTS(SELECT 1 FROM whatsapp_events WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE'))`)
+      .bind(consumedStateData, new Date().toISOString(), event.from, state, originalStateData, currentPromptHash, state, `message:${event.id}`).run();
+    if (Number(claimed.meta?.changes ?? 0) !== 1) return true;
+    const eventClaim = await db.prepare(`UPDATE whatsapp_events SET status='GUIDED_ACTION_CONSUMED'
+      WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE')`).bind(`message:${event.id}`).run();
+    if (Number(eventClaim.meta?.changes ?? 0) !== 1) return true;
+    originalStateData = consumedStateData;
+    data = consumedData;
+  }
   const sessionFreeMessagingEvidence = data.freeMessagingEvidence;
   let intentRow = data.intentId ? await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(data.intentId).first<{ intent_id:string;workflow_version:string;order_id:string;state:string;advance_total_pkr:number;cod_enabled:number;cod_fee_pkr:number|null;cod_total_pkr:number|null;cod_policy_revision:string|null;collection_policy_hash:string|null;remittance_policy_hash:string|null;presentation_message_id:string|null;presented_at:string|null;deadline_at:string|null;locale:"en"|"ur"|null;order_number:string;total_payable:number }>():undefined;
@@ -1934,7 +1977,14 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const sendIdempotencyKey = showOrderIntentOptions ? `order_intent_options:${data.intentId}` : `conversation_reply:${event.id}`;
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply, options, sendIdempotencyKey, association);
   const failedReply=sent.sent?null:await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string}>();
-  if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(state, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
+  if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(state, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
+  if (sent.sent && sent.messageId) {
+    const promptHash = await hashSourceEvidence(sent.messageId);
+    const actionIds = [...(options.buttons ?? []).map(({ id }) => id), ...(options.list?.rows ?? []).map(({ id }) => id)];
+    await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
+      WHERE wa_id=? AND last_inbound_message_id=? AND state=?`)
+      .bind(promptHash, JSON.stringify(actionIds), nextState, new Date().toISOString(), new Date().toISOString(), event.from, event.id, nextState).run();
+  }
   return true;
 }
 

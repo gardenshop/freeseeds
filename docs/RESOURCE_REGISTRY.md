@@ -1,5 +1,13 @@
 # Resource Registry
 
+## Task043 Deployed Resources and Reconciliation
+
+- Final API version `5b6b7076-a5ee-471e-8ba1-82e162b9f7f9` and corrected Admin version `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86` are at 100% on the existing Workers and canonical D1/schema0052. Variables/routes/bindings were preserved with `--keep-vars`; no migration or D1 mutation occurred.
+- Read-only owner-private reconciliation manifest: `%LOCALAPPDATA%\GFS-Orderflow-D1Vault\GFS-Task043-Order-Reconciliation-20261206T010713Z.json`; ACL validation passed. Counts:28 existing linked orders,1 unresolved,0 missing/incorrect/duplicate; all18 reported COD_PENDING conversations have linked orders and verified COD125 evidence.
+- Protected Label Printer manifest matched923/923. The sibling workspace was read/hash-only and not modified.
+- An Admin accessibility response exposed row-level content; no identifiers were retained or repeated in project records. Subsequent Admin verification used aggregates only.
+- Production WhatsApp test mode is OFF and no active test-budget window exists. Do not send/reset; preserve CAPI OFF, payment/COD holds, new-number lock, Hoja isolation, Label Printer and standalone MO Printing.
+
 ## Task039 Quota and Live Resource Check (2026-12-05T17:58Z)
 
 - Cloudflare/Get Free Seeds and Meta Business identity matched registered profiles. Current WABA Phone Numbers UI reports connected/quality state; Message Pricing Insights exposes no exact quota and Advanced Insights is not enabled.

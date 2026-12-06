@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, switchIntentAdvanceToCod, ORDER_INTENT_DURATION_MS, ORDER_INTENT_VERSION } from "../apps/api/src/order-intent.js";
 import worker, { finalizeCodOrder } from "../apps/api/src/index.js";
 import { enqueueDuePaymentChoiceRecoveryStages } from "../apps/api/src/payment-choice-recovery.js";
-import { persistInboundLeadAccounting } from "../packages/core/src/webhook.js";
+import { persistInboundLeadAccounting, reconcileFirstResponseFreeWindowStatuses } from "../packages/core/src/webhook.js";
 import { parseWhatsAppDeliveryReceipts, persistInboundConversationActivity, persistWebhookRecords } from "../packages/core/src/webhook.js";
 import { evaluateStoredFreeWhatsAppOutbound, FEP_OPENING_POLICY_VERSION } from "../packages/core/src/free-messaging.js";
 import { createMemoryR2 } from "./helpers/memory-r2.js";
@@ -263,6 +263,133 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(stored.freeMessagingEvidence.pricing).toMatchObject({type:"free_entry_point",category:"REFERRAL_CONVERSION",pricingModel:"PMP"});
     expect(stored.freeMessagingEvidence.pricing.billable).toBeUndefined();
     expect(await evaluateStoredFreeWhatsAppOutbound(makeDb(),"synthetic-wa-id","en",new Date(start+60_000))).toMatchObject({eligible:true,basis:"FEP",locale:"en"});
+  });
+
+  it("reconciles status callbacks received before the accepted first-response ID is saved", async () => {
+    const start=Date.parse("2026-11-25T10:00:00.000Z");
+    const providerMessageId="synthetic-early-response";
+    const providerMessageIdHash=createHash("sha256").update(providerMessageId).digest("hex");
+    const expiresAt=new Date(start+72*60*60_000).toISOString();
+    seedIntent(new Date(start).toISOString());
+    const opening={sourceType:"CTWA_AD",clickIdHash:"8".repeat(64),referralAt:new Date(start-60_000).toISOString(),policyVerified:true,policyRef:FEP_OPENING_POLICY_VERSION,firstBusinessResponseAt:new Date(start).toISOString()};
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening}}));
+    vi.useFakeTimers();
+    vi.setSystemTime(start+40_000);
+    const db=makeDb();
+    const persist=async(statuses:unknown[],correlationId:string)=>{
+      const payload={entry:[{changes:[{value:{statuses}}]}]};
+      const raw=new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer;
+      await persistWebhookRecords(db,payload,raw,correlationId,false);
+    };
+    await persist([{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"sent",timestamp:String(start/1000),conversation:{id:"synthetic-conversation",expiration_timestamp:String(Date.parse(expiresAt)/1000),origin:{type:"referral_conversion"}}}],"early-sent");
+    await persist([{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"delivered",timestamp:String((start+20_000)/1000),pricing:{pricing_model:"PMP",type:"free_entry_point",category:"referral_conversion",billable:false}}],"early-delivered");
+    let stored=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(stored.freeMessagingEvidence.openingResponse.pendingFirstResponseStatuses).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toContain(providerMessageId);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseMessageIdHash',?) WHERE id='conversation-synthetic'").run(providerMessageIdHash);
+    await reconcileFirstResponseFreeWindowStatuses(db,"synthetic-wa-id");
+    stored=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(stored.freeMessagingEvidence.fep).toMatchObject({sourceType:"CTWA_AD",verifiedExpiresAt:expiresAt});
+    expect(stored.freeMessagingEvidence.pricing).toMatchObject({basis:"FEP",type:"free_entry_point",category:"REFERRAL_CONVERSION",billable:false});
+    expect(stored.freeMessagingEvidence.openingResponse.pendingFirstResponseStatuses).toEqual([]);
+  });
+
+  it("does not promote mismatched or contradictory callbacks reconciled after ID persistence", async () => {
+    const start=Date.parse("2026-11-25T10:00:00.000Z");
+    seedIntent(new Date(start).toISOString());
+    const opening={sourceType:"CTWA_AD",clickIdHash:"7".repeat(64),referralAt:new Date(start-60_000).toISOString(),policyVerified:true,policyRef:FEP_OPENING_POLICY_VERSION,firstBusinessResponseAt:new Date(start).toISOString()};
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening}}));
+    vi.useFakeTimers();
+    vi.setSystemTime(start+40_000);
+    const db=makeDb();
+    const persist=async(providerMessageId:string,pricing:Record<string,unknown>,correlationId:string)=>{
+      const payload={entry:[{changes:[{value:{statuses:[{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"delivered",timestamp:String((start+20_000)/1000),conversation:{id:"synthetic-conversation",expiration_timestamp:String((start+72*60*60_000)/1000),origin:{type:"referral_conversion"}},pricing}]}}]}]};
+      const raw=new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer;
+      await persistWebhookRecords(db,payload,raw,correlationId,false);
+    };
+    await persist("synthetic-wrong-response",{pricing_model:"PMP",type:"free_entry_point",category:"referral_conversion",billable:false},"wrong-early-status");
+    await persist("synthetic-correct-response",{pricing_model:"PMP",type:"marketing",category:"marketing",billable:false},"contradictory-early-status");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseMessageIdHash',?) WHERE id='conversation-synthetic'").run(createHash("sha256").update("synthetic-correct-response").digest("hex"));
+    await reconcileFirstResponseFreeWindowStatuses(db,"synthetic-wa-id");
+    const stored=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(stored.freeMessagingEvidence.fep).toBeUndefined();
+    expect(stored.freeMessagingEvidence.pricing).toBeUndefined();
+    expect(stored.freeMessagingEvidence.openingResponse.fepRejectedAt).toBeDefined();
+    expect(stored.freeMessagingEvidence.openingResponse.pendingFirstResponseStatuses).toEqual([]);
+  });
+
+  it("keeps an early FAILED callback sticky against a later delivery status", async () => {
+    const start=Date.parse("2026-11-25T10:00:00.000Z");
+    const providerMessageId="synthetic-failed-early-response";
+    seedIntent(new Date(start).toISOString());
+    const opening={sourceType:"CTWA_AD",clickIdHash:"6".repeat(64),referralAt:new Date(start-60_000).toISOString(),policyVerified:true,policyRef:FEP_OPENING_POLICY_VERSION,firstBusinessResponseAt:new Date(start).toISOString()};
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening}}));
+    vi.useFakeTimers();
+    vi.setSystemTime(start+40_000);
+    const db=makeDb();
+    const persist=async(statuses:unknown[],correlationId:string)=>{
+      const payload={entry:[{changes:[{value:{statuses}}]}]};
+      const raw=new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer;
+      await persistWebhookRecords(db,payload,raw,correlationId,false);
+    };
+    await persist([{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"failed",timestamp:String(start/1000)}],"early-failed");
+    await persist([{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"delivered",timestamp:String((start+20_000)/1000),conversation:{id:"synthetic-conversation",expiration_timestamp:String((start+72*60*60_000)/1000),origin:{type:"referral_conversion"}},pricing:{pricing_model:"PMP",type:"free_entry_point",category:"referral_conversion",billable:false}}],"early-delivered-after-failed");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseMessageIdHash',?) WHERE id='conversation-synthetic'").run(createHash("sha256").update(providerMessageId).digest("hex"));
+    await reconcileFirstResponseFreeWindowStatuses(db,"synthetic-wa-id");
+    const stored=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(stored.freeMessagingEvidence.fep).toBeUndefined();
+    expect(stored.freeMessagingEvidence.pricing).toBeUndefined();
+    expect(stored.freeMessagingEvidence.openingResponse.firstResponseFailedAt).toBeDefined();
+    expect(stored.freeMessagingEvidence.openingResponse.pendingFirstResponseStatuses).toEqual([]);
+  });
+
+  it("clears reconciled callbacks against fresh state after a concurrent conversation update", async () => {
+    const start=Date.parse("2026-11-25T10:00:00.000Z");
+    const providerMessageId="synthetic-cas-early-response";
+    const providerMessageIdHash=createHash("sha256").update(providerMessageId).digest("hex");
+    const expiresAt=new Date(start+72*60*60_000).toISOString();
+    seedIntent(new Date(start).toISOString());
+    const opening={sourceType:"CTWA_AD",clickIdHash:"5".repeat(64),referralAt:new Date(start-60_000).toISOString(),policyVerified:true,policyRef:FEP_OPENING_POLICY_VERSION,firstBusinessResponseAt:new Date(start).toISOString()};
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({language:"en",freeMessagingEvidence:{openingResponse:opening}}));
+    vi.useFakeTimers();
+    vi.setSystemTime(start+40_000);
+    const db=makeDb();
+    const persist=async(statuses:unknown[],correlationId:string)=>{
+      const payload={entry:[{changes:[{value:{statuses}}]}]};
+      const raw=new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer;
+      await persistWebhookRecords(db,payload,raw,correlationId,false);
+    };
+    await persist([{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"sent",timestamp:String(start/1000),conversation:{id:"synthetic-conversation",expiration_timestamp:String(Date.parse(expiresAt)/1000),origin:{type:"referral_conversion"}}}],"cas-early-sent");
+    await persist([{id:providerMessageId,recipient_id:"synthetic-wa-id",status:"delivered",timestamp:String((start+20_000)/1000),pricing:{pricing_model:"PMP",type:"free_entry_point",category:"referral_conversion",billable:false}}],"cas-early-delivered");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseMessageIdHash',?) WHERE id='conversation-synthetic'").run(providerMessageIdHash);
+
+    let injected=false;
+    const originalPrepare=db.prepare.bind(db);
+    db.prepare=(sql:string)=>{
+      const statement=originalPrepare(sql);
+      if(!sql.startsWith("UPDATE whatsapp_conversations SET state_data=?"))return statement;
+      const originalBind=statement.bind.bind(statement);
+      statement.bind=(...values:SQLInputValue[])=>{
+        const bound=originalBind(...values);
+        let clearsPending=false;
+        try{clearsPending=JSON.parse(String(values[0])).freeMessagingEvidence.openingResponse.pendingFirstResponseStatuses.length===0;}catch{}
+        if(clearsPending){
+          const originalRun=bound.run.bind(bound);
+          bound.run=async()=>{
+            if(!injected){injected=true;sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.concurrentMarker','preserved') WHERE id='conversation-synthetic'").run();}
+            return originalRun();
+          };
+        }
+        return bound;
+      };
+      return statement;
+    };
+    await reconcileFirstResponseFreeWindowStatuses(db,"synthetic-wa-id");
+    const stored=JSON.parse(String(sqlite.prepare("SELECT state_data FROM whatsapp_conversations WHERE id='conversation-synthetic'").get()?.state_data));
+    expect(injected).toBe(true);
+    expect(stored.concurrentMarker).toBe("preserved");
+    expect(stored.freeMessagingEvidence.fep).toMatchObject({sourceType:"CTWA_AD",verifiedExpiresAt:expiresAt});
+    expect(stored.freeMessagingEvidence.openingResponse.pendingFirstResponseStatuses).toEqual([]);
   });
 
   it("retries FEP callback CAS conflicts against current state and fails on exhaustion", async () => {

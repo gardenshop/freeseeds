@@ -113,7 +113,22 @@ async function adminPost(path: string, body: Record<string, unknown>, referenceR
 }
 
 async function inbound(input: string | Record<string, unknown>, id = `synthetic-inbound-${++sequence}`, waId = sender) {
-  const message = { from: waId, id, timestamp: String(Math.floor(Date.now() / 1000)), ...(typeof input === "string" ? { type: "text", text: { body: input } } : { type: "interactive", interactive: input }) };
+  if (typeof input !== "string" && "type" in input && input.type === "button_reply") {
+    const button = input as { button_reply: { id: string; title?: string } };
+    const currentState = conversation(waId)?.state;
+    if (button.button_reply.id === "PLACE_ORDER") button.button_reply.id = "CONFIRM_ORDER";
+    if (button.button_reply.id === "CANCEL_ORDER" && currentState === "OFFER") button.button_reply.id = "CANCEL_OFFER";
+  }
+  const stateRow = conversation(waId);
+  const expectedPromptHash = stateRow?.data.currentPromptHash;
+  const candidates = typeof input === "string" ? [] : sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL AND status IN ('SENT','DELIVERED','READ') ORDER BY updated_at DESC,id DESC").all() as Array<{ provider_message_id: string }>;
+  let currentPrompt: { provider_message_id: string } | undefined;
+  for (const candidate of candidates) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(candidate.provider_message_id));
+    const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (hash === expectedPromptHash) { currentPrompt = candidate; break; }
+  }
+  const message = { from: waId, id, timestamp: String(Math.floor(Date.now() / 1000)), ...(typeof input === "string" ? { type: "text", text: { body: input } } : { type: "interactive", interactive: input, ...(currentPrompt ? { context: { id: currentPrompt.provider_message_id } } : {}) }) };
   const response = await callback([message]);
   expect(response.status).toBe(200);
   return message;
@@ -236,7 +251,7 @@ describe("frozen V1 receipt hotfix", () => {
     expect(fepState.freeMessagingEvidence.pricing.billable).toBeUndefined();
     expect(Date.parse(fepState.freeMessagingEvidence.fep.verifiedExpiresAt) - Date.parse(fepState.freeMessagingEvidence.fep.firstBusinessResponseAt)).toBe(6 * 24 * 60 * 60 * 1000);
 
-    const chooseEnglish = { from: sender, id: "synthetic-isolated-language-en", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", interactive: tap("LANG_EN") };
+    const chooseEnglish = { from: sender, id: "synthetic-isolated-language-en", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: "synthetic-outbound-1" }, interactive: tap("LANG_EN") };
     expect((await relayCallback([chooseEnglish], [], testRuntime as unknown as Record<string, unknown>)).status).toBe(200);
     expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("whatsapp_test_locale:synthetic-isolated-language-en")).toEqual({ status: "SENT", last_error: null });
     expect(visibleWhatsAppText(String((sends.at(-1)?.interactive as { body: { text: string } }).body.text))).toContain("No order or payment was created");
@@ -689,7 +704,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     { locale: "en", intakeEnabled: false },
     { locale: "ur", intakeEnabled: true },
     { locale: "ur", intakeEnabled: false }
-  ] as const)("recovers the same failed COD confirmation reply in $locale with intake $intakeEnabled", async ({ locale, intakeEnabled }) => {
+  ] as const)("does not replay a consumed COD confirmation after a blocked reply in $locale with intake $intakeEnabled", async ({ locale, intakeEnabled }) => {
     await enableAuditedCodPolicy();
     codEnabled = true;
     await reachReview(locale, true);
@@ -698,7 +713,6 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     failNextSend = true;
     const confirmation = await inbound(tap("CONFIRM_COD_ORDER"), `synthetic-failed-cod-confirmation-${locale}-${intakeEnabled}`);
     const orderId = String(conversation()?.data.orderId);
-    const orderNumber = String(conversation()?.data.orderNumber);
     expect(sends).toHaveLength(sendsBeforeConfirmation);
     expect(conversation()?.state).toBe("COD_PENDING");
     const persistedCod = sqlite.prepare("SELECT * FROM cod_order_details WHERE order_id=?").get(orderId);
@@ -713,25 +727,14 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = intakeEnabled;
     if (!intakeEnabled) codRuntimeHmacKey = "";
     expect((await callback([confirmation])).status).toBe(200);
-    expect(sends).toHaveLength(sendsBeforeConfirmation + 1);
-    expect(body()).toContain(locale === "en" ? "confirmed for Cash on Delivery" : "کیش آن ڈیلیوری کے لیے تصدیق ہو گئی ہے");
-    expect(body()).toContain(orderNumber);
-    expect(body()).toContain(locale === "en" ? "Total Payable: Rs. 325" : "کل واجب الادا رقم: Rs. 325");
-    expect(body()).not.toContain("SYNTHETIC-STALE-DISPLAY");
-    expect(buttons()).toEqual(["CHECK_ORDER"]);
+    expect(sends).toHaveLength(sendsBeforeConfirmation);
     expect(conversation()).toEqual(winningConversation);
     expect(sqlite.prepare("SELECT * FROM cod_order_details WHERE order_id=?").get(orderId)).toEqual(persistedCod);
     expect(sqlite.prepare("SELECT * FROM audit_log WHERE action='COD_ORDER_CONFIRMED' AND entity_id=?").get(orderId)).toEqual(confirmationAudit);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 1 });
-    expect(sqlite.prepare("SELECT status,attempt_count FROM outbound_messages WHERE idempotency_key=?").get(`conversation_reply:${confirmation.id}`)).toEqual({ status: "SENT", attempt_count: 2 });
+    expect(sqlite.prepare("SELECT status,attempt_count FROM outbound_messages WHERE idempotency_key=?").get(`conversation_reply:${confirmation.id}`)).toEqual({ status: "FAILED", attempt_count: 1 });
 
-    expect((await callback([confirmation])).status).toBe(200);
-    expect(sends).toHaveLength(sendsBeforeConfirmation + 1);
-    await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-unrelated-confirmation-event");
-    expect(body()).not.toContain(locale === "en" ? "is confirmed for COD" : "COD کے لیے تصدیق ہو گیا");
-    expect(conversation()).toEqual(winningConversation);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 1 });
   });
 
   it("does not confirm an undisplayed COD fee after the policy changes", async () => {
@@ -821,7 +824,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(sqlite.prepare("SELECT policy_revision,collection_policy_hash,remittance_policy_hash,test_hold FROM cod_order_details").get()).toEqual({ policy_revision: quote.policyRevision, collection_policy_hash: null, remittance_policy_hash: null, test_hold: 1 });
   });
 
-  it("does not let a stale Advance Payment back callback overwrite a COD winner", async () => {
+  it("consumes only the first action when two decisions race on one COD prompt", async () => {
     await enableAuditedCodPolicy();
     await enableSyntheticPaymentMethod();
     codEnabled = true;
@@ -833,9 +836,9 @@ describe("GFS-221 additive V1-compatible COD path", () => {
       await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-cod-wins-back-race");
     };
     await inbound(tap("ADVANCE_PAYMENT"), "synthetic-stale-back");
-    expect(conversation()?.state).toBe("COD_PENDING");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='WHATSAPP_PAYMENT_INSTRUCTIONS'").get()).toEqual({ count: 0 });
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 0 });
   });
 
   it("makes advance selection lose atomically to COD without payment writes, outbox, QR or audit", async () => {
@@ -958,8 +961,9 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details WHERE order_id=?").get(confirmedData.orderId)).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT base_amount_pkr,cod_fee_pkr,quoted_total_pkr FROM cod_order_details WHERE order_id=?").get(confirmedData.orderId)).toEqual({ base_amount_pkr: 200, cod_fee_pkr: 125, quoted_total_pkr: 325 });
 
+    const sendsBeforeStaleAction = sends.length;
     await inbound(tap("ADVANCE_PAYMENT"), "synthetic-stale-advance-after-cod");
-    expect(body()).toContain("This order is already confirmed for Cash on Delivery. Use Check Order to view its status.");
+    expect(sends).toHaveLength(sendsBeforeStaleAction);
     expect(conversation()?.state).toBe("COD_PENDING");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details WHERE order_id=?").get(confirmedData.orderId)).toEqual({ count: 1 });
 
@@ -1345,7 +1349,7 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
     const { order } = await pendingPaymentFixture();
     sqlite.prepare("UPDATE orders SET state='PAID',payment_status='PAID' WHERE id=?").run(order.orderId);
     sqlite.prepare("UPDATE payments SET review_state='APPROVED',approved_amount=125,approved_by='SYNTHETIC',approved_at='2026-01-01' WHERE order_id=?").run(order.orderId);
-    await inbound(tap("CHECK_ORDER"));
+    await inbound("CHECK_ORDER");
     expect(body()).toContain("Payment approved");
     expect(body()).toContain("Total Payable: PKR 125");
     expect(buttons()).toEqual(["CHECK_ORDER"]);
@@ -1355,6 +1359,78 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
 });
 
 describe("GFS-178 simulated signed-webhook lead-only journey", () => {
+  it("rejects stale and cross-conversation structured actions without advancing", async () => {
+    await inbound("START");
+    const current = conversation()!;
+    const currentPromptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
+    const stale = { from: sender, id: "synthetic-stale-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: "synthetic-unrelated-provider-message" }, interactive: tap("LANG_EN") };
+    expect((await callback([stale])).status).toBe(200);
+    expect(conversation()).toEqual(current);
+    const unrelated = { from: sender, id: "synthetic-unrelated-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentPromptId }, interactive: tap("COD") };
+    expect((await callback([unrelated])).status).toBe(200);
+    expect(conversation()).toEqual(current);
+    const otherWa = "923001234568";
+    await inbound("START", "synthetic-other-start", otherWa);
+    const crossConversation = { from: otherWa, id: "synthetic-cross-conversation-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentPromptId }, interactive: tap("LANG_EN") };
+    expect((await callback([crossConversation])).status).toBe(200);
+    expect(conversation(otherWa)?.state).toBe("LANGUAGE");
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+  });
+
+  it("atomically consumes duplicate concurrent action IDs once", async () => {
+    await inbound("START");
+    const promptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
+    const action = { from: sender, id: "synthetic-concurrent-language-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: promptId }, interactive: tap("LANG_EN") };
+    const results = await Promise.all([callback([action]), callback([action])]);
+    expect(results.every((result) => result.status === 200)).toBe(true);
+    expect(conversation()?.state).toBe("OFFER");
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-concurrent-language-action")).toEqual({ status: "ELIGIBLE_RESPONSE_ATTEMPTED" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE idempotency_key LIKE 'conversation_reply:synthetic-concurrent-language-action%'").get()).toEqual({ count: 1 });
+  });
+
+  it("allows only one of two different events to consume the same presented prompt", async () => {
+    await inbound("START");
+    const promptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
+    const promptDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(promptId));
+    const oldPromptHash = [...new Uint8Array(promptDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const action = (id: string) => ({ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: promptId }, interactive: tap("LANG_EN") });
+    await Promise.all([callback([action("synthetic-prompt-race-a")]), callback([action("synthetic-prompt-race-b")])]);
+    expect(conversation()?.state).toBe("OFFER");
+    expect(conversation()?.data.consumedPromptHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(conversation()?.data.currentPromptHash).not.toBe(oldPromptHash);
+    expect(conversation()?.data.currentPromptState).toBe("OFFER");
+  });
+
+  it("rejects a correctly contextualized action after its prompt expires", async () => {
+    await inbound("START");
+    const promptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.currentPromptPresentedAt',?) WHERE wa_id=?").run(new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(), sender);
+    const before = conversation();
+    const expired = { from: sender, id: "synthetic-expired-prompt-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: promptId }, interactive: tap("LANG_EN") };
+    await callback([expired]);
+    expect(conversation()?.state).toBe(before?.state);
+    expect(conversation()?.data.language).toBeUndefined();
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-expired-prompt-action")).toEqual({ status: "UNRESOLVED_NO_RESPONSE" });
+  });
+
+  it("retains a valid selection on blocked follow-up without presenting actionable controls", async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    const oldPromptId = String(conversation()?.data.currentPromptHash);
+    const currentOutbound = sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string };
+    failNextSend = true;
+    await inbound(tap("CONTINUE_ORDER"), "synthetic-blocked-follow-up");
+    const selected = conversation();
+    expect(selected?.state).toBe("FERTILIZER");
+    expect(selected?.data.currentPromptHash).toBeUndefined();
+    expect(selected?.data.currentPromptActionIds).toBeUndefined();
+    const replay = { from: sender, id: "synthetic-unpresented-next-action", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: currentOutbound.provider_message_id }, interactive: tap("SEEDS_ONLY") };
+    expect(oldPromptId).toMatch(/^[a-f0-9]{64}$/);
+    await callback([replay]);
+    expect(conversation()?.state).toBe("FERTILIZER");
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+  });
+
   it.each(["en", "ur"] as const)("offers bilingual Continue/Cancel and safely restarts after $language cancellation", async (language) => {
     await inbound("START");
     await inbound(tap(language === "ur" ? "LANG_UR" : "LANG_EN"));
@@ -1641,21 +1717,24 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     await inbound("START"); await inbound("1"); await inbound("2"); await inbound("Synthetic Province");
     const before = conversation();
     await inbound(input);
-    expect(conversation()).toEqual(before);
+    expect(conversation()?.state).toBe(before?.state);
+    const actualData = { ...conversation()!.data }, expectedData = { ...before!.data };
+    delete actualData.currentPromptHash; delete actualData.currentPromptActionIds;
+    delete expectedData.currentPromptHash; delete expectedData.currentPromptActionIds;
+    delete actualData.currentPromptPresentedAt; delete expectedData.currentPromptPresentedAt;
+    expect(actualData).toEqual(expectedData);
     expect(body()).toContain("انتخاب");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(queueSend).not.toHaveBeenCalled();
   });
 
-  it("retries a failed confirmation without duplicating order/Lead or losing its numeric total", async () => {
+  it("retains a valid order selection after its confirmation reply is blocked", async () => {
     await reachReview("ur");
     failNextSend = true;
     const confirmation = await inbound(tap("PLACE_ORDER"));
-    expect(conversation()?.state).toBe("REVIEW");
-    await callback([confirmation]);
     expect(conversation()?.state).toBe("COMPLETE");
-    expect(body()).toContain("125");
-    expect(body()).not.toContain("configured tariff");
+    expect(conversation()?.data.currentPromptHash).toBeUndefined();
+    expect(sqlite.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?").get(`conversation_reply:${confirmation.id}`)).toEqual({ status: "FAILED" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 1 });
   });
@@ -1674,17 +1753,18 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
   });
 
-  it("reuses the exact pending order when a new Place Order tap retries a failed reply", async () => {
+  it("does not make the next COD prompt actionable after its reply is blocked", async () => {
     await enableAuditedCodPolicy();
     codEnabled = true;
     await reachReview("en");
     failNextSend = true;
     await inbound(tap("PLACE_ORDER"), "synthetic-place-order-send-failure");
-    expect(conversation()?.state).toBe("REVIEW");
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
-    await inbound(tap("PLACE_ORDER"), "synthetic-place-order-retry");
     expect(conversation()?.state).toBe("COD_CONFIRM");
-    expect(body()).toContain("Total Payable");
+    expect(conversation()?.data.currentPromptHash).toBeUndefined();
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+    await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-unpresented-cod-confirmation");
+    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.data.currentPromptHash).toBeUndefined();
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM leads").get()).toEqual({ count: 0 });
   });
@@ -1738,12 +1818,17 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
 
   it("keeps invalid contact input and stale review buttons from advancing the entry", async () => {
     await reachReview("ur");
-    await inbound(tap("BACK"));
+    await inbound("BACK");
     expect(conversation()?.state).toBe("CONTACT");
     for (const value of ["not a number", tap("PLACE_ORDER")]) {
       const before = conversation();
       await inbound(value);
-      expect(conversation()).toEqual(before);
+      expect(conversation()?.state).toBe(before?.state);
+      const actualData = { ...conversation()!.data }, expectedData = { ...before!.data };
+      delete actualData.currentPromptHash; delete actualData.currentPromptActionIds;
+      delete expectedData.currentPromptHash; delete expectedData.currentPromptActionIds;
+      delete actualData.currentPromptPresentedAt; delete expectedData.currentPromptPresentedAt;
+      expect(actualData).toEqual(expectedData);
       expect(buttons()).toEqual([]);
     }
   });
@@ -1938,9 +2023,13 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
   it("keeps cancellation effective when the original service window is closed", async () => {
     const oldAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
     const inboundId = "gfs403-old-window";
+    const promptId = "synthetic-old-offer-prompt";
+    const promptDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(promptId));
+    const promptHash = [...new Uint8Array(promptDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     sqlite.prepare("INSERT INTO whatsapp_events(id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES(?,?,?,?,?,?,?)").run("gfs403-old-event", `message:${inboundId}`, "INTERACTIVE", "synthetic-old-hash", "RECEIVED", "gfs403-old-correlation", oldAt);
-    sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_message_id,last_inbound_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run("gfs403-old-conversation", sender, "OFFER", JSON.stringify({ language: "en" }), inboundId, oldAt, oldAt, oldAt);
-    const response = await callback([{ from: sender, id: inboundId, timestamp:String(Math.floor(Date.parse(oldAt)/1000)),type: "interactive", interactive: tap("CANCEL_OFFER") }]);
+    sqlite.prepare("INSERT INTO outbound_messages(id,idempotency_key,kind,provider_message_id,status,attempt_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run("gfs403-old-prompt", "gfs403-old-prompt", "CONVERSATION_OFFER", promptId, "SENT", 1, oldAt, oldAt);
+    sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_message_id,last_inbound_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run("gfs403-old-conversation", sender, "OFFER", JSON.stringify({ language: "en", currentPromptHash: promptHash, currentPromptActionIds: ["CONTINUE_ORDER", "CANCEL_OFFER"], currentPromptState: "OFFER", currentPromptPresentedAt: new Date().toISOString() }), inboundId, oldAt, oldAt, oldAt);
+    const response = await callback([{ from: sender, id: inboundId, timestamp:String(Math.floor(Date.parse(oldAt)/1000)),type: "interactive", context: { id: promptId }, interactive: tap("CANCEL_OFFER") }]);
     expect(response.status).toBe(200);
     expect(conversation()?.state).toBe("CANCELLED");
     expect(sqlite.prepare("SELECT original_stage FROM checkout_cancellation_events").get()).toEqual({ original_stage: "OFFER" });

@@ -3449,3 +3449,15 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 - Keep the Meta monthly service allowance disabled for direct/referral messages until an authoritative shared phone/month balance and reservation mechanism exists. Official limit is1,000 delivered service messages per phone/calendar month, shared across senders; the visible Insights data is approximate/unavailable for this account. Do not infer remaining quota, resend unknown acceptance, or use paid fallback.
 - Continue the exact per-contact CTWA FEP path only with signed referral/first-response match, provider expiry, and verified PMP free-entry-point nonbillable evidence. The current follow-up context is not accepted; normal production is not declared GO for that conversation.
 - Preserve the existing Orders/Admin URL, canonical D1 and customer records. No new orders or bulk replay. Keep CAPI OFF and all financial/COD holds. Do not replace the private lead workbook with an incomplete orders-only CSV.
+## GFS-ORDERFLOW-TASK043 Callback and Release Decision (current execution)
+
+- Accept the local callback-ordering repair only: retain bounded hash-only provider status evidence when the first-response ID hash is not yet stored, then reconcile only an exact matching hash after accepted-send persistence. Keep expiry, non-billable pricing, exact context, prompt state, atomic consumption and CAS requirements fail-closed.
+- Do not deploy until Task043 order reconciliation and release acceptance are complete and the narrow post-acceptance deployment gate is satisfied. No order state, D1, payment, receipt, Recovery payload, routing, deployment, billing, or customer message mutation is authorized by this local repair.
+- The supplied chat number is not accepted as an approved private test contact without a match in the existing private approval record. No WhatsApp send or live journey is authorized by this record.
+- Keep CAPI OFF, financial/COD holds, payment methods, new-number lock, Hoja Seeds zero-connection, protected Label Printer and standalone MO Printing unchanged.
+
+## GFS-ORDERFLOW-TASK043 Release and Order Sync Outcome (2026-12-05)
+
+- The separately approved API and Admin deployments are live at100% on the existing URLs/resources. A pagination startup regression in the first Admin version and an API early-status CAS/failure edge were caught, corrected, tested and deployed under separate hash-pinned authorizations; API `5b6b7076-a5ee-471e-8ba1-82e162b9f7f9` and Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86` are active.
+- The requested cohort has28 verified existing linked orders,1 unresolved record with no exact customer linkage, and no verified missing order, incorrect linkage or duplicate. No order/D1 mutation approval was needed or used.
+- Live device acceptance is not complete: the exact approved private contact is verified, but the production test guard is OFF and no current test-budget window exists. Do not reset the budget or send; resume only with a valid existing isolated test window.
