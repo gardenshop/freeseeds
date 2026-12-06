@@ -250,7 +250,11 @@ export function createMetaActivationService(config: MetaActivationConfig) {
 
       let result: GraphMutationResult;
       try {
-        const performSend = () => postGraph(fetcher, baseUrl, config.accessToken as string, path, body);
+        const performSend = async () => {
+          const response = await postGraph(fetcher, baseUrl, config.accessToken as string, path, body);
+          if (action === "send-test" && config.outboundGuard && (!response.ok || response.data?.success === false || !response.data?.messageId)) throw new Error("META_MESSAGE_ACCEPTANCE_UNKNOWN");
+          return response;
+        };
         result = action === "send-test" && config.outboundGuard
           ? await config.outboundGuard.send(config.sendTestRecipient as string, body, performSend, (sent) => sent.ok ? sent.data?.messageId ?? sent.data?.id : undefined)
           : await performSend();

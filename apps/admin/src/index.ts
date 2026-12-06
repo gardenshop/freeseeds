@@ -736,6 +736,7 @@ app.use("*", async (c, next) => {
   const isolatedPathAllowed = (c.req.method === "GET" && c.req.path === "/health")
     || (c.req.method === "POST" && c.req.path === "/api/meta-activation/actions/send-test");
   if (isolatedTestWorker && !isolatedPathAllowed) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
+  if (isolatedTestWorker && c.req.method === "POST" && c.env.WHATSAPP_TEST_MODE !== "true") return c.json({ error: "WHATSAPP_TEST_MODE_DISABLED" }, 503);
   const recoveryMode = c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false";
   if (recoveryMode && !isAdminReadMethod(c.req.method)) {
     return c.json({ error: "ADMIN_RECOVERY_READ_ONLY" }, 503);

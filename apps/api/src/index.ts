@@ -2090,6 +2090,7 @@ app.get("/webhooks/whatsapp", (c) => {
 });
 
 app.post("/webhooks/whatsapp", async (c) => {
+  if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.env.WHATSAPP_TEST_MODE !== "true") return c.json({ error: "WHATSAPP_TEST_MODE_DISABLED" }, 503);
   if (c.env.META_PROVIDER_ENABLED !== "true") return c.json({ error: "WHATSAPP_ONBOARDING_PENDING", state: c.env.DEPLOYMENT_STATE }, 503);
   const testMode = c.env.WHATSAPP_TEST_MODE === "true";
   const raw = await c.req.arrayBuffer();
@@ -2646,7 +2647,7 @@ app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
-    if (env.WHATSAPP_TEST_MODE === "true") return;
+    if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
     if (isRecoveryMode(env)) {
       if (env.DB && env.RECEIPTS) {
         await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
@@ -2744,7 +2745,7 @@ export default {
     }
   },
   async queue(batch: MessageBatch<{ kind: string; idempotencyKey: string; entityId: string; schemaVersion: 1 }>, env: Env["Bindings"]): Promise<void> {
-    if (env.WHATSAPP_TEST_MODE === "true") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
+    if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
     for (const message of batch.messages) {
       if (isRecoveryMode(env)) {
         // Keep durable jobs/attempts intact, including unknown future kinds.

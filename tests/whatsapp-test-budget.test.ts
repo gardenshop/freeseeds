@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import apiWorker from "../apps/api/src/index.js";
-import { createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, WHATSAPP_TEST_MESSAGE_LIMIT, WHATSAPP_TEST_WINDOW_MS } from "../packages/core/src/index.js";
+import { createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, WHATSAPP_TEST_MESSAGE_LIMIT, WHATSAPP_TEST_WINDOW_MS } from "../packages/core/src/index.js";
 
 function fixture(start = "2026-11-27T13:00:00.000Z") {
   const sqlite = new DatabaseSync(":memory:");
@@ -49,11 +49,19 @@ describe("isolated WhatsApp test budget", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("does not exceed ten under concurrent sends", async () => {
+  it("blocks concurrent sends until the in-flight outcome is known", async () => {
     const test = fixture();
-    const results = await Promise.allSettled(Array.from({ length: 24 }, (_, index) => test.send(`parallel-${index}`)));
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(10);
-    expect(test.sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ n: 10 });
+    let release!: () => void;
+    let started!: () => void;
+    const inFlight = new Promise<void>((resolve) => { release = resolve; });
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    const first = test.guard.send(test.settings.recipient!, { body: "first" }, async () => { started(); await inFlight; throw new Error("socket closed"); });
+    await entered;
+    await expect(test.send("second")).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED");
+    release();
+    await expect(first).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNKNOWN");
+    await expect(test.send("third")).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED");
+    expect(test.sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ n: 1 });
   });
 
   it("shares the ten-message cap across API and Admin guard instances on the same D1", async () => {
@@ -87,13 +95,37 @@ describe("isolated WhatsApp test budget", () => {
     expect(test.sqlite.prepare("SELECT status FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ status: "UNKNOWN" });
   });
 
-  it("counts and safely permits a retry only after a known provider 429 rejection", async () => {
+  it.each([500, 200])("holds an Admin Graph response without confirmed acceptance (HTTP %i)", async (status) => {
+    const test = fixture();
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (_input, init) => init?.method === "POST"
+      ? new Response(JSON.stringify(status === 500 ? { error: { code: 1 } } : {}), { status })
+      : new Response(JSON.stringify({ id: "synthetic-phone" }), { status: 200 }));
+    const service = createMetaActivationService({ accessToken: "synthetic-token", providerEnabled: true, phoneNumberId: "synthetic-phone", sendTestRecipient: test.settings.recipient, outboundGuard: test.guard, fetcher });
+    const result = await service.action("send-test", { locale: "en", freeMessageEligibilityVerified: true });
+    expect(result).toMatchObject({ executed: false, reason: "WHATSAPP_TEST_ACCEPTANCE_UNKNOWN" });
+    expect(test.sqlite.prepare("SELECT status FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ status: "UNKNOWN" });
+    await expect(test.send("later")).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED");
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  });
+
+  it("never retries a known provider 429 rejection", async () => {
     const test = fixture();
     const payload = { messaging_product: "whatsapp", to: test.settings.recipient, type: "text", text: { body: "known-retry" } };
-    await expect(test.guard.send(test.settings.recipient!, payload, async () => { throw new Error("META_MESSAGE_SEND_429"); })).rejects.toThrow("WHATSAPP_TEST_RETRYABLE_REJECTION");
-    const retry = await test.guard.send(test.settings.recipient!, payload, async () => ({ providerMessageId: "synthetic-retried-provider-id" }));
-    expect(retry).toEqual({ providerMessageId: "synthetic-retried-provider-id" });
-    expect(test.sqlite.prepare("SELECT status,attempt_count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ status: "SENT", attempt_count: 2 });
+    await expect(test.guard.send(test.settings.recipient!, payload, async () => { throw new Error("META_MESSAGE_SEND_429"); })).rejects.toThrow("WHATSAPP_TEST_PROVIDER_REJECTED");
+    const retry = vi.fn(async () => ({ providerMessageId: "synthetic-retried-provider-id" }));
+    await expect(test.guard.send(test.settings.recipient!, payload, retry)).rejects.toThrow("WHATSAPP_TEST_DUPLICATE_SUPPRESSED");
+    expect(retry).not.toHaveBeenCalled();
+    expect(test.sqlite.prepare("SELECT status,attempt_count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ status: "REJECTED", attempt_count: 1 });
+  });
+
+  it("does not retry legacy retryable reservations or ambiguous media failures", async () => {
+    const test = fixture();
+    const payload = { type: "image", image: "synthetic" };
+    await expect(test.guard.send(test.settings.recipient!, payload, async () => { throw new Error("META_MEDIA_UPLOAD_RETRYABLE"); })).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNKNOWN");
+    test.sqlite.prepare("UPDATE outbound_messages SET status='RETRYABLE' WHERE kind='WHATSAPP_TEST_BUDGET'").run();
+    const retry = vi.fn(async () => ({ providerMessageId: "synthetic" }));
+    await expect(test.guard.send(test.settings.recipient!, payload, retry)).rejects.toThrow("WHATSAPP_TEST_DUPLICATE_SUPPRESSED");
+    expect(retry).not.toHaveBeenCalled();
   });
 
   it("rejects other recipients before reservation or provider call", async () => {
@@ -132,12 +164,17 @@ describe("isolated WhatsApp test budget", () => {
   it("locks the isolated API to the signed WhatsApp webhook and disables Cron/Queue sends", async () => {
     const response = await apiWorker.fetch(new Request("https://api-test.example.workers.dev/orders", { method: "POST" }), { DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "false" } as never);
     expect(response.status).toBe(404);
+    for (const enabled of [undefined, "false", "invalid"]) {
+      const webhook = await apiWorker.fetch(new Request("https://api-test.example.workers.dev/webhooks/whatsapp", { method: "POST", body: "{}" }), { DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: enabled, META_PROVIDER_ENABLED: "true" } as never);
+      expect(webhook.status).toBe(503);
+      expect(await webhook.json()).toEqual({ error: "WHATSAPP_TEST_MODE_DISABLED" });
+    }
     const retry = vi.fn();
     const acknowledge = vi.fn();
-    await apiWorker.queue({ messages: [{ body: { kind: "WHATSAPP_PAYMENT_CONFIRMED", idempotencyKey: "synthetic-job", entityId: "synthetic-order", schemaVersion: 1 }, retry, ack: acknowledge }] } as never, { DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "true" } as never);
+    await apiWorker.queue({ messages: [{ body: { kind: "WHATSAPP_PAYMENT_CONFIRMED", idempotencyKey: "synthetic-job", entityId: "synthetic-order", schemaVersion: 1 }, retry, ack: acknowledge }] } as never, { DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "false" } as never);
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
     expect(acknowledge).not.toHaveBeenCalled();
-    await apiWorker.scheduled({ cron: "* * * * *" } as never, { DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "true" } as never);
+    await apiWorker.scheduled({ cron: "* * * * *" } as never, { DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: "false" } as never);
   });
 
   it("is disabled unless explicitly enabled", async () => {

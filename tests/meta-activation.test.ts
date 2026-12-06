@@ -295,6 +295,19 @@ describe("Meta activation safety boundary", () => {
     expect(response.status).toBe(404);
   });
 
+  it("blocks isolated Admin send-test when test mode is not explicitly enabled", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      for (const enabled of [undefined, "false", "invalid"]) {
+        const response = await admin.fetch(new Request("https://admin.example.test/api/meta-activation/actions/send-test", { method: "POST", headers: accessHeaders }), { ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", WHATSAPP_TEST_MODE: enabled, META_PROVIDER_ENABLED: "true" } as never);
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: "WHATSAPP_TEST_MODE_DISABLED" });
+      }
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("rejects an arbitrary recipient at the Access-protected endpoint", async () => {
     const response = await admin.fetch(new Request("https://admin.example.test/api/meta-activation/actions/send-test", {
       method: "POST",
