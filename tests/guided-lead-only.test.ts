@@ -397,6 +397,54 @@ describe("Task056 Admin groups, internal references and labels", () => {
   });
 });
 
+describe("Task057 confirm received payments", () => {
+  const identity = { "cf-access-authenticated-user-email": "admin@example.test" };
+  const queue = async () => (await (await admin.fetch(new Request("https://admin.example.test/api/payments/verify-queue", { headers: identity }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never)).json()) as { payments: Array<{ paymentId: string; orderId: string; kind: string; methodVerified: boolean }> };
+  const rows = (sql: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get() as { count: number }).count);
+  const markPaid = async (items: Array<Record<string, unknown>>) => (await (await adminPost("/api/payments/verify-received", { statementRef: "JazzCash-statement-2026-12-08", confirmation: `RECEIVED ${items.length}`, items })).json()) as { results: Array<{ ok: boolean; error?: string }> };
+
+  it("marks several ticked payments paid, keeping leading zeros and every guard", async () => {
+    await enableSyntheticPaymentMethod();
+    const first = await createSyntheticPaymentReviewOrder("923001110001", "task057-a");
+    const second = await createSyntheticPaymentReviewOrder("923001110002", "task057-b");
+    const third = await createSyntheticPaymentReviewOrder("923001110003", "task057-c");
+    expect((await queue()).payments).toHaveLength(3);
+    const item = (fixture: typeof first, reference: string, amountPkr = fixture.amount) => ({ paymentId: fixture.paymentId, orderId: fixture.order.orderId, reference, amountPkr });
+    const { results } = await markPaid([item(first, "000123456789"), item(second, "000123456789"), item(third, "000999", third.amount + 1)]);
+    expect(results.map((result) => result.ok)).toEqual([true, false, false]);
+    expect(results.map((result) => result.error)).toEqual([undefined, "TRANSACTION_REFERENCE_DUPLICATE", "PAYMENT_AMOUNT_MISMATCH"]);
+    expect(sqlite.prepare("SELECT customer_transaction_reference AS reference,review_state FROM payments WHERE id=?").get(first.paymentId)).toEqual({ reference: "000123456789", review_state: "APPROVED" });
+    expect(rows("orders WHERE state='PAID'")).toBe(1);
+    expect(rows("audit_log WHERE action='PAYMENT_APPROVED'")).toBe(1);
+  });
+
+  it("marks nothing without a receipt in the queue or a verified receiving account", async () => {
+    const fixture = await createSyntheticPaymentReviewOrder("923001110004", "task057-d");
+    expect((await queue()).payments[0]).toMatchObject({ methodVerified: false });
+    const { results } = await markPaid([{ paymentId: fixture.paymentId, orderId: fixture.order.orderId, reference: "000555", amountPkr: fixture.amount }]);
+    expect(results[0]).toMatchObject({ ok: false, error: "PAYMENT_METHOD_NOT_VERIFIED" });
+    expect(rows("orders WHERE state='PAID'")).toBe(0);
+  });
+
+  it("attaches missing evidence to an approved payment without a second approval or message", async () => {
+    await enableSyntheticPaymentMethod();
+    const fixture = await createSyntheticPaymentReviewOrder("923001110005", "task057-e");
+    const now = new Date().toISOString();
+    sqlite.prepare("UPDATE payments SET review_state='APPROVED',approved_amount=?,approved_by='admin@example.test',approved_at=? WHERE id=?").run(fixture.amount, now, fixture.paymentId);
+    sqlite.prepare("UPDATE orders SET state='PAID',payment_status='PAID' WHERE id=?").run(fixture.order.orderId);
+    expect((await queue()).payments[0]).toMatchObject({ kind: "EVIDENCE_MISSING" });
+    const before = { jobs: rows("outbox_jobs"), outbound: rows("outbound_messages"), sent: sends.length };
+    const item = { paymentId: fixture.paymentId, orderId: fixture.order.orderId, reference: "000777", amountPkr: fixture.amount };
+    expect((await markPaid([item])).results[0]).toMatchObject({ ok: true });
+    expect((await markPaid([item])).results[0]).toMatchObject({ ok: true });
+    expect((await queue()).payments).toEqual([]);
+    expect(rows("audit_log WHERE action='PAYMENT_EVIDENCE_ATTACHED'")).toBe(1);
+    expect(rows("audit_log WHERE action='PAYMENT_APPROVED'")).toBe(0);
+    expect({ jobs: rows("outbox_jobs"), outbound: rows("outbound_messages"), sent: sends.length }).toEqual(before);
+    expect(() => sqlite.prepare("DELETE FROM audit_log WHERE action='PAYMENT_EVIDENCE_ATTACHED'").run()).toThrow("FINANCIAL_AUDIT_IMMUTABLE");
+  });
+});
+
 describe("Task056 reply cost and per-chat ordering", () => {
   afterEach(() => { chatTurnWaitMs = "300"; });
 

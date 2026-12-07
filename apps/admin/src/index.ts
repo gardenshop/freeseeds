@@ -10,6 +10,8 @@ import { classifyOrderReconciliation, reconciliationGroup } from "./order-reconc
 import { allocateTrackingReference } from "./tracking-allocator";
 
   type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
+import { PAYMENT_VERIFY_PAGE } from "./payment-verify-page";
+
 const app = new Hono<Env>();
 app.use("/orders", async (c, next) => { c.header("Cache-Control", "no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); await next(); });
 app.use("/api/orders", async (c, next) => { c.header("Cache-Control", "private, no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); await next(); });
@@ -820,7 +822,7 @@ form.onsubmit=(event)=>{event.preventDefault();load()};const setRange=(daysBack)
 function adminHomePageHtml(): string {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Home | Get Free Seeds</title><style>
 :root{color-scheme:light;--ink:#17231c;--muted:#657269;--line:#dbe3dc;--paper:#fff;--wash:#edf2ed;--green:#174d31;--green-2:#dcecdf;--amber:#8a5b00;--shadow:0 12px 32px rgba(23,35,28,.08)}*{box-sizing:border-box}body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:1320px;margin:auto;padding:clamp(18px,4vw,42px)}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin-bottom:28px}.eyebrow{color:var(--green);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.top h1{font:700 clamp(32px,5vw,54px)/1 Georgia,serif;margin:7px 0 10px}.top p{max-width:650px;color:var(--muted);margin:0}.status{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:14px 16px;min-width:220px;box-shadow:var(--shadow)}.status strong{display:block;color:var(--green)}.status span{display:block;color:var(--muted);font-size:13px;margin-top:3px}.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:16px;margin-bottom:30px}.hero-card,.notice,.module{border:1px solid var(--line);border-radius:16px;background:var(--paper);box-shadow:var(--shadow)}.hero-card{padding:clamp(22px,4vw,38px);background:linear-gradient(135deg,#174d31,#286a48);color:#fff}.hero-card h2{font:700 clamp(25px,3vw,38px)/1.1 Georgia,serif;margin:0 0 12px}.hero-card p{max-width:620px;color:#e7f2e9;margin:0 0 22px}.button{display:inline-block;border-radius:9px;padding:10px 15px;background:#fff;color:var(--green);font-weight:800;text-decoration:none}.notice{padding:22px}.notice h2{font-size:18px;margin:0 0 8px}.notice p{color:var(--muted);margin:0}.section-title{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 12px}.section-title h2{font:700 25px Georgia,serif;margin:0}.section-title span{color:var(--muted);font-size:13px}.modules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.module{display:block;padding:18px;text-decoration:none;color:inherit;transition:transform .15s ease,box-shadow .15s ease}.module:hover,.module:focus-visible{transform:translateY(-2px);box-shadow:0 16px 36px rgba(23,35,28,.12);outline:2px solid var(--green);outline-offset:2px}.module strong{display:block;color:var(--green);font-size:16px}.module span{display:block;color:var(--muted);font-size:13px;margin-top:5px}.footer{margin-top:28px;color:var(--muted);font-size:12px}@media(max-width:950px){.modules{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:1fr}}@media(max-width:560px){.shell{padding:16px}.top{display:block}.status{margin-top:18px;min-width:0}.modules{grid-template-columns:1fr}.hero-card,.notice,.module{border-radius:12px}.section-title{display:block}.section-title span{display:block;margin-top:4px}}
-</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">Protected operations console</div><h1>Get Free Seeds Admin</h1><p>Payment review, fulfillment, WhatsApp operations and read-only performance insights in one protected workspace.</p></div><div class="status"><strong>Admin workspace</strong><span>Access-controlled · changes require confirmation</span></div></header><section class="hero"><article class="hero-card"><h2>Keep every order moving.</h2><p>Start with Orders for payment review and fulfillment. Use Analytics and Conversations for privacy-safe operational context.</p><a class="button" href="/orders">Open Orders &amp; Fulfillment</a></article><aside class="notice"><h2>Protected workspace</h2><p>Customer data is available only inside authorized modules. This home page performs no data reads and exposes no private records.</p></aside></section><section aria-labelledby="operations-title"><div class="section-title"><h2 id="operations-title">Operations</h2><span>Authorized modules</span></div><div class="modules"><a class="module" href="/orders"><strong>Orders &amp; Fulfillment</strong><span>Review payments, COD and dispatch queues.</span></a><a class="module" href="/analytics"><strong>Inbound Analytics</strong><span>Read-only funnel and recovery aggregates.</span></a><a class="module" href="/conversations"><strong>Conversations</strong><span>Privacy-safe WhatsApp conversation viewer.</span></a><a class="module" href="/payment-settings"><strong>Payment Settings</strong><span>Review configured payment methods.</span></a><a class="module" href="/cod-settings"><strong>COD Settings</strong><span>Review controlled COD policy state.</span></a><a class="module" href="/payment-beneficiary-review"><strong>Payment Verification</strong><span>Review beneficiary and payment controls.</span></a><a class="module" href="/whatsapp-content"><strong>WhatsApp Content</strong><span>Manage approved EN/UR content workflows.</span></a><a class="module" href="/payment-reminders"><strong>Payment Reminders</strong><span>Review recovery templates and delivery state.</span></a><a class="module" href="/catalog"><strong>Catalog &amp; Delivery</strong><span>Review products and province rates.</span></a><a class="module" href="/tariff"><strong>Tariff Management</strong><span>Review authoritative quote inputs.</span></a><a class="module" href="/meta-activation"><strong>Meta Activation</strong><span>Status and controlled activation tools.</span></a><a class="module" href="/test-controls"><strong>Test Controls</strong><span>Authorized operational diagnostics.</span></a></div></section><p class="footer">Get Free Seeds · Protected operations console · No public customer actions are available here.</p></main></body></html>`;
+</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">Protected operations console</div><h1>Get Free Seeds Admin</h1><p>Payment review, fulfillment, WhatsApp operations and read-only performance insights in one protected workspace.</p></div><div class="status"><strong>Admin workspace</strong><span>Access-controlled · changes require confirmation</span></div></header><section class="hero"><article class="hero-card"><h2>Keep every order moving.</h2><p>Start with Orders for payment review and fulfillment. Use Analytics and Conversations for privacy-safe operational context.</p><a class="button" href="/orders">Open Orders &amp; Fulfillment</a></article><aside class="notice"><h2>Protected workspace</h2><p>Customer data is available only inside authorized modules. This home page performs no data reads and exposes no private records.</p></aside></section><section aria-labelledby="operations-title"><div class="section-title"><h2 id="operations-title">Operations</h2><span>Authorized modules</span></div><div class="modules"><a class="module" href="/orders"><strong>Orders &amp; Fulfillment</strong><span>Review payments, COD and dispatch queues.</span></a><a class="module" href="/payments/verify"><strong>Confirm Received Payments</strong><span>Tick the payments on your statement and mark them paid.</span></a><a class="module" href="/analytics"><strong>Inbound Analytics</strong><span>Read-only funnel and recovery aggregates.</span></a><a class="module" href="/conversations"><strong>Conversations</strong><span>Privacy-safe WhatsApp conversation viewer.</span></a><a class="module" href="/payment-settings"><strong>Payment Settings</strong><span>Review configured payment methods.</span></a><a class="module" href="/cod-settings"><strong>COD Settings</strong><span>Review controlled COD policy state.</span></a><a class="module" href="/payment-beneficiary-review"><strong>Payment Verification</strong><span>Review beneficiary and payment controls.</span></a><a class="module" href="/whatsapp-content"><strong>WhatsApp Content</strong><span>Manage approved EN/UR content workflows.</span></a><a class="module" href="/payment-reminders"><strong>Payment Reminders</strong><span>Review recovery templates and delivery state.</span></a><a class="module" href="/catalog"><strong>Catalog &amp; Delivery</strong><span>Review products and province rates.</span></a><a class="module" href="/tariff"><strong>Tariff Management</strong><span>Review authoritative quote inputs.</span></a><a class="module" href="/meta-activation"><strong>Meta Activation</strong><span>Status and controlled activation tools.</span></a><a class="module" href="/test-controls"><strong>Test Controls</strong><span>Authorized operational diagnostics.</span></a></div></section><p class="footer">Get Free Seeds · Protected operations console · No public customer actions are available here.</p></main></body></html>`;
   return html.replace('<a class="module" href="/payment-settings">', '<a class="module" href="/cancellations"><strong>Cancellation Analytics</strong><span>Offer/order stages, reasons and optional feedback.</span></a><a class="module" href="/payment-settings">');
 }
 
@@ -2172,7 +2174,7 @@ function codConfirmationEvidenceSql(orderAlias: string, codAlias: string): strin
 
 function paymentApprovalEvidenceSql(orderAlias: string, paymentAlias: string): string {
   const metadata = `CASE WHEN json_valid(payment_approval.metadata_json) THEN payment_approval.metadata_json ELSE '{}' END`;
-  return `EXISTS(SELECT 1 FROM audit_log payment_approval WHERE payment_approval.entity_type='PAYMENT' AND payment_approval.entity_id=${paymentAlias}.id AND payment_approval.actor_type='ADMIN' AND payment_approval.action='PAYMENT_APPROVED' AND json_extract(${metadata},'$.orderId')=${orderAlias}.id AND CAST(json_extract(${metadata},'$.amountPkr') AS INTEGER)=${orderAlias}.total_payable AND trim(COALESCE(json_extract(${metadata},'$.settlementEvidenceRef'),''))<>'' AND trim(COALESCE(json_extract(${metadata},'$.transactionReferenceHash'),''))<>'')`;
+  return `EXISTS(SELECT 1 FROM audit_log payment_approval WHERE payment_approval.entity_type='PAYMENT' AND payment_approval.entity_id=${paymentAlias}.id AND payment_approval.actor_type='ADMIN' AND payment_approval.action IN ('PAYMENT_APPROVED','PAYMENT_EVIDENCE_ATTACHED') AND json_extract(${metadata},'$.orderId')=${orderAlias}.id AND CAST(json_extract(${metadata},'$.amountPkr') AS INTEGER)=${orderAlias}.total_payable AND trim(COALESCE(json_extract(${metadata},'$.settlementEvidenceRef'),''))<>'' AND trim(COALESCE(json_extract(${metadata},'$.transactionReferenceHash'),''))<>'')`;
 }
 
 function advanceFulfillmentEvidenceSql(orderAlias: string, paymentAlias: string): string {
@@ -3153,6 +3155,102 @@ app.post("/api/payments/:id/approve", async (c) => {
     const paymentConfirmationQueue=await queuePaymentConfirmation(c.env.DB,c.env.EVENTS,{paymentId:c.req.param("id"),orderId:current.order_id,orderNumber:current.order_number,amountPkr:amount});
     return c.json({ ok: true, paymentStatus: "PAID", capiQueue: event ? queued ? "QUEUED" : "DEFERRED" : "DISABLED", paymentConfirmationQueue });
   } catch { return c.json({ error:"APPROVAL_FAILED",message:"Payment remains under review. Recheck the saved reference, settlement evidence and receiving-account credit." },400); }
+});
+
+const VERIFIED_RECEIVING_METHOD_SQL = (method: string) => `EXISTS(SELECT 1 FROM payment_methods pm JOIN payment_qr_assets qa ON qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.derivative_sha256=pm.qr_sha256 WHERE pm.method=${method} AND pm.enabled=1 AND pm.qr_owner_verified=1 AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND trim(qa.independent_evidence_ref)<>'')`;
+const NORMALIZED_REFERENCE_SQL = (column: string) => `upper(replace(replace(replace(replace(replace(replace(trim(${column}),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))`;
+
+// Adds missing evidence to a payment already approved. It creates no payment, approval, order change or message.
+app.post("/api/payments/:id/attach-evidence", async (c) => {
+  if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  let body: { orderId?: unknown; confirmation?: unknown; reference?: unknown; amountPkr?: unknown; settlementEvidenceRef?: unknown; settlementConfirmed?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
+  const paymentId = c.req.param("id");
+  const current = await c.env.DB.prepare(`SELECT p.method,p.review_state,p.approved_amount,p.expected_amount,p.approved_at,p.customer_transaction_reference,o.id AS order_id,o.order_number,o.state,o.payment_status,o.total_payable,o.archived_at,
+    EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' AND r.sha256<>'') AS has_receipt,
+    EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS cod_order,
+    ${VERIFIED_RECEIVING_METHOD_SQL("p.method")} AS method_verified,
+    ${paymentApprovalEvidenceSql("o", "p")} AS has_evidence
+    FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND o.id=?`).bind(paymentId, body.orderId).first<{ method: string | null; review_state: string; approved_amount: number | null; expected_amount: number; approved_at: string | null; customer_transaction_reference: string | null; order_id: string; order_number: string; state: string; payment_status: string; total_payable: number; archived_at: string | null; has_receipt: number; cod_order: number; method_verified: number; has_evidence: number }>();
+  if (!current) return c.json({ error: "PAYMENT_NOT_FOUND" }, 404);
+  if (body.confirmation !== current.order_number) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
+  if (Number(current.has_evidence)) return c.json({ ok: true, alreadyAttached: true });
+  if (current.order_number === "FS-261019-000001" || current.archived_at || current.state === "CANCELLED" || Number(current.cod_order) || current.review_state !== "APPROVED" || current.payment_status !== "PAID" || !current.approved_at) return c.json({ error: "PAYMENT_NOT_APPROVED", message: "Evidence can be attached only to an active approved advance payment." }, 409);
+  if (!Number(current.has_receipt)) return c.json({ error: "PAYMENT_RECEIPT_REQUIRED", message: "No receipt is bound to this payment." }, 409);
+  if (!current.method || !Number(current.method_verified)) return c.json({ error: "PAYMENT_METHOD_NOT_VERIFIED", message: "The receiving account for this method is not independently verified." }, 409);
+  const amount = Number(current.total_payable);
+  if (Number(body.amountPkr) !== amount || Number(current.approved_amount) !== amount || Number(current.expected_amount) !== amount) return c.json({ error: "PAYMENT_AMOUNT_MISMATCH", message: "The received amount must equal the order total." }, 409);
+  const reference = normalizeCustomerTransactionReference(body.reference, current.order_number);
+  if (!reference) return c.json({ error: "TRANSACTION_REFERENCE_INVALID", message: "Enter the transaction ID from the receipt." }, 400);
+  const normalized = reference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase();
+  if (current.customer_transaction_reference && current.customer_transaction_reference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase() !== normalized) return c.json({ error: "TRANSACTION_REFERENCE_ALREADY_SAVED", message: "A different transaction ID is already saved." }, 409);
+  const settlementEvidenceRef = settlementEvidenceReference(body.settlementEvidenceRef);
+  if (body.settlementConfirmed !== true || !settlementEvidenceRef) return c.json({ error: "SETTLEMENT_EVIDENCE_REQUIRED", message: "Confirm the credit in the receiving account and name the statement checked." }, 409);
+  for (const scope of ["same-method", "cross-method"] as const) {
+    const conflict = await findTransactionReferenceConflict(c.env.DB, paymentId, current.method, reference, scope);
+    if (!conflict) continue;
+    await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_EVIDENCE_DUPLICATE_REFERENCE_REJECTED", c.env.ADMIN_EMAIL, paymentId, current.order_id, current.method, reference, scope, conflict);
+    return c.json({ error: "TRANSACTION_REFERENCE_DUPLICATE", message: `This transaction ID is already on order ${conflict.order_number}.` }, 409);
+  }
+  const now = new Date().toISOString();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE payments SET customer_transaction_reference=COALESCE(NULLIF(trim(customer_transaction_reference),''),?),updated_at=? WHERE id=? AND review_state='APPROVED' AND approved_amount=? AND NOT EXISTS(SELECT 1 FROM payments other WHERE other.id<>payments.id AND ${NORMALIZED_REFERENCE_SQL("other.customer_transaction_reference")}=?)`).bind(reference, now, paymentId, amount, normalized),
+    c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), "PAYMENT_EVIDENCE_ATTACHED", "ADMIN", c.env.ADMIN_EMAIL, "PAYMENT", paymentId, crypto.randomUUID(), JSON.stringify({ orderId: current.order_id, method: current.method, amountPkr: amount, transactionReferenceHash: await customerTransactionReferenceHash(reference), settlementEvidenceRef }), now)
+  ]);
+  if (results.some((result) => Number(result.meta?.changes ?? 0) !== 1)) return c.json({ error: "PAYMENT_EVIDENCE_STALE", message: "The payment changed. Reload and verify again." }, 409);
+  return c.json({ ok: true, attached: true });
+});
+
+app.get("/payments/verify", (c) => c.html(PAYMENT_VERIFY_PAGE));
+
+app.get("/api/payments/verify-queue", async (c) => {
+  c.header("Cache-Control", "private, no-store, max-age=0");
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  const rows = await c.env.DB.prepare(`SELECT p.id AS paymentId,o.id AS orderId,o.order_number AS orderNumber,p.method,o.total_payable AS amountPkr,p.customer_transaction_reference AS reference,
+    (SELECT r.id FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' ORDER BY r.created_at DESC LIMIT 1) AS receiptId,
+    CASE WHEN p.review_state='REVIEW' THEN 'REVIEW' ELSE 'EVIDENCE_MISSING' END AS kind,${VERIFIED_RECEIVING_METHOD_SQL("p.method")} AS methodVerified
+    FROM payments p JOIN orders o ON o.id=p.order_id
+    WHERE o.archived_at IS NULL AND o.order_number<>'FS-261019-000001' AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id)
+      AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' AND r.sha256<>'')
+      AND ((p.review_state='REVIEW' AND o.state='PAYMENT_REVIEW') OR (p.review_state='APPROVED' AND o.payment_status='PAID' AND o.state<>'CANCELLED' AND NOT ${paymentApprovalEvidenceSql("o", "p")}))
+    ORDER BY o.created_at,o.id LIMIT 200`).all<Record<string, unknown>>();
+  return c.json({ payments: (rows.results ?? []).map((row) => ({ ...row, amountPkr: Number(row.amountPkr), methodVerified: Boolean(Number(row.methodVerified)) })) });
+});
+
+// Each row goes through the same routes, and so the same guards, as a single manual approval.
+app.post("/api/payments/verify-received", async (c) => {
+  if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  let body: { statementRef?: unknown; confirmation?: unknown; items?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
+  const items = Array.isArray(body.items) ? body.items as Array<{ paymentId?: unknown; orderId?: unknown; reference?: unknown; amountPkr?: unknown }> : [];
+  if (items.length < 1 || items.length > 50 || body.confirmation !== `RECEIVED ${items.length}`) return c.json({ error: "CONFIRMATION_REQUIRED", message: "Select 1 to 50 payments and confirm the count." }, 400);
+  const settlementEvidenceRef = settlementEvidenceReference(body.statementRef);
+  if (!settlementEvidenceRef) return c.json({ error: "SETTLEMENT_EVIDENCE_REQUIRED", message: "Name the statement you checked, for example JazzCash-statement-2026-12-08." }, 400);
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete("content-length");
+  const call = async (path: string, payload: Record<string, unknown>) => {
+    const response = await app.request(new URL(path, c.req.url).toString(), { method: "POST", headers, body: JSON.stringify(payload) }, c.env);
+    return { ok: response.ok, ...(await response.json() as { error?: string; message?: string }) };
+  };
+  const results: Array<{ paymentId: string; ok: boolean; error?: string; message?: string }> = [];
+  for (const item of items) {
+    const paymentId = String(item.paymentId ?? "");
+    const current = await c.env.DB.prepare("SELECT o.id AS order_id,o.order_number,o.total_payable,p.review_state,p.customer_transaction_reference FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND o.id=?").bind(paymentId, String(item.orderId ?? "")).first<{ order_id: string; order_number: string; total_payable: number; review_state: string; customer_transaction_reference: string | null }>();
+    if (!current) { results.push({ paymentId, ok: false, error: "PAYMENT_NOT_FOUND" }); continue; }
+    if (Number(item.amountPkr) !== Number(current.total_payable)) { results.push({ paymentId, ok: false, error: "PAYMENT_AMOUNT_MISMATCH" }); continue; }
+    const base = { orderId: current.order_id, confirmation: current.order_number };
+    const path = `/api/payments/${encodeURIComponent(paymentId)}`;
+    let outcome: { ok: boolean; error?: string; message?: string };
+    if (current.review_state === "APPROVED") outcome = await call(`${path}/attach-evidence`, { ...base, reference: item.reference, amountPkr: item.amountPkr, settlementEvidenceRef, settlementConfirmed: true });
+    else {
+      outcome = current.customer_transaction_reference ? { ok: true } : await call(`${path}/transaction-reference`, { ...base, reference: item.reference });
+      if (outcome.ok) outcome = await call(`${path}/approve`, { ...base, settlementEvidenceRef, settlementConfirmed: true });
+    }
+    results.push({ paymentId, ok: outcome.ok, ...(outcome.ok ? {} : { error: outcome.error, message: outcome.message }) });
+  }
+  return c.json({ results });
 });
 
 app.post("/api/payments/:id/reject", async (c) => {
