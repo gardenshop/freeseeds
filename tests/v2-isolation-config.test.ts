@@ -10,6 +10,11 @@ describe("GFS-NEXT-V2 local isolation", () => {
     expect(config).toContain('"META_PROVIDER_ENABLED": "false"');
   });
 
+  it("offers no script that deploys or reaches remote resources", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+    for (const command of Object.values(scripts)) expect(command).not.toMatch(/wrangler [^&|]*(deploy|publish|--remote)|versions (upload|deploy)/);
+  });
+
   it("starts local development from the isolated configs", () => {
     const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
     expect(scripts["dev:api"]).toContain("apps/api/wrangler.v2-local.jsonc");

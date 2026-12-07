@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and GFS-NEXT-V2 `dc4b004`. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task056 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -9,25 +9,36 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 | Stage | Passed | Done | Remaining | Evidence | Exact remaining work |
 |---|---|---|---|---|---|
 | S0 Audit and isolation | 9/10 | 90% | 10% | Live | Per-contact free-window and pricing evidence (A06). |
-| S1 30-minute confirmation | 4/6 | 67% | 33% | Local | The timer's COD path still uses a second confirmation screen, against GFS-DIRECT-COD-CONFIRMATION-001. Live acceptance and enablement (automation is OFF). |
+| S1 30-minute confirmation | 5/6 | 83% | 17% | V2 local | Live acceptance and enablement (automation is OFF). |
 | S2 History reconciliation | 2/4 | 50% | 50% | V2 + live read | Event-denominated abandonment rate. Owner bank reconciliation of the 2 conflicts, then release of the V2 view. |
 | S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
 | S4 Free-only messaging | 4/5 | 80% | 20% | Local, guard live | Per-contact pricing evidence and metrics. |
-| S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external), Admin action and migration 0054 release. |
-| S6 Labels and amounts | 0/3 | 0% | 100% | Blocked in part | VPL principal/commission split needs a verified tariff (FIN-MO-002). RGL label without amount, barcode and PDF/image can be built locally. |
+| S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
+| S6 Labels and amounts | 0/3 | 0% | 100% | Blocked in part | VPL principal/commission split needs a verified tariff (FIN-MO-002). Barcode and PDF/image can be built locally. Label amounts are corrected in V2, but no gate is complete. |
 | S7 Postal tracking | 0/2 | 0% | 100% | Blocked | Written permission or an official API; website automation is prohibited. A mocked adapter can be built. |
 | S8 Customer shipment updates | 0/2 | 0% | 100% | Not started | Eleven EN/UR messages; needs S6/S7 for live use and approved templates. |
 | S9 Release | 1/5 | 20% | 80% | V2 | Source/build/live parity, staging visual acceptance, controlled tests, 0054 migration and rollback rehearsal, owner approval. |
 
-**Total: 25/44 gates = 57%; 43% remaining. Stages fully accepted: 0/10.**
+**Total: 26/44 gates = 59%; 41% remaining. Stages fully accepted: 0/10.** Local: S1, S3–S5 evidence. Live: S0 and the read-only part of S2.
 
-## Live A–G partition (read-only, 2026-12-07 UTC, aggregate only)
+## Added gates (Task056, not part of the 44)
+
+| Gate | State |
+|---|---|
+| N01 V2 cannot reach production with its own credential | Pass (local); machine login remains outside V2 |
+| N02 Concurrent messages handled in order | Pass (local); late-arriving older message gets no reply |
+| N03 Financial audit append-only | Pass (local); migration 0055 unreleased |
+| N04 Late receipt answered without state change | Pass (local) |
+| N05 Production reply median 1–3 s | Open; not re-measured |
+| N06 Exact Admin artifact provenance | Open |
+
+## Live A–G partition (read-only, 2026-12-07 22:15 UTC, aggregate only, re-validated with the V2 query)
 
 | A verified paid | B confirmed COD | C awaiting verification | D unconfirmed, free-eligible | E unconfirmed, excluded | F shipped | G conflict |
 |---|---|---|---|---|---|---|
 | 0 | 1,424 | 74 | 0 | 1,142 | 1 | 2 |
 
-D is 0 because no per-contact free-eligibility evidence is stored. No sequence is authorized for any historical order. The 2 conflicts are paid-marked records without a matching approval audit; keep them held. Return/RTO rates are UNKNOWN (no postal events).
+D is 0 because no per-contact free-eligibility evidence is stored. No sequence is authorized for any historical order. The 2 conflicts are paid-marked records lacking the required approval evidence; keep them held. Return/RTO rates are UNKNOWN (no postal events).
 
 ## Owner requirements O01–O23
 
@@ -35,7 +46,7 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 |---|---|
 | Done and live | O01, O02, O11, O17, O18, O21, O22 |
 | Code live, live acceptance open | O19, O20 |
-| Built locally or in V2, not enabled | O04, O05 (one-tap COD gap), O08, O09 |
+| Built locally or in V2, not enabled | O04, O05, O08, O09 |
 | Partial | O03, O06, O07, O10, O23 |
 | Not built | O12, O13, O14, O15 |
 | Blocked externally | O16 |
@@ -45,11 +56,13 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 | Item | State |
 |---|---|
 | Admin cancel/archive falsely "not eligible" | Fixed in V2 |
-| Rapid typed answers lost on concurrent save | Fixed in V2. Strict per-chat ordering is still open: if the later message saves first, the earlier one is not applied. |
+| Rapid typed answers lost on concurrent save | Fixed in V2 |
 | Verified advance shown as conflict after packing | Fixed in V2 |
-| 77–95 sequential D1 calls per message; median reply above the 1–3 s target | Open |
+| One-tap COD inside the 30-minute workflow | Fixed in V2 |
+| 77–95 D1 calls per message | Reduced in V2 (85 → 45 synthetic); production time open |
+| Older message arriving after a newer one finished gets no reply | Open |
 | Remaining unanswered messages (unsupported types, unknown free eligibility) | Open |
-| One-tap COD inside the 30-minute workflow | Open |
+| No Admin queue for receipts sent after expiry; no audited evidence correction for approved payments | Open |
 | Urdu protected QR caption and live COD acceptance | Open; needs an authorized live test |
 | Published Urdu confirmation template uses the old COD term (not sent at runtime) | Open |
 | Bank Transfer beneficiary verification | Blocked on independent evidence; stays disabled |

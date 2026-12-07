@@ -1,3 +1,10 @@
+## Task056 (2026-12-08)
+
+- In the 30-minute workflow the COD amount button is the only COD consent; the second confirmation screen is removed.
+- A receipt sent after expiry is answered but never attached; the customer is told not to pay again.
+- Internal VPL/RGL references never count as postal booking.
+- V2 carries a deliberately invalid Cloudflare credential.
+
 ## Task055 (2026-12-08)
 
 - Production is frozen as GFS-STABLE-V1; replacement only as a complete, accepted release with explicit owner approval.

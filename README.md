@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task056, 2026-12-08)
+
+Not released. See `docs/GFS_ORDERFLOW_TASK056_V2_CORE_COMPLETION.md`. After a new checkout run `node scripts/install-v2-isolation.mjs` before any Wrangler command.
+
 ## Production Freeze (Task055, 2026-12-08)
 
 Production is frozen as **GFS-STABLE-V1** (GFS-PRODUCTION-FREEZE-001, manifest `docs/release/GFS-STABLE-V1.manifest.json`). Do not deploy or reconfigure it. Development happens on `codex/gfs-next-v2`. Acceptance: `docs/GFS_ORDERFLOW_ACCEPTANCE_REGISTER.md`.

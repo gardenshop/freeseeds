@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task056 (2026-12-08)
+
+V2 core work built and passing locally (670/670); not released. Production unchanged (NO_DRIFT). Acceptance 26/44 gates (59%). See `GFS_ORDERFLOW_TASK056_V2_CORE_COMPLETION.md`.
+
 ## Task055 (2026-12-08)
 
 Production frozen as GFS-STABLE-V1 (no production change). V2 candidate `dc4b004` on `codex/gfs-next-v2`; 651 passed/1 skipped. Acceptance 25/44 gates (57%). See `GFS_ORDERFLOW_TASK055_PRODUCTION_FREEZE_NEXT_STAGE.md` and `GFS_ORDERFLOW_ACCEPTANCE_REGISTER.md`.

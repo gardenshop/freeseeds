@@ -14,6 +14,11 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
 - Check drift read-only with `node scripts/verify-gfs-stable-v1.mjs`.
 
+## GFS-V2-ISOLATION-001
+
+- The V2 worktree keeps the invalid Cloudflare credential from `node scripts/install-v2-isolation.mjs`; never remove it or run remote commands from V2.
+- Task056 regression contracts (`docs/GFS_ORDERFLOW_TASK056_V2_CORE_COMPLETION.md`) must keep passing.
+
 ## GFS-FAST-EXECUTION-001
 
 - Execute immediately; avoid unnecessary planning.
