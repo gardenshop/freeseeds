@@ -7,7 +7,7 @@ import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
-import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
@@ -2144,11 +2144,23 @@ async function recordReceiptMediaDiagnostic(db:D1Database,eventId:string,mediaId
     .bind(crypto.randomUUID(),"RECEIPT_INGESTION_BLOCKED","SYSTEM","WHATSAPP_RECEIPT_EVENT",messageIdHash,messageIdHash,JSON.stringify({messageIdHash,mediaIdHash,reason,stage,candidateCount}),now).run();
 }
 
-async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false): Promise<boolean> {
+async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false): Promise<boolean | "REQUEST_EXPIRED"> {
   const message = event.payload && typeof event.payload === "object" ? event.payload as { image?: { id?: string }; document?: { id?: string }; context?: { id?: string } } : {};
   const mediaId = message.image?.id ?? message.document?.id;
   if (!mediaId) return false;
   const conversation = await db.prepare("SELECT state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string; state_data: string }>();
+  // A due request expires before the image is read. A late receipt is answered, never attached.
+  const intentRef = suppressReply ? undefined : /"intentId":"([^"]+)"/.exec(conversation?.state_data ?? "")?.[1];
+  if (intentRef) {
+    await expireOrderIntent(db, intentRef);
+    const expired = await db.prepare("SELECT i.order_id FROM order_confirmation_intents i JOIN whatsapp_conversations c ON c.wa_id=? WHERE i.intent_id=? AND i.state='EXPIRED' AND c.state='EXPIRED'").bind(event.from, intentRef).first<{ order_id: string }>();
+    if (expired) {
+      const locale = /"language":"ur"/.test(conversation!.state_data) ? "ur" as const : "en" as const;
+      await recordReceiptMediaDiagnostic(db, event.id, mediaId, "REQUEST_EXPIRED", "ORDER_ASSOCIATION");
+      await sendConversationReply(db, provider, event.from, event.id, orderIntentLateReceiptText(locale), { buttons: [orderIntentNewOrderButton(locale)] }, `conversation_reply:${event.id}`, { orderId: expired.order_id, kind: "PAYMENT_RECEIPT_AFTER_EXPIRY", locale });
+      return "REQUEST_EXPIRED";
+    }
+  }
   const paymentStates=["PAYMENT_PENDING","PAYMENT_REFERENCE","PAYMENT_REVIEW"];
   if(!message.context?.id&&conversation&&conversation.state!=="NEW"&&!paymentStates.includes(conversation.state))return false;
   let data:ConversationData={};
@@ -2427,7 +2439,9 @@ app.post("/webhooks/whatsapp", async (c) => {
     if (event.kind === "unsupported") { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE"); handledEvents += 1; continue; }
     if (event.kind === "media") {
       const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event);
-      if (receiptHandled) { await recordInboundLeadOutcome(c.env.DB, event.id, "PROCESSED_RECEIPT_INPUT", "RECEIPT_WORKFLOW_RECONCILED"); handledEvents += 1; }
+      // The reply path already recorded the outcome; the audit row keeps the late receipt countable.
+      if (receiptHandled === "REQUEST_EXPIRED") handledEvents += 1;
+      else if (receiptHandled) { await recordInboundLeadOutcome(c.env.DB, event.id, "PROCESSED_RECEIPT_INPUT", "RECEIPT_WORKFLOW_RECONCILED"); handledEvents += 1; }
       else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
       continue;
     }

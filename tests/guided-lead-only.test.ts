@@ -302,6 +302,26 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(conversation()?.state).toBe("LANGUAGE");
   });
 
+  it.each([["en", false], ["ur", true]] as const)("answers a receipt sent after T+30 without attaching it (%s, as a reply: %s)", async (locale, asReply) => {
+    await reachOptions(locale);
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    const sentBefore = sends.length;
+    const image = { from: sender, id: "synthetic-late-receipt", timestamp: String(Math.floor(Date.now() / 1000)), type: "image", image: { id: "synthetic-late-media", mime_type: "image/png" }, ...(asReply ? { context: { id: "synthetic-payment-message" } } : {}) };
+    expect((await callback([image])).status).toBe(200);
+    expect(sends).toHaveLength(sentBefore + 1);
+    expect(body()).toContain(locale === "ur" ? "کوئی ادائیگی درج نہیں ہوئی" : "no payment was recorded");
+    expect(buttons()).toEqual(["START"]);
+    expect(count("payment_receipts")).toBe(0);
+    expect(receiptPuts).toBe(0);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "EXPIRED", payment_status: "EXPIRED" });
+    expect(count("audit_log WHERE action='RECEIPT_INGESTION_BLOCKED' AND json_extract(metadata_json,'$.reason')='REQUEST_EXPIRED'")).toBe(1);
+    await callback([image]);
+    expect(sends).toHaveLength(sentBefore + 1);
+  });
+
   it("does not confirm after the customer cancels", async () => {
     await reachOptions("en");
     await inbound(tap("CANCEL_ORDER"));

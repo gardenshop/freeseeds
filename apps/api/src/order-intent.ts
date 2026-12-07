@@ -92,6 +92,12 @@ export function orderIntentReminderText(stage: 10 | 25 | 30, locale: OrderIntent
   return `Your request${order} has expired. No parcel will be dispatched against this request. You may place a new order.`;
 }
 
+export function orderIntentLateReceiptText(locale: OrderIntentLocale): string {
+  return locale === "ur"
+    ? "اس درخواست کی میعاد ختم ہو چکی ہے، اس لیے آپ کی تصویر کسی آرڈر کے ساتھ منسلک نہیں ہوئی اور کوئی ادائیگی درج نہیں ہوئی۔ مزید رقم نہ بھیجیں۔ اگر آپ رقم بھیج چکے ہیں تو رسید اور ٹرانزیکشن آئی ڈی محفوظ رکھیں۔"
+    : "This request has expired, so your image was not attached to an order and no payment was recorded. Please do not send more money. If you have already paid, keep your receipt and transaction ID.";
+}
+
 export function orderIntentCodConfirmationText(orderNumber: string, totalPayablePkr: number, locale: OrderIntentLocale): string {
   const total = `Rs.${totalPayablePkr}`;
   return locale === "ur"
