@@ -25,6 +25,20 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - Every customer-initiated message must end in a reply or a named, recorded reason; outdated buttons are answered, not dropped.
 - Monitor latency and suppression reasons; retest identically after a change. Target1-3s for ordinary text replies where practical.
 
+## GFS-LANGUAGE-PARITY-001
+
+- English and Urdu share one state machine, pricing, buttons, validation and transitions; only the text differs. Change and test both together.
+- Urdu names Cash on Delivery "ڈلیوری پر ادائیگی".
+
+## GFS-DIRECT-COD-CONFIRMATION-001
+
+- A tap on the current COD amount button is COD consent: confirm exactly once from the quote recorded when it was shown. No second confirmation screen.
+- Silence, typed text, outdated buttons or a prompt without a recorded quote never confirm COD.
+
+## Test-window activation
+
+- Saved test settings take time to reach the server. Before a test order, prove activation with one in-window message that records a test-budget row; never confirm on elapsed time alone.
+
 ## Identity and isolation
 
 - Cloudflare, GitHub and Get Free Seeds Admin use only the registered GFS owner account; Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Meta work uses the existing authenticated operator session and canonical assets in `docs/RESOURCE_REGISTRY.md`. Never cross-use identities.

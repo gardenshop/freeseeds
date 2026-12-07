@@ -3499,3 +3499,8 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 - Signed API webhook lifecycle passes synthetic coverage: exact-recipient held order, payment selection, QR delivery, hold preserved. Full suite608/1 skipped; build/lint pass.
 - Owner removed age-only backup expiry. Reused fep-005 after SHA, decrypt/in-memory quick/FK, schema and financial checks; fresh Time Travel recovery coverage verified immediately before migration. Applied only the exact0053 SQL file; the Wrangler pending chain was not used. Marker0053 and37 triggers verified; post-migration aggregates unchanged, no test/held orders exist.
 - API safeguards `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin safeguards `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%, with API rollback `91b080a0-bc2d-4ac6-8e4f-8af154666628` and Admin rollback `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`. Test-order flag/window remain OFF; COD tester recipient remains server-side secret; no live order/message/payment/fulfillment/cancellation yet. Image1/QR settings and destinations are unchanged.
+
+## Task054 (2026-12-08)
+
+- Owner: the COD amount button confirms COD; the intermediate screen is removed. Urdu term "ڈلیوری پر ادائیگی". Owner approved deploying `66c2662`, `51673ae` and `3bc514b`, and one live test window.
+- Replies to a chat on a held test order are sent unlinked; hold triggers stay as they are.

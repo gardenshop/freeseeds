@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current State (Task054, 2026-12-08)
+
+API `2af4c35e`, Admin `9ba1ae75`, schema 0053. COD is confirmed by one tap on the displayed COD total, in English and Urdu. Latest record: `docs/GFS_ORDERFLOW_TASK054_LANGUAGE_PARITY_DIRECT_COD.md`. Sections below are history.
+
 ## Task050 Current State
 
 Owner evidence confirms Image1 PASS at14:57 PKT. API `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%; rollbacks are API `91b080a0-bc2d-4ac6-8e4f-8af154666628` and Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`. Schema0053 safeguards are deployed, but test-order mode remains OFF and no held order/message/cancellation has been created. CAPI and Recovery remain OFF.

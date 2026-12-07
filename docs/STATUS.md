@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task054 (2026-12-08)
+
+Direct COD, English/Urdu parity, live recovery buttons and held-chat reply fix are live (API `2af4c35e`, code `3bc514b`). Held English live test passes; held Urdu and live COD not tested. One unheld tester order was created and cancelled. See `GFS_ORDERFLOW_TASK054_LANGUAGE_PARITY_DIRECT_COD.md`.
+
 ## Task053 (2026-12-07)
 
 Tester-only guard, accounting fix and Smart Placement are live (API `64ef45ba`). Held live test: both QRs pass; button switching failed and is fixed in `66c2662`, not deployed. Actual Meta charges 1-7 Dec: USD0. Latency remeasurement pending organic traffic. See the Task053 report.
