@@ -822,6 +822,55 @@ export function guidedReplyMediaKey(normalized: string, state: string, nextState
   return nextStateTemplate[nextState];
 }
 
+function paymentChoiceMessage(locale: "en" | "ur", orderNumber: string, advanceTotal: number, codFee: number, includeCod = true): string {
+  const codTotal = advanceTotal + codFee;
+  if (!includeCod) return locale === "ur"
+    ? `✅ *آرڈر کی تصدیق ہو گئی!*
+آرڈر: ${orderNumber}
+
+*اپنے آرڈر کی ادائیگی کا طریقہ منتخب کریں۔*
+
+💳 *پیشگی ادائیگی: Rs.${advanceTotal}*
+دستیاب طریقوں سے ابھی ادائیگی کریں۔`
+    : `*Order Confirmed!* ✅
+Order: ${orderNumber}
+
+*Choose how you want to pay for your order.*
+
+💳 *Advance Payment: Rs.${advanceTotal}*
+Pay now using available payment methods.`;
+  if (locale === "ur") return `✅ *آرڈر کی تصدیق ہو گئی!*
+آرڈر: ${orderNumber}
+
+*اپنے آرڈر کی ادائیگی کا طریقہ منتخب کریں۔*
+
+💳 *پیشگی ادائیگی: Rs.${advanceTotal}*
+دستیاب طریقوں سے ابھی ادائیگی کریں اور *Rs.${codFee} بچائیں۔*
+
+🚚 *کیش آن ڈیلیوری: Rs.${codTotal}*
+ڈیلیوری پر رائیڈر/پوسٹ مین کو ادائیگی کریں۔
+اس میں Rs.${codFee} COD کلیکشن فیس شامل ہے۔`;
+  return `*Order Confirmed!* ✅
+Order: ${orderNumber}
+
+*Choose how you want to pay for your order.*
+
+💳 *Advance Payment: Rs.${advanceTotal}*
+Pay now using available payment methods and *save Rs.${codFee}.*
+
+🚚 *Cash on Delivery: Rs.${codTotal}*
+Pay the rider/postman upon delivery.
+Includes Rs.${codFee} COD collection fee.`;
+}
+
+function paymentChoiceButtonTitles(locale: "en" | "ur", advanceTotal: number, codTotal: number): { advance: string; cod: string } {
+  const titles = locale === "ur"
+    ? { advance: `ایڈوانس Rs.${advanceTotal}`, cod: `COD Rs.${codTotal}` }
+    : { advance: `Pay Advance Rs.${advanceTotal}`, cod: `Pay COD Rs.${codTotal}` };
+  if (titles.advance.length > 20 || titles.cod.length > 20) throw new Error("PAYMENT_CHOICE_BUTTON_TITLE_TOO_LONG");
+  return titles;
+}
+
 async function linkOrderIntentPresentation(db: D1Database, intentId: string, providerMessageId: string): Promise<void> {
   await db.prepare(`UPDATE order_confirmation_intents SET presentation_message_id=COALESCE(presentation_message_id,?),updated_at=?
     WHERE intent_id=? AND workflow_version=? AND presentation_message_id IS NULL AND state NOT IN ('EXPIRED','CANCELLED','PRESENTATION_FAILED')`).bind(providerMessageId, new Date().toISOString(), intentId, ORDER_INTENT_VERSION).run();
@@ -1532,6 +1581,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let showAdvanceMethods = false;
   let showOrderIntentOptions = false;
   let mergedOfferFertilizer = false;
+  let paymentChoiceAdvancePkr: number | undefined;
+  let paymentChoiceCodPkr: number | undefined;
   let feedbackOptions: ConversationReplyOptions | undefined;
   let pendingCancellationEvent: PendingCancellationEvent | undefined;
   let pendingCancellationFeedback: PendingCancellationFeedback | undefined;
@@ -1767,7 +1818,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         data.amountPkr = summary.totalPayablePkr;
         nextState = "PAYMENT_METHOD";
         showPaymentChoice = codAvailable;
-        reply = (await sessionContent("CONFIRMATION", "Order {orderNumber} created. Total: PKR {totalPkr}.", { orderNumber: result.orderNumber, totalPkr: summary.totalPayablePkr, codFee: codSettings?.fee_pkr })).text;
+        paymentChoiceAdvancePkr = Number(summary.totalPayablePkr);
+        paymentChoiceCodPkr = paymentChoiceAdvancePkr + Number(codSettings?.fee_pkr ?? 125);
+        reply = paymentChoiceMessage(data.language ?? "en", result.orderNumber, paymentChoiceAdvancePkr, Number(codSettings?.fee_pkr ?? 125), codAvailable);
       } catch (error) {
         if (!(error instanceof OrderCooldownError)) throw error;
         nextState = "PAYMENT_PENDING"; data.orderNumber = error.orderNumber;
@@ -1958,7 +2011,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   } else if (showPaymentChoice) {
     // Meta reply-button titles are limited to 20 characters. Keep the COD
     // abbreviation in the payment notice while using the valid button label.
-    options = { buttons: [{ id: "ADVANCE_PAYMENT", title: data.language === "ur" ? "ایڈوانس ادائیگی" : "Advance Payment" }, { id: "COD", title: data.language === "ur" ? "کیش آن ڈیلیوری" : "Cash on Delivery" }] };
+    const titles = paymentChoiceButtonTitles(data.language === "ur" ? "ur" : "en", paymentChoiceAdvancePkr ?? data.amountPkr ?? 0, paymentChoiceCodPkr ?? (data.amountPkr ?? 0) + Number(codSettings?.fee_pkr ?? 125));
+    options = { buttons: [{ id: "ADVANCE_PAYMENT", title: titles.advance }, { id: "COD", title: titles.cod }] };
   } else if (nextState === "PAYMENT_GRACE" || state === "PAYMENT_GRACE") {
     options = { buttons: [
       { id: "CONFIRM_COD", title: data.language === "ur" ? "COD کی تصدیق" : "Confirm COD" },
