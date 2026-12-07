@@ -36,18 +36,20 @@ let remindersEnabled: boolean;
 let reminderAutomationEnabled: boolean;
 let recoveryEnabled: boolean;
 let intentEnabled = false;
+let chatTurnWaitMs = "300";
 let lastSqliteFailure: string | null;
 // NON-PAYABLE PNG signature only, not an encoded or scannable payment QR.
 const syntheticQrBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+export const d1Log: string[] = [];
 function statement(sql: string) {
   let values: SQLInputValue[] = [];
   const prepared = {
     sql,
     bind: (...args: SQLInputValue[]) => { values = args; return prepared; },
-    first: async () => sqlite.prepare(sql).get(...values) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...values), success: true }),
-    run: async () => { await beforeRun?.(sql); try { return { meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) }, success: true }; } catch (error) { const kind = sql.includes("INSERT OR IGNORE INTO outbound_messages") ? String(values[3] ?? "") : ""; lastSqliteFailure = `${error instanceof Error ? error.message : "SYNTHETIC_SQLITE_FAILURE"}|kind=${kind}|${sql}`; throw error; } }
+    first: async () => (d1Log.push(sql), sqlite.prepare(sql).get(...values) ?? null),
+    all: async () => (d1Log.push(sql), { results: sqlite.prepare(sql).all(...values), success: true }),
+    run: async () => { d1Log.push(sql); await beforeRun?.(sql); try { return { meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) }, success: true }; } catch (error) { const kind = sql.includes("INSERT OR IGNORE INTO outbound_messages") ? String(values[3] ?? "") : ""; lastSqliteFailure = `${error instanceof Error ? error.message : "SYNTHETIC_SQLITE_FAILURE"}|kind=${kind}|${sql}`; throw error; } }
   };
   return prepared;
 }
@@ -84,7 +86,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false" } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -372,6 +374,47 @@ describe("Task056 Admin groups, internal references and labels", () => {
     const response = await adminPost("/api/tracking-references", { orderIds: [String(conversation()?.data.orderId)], confirmation: "ALLOCATE 1" });
     expect((await response.json() as { results: unknown[] }).results).toMatchObject([{ status: "NOT_ELIGIBLE" }]);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM tracking_references").get()).toEqual({ count: 0 });
+  });
+});
+
+describe("Task056 reply cost and per-chat ordering", () => {
+  afterEach(() => { chatTurnWaitMs = "300"; });
+
+  it("keeps an ordinary typed reply within its D1 call budget", async () => {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    await reachReview("en");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='ADDRESS'").run();
+    d1Log.length = 0;
+    await inbound("123 Synthetic Street");
+    expect(conversation()?.state).toBe("NEARBY");
+    expect(d1Log.length).toBeLessThanOrEqual(48);
+  });
+
+  it("makes a later message wait for an earlier one still being handled", async () => {
+    chatTurnWaitMs = "3000";
+    await reachReview("en");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='FULL_NAME'").run();
+    let release: () => void = () => undefined;
+    let reached: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const earlierIsSaving = new Promise<void>((resolve) => { reached = resolve; });
+    beforeRun = async (sql) => {
+      if (!sql.includes("WHERE whatsapp_conversations.state=?")) return;
+      beforeRun = undefined;
+      reached();
+      await held;
+    };
+    const earlier = inbound("Synthetic Customer", "synthetic-order-first");
+    await earlierIsSaving;
+    const later = inbound("456 Synthetic Avenue", "synthetic-order-second");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(conversation()?.state).toBe("FULL_NAME");
+    release();
+    await Promise.all([earlier, later]);
+    expect(conversation()?.state).toBe("NEARBY");
+    expect(conversation()?.data).toMatchObject({ fullName: "Synthetic Customer", deliveryAddress: "456 Synthetic Avenue" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_chat_turns").get()).toEqual({ count: 0 });
   });
 });
 

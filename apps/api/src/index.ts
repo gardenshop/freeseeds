@@ -8,6 +8,7 @@ import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
@@ -45,6 +46,7 @@ type Env = {
     COD_V1_ENABLED?: string;
     COD_ROLLOUT_MODE?: string;
     COD_TESTER_WA_ID?: string;
+    CHAT_TURN_WAIT_MS?: string;
     PAYMENT_AUTOMATION_V2_ENABLED?: string;
     PAYMENT_REMINDERS_V2_ENABLED?: string;
     PAYMENT_UTILITY_TEMPLATES_APPROVED?: string;
@@ -1974,19 +1976,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const invalidKey: WhatsAppTemplateKey = state === "PAYMENT_PENDING" ? "ORDER_STATUS" : state === "LANGUAGE" ? "WELCOME" : "VALIDATION";
     reply = (await sessionContent(invalidKey, "Please choose one of the listed options.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
   }
-  const [offer, fertilizer, province, review, status, support, payment] = await Promise.all([
-    sessionContent("OFFER", "Choose whether to continue your free seed order or cancel this unsubmitted request."),
-    sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?"),
-    sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery."),
-    sessionContent("REVIEW", "Review your order. Tap Place Order to confirm."),
-    sessionContent("ORDER_STATUS", "Use Check Order to see the current order and payment status."),
-    sessionContent("SUPPORT", "Reply START to begin, STATUS to check an order, or CANCEL to stop the current order entry."),
-    sessionContent("PAYMENT", "Choose a verified payment method.")
-  ]);
   const sessionFlowToken = checkoutMode !== "guided" && state === "OFFER" && normalized === "CONTINUE_ORDER" && flowTokenSecret ? await createFlowToken(event.from, event.id, flowTokenSecret) : undefined;
-  const enabledProvinces = (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
   let provinceRows: Array<{ id: string; title: string; description: string }> = [];
-  if (nextState === "PROVINCE") {
+  const province = nextState === "PROVINCE" ? await sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery.") : undefined;
+  if (province) {
+    const enabledProvinces = (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
     try {
       provinceRows = provinceDeliveryListRows(enabledProvinces, data.language ?? "en");
     } catch {
@@ -2011,7 +2005,15 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (state === "CONTACT" && !guidedFieldIsValid(state, rawContactInput)) { nextState = "CONTACT"; delete data.contactNumber; reply = data.language === "ur" ? "\u0628\u0631\u0627\u06c1 \u06a9\u0631\u0645 \u0645\u0648\u0628\u0627\u0626ل \u0646\u0645\u0628\u0631 03XXXXXXXXX \u06cc\u0627 03XX-XXXXXXX \u0641\u0627\u0631\u0645\u06ccٹ \u0645\u06cc\u06ba \u0644\u06a9ھیں۔" : "Please enter a mobile number in 03XXXXXXXXX or 03XX-XXXXXXX format."; }
   if (state === "CONTACT" && !guidedFieldIsValid(state, rawContactInput) && previousContactNumber) data.contactNumber = previousContactNumber;
   if (state === "CONTACT" && nextState === "REVIEW" && data.contactNumber) data.contactNumber = normalizeMobileContactNumber(data.contactNumber) ?? data.contactNumber;
-  const paymentOptions = completePaymentMethods.map((method) => ({ id: paymentActionId(method.method), title: paymentActionTitle(payment, method) }));
+  const statusButtonStates = ["PAYMENT_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW", "COD_PENDING"];
+  const showStatusButton = statusButtonStates.includes(state) || nextState === "PAYMENT_REVIEW" || nextState === "COD_PENDING" || nextState === "COMPLETE";
+  const [offer, fertilizer, status, payment] = await Promise.all([
+    nextState === "OFFER" ? sessionContent("OFFER", "Choose whether to continue your free seed order or cancel this unsubmitted request.") : undefined,
+    nextState === "FERTILIZER" ? sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?") : undefined,
+    showStatusButton ? sessionContent("ORDER_STATUS", "Use Check Order to see the current order and payment status.") : undefined,
+    completePaymentMethods.length ? sessionContent("PAYMENT", "Choose a verified payment method.") : undefined
+  ]);
+  const paymentOptions = completePaymentMethods.map((method) => ({ id: paymentActionId(method.method), title: paymentActionTitle(payment!, method) }));
   let options: ConversationReplyOptions = feedbackOptions ?? {};
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
@@ -2021,13 +2023,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     options = { flow: { id: flowId, token: sessionFlowToken } };
   } else if (nextState === "OFFER") {
     options = { buttons: [
-      { id: "CONTINUE_ORDER", title: offer.actionLabels?.CONTINUE_ORDER ?? (data.language === "ur" ? "آرڈر جاری رکھیں" : "Continue Order") },
+      { id: "CONTINUE_ORDER", title: offer?.actionLabels?.CONTINUE_ORDER ?? (data.language === "ur" ? "آرڈر جاری رکھیں" : "Continue Order") },
       { id: "CANCEL_OFFER", title: data.language === "ur" ? "آفر منسوخ کریں." : "Cancel Offer" }
     ] };
   } else if (nextState === "FERTILIZER") {
-    options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer, "SEEDS_ONLY") }, ...(mergedOfferFertilizer ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں." : "Cancel Order" }] : [])] };
+    options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer!, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer!, "SEEDS_ONLY") }, ...(mergedOfferFertilizer ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں." : "Cancel Order" }] : [])] };
   } else if (nextState === "PROVINCE" && provinceRows.length) {
-    options = { list: { buttonText: province.listButtonLabel!, rows: provinceRows } };
+    options = { list: { buttonText: province!.listButtonLabel!, rows: provinceRows } };
   } else if (nextState === "EXPIRED") {
     options = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] };
   } else if (showOrderIntentOptions || repeatOrderIntentOptions) {
@@ -2051,8 +2053,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     options = intentRow && orderIntentAutomationEnabled
       ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? `COD Rs.${intentRow.cod_total_pkr}` : `Pay COD Rs.${intentRow.cod_total_pkr}` }] : []), { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] } }
       : { buttons: paymentOptions };
-  } else if (["PAYMENT_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW", "COD_PENDING"].includes(state) || nextState === "PAYMENT_REVIEW" || nextState === "COD_PENDING" || nextState === "COMPLETE") {
-    options = { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status, "CHECK_ORDER") }] };
+  } else if (showStatusButton) {
+    options = { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status!, "CHECK_ORDER") }] };
   }
   const mediaKey = invalidAction ? "VALIDATION" : guidedReplyMediaKey(normalized, state, nextState);
   // Payment images must come only from the selected method's verified private asset.
@@ -2430,7 +2432,9 @@ app.post("/webhooks/whatsapp", async (c) => {
       continue;
     }
     const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
-    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient))) { handledEvents += 1; continue; }
+    const guided = () => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
+    const sentAt = Number((event.payload as { timestamp?: unknown } | undefined)?.timestamp) || 0;
+    if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, guided)) { handledEvents += 1; continue; }
     const activeConversation = c.env.DB ? await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>() : null;
     if (activeConversation) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNHANDLED_INPUT", "ACTIVE_CONVERSATION_NO_HANDLER"); handledEvents += 1; continue; }
     const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS,reactiveBudget});
