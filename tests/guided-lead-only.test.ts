@@ -1322,6 +1322,19 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
     expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({ status: "SENT" });
   });
 
+  it("switches payment method before receipt and quarantines the stale method delivery", async () => {
+    const { order, selected } = await pendingPaymentFixture("JAZZCASH");
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const switched = await selectPaymentMethod(db, order.orderId, "EASYPAISA", "en", sender, "SYNTHETIC-SWITCH-TO-EASYPAISA");
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(order.orderId)).toEqual({ method: "EASYPAISA", review_state: "PENDING", expected_amount: 125 });
+    const stale = await runPaymentJob(order.orderId, selected.idempotencyKey);
+    expect(stale.ack).toHaveBeenCalledOnce();
+    expect(stale.retry).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key=?").get(selected.idempotencyKey)).toEqual({ status: "QUARANTINED_PAYMENT_METHOD_SUPERSEDED" });
+    expect(sends).toHaveLength(0);
+    expect(switched.message).toContain("NON-PAYABLE EASYPAISA");
+  });
+
   it("redispatches one pending payment instruction only after current free/order checks and keeps both parts idempotent", async () => {
     const {order,selected}=await pendingPaymentFixture();
     qrAvailable=true;

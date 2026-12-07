@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
@@ -1172,6 +1173,7 @@ async function paymentQrFromR2(db: D1Database, bucket: R2Bucket, config: ReturnT
   if (!asset) throw new Error("PAYMENT_QR_PROVENANCE_NOT_FOUND");
   const object = await bucket.get(config.qrR2Key);
   if (!object) throw new Error("PAYMENT_QR_NOT_FOUND");
+  verifyPaymentQrObjectMetadata({ method: config.method, qrSha256: config.qrSha256 }, object.customMetadata);
   const body = await object.arrayBuffer();
   const contentType = object.httpMetadata?.contentType;
   if (!contentType || contentType !== config.qrMimeType) throw new Error("PAYMENT_QR_CONTENT_TYPE_MISMATCH");

@@ -1,5 +1,18 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## GFS-FAST-EXECUTION-001
+
+- Execute immediately; avoid unnecessary planning.
+- Use minimum reasoning and concise output.
+- Reuse valid evidence for unchanged artifacts.
+- Parallelize independent read-only checks.
+- Do not repeat completed diagnostics.
+- Run focused tests during repairs and full affected regression before release.
+- Pulse every60 seconds during long execution.
+- Request unavoidable approvals immediately.
+- Prioritize business-critical functionality.
+- Speed must not weaken security, financial controls or regression coverage.
+
 ## Task049 Image1 Rendering Contract (2026-12-07)
 
 - After a genuine Confirm Order action, create or recover the real order exactly once, then send the localized Image1 choice before any payment selection: canonical Advance and COD totals, “Pay now and save Rs.125.”, and delivery/COD-fee wording. English buttons are `Pay Advance Rs.{advance_total}` and `Pay COD Rs.{cod_total}`; Urdu copy and labels are localized and all provider button limits are enforced.

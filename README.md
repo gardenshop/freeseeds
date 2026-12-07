@@ -4,6 +4,8 @@
 
 The corrected handler routes Confirm Order through persistence/recovery, then renders the dynamic EN/UR Advance/COD choice before payment selection. COD still requires a separate consent action. API `a0149cc8-51ba-4e83-897e-e8be297b580c` is deployed at100%; schema0052 and existing bindings/settings are unchanged. Rendering is isolated from recipient-test-budget/order-hold infrastructure. Device-level post-deploy acceptance remains unverified. See [Task049 report](docs/GFS_ORDERFLOW_TASK049_PAYMENT_CHOICE_DESIGN.md).
 
+Fast execution protocol GFS-FAST-EXECUTION-001 is in `rules.md`. A local fail-closed consistency check now rejects contradictory present R2 QR method/hash metadata while retaining D1 byte-hash verification for older untagged objects. Synthetic switching and QR metadata tests pass; this follow-up API correction is not deployed, and payment destinations remain disabled pending independent ownership proof.
+
 ## Task037 Backup Acceptance (2026-12-05)
 
 The owner-produced fep-004 encrypted backup matches its supplied hash and size and passes in-memory integrity checks. Its 697 fixed Recovery payload objects plus 31 subsequent objects from one read-only D1 snapshot passed individual R2 GET/SHA-256 checks. This does not establish an exact export cutoff or cover later ingress. The helper is pinned to the new artifact; no restore, production migration, deployment or send has run. Fresh browser identity and other release gates remain mandatory; see [Task037](docs/GFS_ORDERFLOW_EMERGENCY_MIGRATION_037.md).

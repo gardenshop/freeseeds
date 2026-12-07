@@ -34,6 +34,12 @@ export async function verifyPaymentQrAsset(body: ArrayBuffer, mimeType: string, 
   await verifyPaymentQr(body, config.qrMimeType, config.qrSha256, config.qrSizeBytes);
 }
 
+export function verifyPaymentQrObjectMetadata(config: { method: string; qrSha256?: string }, metadata?: Record<string, string>): void {
+  if (!metadata) return;
+  if (metadata.method !== undefined && metadata.method !== config.method) throw new Error("PAYMENT_QR_METHOD_MISMATCH");
+  if (metadata.sha256 !== undefined && metadata.sha256.toLowerCase() !== config.qrSha256?.toLowerCase()) throw new Error("PAYMENT_QR_METADATA_CHECKSUM_MISMATCH");
+}
+
 export async function storePaymentQr(bucket: R2Bucket, method: string, body: ArrayBuffer, mimeType: string): Promise<{ objectKey: string; sha256: string; sizeBytes: number }> {
   await verifyPaymentQr(body, mimeType);
   const digest = await crypto.subtle.digest("SHA-256", body);

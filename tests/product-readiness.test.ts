@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { applyFertilizerDecision, isAllowedInstantFormLead, LeadSource, MetaWhatsAppProvider, MetaCapiProvider, configuredPaymentMethodNames, formatPaymentMessage, isPaymentMethodComplete, isTerminalOutboxStatus, parseMetaInstantFormLead, parseWebhookRecords, paymentInstructions, persistWebhookRecords, quoteOrder, retryDelaySeconds, selectPaymentMethod, shouldDeadLetter, storePaymentQr, storeReceipt, validatePaymentQr, verifyPaymentQr, verifyPaymentQrAsset } from "@gfs/core";
 import api from "../apps/api/src/index";
+import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 
 describe("product readiness safeguards", () => {
   it("verifies Meta signatures and keeps the disabled provider closed", async () => {
@@ -287,6 +288,15 @@ describe("product readiness safeguards", () => {
     await expect(verifyPaymentQrAsset(body, "image/png", config, { ...asset, method: "EASYPAISA" })).rejects.toThrow("PAYMENT_QR_METHOD_MISMATCH");
     await expect(verifyPaymentQrAsset(body, "image/png", config, { ...asset, independentEvidenceRef: null })).rejects.toThrow("PAYMENT_QR_OWNERSHIP_UNVERIFIED");
     await expect(verifyPaymentQrAsset(body, "image/png", config, { ...asset, scanPass: false })).rejects.toThrow("PAYMENT_QR_PROVENANCE_UNVERIFIED");
+  });
+
+  it("rejects contradictory payment QR object metadata while allowing legacy untagged objects", () => {
+    const config = { method: "JAZZCASH", qrSha256: "a".repeat(64) };
+    expect(() => verifyPaymentQrObjectMetadata(config, undefined)).not.toThrow();
+    expect(() => verifyPaymentQrObjectMetadata(config, {})).not.toThrow();
+    expect(() => verifyPaymentQrObjectMetadata(config, { method: "JAZZCASH", sha256: "A".repeat(64) })).not.toThrow();
+    expect(() => verifyPaymentQrObjectMetadata(config, { method: "EASYPAISA" })).toThrow("PAYMENT_QR_METHOD_MISMATCH");
+    expect(() => verifyPaymentQrObjectMetadata(config, { sha256: "b".repeat(64) })).toThrow("PAYMENT_QR_METADATA_CHECKSUM_MISMATCH");
   });
 
   it("stores receipts privately with a checksum and safe metadata", async () => {
