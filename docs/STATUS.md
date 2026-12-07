@@ -4,7 +4,19 @@
 
 The source defect was confirmed: COD-enabled Confirm Order bypassed Image1 and entered COD_CONFIRM. The schema0052 correction persists/recovers the order before sending canonical dynamic EN/UR amounts/buttons, then retains separate COD consent. Full suite597/1 skipped, guided123/1 skipped, build, lint, audit and dry-run pass; protected Label Printer923/923. API `a0149cc8-51ba-4e83-897e-e8be297b580c` is active at100%, previous `f3d9a475-df72-4c04-aaed-43e44cfc0826` is rollback. No migration0053, live customer message or order was made. Actual device acceptance is not verified. See the Task049 report.
 
-Fast-acceptance follow-up: available WhatsApp Web owner profile is historically recorded as mismatched to the approved tester; no chat was used for acceptance. R2 QR metadata consistency and method-switch/stale-outbox tests are pushed at `7fe46f846e3c0d3a446c9b8dec72a650a3e2eda0`. Full suite599/1 skipped, focused payment suite181/1 skipped, build/lint and schema0052 dry-run pass. API deployment authorization was granted, but the mandatory immediate Wrangler identity verification failed because the saved token expired and Cloudflare auth was unreachable; follow-up API is not deployed. QR/payment destinations and Bank Transfer remain disabled/unverified.
+Fast-acceptance follow-up: owner screenshot confirms Image1. QR metadata guard/method-switch tests are pushed at `7fe46f846e3c0d3a446c9b8dec72a650a3e2eda0`; current R2 objects match D1. The separate per-image reactive reservation fix is local and not deployed. Available WhatsApp Web profile is not the approved test contact; no QR device send was performed.
+
+## Task050 QR Root Cause (2026-12-07)
+
+Owner-provided 14:57 PKT screenshot confirms live Image1 PASS: Advance500/COD625, savings125, order reference and both dynamic buttons visible. No further Image1 redesign or test order.
+
+QR comparison: Dec 2 restore D1 and canonical D1 have identical JazzCash/Easypaisa keys/hashes and enabled/owner-approved flags. Current R2 source and derivative bytes for both methods hash-match canonical D1. Historical outbox has five QR READs before Dec 3 (two Easypaisa, three JazzCash). Since Dec 3, ten JazzCash QR parts were `SKIPPED/FREE_MESSAGE_BLOCKED` with zero provider IDs while related payment text was READ. The active code reserves reactive allowance for text only; QR is blocked before R2 read, Meta media upload, image payload or provider acceptance.
+
+Separate per-image reservations are deployed in API `91b080a0-bc2d-4ac6-8e4f-8af154666628` at100%; immediate rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`, older fallback `f3d9a475-df72-4c04-aaed-43e44cfc0826`. Schema0052/settings unchanged. Synthetic tests prove both methods use separate reservations. Full suite601/1 skipped; focused per-method QR test2/0; build/lint/dry-run pass.
+
+Bank Transfer: prior approval was invalidated by the Nov 13 recipient change, which disabled it and requires fresh independent verification. Keep disabled. The owner-provided current order is unpaid but has no test hold, so no WhatsApp QR send or cancellation is safe. No live message/order/payment/fulfillment/migration occurred.
+
+Backup/migration gate: the authorized backup launcher failed closed because existing fep-004 is no longer empty (`RESTORE_TARGET_NOT_EMPTY`). No export/restore/migration ran. Do not clear/reuse fep-004; a new isolated target and helper pin require separate authorization.
 
 ## Task037 Backup Acceptance (2026-12-05)
 

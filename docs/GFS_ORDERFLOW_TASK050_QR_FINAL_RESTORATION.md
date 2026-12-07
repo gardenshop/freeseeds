@@ -1,0 +1,33 @@
+# GFS-ORDERFLOW-TASK050 QR Final Restoration
+
+## Image1
+
+Owner-provided screenshot at2026-12-07 14:57 PKT is recorded as LIVE PASS: order reference visible; Advance Rs.500, COD Rs.625, Rs.125 savings and both dynamic amount buttons visible. No further Image1 change or test order.
+
+## QR Root Cause
+
+- Canonical D1 and the existing Dec2 restore D1 have identical JazzCash/Easypaisa method configs, original/derivative R2 keys and hashes, and enabled/independent-approval flags.
+- Current R2 source and derivative bytes were retrieved read-only for both methods; every full-object SHA-256 matches its canonical D1 asset. D1 reports active assets, decoder agreement, payload match, scan pass and independent evidence. Cloudflare R2 confirms no custom metadata on either derivative; the optional-metadata guard follows its legacy path, with exact D1 provenance/byte hash still mandatory.
+- Outbox after Dec3: ten JazzCash QR parts are `SKIPPED/FREE_MESSAGE_BLOCKED` with zero provider IDs. Related payment text was READ. Before Dec3 there were five accepted QR deliveries (two Easypaisa, three JazzCash).
+- Source trace: payment selection and D1/R2 config are ready, but the text part alone receives the reactive-budget authorization. `sendPaymentPart` blocks the QR on free-message eligibility before `paymentQrFromR2`; consequently those ten attempts had no R2 read, media upload, image payload, provider acceptance or QR delivery. This is a budget/authorization omission, not a missing/corrupt image or the metadata guard.
+- Local fix: use a second idempotent warning-only budget reservation for the QR part; never borrow text authorization. If the QR reservation is unavailable, retain `FREE_MESSAGE_BLOCKED`. Existing unknown-acceptance, idempotency and per-part statuses remain in force.
+
+## Bank Transfer and Live Limits
+
+- Bank Transfer was independently approved on Oct22, then the Nov13 recipient-change event explicitly disabled it and required re-verification. Do not restore the stale recipient/QR or enable it without new independent evidence.
+- Owner-provided current order is unpaid but has no test hold. No customer QR send, duplicate/test order, payment, dispatch, settlement, cancellation or schema0053 migration was performed.
+- Available WhatsApp Web identity is not verified as the approved tester; no post-fix device acceptance is claimed.
+
+## Verification and Release
+
+- Focused guided suite125 passed/1 skipped. Full suite600 passed/1 skipped. Typecheck/build, lint, schema0052 dry-run passed. Dependency audit remains 0 vulnerabilities (dependencies unchanged). Protected Label Printer hash baseline923/923 is unchanged.
+- Wrangler auth was restored using process-local IPv4-first DNS only: proxy variables absent, IPv4 Cloudflare reachable, IPv6 path timed out. Registered account `gisupp@gmail.com` verified with `whoami`; no config/security setting was changed.
+- API `a0149cc8-51ba-4e04-aaed-43e44cfc0826` remains active100%; rollback `f3d9a475-df72-4c04-aaed-43e44cfc0826`. The QR restoration source change is local only and requires a separate scoped API deployment authorization; the earlier metadata-guard approval does not cover this changed artifact.
+
+## Final Retest Addendum (2026-12-07)
+
+- Per-method reactive QR regression:2 passed/0 skipped (JazzCash and Easypaisa).
+- Full suite:601 passed/1 skipped. Build/typecheck, lint and schema0052 dry-run pass; dependency audit remains0 vulnerabilities with no dependency changes. Label Printer923/923 unchanged.
+- Count reconciliation: prior clean rendering suite599/1 plus the two method-specific QR cases equals601/1. The separate mixed-workspace611/1 included unmerged safeguard tests; no rendering tests were removed.
+- QR fix is deployed at `91b080a0-bc2d-4ac6-8e4f-8af154666628`100%; immediate rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`. Config/bindings/schema0052 unchanged.
+- Guarded live test was authorized, but backup preflight stopped at the approved fep-004 target (`RESTORE_TARGET_NOT_EMPTY`). No backup export, migration, safeguard deployment, test order, QR send or cancellation ran. A new empty isolated restore/backup target requires separate authorization; do not clear/reuse fep-004.

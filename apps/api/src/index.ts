@@ -1262,15 +1262,28 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
   } else if (!currentConfig.qrR2Key) {
     qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", "PAYMENT_QR_NOT_CONFIGURED");
   } else {
-    try {
-      const qr = await paymentQrFromR2(db, bucket, currentConfig);
-      qrStatus = qr ? await sendPaymentPart(db, to, orderId, qrKey, "WHATSAPP_PAYMENT_QR", () => provider.sendPaymentQr(to, qr), locale) : "SKIPPED";
-    } catch (error) {
-      const reason = error instanceof Error ? error.message.slice(0, 160) : "PAYMENT_QR_DELIVERY_BLOCKED";
-      qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", reason);
-      await db.prepare("UPDATE outbound_messages SET status='FAILED',last_error=?,updated_at=? WHERE idempotency_key=? AND status='SKIPPED'").bind(reason, new Date().toISOString(), qrKey).run();
-      qrStatus = reason === "PAYMENT_QR_NOT_FOUND" ? "RETRYABLE" : "PERMANENT_FAILURE";
-      await db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "PAYMENT_QR_DELIVERY_BLOCKED", "SYSTEM", "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ method, orderNumber, reason }), new Date().toISOString()).run();
+    let qrReactiveReservationKey: string | undefined;
+    if (!freeDecision.eligible && reactiveBudget?.enabled) {
+      const reservation = await reserveReactiveResponse(db, reactiveBudget, `${requestKey}:qr`);
+      if (reservation.allowed) qrReactiveReservationKey = reservation.reservationKey;
+    }
+    if (!freeDecision.eligible && !qrReactiveReservationKey) {
+      qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`);
+    } else {
+      try {
+        const qr = await paymentQrFromR2(db, bucket, currentConfig);
+        qrStatus = qr ? await sendPaymentPart(db, to, orderId, qrKey, "WHATSAPP_PAYMENT_QR", () => provider.sendPaymentQr(to, qr), locale, undefined, Boolean(qrReactiveReservationKey)) : "SKIPPED";
+      } catch (error) {
+        const reason = error instanceof Error ? error.message.slice(0, 160) : "PAYMENT_QR_DELIVERY_BLOCKED";
+        qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", reason);
+        await db.prepare("UPDATE outbound_messages SET status='FAILED',last_error=?,updated_at=? WHERE idempotency_key=? AND status='SKIPPED'").bind(reason, new Date().toISOString(), qrKey).run();
+        qrStatus = reason === "PAYMENT_QR_NOT_FOUND" ? "RETRYABLE" : "PERMANENT_FAILURE";
+        await db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "PAYMENT_QR_DELIVERY_BLOCKED", "SYSTEM", "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ method, orderNumber, reason }), new Date().toISOString()).run();
+      }
+      if (qrReactiveReservationKey) {
+        const reservationStatus = qrStatus === "SENT" ? "SENT" : qrStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : "REJECTED";
+        await settleReactiveResponse(db, qrReactiveReservationKey, reservationStatus, qrStatus === "SENT" ? null : `PAYMENT_QR_${qrStatus}`);
+      }
     }
   }
   const disposition = qrStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE"

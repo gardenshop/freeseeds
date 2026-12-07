@@ -4,7 +4,9 @@
 
 The corrected handler routes Confirm Order through persistence/recovery, then renders the dynamic EN/UR Advance/COD choice before payment selection. COD still requires a separate consent action. API `a0149cc8-51ba-4e83-897e-e8be297b580c` is deployed at100%; schema0052 and existing bindings/settings are unchanged. Rendering is isolated from recipient-test-budget/order-hold infrastructure. Device-level post-deploy acceptance remains unverified. See [Task049 report](docs/GFS_ORDERFLOW_TASK049_PAYMENT_CHOICE_DESIGN.md).
 
-Fast execution protocol GFS-FAST-EXECUTION-001 is in `rules.md`. The fail-closed R2 QR method/hash consistency guard and synthetic switching regressions are pushed in `7fe46f846e3c0d3a446c9b8dec72a650a3e2eda0`, but not deployed: owner authorized the API-only follow-up, then the mandatory pre-deploy `wrangler whoami` failed because the saved token expired and the auth server was unreachable. Destinations remain disabled pending independent ownership proof.
+Fast execution protocol GFS-FAST-EXECUTION-001 is in `rules.md`. JazzCash/Easypaisa are D1-enabled and independently approved; actual QR objects match D1 hashes. Post-Dec 3 image sends were stopped by the per-part reactive free-message guard, not by missing images. A locally tested per-image reactive reservation fix is pending separate deployment authorization. Bank Transfer remains disabled after its audited recipient change.
+
+Task050 records owner-provided live Image1 PASS (14:57 PKT). QR delivery was blocked by the per-part reactive free-message guard, not by missing images. Separate per-image reservations are deployed in API `91b080a0-bc2d-4ac6-8e4f-8af154666628`; existing settings and destinations are unchanged. Actual QR device acceptance remains blocked because the current order has no test hold.
 
 ## Task037 Backup Acceptance (2026-12-05)
 

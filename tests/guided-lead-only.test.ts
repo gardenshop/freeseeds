@@ -175,9 +175,9 @@ async function pendingPaymentFixture(method: "JAZZCASH" | "EASYPAISA" | "BANK_TR
   return { order, selected: await selectPaymentMethod(db, order.orderId, method, locale, sender, "SYNTHETIC-PAYMENT-DELIVERY-REQUEST") };
 }
 
-async function runPaymentJob(orderId: string, idempotencyKey: string) {
+async function runPaymentJob(orderId: string, idempotencyKey: string, runtime: unknown = env()) {
   const message = { body: { kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", idempotencyKey, entityId: orderId, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
-  await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
+  await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, runtime as never);
   return message;
 }
 
@@ -1507,6 +1507,29 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
       expect(sqlite.prepare("SELECT COUNT(*) AS n,SUM(attempt_count) AS cents FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 2, cents: 4 });
     } finally {
       injectSyntheticFreeEvidence = true;
+    }
+  });
+
+  it.each(["JAZZCASH", "EASYPAISA"] as const)("uses a separate warning-only reservation for the %s payment QR after reactive text", async (method) => {
+    injectSyntheticFreeEvidence = false;
+    qrAvailable = true;
+    const reactiveRuntime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_REACTIVE_RESPONSE_ENABLED: "true", WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID: "GFS-TASK050-SYNTHETIC-QR", WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS: "500", WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS: "2" };
+    try {
+      const { order, selected } = await pendingPaymentFixture(method);
+      const job = await runPaymentJob(order.orderId, selected.idempotencyKey, reactiveRuntime);
+      expect(job.ack).toHaveBeenCalledOnce();
+      expect(job.retry).not.toHaveBeenCalled();
+      expect(qrReads).toBe(1);
+      expect(sends).toHaveLength(2);
+      expect(sends[1]).toMatchObject({ type: "image", image: { caption: "Payment QR" } });
+      expect(sqlite.prepare("SELECT kind,status,provider_message_id FROM outbound_messages WHERE idempotency_key IN (?,?) ORDER BY kind").all(`${selected.idempotencyKey}:text`, `${selected.idempotencyKey}:qr`)).toMatchObject([
+        { kind: "WHATSAPP_PAYMENT_QR", status: "SENT", provider_message_id: expect.any(String) },
+        { kind: "WHATSAPP_PAYMENT_TEXT", status: "SENT", provider_message_id: expect.any(String) }
+      ]);
+      expect(sqlite.prepare("SELECT COUNT(*) AS reservations,SUM(attempt_count) AS estimated_cents,SUM(CASE WHEN status='SENT' THEN 1 ELSE 0 END) AS settled FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ reservations: 2, estimated_cents: 4, settled: 2 });
+    } finally {
+      injectSyntheticFreeEvidence = true;
+      qrAvailable = false;
     }
   });
 

@@ -13,6 +13,13 @@
 - Prioritize business-critical functionality.
 - Speed must not weaken security, financial controls or regression coverage.
 
+## GFS-QR-DELIVERY-001
+
+- A QR-enabled method is not deliverable based on its `enabled` flag alone. Require matching canonical D1 method/config, independent beneficiary evidence, active approved image asset, exact bytes/SHA-256/MIME/size, and any present R2 custom method/hash metadata to match before upload.
+- Trace each part independently: payment selection, D1 configuration, R2 get/hash, Meta media upload, image-send response/WAMID, delivery receipt and actual device-visible scannable QR. Text delivery or `READ` for the text leg is not QR acceptance.
+- Outside the verified free-service window, a QR image requires its own idempotent reactive-budget reservation. Never borrow/reuse the text reservation, bypass `FREE_MESSAGE_BLOCKED`, replay unknown acceptance, or retry an already accepted image.
+- Actual customer device acceptance must verify the intended beneficiary and payable amount without recording decoded payment identifiers, customer data, screenshots or QR bytes in source/logs/docs. Keep all unverified/mismatched destinations disabled; no fabricated or reconstructed QR.
+
 ## Task049 Image1 Rendering Contract (2026-12-07)
 
 - After a genuine Confirm Order action, create or recover the real order exactly once, then send the localized Image1 choice before any payment selection: canonical Advance and COD totals, “Pay now and save Rs.125.”, and delivery/COD-fee wording. English buttons are `Pay Advance Rs.{advance_total}` and `Pay COD Rs.{cod_total}`; Urdu copy and labels are localized and all provider button limits are enforced.
