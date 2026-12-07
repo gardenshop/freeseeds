@@ -2,15 +2,15 @@
 
 ## Task050 Current State
 
-Owner evidence confirms Image1 PASS at14:57 PKT. QR per-image reactive reservations are deployed in API `91b080a0-bc2d-4ac6-8e4f-8af154666628`100%, rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`; schema0052 unchanged. Local recipient-specific safeguards pass608/1, including signed API webhook order creation, method selection and QR. Migration0053/safeguards deployment remain blocked because the verified backup is outside its30-minute window; no live test order/send/cancellation occurred.
+Owner evidence confirms Image1 PASS at14:57 PKT. API `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%; rollbacks are API `91b080a0-bc2d-4ac6-8e4f-8af154666628` and Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`. Schema0053 safeguards are deployed, but test-order mode remains OFF and no held order/message/cancellation has been created. CAPI and Recovery remain OFF.
 
 ## Task049 Image1 Rendering Release
 
 The corrected handler routes Confirm Order through persistence/recovery, then renders the dynamic EN/UR Advance/COD choice before payment selection. COD still requires a separate consent action. API `a0149cc8-51ba-4e83-897e-e8be297b580c` is deployed at100%; schema0052 and existing bindings/settings are unchanged. Rendering is isolated from recipient-test-budget/order-hold infrastructure. Device-level post-deploy acceptance remains unverified. See [Task049 report](docs/GFS_ORDERFLOW_TASK049_PAYMENT_CHOICE_DESIGN.md).
 
-Fast execution protocol GFS-FAST-EXECUTION-001 is in `rules.md`. JazzCash/Easypaisa are D1-enabled and independently approved; actual QR objects match D1 hashes. Post-Dec 3 image sends were stopped by the per-part reactive free-message guard, not by missing images. A locally tested per-image reactive reservation fix is pending separate deployment authorization. Bank Transfer remains disabled after its audited recipient change.
+GFS-FAST-EXECUTION-001 and GFS-QR-DELIVERY-001 are in `rules.md`. JazzCash/Easypaisa are independently approved; actual R2 bytes match D1 hashes. Their per-image reactive reservation fix is deployed. Bank Transfer remains disabled after its audited recipient change.
 
-Task050 records owner-provided live Image1 PASS (14:57 PKT). QR delivery was blocked by the per-part reactive free-message guard, not by missing images. Separate per-image reservations are deployed in API `91b080a0-bc2d-4ac6-8e4f-8af154666628`; existing settings and destinations are unchanged. Actual QR device acceptance remains blocked because the current order has no test hold.
+Task050 records owner-provided live Image1 PASS (14:57 PKT). The per-image reservation and order-hold safeguards are deployed without changing destination settings. Actual QR device acceptance remains pending; test-order mode is OFF and no held order/window is active.
 
 ## Task037 Backup Acceptance (2026-12-05)
 

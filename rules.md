@@ -12,6 +12,7 @@
 - Request unavoidable approvals immediately.
 - Prioritize business-critical functionality.
 - Speed must not weaken security, financial controls or regression coverage.
+- Reuse a previously verified encrypted D1 snapshot regardless of artifact age when SHA-256, decrypt/in-memory SQLite integrity, schema compatibility and financial aggregates match. Immediately before each production change, obtain a fresh D1 Time Travel point and verify it covers all transactions since that snapshot. Re-export only if integrity/compatibility fails, Time Travel coverage is unavailable, or the planned operation is destructive.
 
 ## GFS-QR-DELIVERY-001
 

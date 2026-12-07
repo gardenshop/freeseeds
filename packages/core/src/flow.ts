@@ -86,7 +86,7 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
   const productRow = quote ? await db.prepare("SELECT id FROM products WHERE code=?").bind(quote.productCode).first<{ id: string }>() : undefined;
   const nowDate = new Date();
   const now = nowDate.toISOString();
-  const customerId = crypto.randomUUID();
+  let customerId = crypto.randomUUID();
   const leadId = crypto.randomUUID();
   const orderId = crypto.randomUUID();
   const attributionId = crypto.randomUUID();
@@ -97,10 +97,11 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
   const existingWhatsAppCustomer = normalizedTrustedWaId
     ? await db.prepare("SELECT id,wa_id FROM customers WHERE wa_id IN (?,?) LIMIT 1").bind(normalizedTrustedWaId, `+${normalizedTrustedWaId}`).first<{ id: string; wa_id: string | null }>()
     : undefined;
-  if (options.testOrder && (!normalizedTrustedWaId || (existingWhatsAppCustomer && existingWhatsAppCustomer.wa_id !== normalizedTrustedWaId))) throw new Error("TEST_ORDER_CANONICAL_RECIPIENT_REQUIRED");
+  if (options.testOrder && (!normalizedTrustedWaId || (existingWhatsAppCustomer && normalizeWhatsAppWaId(existingWhatsAppCustomer.wa_id ?? "") !== normalizedTrustedWaId))) throw new Error("TEST_ORDER_CANONICAL_RECIPIENT_REQUIRED");
+  if (options.testOrder && existingWhatsAppCustomer) customerId = existingWhatsAppCustomer.id;
   const cooldownExempt = normalizedTrustedWaId ? Boolean(await db.prepare("SELECT wa_id FROM cooldown_exemptions WHERE wa_id=?").bind(normalizedTrustedWaId).first<{ wa_id: string }>()) : false;
   let cooldownClaimed = false;
-  if (!cooldownExempt) {
+  if (!cooldownExempt && !options.testOrder) {
     const threshold = new Date(nowDate.getTime() - 14 * 24 * 60 * 60 * 1000).toISOString();
     const claim = await db.prepare("INSERT INTO order_eligibility_locks (household_key,order_id,order_number,last_order_at) VALUES (?,?,NULL,?) ON CONFLICT(household_key) DO UPDATE SET order_id=excluded.order_id,order_number=NULL,last_order_at=excluded.last_order_at WHERE order_eligibility_locks.last_order_at<=? RETURNING order_id").bind(addressHash, orderId, now, threshold).first<{ order_id: string }>();
     if (!claim) {
@@ -121,7 +122,7 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
   const buildOrderBatch = () => {
     const leadEventId = leadEvent.eventId;
     return [
-    db.prepare("INSERT INTO customers (id,wa_id,bsuid,bsuid_business_id,whatsapp_username,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(customerId, snapshotWaId ?? null, submission.bsuid ?? null, submission.bsuidBusinessId ?? null, submission.whatsappUsername ?? null, submission.fullName, submission.deliveryAddress, submission.nearbyPlace, submission.city, storedContactNumber, normalizeContactNumber(storedContactNumber), addressHash, now, now, normalizeContactNumber(storedContactNumber), whatsappNumber ?? null, whatsappNumber ? normalizeContactNumber(whatsappNumber) : null),
+     ...(!(options.testOrder && existingWhatsAppCustomer) ? [db.prepare("INSERT INTO customers (id,wa_id,bsuid,bsuid_business_id,whatsapp_username,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(customerId, snapshotWaId ?? null, submission.bsuid ?? null, submission.bsuidBusinessId ?? null, submission.whatsappUsername ?? null, submission.fullName, submission.deliveryAddress, submission.nearbyPlace, submission.city, storedContactNumber, normalizeContactNumber(storedContactNumber), addressHash, now, now, normalizeContactNumber(storedContactNumber), whatsappNumber ?? null, whatsappNumber ? normalizeContactNumber(whatsappNumber) : null)] : []),
        options.testOrder
          ? db.prepare("INSERT INTO orders (id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(orderId, orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, quote?.productCode ?? "GET_FREE_SEEDS_5_PACKS", quote ? 1 : 5, productItem?.lineTotalPkr ?? 0, quote?.deliveryFeePkr ?? paymentAmount, fertilizerItem?.lineTotalPkr ?? 0, paymentAmount, quote?.province ?? null, quote?.fertilizerSelected ? 1 : 0, "DETAILS_COMPLETED", "PENDING", 1, 1, "RECIPIENT_SCOPED_TEST_ORDER", now, now)
          : db.prepare("INSERT INTO orders (id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(orderId, orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, quote?.productCode ?? "GET_FREE_SEEDS_5_PACKS", quote ? 1 : 5, productItem?.lineTotalPkr ?? 0, quote?.deliveryFeePkr ?? paymentAmount, fertilizerItem?.lineTotalPkr ?? 0, paymentAmount, quote?.province ?? null, quote?.fertilizerSelected ? 1 : 0, "DETAILS_COMPLETED", "PENDING", now, now),

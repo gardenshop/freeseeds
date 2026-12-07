@@ -106,7 +106,7 @@ function whatsappProvider(env: Env["Bindings"], kind = env.WHATSAPP_PROVIDER, en
     phoneNumberId: env.META_PHONE_NUMBER_ID,
     verifyToken: env.WEBHOOK_VERIFY_TOKEN,
     appSecret: env.META_APP_SECRET,
-    outboundGuard: testOutboundGuard ?? createRecipientAttemptBudgetGuard(env.DB, { enabled: env.WHATSAPP_TEST_ORDER_ENABLED, recipient: env.WHATSAPP_TEST_RECIPIENT, windowStart: env.WHATSAPP_TEST_WINDOW_START }) ?? createWhatsAppRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT)
+    outboundGuard: testOutboundGuard ?? createRecipientAttemptBudgetGuard(env.DB, { enabled: env.WHATSAPP_TEST_ORDER_ENABLED, recipient: env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID, windowStart: env.WHATSAPP_TEST_WINDOW_START }) ?? createWhatsAppRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID)
   });
 }
 
@@ -2413,7 +2413,8 @@ app.post("/webhooks/whatsapp", async (c) => {
       else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
       continue;
     }
-    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, c.env.WHATSAPP_TEST_RECIPIENT))) { handledEvents += 1; continue; }
+    const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
+    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient))) { handledEvents += 1; continue; }
     const activeConversation = c.env.DB ? await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>() : null;
     if (activeConversation) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNHANDLED_INPUT", "ACTIVE_CONVERSATION_NO_HANDLER"); handledEvents += 1; continue; }
     const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS,reactiveBudget});

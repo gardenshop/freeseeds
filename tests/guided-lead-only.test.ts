@@ -2083,8 +2083,12 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
     await enableSyntheticPaymentMethod("JAZZCASH");
     await enableSyntheticPaymentMethod("EASYPAISA");
     await reachReview("en");
+    const priorCustomer = { id: "synthetic-existing-test-customer", fullName: "Existing Synthetic Test Contact", address: "Existing Synthetic Address" };
+    const now = new Date().toISOString();
+    sqlite.prepare("INSERT INTO customers (id,wa_id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(priorCustomer.id, sender, priorCustomer.fullName, priorCustomer.address, "Synthetic Place", "Synthetic City", "03000000000", "923000000000", "synthetic-existing-address-hash", now, now);
     qrAvailable = true;
-    const testRuntime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_TEST_ORDER_ENABLED: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 60_000).toISOString() };
+    const testRuntime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_TEST_ORDER_ENABLED: "true", COD_TESTER_WA_ID: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 60_000).toISOString() };
     await inbound(tap("CONFIRM_ORDER"), "synthetic-signed-test-order-confirm", sender, testRuntime);
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA"]);
@@ -2094,6 +2098,8 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
     expect(order).toMatchObject({ test_order: 1, financial_fulfillment_hold: 1, state: "DETAILS_COMPLETED", payment_status: "PENDING" });
     expect(conversation()?.data.orderId).toBe(order.id);
     expect(conversation()?.data.orderNumber).toBe(order.order_number);
+    expect(sqlite.prepare("SELECT id,wa_id,full_name,delivery_address FROM customers").all()).toEqual([{ id: priorCustomer.id, wa_id: sender, full_name: priorCustomer.fullName, delivery_address: priorCustomer.address }]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_eligibility_locks").get()).toEqual({ count: 0 });
     await inbound(tap("PAY_JAZZCASH"), "synthetic-signed-test-order-method", sender, testRuntime);
     expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(order.id)).toEqual({ method: "JAZZCASH", review_state: "PENDING", expected_amount: order.total_payable });
     expect(sqlite.prepare("SELECT state,payment_status,test_order,financial_fulfillment_hold FROM orders WHERE id=?").get(order.id)).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING", test_order: 1, financial_fulfillment_hold: 1 });

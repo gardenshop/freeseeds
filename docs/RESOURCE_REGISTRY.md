@@ -2,9 +2,9 @@
 
 ## Task050 QR and Safeguard Release (2026-12-07)
 
-- API QR fix version `91b080a0-bc2d-4ac6-8e4f-8af154666628` is active100%; rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`; canonical schema0052 unchanged.
-- Isolated fep-005 backup target UUID `0bebded0-ade3-4bc1-b575-94e6fabbfbba` has no Worker/R2/Queue/routes. Encrypted backup `gfs-orderflow-20261207132922Z-fep-005.gfsenc` SHA-256 `0217cd8360cc6d8f73625d29177d70f92d99699776c10b713e077d4577b30efa`,290086496 bytes; in-memory integrity PASS. It is outside the30-minute pre-migration window.
-- Hold safeguards and migration0053 remain local/unapplied. No test order, live QR test, payment, migration or cancellation occurred. Do not clear/reuse fep-004 or reuse the stale backup.
+- API safeguard version `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin safeguard version `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%; immediate rollbacks API `91b080a0-bc2d-4ac6-8e4f-8af154666628`, Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`; schema0053 is applied, test mode/window remain off.
+- Isolated fep-005 backup target UUID `0bebded0-ade3-4bc1-b575-94e6fabbfbba` has no Worker/R2/Queue/routes. Encrypted backup `gfs-orderflow-20261207132922Z-fep-005.gfsenc` SHA-256 `0217cd8360cc6d8f73625d29177d70f92d99699776c10b713e077d4577b30efa`,290086496 bytes; in-memory integrity/schema/financial checks pass. A current Time Travel bookmark covers subsequent transactions; age alone does not invalidate this verified artifact.
+- Hold safeguards are deployed; no test order, live QR test, payment or cancellation has occurred. fep-004 remains untouched; the verified fep-005 snapshot is reused under the owner-approved age-independent policy, with a current Time Travel recovery point.
 
 ## Task043 Deployed Resources and Reconciliation
 

@@ -2,7 +2,7 @@
 
 ## Task050 Final Hold Regression
 
-Local0053 safeguards now pass full suite608/1 skipped, build/lint, and the signed API webhook order creation→held state→JazzCash QR synthetic delivery. No production migration/test happened: the verified fep-005 backup is outside its30-minute migration window; schema0052 remains canonical. Current API `91b080a0-bc2d-4ac6-8e4f-8af154666628` remains active100%; no live held order/message/cancellation.
+Schema0053 is applied; safeguards API `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%, rollbacks API `91b080a0-bc2d-4ac6-8e4f-8af154666628` / Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`. Full suite608/1, build/lint and signed webhook→held order→JazzCash QR synthetic path pass. Both test flags remain OFF; D1 has0 test/held orders. No live test message/payment/dispatch/cancellation.
 
 Test-count caveat: prior mixed baseline611/1, clean Task050 branch608/1, but current primary mixed run606/10 failed/1 skipped. The primary failures are Admin COD/Advance fulfillment expectations receiving500/test-hold errors rather than expected409s. These are not included in the clean-branch pass; do not claim the primary mixed worktree is regression-free.
 
