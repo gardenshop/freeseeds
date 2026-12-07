@@ -5,10 +5,11 @@ const ACTIVE_INTENT_STATES = ["PRESENTATION_PENDING","AWAITING_DECISION","ADVANC
 
 export type OrderIntentLocale = "en" | "ur";
 
-export function orderIntentOptionRows(locale: OrderIntentLocale, codEnabled: boolean): Array<{ id: string; title: string }> {
+// The COD button shows the exact amount, so one tap on it is complete consent. 20-character limit.
+export function orderIntentOptionRows(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number): Array<{ id: string; title: string }> {
   return [
-    { id: "PAY_ADVANCE", title: locale === "ur" ? "پیشگی ادائیگی" : "Advance Payment" },
-    ...(codEnabled ? [{ id: "PAY_COD", title: locale === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" }] : []),
+    { id: "PAY_ADVANCE", title: locale === "ur" ? `ایڈوانس Rs.${advanceTotalPkr}` : `Pay Advance Rs.${advanceTotalPkr}` },
+    ...(codTotalPkr === undefined ? [] : [{ id: "PAY_COD", title: locale === "ur" ? `COD Rs.${codTotalPkr}` : `Pay COD Rs.${codTotalPkr}` }]),
     { id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }
   ];
 }
@@ -45,7 +46,10 @@ export async function switchIntentAdvanceToCod(db: D1Database, intentId: string,
     db.prepare(`UPDATE order_confirmation_intents SET state='COD_CONFIRM_PENDING',updated_at=? WHERE intent_id=? AND changes()=1 AND workflow_version=? AND state='ADVANCE_PENDING' AND cod_enabled=1 AND (deadline_at IS NULL OR deadline_at>?)`).bind(nowIso,intentId,ORDER_INTENT_VERSION,nowIso),
     db.prepare(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
       SELECT ?,?,'CUSTOMER',?,'ORDER',?,?,?,? WHERE changes()=1 AND EXISTS(SELECT 1 FROM order_confirmation_intents i WHERE i.intent_id=? AND i.state='COD_CONFIRM_PENDING')`).bind(crypto.randomUUID(),"COD_OPTION_SELECTED_FROM_ADVANCE",customerIdHash,orderId,evidenceCorrelationHash,JSON.stringify({intentId,workflowVersion:ORDER_INTENT_VERSION}),nowIso,intentId),
-    db.prepare(`UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error='ORDER_INTENT_SWITCHED_TO_COD',updated_at=? WHERE entity_id=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS' AND status IN ('PENDING','RETRY','QUEUED') AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=? AND p.method IS NULL AND p.review_state='PENDING')`).bind(nowIso,orderId,orderId)
+    db.prepare(`UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error='ORDER_INTENT_SWITCHED_TO_COD',updated_at=? WHERE entity_id=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS' AND status IN ('PENDING','RETRY','QUEUED') AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=? AND p.method IS NULL AND p.review_state='PENDING')`).bind(nowIso,orderId,orderId),
+    // The COD guards accept confirmation only from DETAILS_COMPLETED, so the unpaid order returns there.
+    db.prepare(`UPDATE orders SET state='DETAILS_COMPLETED',updated_at=? WHERE id=? AND state='PAYMENT_PENDING' AND payment_status='PENDING'
+      AND EXISTS(SELECT 1 FROM order_confirmation_intents i JOIN payments p ON p.order_id=i.order_id WHERE i.intent_id=? AND i.order_id=orders.id AND i.state='COD_CONFIRM_PENDING' AND p.method IS NULL AND p.review_state='PENDING')`).bind(nowIso,orderId,intentId)
   ]);
   return Number(results[0]?.meta?.changes??0)===1 && Number(results[1]?.meta?.changes??0)===1 && Number(results[2]?.meta?.changes??0)===1;
 }
@@ -70,10 +74,10 @@ export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPk
   if (locale === "ur") {
     const advance = `PKR ${advanceTotalPkr}`;
     const cod = codTotalPkr === undefined ? "" : `\nڈلیوری پر ادائیگی: PKR ${codTotalPkr}، جس میں PKR ${codFeePkr ?? 0} کیش کلیکشن فیس شامل ہے۔ مکمل رقم پارسل وصول کرتے وقت ادا کریں؛ پیشگی ادائیگی کی ضرورت نہیں۔`;
-    return `پیشگی ادائیگی یا ڈلیوری پر ادائیگی (COD) کے ذریعے 30 منٹ کے اندر اپنے آرڈر کی تصدیق کریں۔\nپیشگی ادائیگی: ${advance}۔${cod}\nادائیگی کا طریقہ منتخب کرنے سے آرڈر کی تصدیق نہیں ہوتی۔`;
+    return `پیشگی ادائیگی یا ڈلیوری پر ادائیگی (COD) کے ذریعے 30 منٹ کے اندر اپنے آرڈر کی تصدیق کریں۔\nپیشگی ادائیگی: ${advance}۔${cod}\n${cod ? "رقم والا COD بٹن دبانے سے آرڈر کی تصدیق ہو جاتی ہے۔ " : ""}پیشگی ادائیگی منتخب کرنے سے آرڈر کی تصدیق نہیں ہوتی۔`;
   }
   const cod = codTotalPkr === undefined ? "" : `\nCash on Delivery: PKR ${codTotalPkr}, including the PKR ${codFeePkr ?? 0} collection fee. Pay the complete amount in cash when the parcel arrives; no advance payment is required.`;
-  return `Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD).\nAdvance payment: PKR ${advanceTotalPkr}.${cod}\nSelecting a payment method alone does not confirm your order.`;
+  return `Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD).\nAdvance payment: PKR ${advanceTotalPkr}.${cod}\n${cod ? "Tapping the COD amount button confirms your order. " : ""}Choosing advance payment does not confirm it.`;
 }
 
 export function orderIntentReminderText(stage: 10 | 25 | 30, locale: OrderIntentLocale, orderNumber?: string, remainingTime?: string): string {

@@ -1351,12 +1351,7 @@ function checkoutReviewLines(summary: { items: Array<{ type: string; code: strin
   return checkoutReviewLinesFromItems(checkoutItemLines(summary.items, locale), summary.deliveryPkr, summary.totalPayablePkr, locale);
 }
 
-function codConfirmationLines(baseAmountPkr: number, feePkr: number, totalPkr: number, locale: "en" | "ur"): string[] {
-  if (locale === "ur") return [`آرڈر کی بنیادی رقم: PKR ${baseAmountPkr}`, `ڈلیوری پر ادائیگی کی فیس: PKR ${feePkr}`, `کل واجب الادا رقم: PKR ${totalPkr}`, "مکمل رقم سے اتفاق ہو تو صرف ایک بار تصدیق کریں۔"];
-  return [`Order base amount: PKR ${baseAmountPkr}`, `COD collection fee: PKR ${feePkr}`, `Total Payable: PKR ${totalPkr}`, "Confirm only if you agree to pay this full amount on delivery."];
-}
-
-export async function finalizeCodOrder(db: D1Database, orderId: string, quote: CodQuoteSnapshot | undefined, correlationId: string, waId: string, stateData: string, testHold: 0 | 1 | undefined, intentId?: string, consent: { conversationState?: "COD_CONFIRM" | "PAYMENT_METHOD"; evidence?: Record<string, string> } = {}): Promise<"CREATED" | "NOT_ELIGIBLE"> {
+export async function finalizeCodOrder(db: D1Database, orderId: string, quote: CodQuoteSnapshot | undefined, correlationId: string, waId: string, stateData: string, testHold: 0 | 1 | undefined, intentId?: string, consent: { conversationState?: "COD_CONFIRM" | "REVIEW" | "PAYMENT_METHOD" | "PAYMENT_PENDING"; evidence?: Record<string, string> } = {}): Promise<"CREATED" | "NOT_ELIGIBLE"> {
   if (testHold === undefined) return "NOT_ELIGIBLE";
   if (!quote || codQuote(quote.baseAmountPkr, quote.feePkr) !== quote.totalPkr) return "NOT_ELIGIBLE";
   const now = new Date().toISOString();
@@ -1403,7 +1398,15 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (recordedCancellationInput) return true;
   let normalized = (interactionId ?? text).toUpperCase().replace(/\s+/g, "_");
   const row = await db.prepare("SELECT id,state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ id: string; state: string; state_data: string }>();
-  const state = row?.state ?? "NEW";
+  let state = row?.state ?? "NEW";
+  // A due intent expires before the input is read, so the tap is answered against the expired state.
+  let expiredIntentChat = false;
+  const intentRef = /"intentId":"([^"]+)"/.exec(row?.state_data ?? "")?.[1];
+  if (intentRef) {
+    await expireOrderIntent(db, intentRef);
+    const current = await db.prepare("SELECT c.state,i.state AS intent_state FROM whatsapp_conversations c JOIN order_confirmation_intents i ON i.intent_id=? WHERE c.wa_id=?").bind(intentRef, event.from).first<{ state: string; intent_state: string }>();
+    if (current) { state = current.state; expiredIntentChat = current.state === "EXPIRED" && current.intent_state === "EXPIRED"; }
+  }
   if (/^[12]$/.test(normalized)) {
     if (state === "LANGUAGE") normalized = normalized === "1" ? "LANG_UR" : "LANG_EN";
     else if (state === "FERTILIZER") normalized = normalized === "1" ? "ADD_FERTILIZER" : "SEEDS_ONLY";
@@ -1415,7 +1418,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const structuredAction = Boolean(message.interactive?.button_reply || message.interactive?.list_reply || message.button?.payload);
   let structuredActionInvalid = false;
   let structuredContextValid = true;
-  if (structuredAction) {
+  // Nothing can be confirmed or changed on an expired request, so any of its buttons gets the expiry answer.
+  if (structuredAction && !expiredIntentChat) {
     const contextHash = message.context?.id ? await hashSourceEvidence(message.context.id) : "";
     const currentPromptHash = typeof (data as ConversationData & { currentPromptHash?: unknown }).currentPromptHash === "string"
       ? (data as ConversationData & { currentPromptHash: string }).currentPromptHash : "";
@@ -1488,11 +1492,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const sessionFreeMessagingEvidence = data.freeMessagingEvidence;
   let intentRow = data.intentId ? await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(data.intentId).first<{ intent_id:string;workflow_version:string;order_id:string;state:string;advance_total_pkr:number;cod_enabled:number;cod_fee_pkr:number|null;cod_total_pkr:number|null;cod_policy_revision:string|null;collection_policy_hash:string|null;remittance_policy_hash:string|null;presentation_message_id:string|null;presented_at:string|null;deadline_at:string|null;locale:"en"|"ur"|null;order_number:string;total_payable:number }>():undefined;
-  if (intentRow?.deadline_at && Date.parse(intentRow.deadline_at) <= Date.now() && ["PRESENTATION_PENDING","AWAITING_DECISION","ADVANCE_PENDING","COD_CONFIRM_PENDING"].includes(intentRow.state)) {
-    await expireOrderIntent(db, intentRow.intent_id);
-    intentRow = (await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
-      FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(intentRow.intent_id).first<NonNullable<typeof intentRow>>()) ?? undefined;
-  }
   if (intentRow) {
     data.intentId = intentRow.intent_id;
     if (intentRow.locale === "en" || intentRow.locale === "ur") data.language = intentRow.locale;
@@ -1555,6 +1554,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let reply: string | null = null;
   const noPaymentRequest = () => data.language === "ur" ? "فی الحال کوئی تصدیق شدہ ادائیگی کا طریقہ دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "No verified payment method is currently available; no payment request was sent.";
   const advanceMethodPrompt = () => data.language === "ur" ? "اپنا ادائیگی کا طریقہ منتخب کریں۔" : "Choose your payment method.";
+  const underReviewNotice = () => data.language === "ur" ? "آپ کی رسید ایڈمن کے جائزے میں ہے۔ ادائیگی کی تصدیق تک آرڈر نہیں بھیجا جائے گا۔" : "Your receipt is under Admin review. The order will not be dispatched until payment is verified.";
   const quoteChangedNotice = () => data.language === "ur" ? "کوٹ یا آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD آرڈر جمع نہیں ہوا۔ نیا کوٹ دیکھ کر دوبارہ تصدیق کریں۔" : "The quote or order eligibility changed; no COD confirmation was applied. Check the fresh quote and confirm it again.";
   // Shows Image1 and records the exact COD quote it displays, so one tap on it is complete consent.
   const presentPaymentChoice = (orderNumber: string, advanceTotal: number) => {
@@ -1608,8 +1608,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const feedbackReason = cancellationReasonFromAction(normalized);
   const intentActionState = Boolean(intentActive && intentRow && data.intentId && data.intentId === intentRow.intent_id);
   const intentExpiredStart = Boolean(intentExpired && normalized === "START");
-  const intentExpiredChoice = Boolean(intentExpired && /^(PAY_ADVANCE|PAY_COD|CONFIRM_COD_ORDER|CANCEL|CANCEL_ORDER|ADVANCE_PAYMENT|COD)$/.test(normalized));
-  const intentCancelAction = Boolean(intentActionState && ["REVIEW","PAYMENT_METHOD","PAYMENT_PENDING","COD_CONFIRM"].includes(state) && /^(CANCEL|CANCEL_ORDER)$/.test(normalized));
+  const intentExpiredChoice = Boolean(intentExpired && (expiredIntentChat ? !/^(START|STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized) : /^(PAY_ADVANCE|PAY_COD|CANCEL|CANCEL_ORDER|ADVANCE_PAYMENT|COD)$/.test(normalized)));
+  const intentCancelAction = Boolean(intentActionState && ["REVIEW","PAYMENT_METHOD","PAYMENT_PENDING"].includes(state) && /^(CANCEL|CANCEL_ORDER)$/.test(normalized));
   const preSubmitCancellation = preSubmitStates.includes(state) && !intentRow && !intentExpired && !intentCancelAction && (normalized === "CANCEL" || normalized === "CANCEL_ORDER" || (state === "OFFER" && normalized === "CANCEL_OFFER"));
   const actionAllowed = /^(STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized)
     || intentExpiredStart
@@ -1629,10 +1629,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     || (state === "PROVINCE" && normalized.startsWith("PROVINCE_"))
     || (state === "REVIEW" && (/^(CONFIRM|CONFIRM_ORDER|PLACE_ORDER|BACK|CANCEL_ORDER)$/.test(normalized) || (normalized === "PAY_ADVANCE" && !data.paymentUnavailable) || (normalized === "PAY_COD" && codAvailable)))
     || (["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && Boolean(paymentMethodFromAction(normalized)))
-    || (intentActionState && state === "PAYMENT_PENDING" && normalized === "PAY_COD" && codAvailable)
-    || (intentActionState && state === "PAYMENT_METHOD" && normalized === "COD" && codAvailable)
+    || (intentActionState && ["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && (normalized === "PAY_COD" && codAvailable || normalized === "PAY_ADVANCE"))
     || (state === "PAYMENT_METHOD" && /^(ADVANCE_PAYMENT|COD)$/.test(normalized))
-    || (state === "COD_CONFIRM" && /^(CONFIRM_COD_ORDER|ADVANCE_PAYMENT)$/.test(normalized))
     || (state === "COD_PENDING" && normalized === "ADVANCE_PAYMENT")
     || (state === "PAYMENT_GRACE" && Boolean(data.orderId) && /^(CONFIRM_COD|KEEP_ADVANCE|CANCEL_ORDER)$/.test(normalized));
   const semanticAction = /^(START|GET_FREE_PACKS|LANG_.*|PAY_.*|PAYMENT_HELP|PROVINCE_.*|ADD_FERTILIZER|SEEDS_ONLY|PLACE_ORDER|CONFIRM(_ORDER)?|BACK|CONTINUE_ORDER|CANCEL(_ORDER|_OFFER)?|CANCEL_REASON_.*|SKIP_FEEDBACK|ADD_SUGGESTION|SKIP_SUGGESTION|FLOW_SUBMIT|ADVANCE_PAYMENT|COD|CONFIRM_COD_ORDER|KEEP_ADVANCE|CONFIRM_COD)$/.test(normalized) || Boolean(paymentMethodFromAction(normalized));
@@ -1642,6 +1640,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let showPaymentChoice = false;
   let showAdvanceMethods = false;
   let showOrderIntentOptions = false;
+  let repeatOrderIntentOptions = false;
   let mergedOfferFertilizer = false;
   let paymentChoiceAdvancePkr: number | undefined;
   let paymentChoiceCodPkr: number | undefined;
@@ -1672,6 +1671,12 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       reply=outcome==="EXPIRED"?orderIntentReminderText(30,data.language??"en",data.orderNumber):outcome==="PAYMENT_REVIEW"?(data.language==="ur"?"آپ کی رسید ایڈمن کے جائزے میں ہے۔ ادائیگی کی تصدیق تک آرڈر نہیں بھیجا جائے گا۔":"Your receipt is under Admin review. The order will not be dispatched until payment is verified."):(await sessionContent("ORDER_STATUS","The order is already confirmed or otherwise no longer cancellable.",{orderNumber:data.orderNumber??""})).text;
     }
   }
+  else if (intentActionState && ["REVIEW", "PAYMENT_METHOD", "PAYMENT_PENDING", "COD_CONFIRM"].includes(state) && (invalidAction && ["REVIEW", "COD_CONFIRM"].includes(state) || state === "REVIEW" && !/^(PAY_ADVANCE|PAY_COD|STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized))) {
+    nextState = "REVIEW";
+    repeatOrderIntentOptions = true;
+    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\\n\\n${orderIntentOptionsText(data.language === "ur" ? "ur" : "en", Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr)}`;
+  }
+  else if (intentRow?.state === "PAYMENT_REVIEW" && /^(PAY_ADVANCE|PAY_COD|CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = underReviewNotice(); }
   else if (invalidAction) { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; }
   else if (preSubmitCancellation) {
     const locale = data.language ?? "en";
@@ -1823,11 +1828,37 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "PRODUCT") { if (!/^(YES|SEEDS_ONLY|ADD_FERTILIZER)$/i.test(normalized)) { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; } else { data.fertilizerSelected = normalized === "ADD_FERTILIZER"; nextState = "PROVINCE"; reply = (await sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery.")).text; } }
   else if (state === "PROVINCE") { const provinceChoice = normalized.startsWith("PROVINCE_") ? normalized.slice(9).replace(/_/g, " ") : text; try { const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: provinceChoice, fertilizerSelected: data.fertilizerSelected ?? false }); data.province = quote.province; nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; } catch { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; } }
   else if (state === "FERTILIZER") { if (!/^(YES|NO|ADD_FERTILIZER|SEEDS_ONLY)$/i.test(normalized)) reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; else { data.fertilizerSelected = /^(YES|ADD_FERTILIZER)$/i.test(normalized); nextState = "PROVINCE"; reply = (await sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery.")).text; } }
+  else if (orderIntentAutomationEnabled && intentActionState && data.orderId && ["REVIEW", "PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && (normalized === "PAY_COD" || state === "PAYMENT_METHOD" && normalized === "COD")) {
+    const intentId = data.intentId!;
+    const choiceState = state as "REVIEW" | "PAYMENT_METHOD" | "PAYMENT_PENDING";
+    let finalized: "CREATED" | "NOT_ELIGIBLE" = "NOT_ELIGIBLE";
+    // Typed text, or a prompt without a recorded quote, never confirms.
+    if (structuredAction && structuredContextValid && codAvailable && data.codQuote) {
+      const selected = choiceState === "PAYMENT_PENDING"
+        ? await switchIntentAdvanceToCod(db, intentId, data.orderId, await customerTransactionReferenceHash(event.from), await customerTransactionReferenceHash(event.id))
+        : await setOrderIntentChoiceState(db, intentId, "COD_CONFIRM_PENDING");
+      if (selected) finalized = await finalizeCodOrder(db, data.orderId, data.codQuote, event.id, event.from, originalStateData, codTestHoldForAdmission(codRolloutMode), intentId, { conversationState: choiceState, evidence: { consentSource: "WHATSAPP_INTERACTIVE", orderNumber: data.orderNumber ?? "", promptHash: String((data as ConversationData & { consumedPromptHash?: unknown }).consumedPromptHash ?? "") } });
+    }
+    if (finalized === "CREATED") {
+      nextState = "COD_PENDING";
+      reply = codConfirmationReply(data.orderNumber ?? "", data.codQuote!.totalPkr);
+    } else {
+      const outcome = await expireOrderIntent(db, intentId);
+      const review = await db.prepare("SELECT p.review_state,EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=p.order_id AND r.payment_id=p.id) AS receipt FROM payments p WHERE p.order_id=?").bind(data.orderId).first<{ review_state: string; receipt: number }>();
+      if (outcome === "EXPIRED") { nextState = "EXPIRED"; reply = orderIntentReminderText(30, data.language ?? "en", data.orderNumber); }
+      else if (outcome === "PAYMENT_REVIEW" || review?.review_state === "REVIEW" || Number(review?.receipt ?? 0) === 1) { nextState = "PAYMENT_REVIEW"; reply = underReviewNotice(); }
+      else { reply = data.language === "ur" ? "COD کی تصدیق محفوظ نہیں ہوئی؛ آرڈر تبدیل نہیں ہوا۔ آرڈر چیک کریں۔" : "COD confirmation was not recorded and the order is unchanged. Use Check Order."; }
+    }
+  }
+  else if (orderIntentAutomationEnabled && intentActionState && data.orderId && ["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && normalized === "PAY_ADVANCE") {
+    nextState = "PAYMENT_METHOD";
+    showAdvanceMethods = true;
+    reply = advanceMethodPrompt();
+  }
   else if (state === "REVIEW" && /^(PAY_ADVANCE|PAY_COD)$/.test(normalized)) {
     if (!data.fullName || !data.deliveryAddress || !data.nearbyPlace || !data.city || !data.contactNumber || !data.province) { nextState = "FULL_NAME"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
     else if (orderIntentAutomationEnabled && data.intentId) {
-      const targetState = normalized === "PAY_COD" ? "COD_CONFIRM_PENDING" : "ADVANCE_PENDING";
-      const transitioned = await setOrderIntentChoiceState(db, data.intentId, targetState, new Date());
+      const transitioned = await setOrderIntentChoiceState(db, data.intentId, "ADVANCE_PENDING", new Date());
       if (!transitioned) {
         const outcome = await expireOrderIntent(db, data.intentId, new Date());
         nextState = outcome === "PAYMENT_REVIEW" ? "PAYMENT_REVIEW" : "EXPIRED";
@@ -1840,12 +1871,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
           showAdvanceMethods = true;
           reply = advanceMethodPrompt();
         } catch (error) { if (error instanceof OrderCooldownError) { nextState = "PAYMENT_PENDING"; data.orderNumber = error.orderNumber; reply = `You already have order ${error.orderNumber}.`; } else throw error; }
-      } else if (data.codQuote) {
-        nextState = "COD_CONFIRM";
-        reply = codConfirmationLines(data.codQuote.baseAmountPkr, data.codQuote.feePkr, data.codQuote.totalPkr, data.language ?? "en").join("\n");
-      } else {
-        nextState = "REVIEW";
-        reply = noPaymentRequest();
       }
     } else {
       try {
@@ -1903,97 +1928,20 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     reply = advanceMethodPrompt();
   }
   else if (state === "PAYMENT_METHOD" && normalized === "COD" && data.orderId && codAvailable) {
-    if (orderIntentAutomationEnabled && data.intentId) {
-      const transitioned=await setOrderIntentChoiceState(db,data.intentId,"COD_CONFIRM_PENDING",new Date());
-      if(!transitioned){await expireOrderIntent(db,data.intentId,new Date());nextState="EXPIRED";reply=orderIntentReminderText(30,data.language??"en",data.orderNumber);}
-      else if(data.codQuote){nextState="COD_CONFIRM";reply=codConfirmationLines(data.codQuote.baseAmountPkr,data.codQuote.feePkr,data.codQuote.totalPkr,data.language??"en").join("\n");}
-      else{reply=noPaymentRequest();}
-    } else {
-      // Only a tap on the live Image1 button confirms COD. Typed text, or a prompt without a
-      // recorded quote, shows Image1 again and changes nothing.
-      const consented = structuredAction && structuredContextValid && Boolean(data.codQuote);
-      const finalized = consented ? await finalizeCodOrder(db, data.orderId, data.codQuote, event.id, event.from, originalStateData, codTestHoldForAdmission(codRolloutMode), undefined, { conversationState: "PAYMENT_METHOD", evidence: { consentSource: "WHATSAPP_INTERACTIVE", orderNumber: data.orderNumber ?? "", promptHash: String((data as ConversationData & { consumedPromptHash?: unknown }).consumedPromptHash ?? "") } }) : "NOT_ELIGIBLE";
-      if (finalized === "CREATED") {
-        nextState = "COD_PENDING";
-        reply = codConfirmationReply(data.orderNumber ?? "", data.codQuote!.totalPkr);
-      } else {
-        try {
-          const summary = await getPersistedOrderSummary(db, data.orderId);
-          const choice = presentPaymentChoice(summary.orderNumber, Number(summary.totalPayablePkr));
-          reply = consented ? `${quoteChangedNotice()}\n\n${choice}` : choice;
-        } catch {
-          reply = data.language === "ur" ? "COD کوٹ دستیاب نہیں۔ آپ کا موجودہ آرڈر تبدیل نہیں ہوا۔" : "The COD quote is unavailable. Your existing order is unchanged.";
-        }
-      }
-    }
-  }
-  else if (state === "PAYMENT_PENDING" && normalized === "PAY_COD" && data.orderId && intentActionState && codAvailable) {
-    const actorHash=await customerTransactionReferenceHash(event.from);
-    const correlationHash=await customerTransactionReferenceHash(event.id);
-    if(await switchIntentAdvanceToCod(db,data.intentId!,data.orderId,actorHash,correlationHash,new Date())&&data.codQuote){
-      nextState="COD_CONFIRM";
-      reply=codConfirmationLines(data.codQuote.baseAmountPkr,data.codQuote.feePkr,data.codQuote.totalPkr,data.language??"en").join("\n");
-    }else{
-      const review=await db.prepare("SELECT p.review_state,EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=p.order_id AND r.payment_id=p.id) AS receipt FROM payments p WHERE p.order_id=?").bind(data.orderId).first<{review_state:string;receipt:number}>();
-      if(review?.review_state==="REVIEW"||Number(review?.receipt??0)===1){nextState="PAYMENT_REVIEW";reply=data.language==="ur"?"آپ کی ادائیگی ایڈمن کے جائزے میں ہے۔ جائزے کے دوران اسے COD میں تبدیل نہیں کیا جا سکتا۔":"Your payment evidence is under Admin review. It cannot be converted to COD during review.";}
-      else{await expireOrderIntent(db,data.intentId!,new Date());nextState="EXPIRED";reply=orderIntentReminderText(30,data.language??"en",data.orderNumber);}
-    }
-  }
-  else if (state === "COD_CONFIRM" && normalized === "ADVANCE_PAYMENT") {
-    if(orderIntentAutomationEnabled&&data.intentId){
-      const transitioned=await setOrderIntentChoiceState(db,data.intentId,"ADVANCE_PENDING",new Date());
-      if(!transitioned){await expireOrderIntent(db,data.intentId,new Date());nextState="EXPIRED";reply=orderIntentReminderText(30,data.language??"en",data.orderNumber);}
-      else{nextState="PAYMENT_METHOD";showAdvanceMethods=true;reply=advanceMethodPrompt();}
-    }else{
-      if (!data.orderId) {
-        const provisional = await ensureProvisionalOrder();
-        data.orderId = provisional.orderId;
-        data.orderNumber = provisional.orderNumber;
-        data.amountPkr = provisional.quote.totalPayablePkr;
-      }
-      delete data.codQuote;
-      nextState = "PAYMENT_METHOD";
-      showAdvanceMethods = true;
-      reply = advanceMethodPrompt();
-    }
-  }
-  else if (state === "COD_CONFIRM" && normalized === "CONFIRM_COD_ORDER") {
-    let finalized: "CREATED" | "NOT_ELIGIBLE" = "NOT_ELIGIBLE";
-    let provisionalFailed = false;
-    try {
-      if (!data.orderId) {
-        const provisional = await ensureProvisionalOrder();
-        data.orderId = provisional.orderId;
-        data.orderNumber = provisional.orderNumber;
-        data.amountPkr = provisional.quote.totalPayablePkr;
-      }
-      finalized = codAvailable ? await finalizeCodOrder(db, data.orderId, data.codQuote, event.id, event.from, originalStateData, codTestHoldForAdmission(codRolloutMode), orderIntentAutomationEnabled ? data.intentId : undefined) : "NOT_ELIGIBLE";
-    } catch {
-      provisionalFailed = true;
-      delete data.codQuote;
-      nextState = "REVIEW";
-      reply = data.language === "ur" ? "COD quote اب دستیاب نہیں؛ صوبہ اور فیس دوبارہ چیک کر کے پھر تصدیق کریں۔" : "The COD quote is no longer available. Review the province and delivery fee, then request a fresh quote.";
-    }
-    if (provisionalFailed) {
-      // No order or payment was created when the authoritative quote could not be persisted.
-    } else if (finalized === "CREATED") {
+    // Only a tap on the live Image1 button confirms COD. Typed text, or a prompt without a
+    // recorded quote, shows Image1 again and changes nothing.
+    const consented = structuredAction && structuredContextValid && Boolean(data.codQuote);
+    const finalized = consented ? await finalizeCodOrder(db, data.orderId, data.codQuote, event.id, event.from, originalStateData, codTestHoldForAdmission(codRolloutMode), undefined, { conversationState: "PAYMENT_METHOD", evidence: { consentSource: "WHATSAPP_INTERACTIVE", orderNumber: data.orderNumber ?? "", promptHash: String((data as ConversationData & { consumedPromptHash?: unknown }).consumedPromptHash ?? "") } }) : "NOT_ELIGIBLE";
+    if (finalized === "CREATED") {
       nextState = "COD_PENDING";
-      const total = data.codQuote!.totalPkr;
-      reply = codConfirmationReply(data.orderNumber ?? "", total);
+      reply = codConfirmationReply(data.orderNumber ?? "", data.codQuote!.totalPkr);
     } else {
-      if(orderIntentAutomationEnabled&&data.intentId){
-        const outcome=await expireOrderIntent(db,data.intentId,new Date());
-        if(outcome==="EXPIRED"){nextState="EXPIRED";reply=orderIntentReminderText(30,data.language??"en",data.orderNumber);}
-        else if(outcome==="PAYMENT_REVIEW"){nextState="PAYMENT_REVIEW";reply=data.language==="ur"?"آپ کی رسید ایڈمن کے جائزے میں ہے۔ ادائیگی کی تصدیق تک آرڈر نہیں بھیجا جائے گا۔":"Your receipt is under Admin review. The order will not be dispatched until payment is verified.";}
-        else{nextState="COD_CONFIRM";reply=data.language==="ur"?"COD کی تصدیق محفوظ نہیں ہو سکی۔ موجودہ رقم سے متفق ہوں تو دوبارہ تصدیق کریں یا آرڈر منسوخ کریں۔":"COD confirmation was not recorded. Confirm the displayed total again or cancel the order.";}
-      }else{
-        delete data.codQuote;
-        nextState = "PAYMENT_METHOD";
-        reply = quoteChangedNotice();
-        if (codAvailable && data.orderId) {
-          const summary = await getPersistedOrderSummary(db, data.orderId);
-          reply = `${reply}\n\n${presentPaymentChoice(summary.orderNumber, Number(summary.totalPayablePkr))}`;
-        }
+      try {
+        const summary = await getPersistedOrderSummary(db, data.orderId);
+        const choice = presentPaymentChoice(summary.orderNumber, Number(summary.totalPayablePkr));
+        reply = consented ? `${quoteChangedNotice()}\n\n${choice}` : choice;
+      } catch {
+        reply = data.language === "ur" ? "COD کوٹ دستیاب نہیں۔ آپ کا موجودہ آرڈر تبدیل نہیں ہوا۔" : "The COD quote is unavailable. Your existing order is unchanged.";
       }
     }
   }
@@ -2080,8 +2028,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer, "SEEDS_ONLY") }, ...(mergedOfferFertilizer ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں." : "Cancel Order" }] : [])] };
   } else if (nextState === "PROVINCE" && provinceRows.length) {
     options = { list: { buttonText: province.listButtonLabel!, rows: provinceRows } };
-  } else if (showOrderIntentOptions) {
-    options = { buttons: orderIntentOptionRows(data.language === "ur" ? "ur" : "en", Boolean(data.codQuote)) };
+  } else if (nextState === "EXPIRED") {
+    options = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] };
+  } else if (showOrderIntentOptions || repeatOrderIntentOptions) {
+    options = { buttons: orderIntentOptionRows(data.language === "ur" ? "ur" : "en", Number(intentRow?.advance_total_pkr ?? data.amountPkr), data.codQuote?.totalPkr) };
   } else if (nextState === "REVIEW" && data.language === "ur") {
     options = { buttons: [{ id: "CONFIRM_ORDER", title: "آرڈر کی تصدیق" }, { id: "CANCEL_ORDER", title: "آرڈر منسوخ کریں." }] };
   } else if (nextState === "REVIEW") {
@@ -2097,11 +2047,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       { id: "KEEP_ADVANCE", title: data.language === "ur" ? "ایڈوانس برقرار" : "Keep Advance" },
       { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ" : "Cancel Order" }
     ] };
-  } else if (nextState === "COD_CONFIRM") {
-    options = { buttons: [{ id: "CONFIRM_COD_ORDER", title: data.language === "ur" ? "COD آرڈر کی تصدیق" : "Confirm COD Order" }, { id: "ADVANCE_PAYMENT", title: data.language === "ur" ? "ایڈوانس ادائیگی" : "Advance Payment" }, ...(data.intentId ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] : [])] };
   } else if (nextState === "PAYMENT_METHOD" && paymentOptions.length) {
     options = intentRow && orderIntentAutomationEnabled
-      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" }] : []), { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] } }
+      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? `COD Rs.${intentRow.cod_total_pkr}` : `Pay COD Rs.${intentRow.cod_total_pkr}` }] : []), { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] } }
       : { buttons: paymentOptions };
   } else if (["PAYMENT_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW", "COD_PENDING"].includes(state) || nextState === "PAYMENT_REVIEW" || nextState === "COD_PENDING" || nextState === "COMPLETE") {
     options = { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status, "CHECK_ORDER") }] };
@@ -2141,6 +2089,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const savedResults = pendingCancellationEvent || pendingCancellationFeedback ? await db.batch(statements) : [await conversationStatement.run()];
   const savedConversation = savedResults[0];
   if (!savedConversation.meta.changes) {
+    // The request expired while this input was being handled: read it again so it gets the expiry answer.
+    if (nextState === "EXPIRED" && conflictRetries < 2) return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
     // A typed message that lost the save to a concurrent one is applied again to the newer state, so
     // rapid consecutive answers are not lost. Buttons are bound to one prompt and are never re-applied.
     const winner = typedInput && conflictRetries < 2
@@ -2732,7 +2682,8 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
       (SELECT t10.due_at FROM order_confirmation_intent_stages t10 WHERE t10.intent_id=i.intent_id AND t10.stage_minutes=10) AS t10_due_at,
       (SELECT t25.due_at FROM order_confirmation_intent_stages t25 WHERE t25.intent_id=i.intent_id AND t25.stage_minutes=25) AS t25_due_at,
        s.status AS stage_status,s.due_at,o.id AS order_id,o.order_number,o.state AS order_state,o.payment_status,o.archived_at,i.cod_enabled,
-       p.review_state,p.submitted_at,p.customer_transaction_reference,c.wa_id,wc.state_data,wc.last_inbound_message_id,wc.last_inbound_at,
+       p.review_state,p.submitted_at,p.customer_transaction_reference,c.wa_id,wc.state AS chat_state,wc.state_data,wc.last_inbound_message_id,wc.last_inbound_at,
+      i.advance_total_pkr,i.cod_total_pkr,
       EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
       EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS has_cod,
       EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=c.wa_id OR x.customer_id=c.id) AS opted_out
@@ -2741,7 +2692,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
        LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id
        JOIN whatsapp_conversations wc ON wc.id=i.conversation_id
     WHERE i.intent_id=? AND s.stage_minutes=? AND s.idempotency_key=? AND o.id=?`).bind(intentId,stageMinutes,message.body.idempotencyKey,message.body.entityId)
-     .first<{intent_id:string;intent_state:string;deadline_at:string|null;presented_at:string|null;locale:string|null;t10_due_at:string|null;t25_due_at:string|null;stage_status:string;due_at:string;order_id:string;order_number:string;order_state:string;payment_status:string;archived_at:string|null;cod_enabled:number;review_state:string;submitted_at:string|null;customer_transaction_reference:string|null;wa_id:string|null;state_data:string|null;last_inbound_message_id:string|null;last_inbound_at:string|null;has_receipt:number;has_cod:number;opted_out:number}>();
+     .first<{intent_id:string;intent_state:string;deadline_at:string|null;presented_at:string|null;locale:string|null;t10_due_at:string|null;t25_due_at:string|null;stage_status:string;due_at:string;order_id:string;order_number:string;order_state:string;payment_status:string;archived_at:string|null;cod_enabled:number;review_state:string;submitted_at:string|null;customer_transaction_reference:string|null;wa_id:string|null;state_data:string|null;chat_state:string;advance_total_pkr:number;cod_total_pkr:number|null;last_inbound_message_id:string|null;last_inbound_at:string|null;has_receipt:number;has_cod:number;opted_out:number}>();
   if(!current||current.stage_status!=="QUEUED"||!current.wa_id||!/^\d{7,20}$/.test(current.wa_id)||!current.last_inbound_message_id){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_RECIPIENT_UNAVAILABLE");return;}
   if(current.opted_out){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"WHATSAPP_OPTED_OUT");return;}
    if(!isInsideWhatsAppServiceWindow(current.last_inbound_at,now.getTime())){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"WHATSAPP_SERVICE_WINDOW_CLOSED");return;}
@@ -2765,7 +2716,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    const remaining=stageMinutes===30?undefined:formatIntentRemainingTime(current.deadline_at??"",now,locale);
    if(stageMinutes!==30&&!remaining){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_STALE");return;}
    const text=orderIntentReminderText(stageMinutes as 10|25|30,locale,stageMinutes===30?current.order_number:undefined,remaining??undefined);
-   const options={buttons:stageMinutes===30?[orderIntentNewOrderButton(locale)]:orderIntentOptionRows(locale,Number(current.cod_enabled)===1)};
+   const options={buttons:stageMinutes===30?[orderIntentNewOrderButton(locale)]:orderIntentOptionRows(locale,Number(current.advance_total_pkr),Number(current.cod_enabled)===1&&current.cod_total_pkr!==null?Number(current.cod_total_pkr):undefined)};
    const provider=whatsappProvider(env,"meta");
    const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,options,message.body.idempotencyKey,{orderId:current.order_id,kind:`ORDER_INTENT_T${stageMinutes}`,locale});
   if(!sent.sent){
@@ -2780,6 +2731,9 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
     await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',attempts=?,last_error='ORDER_INTENT_MESSAGE_RETRY',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(attempt,new Date(now.getTime()+retryDelaySeconds(attempt)*1000).toISOString(),nowIso,message.body.idempotencyKey).run();
     message.retry({delaySeconds:retryDelaySeconds(attempt)});return;
   }
+  // The reminder is now the newest message, so its buttons are the live ones. A chat that moved on is left alone.
+  if(sent.messageId)await env.DB.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',state,'$.currentPromptPresentedAt',?),updated_at=?
+    WHERE wa_id=? AND state=? AND state_data=?`).bind(await hashSourceEvidence(sent.messageId),JSON.stringify(options.buttons.map(({id})=>id)),nowIso,nowIso,current.wa_id,current.chat_state,current.state_data).run();
   await env.DB.batch([
     env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(attempt,nowIso,message.body.idempotencyKey),
     env.DB.prepare("UPDATE order_confirmation_intent_stages SET status='SENT',last_error=NULL,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status='QUEUED'").bind(nowIso,intentId,stageMinutes)

@@ -164,8 +164,8 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     const urduOptions = orderIntentOptionsText("ur", 250, 375, 125);
     expect(englishOptions).toContain("Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD)");
     expect(urduOptions).toContain("30 منٹ کے اندر");
-    expect(orderIntentOptionRows("en", true)).toEqual([{ id: "PAY_ADVANCE", title: "Advance Payment" }, { id: "PAY_COD", title: "Cash on Delivery" }, { id: "CANCEL_ORDER", title: "Cancel Order" }]);
-    expect(orderIntentOptionRows("ur", true)).toEqual([{ id: "PAY_ADVANCE", title: "پیشگی ادائیگی" }, { id: "PAY_COD", title: "ڈلیوری پر ادائیگی" }, { id: "CANCEL_ORDER", title: "آرڈر منسوخ کریں" }]);
+    expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }, { id: "CANCEL_ORDER", title: "Cancel Order" }]);
+    expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس Rs.250" }, { id: "PAY_COD", title: "COD Rs.375" }, { id: "CANCEL_ORDER", title: "آرڈر منسوخ کریں" }]);
     expect(formatIntentRemainingTime("2026-11-26T10:30:00.000Z", new Date("2026-11-26T10:10:30.000Z"), "en")).toBe("19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "en", undefined, "19 minutes 30 seconds")).toContain("within the remaining 19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "ur", undefined, "19 منٹ 30 سیکنڈ")).toContain("باقی 19 منٹ 30 سیکنڈ");
@@ -628,7 +628,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(await switchIntentAdvanceToCod(makeDb(), "intent-synthetic", "order-synthetic", "synthetic-customer-hash", "synthetic-correlation-hash", new Date(start + 5 * 60_000))).toBe(true);
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "COD_CONFIRM_PENDING", deadline_at: deadline });
     expect(sqlite.prepare("SELECT method FROM payments WHERE id='payment-synthetic'").get()).toEqual({ method: null });
-    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-synthetic'").get()).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-synthetic'").get()).toEqual({ state: "DETAILS_COMPLETED", payment_status: "PENDING" });
     expect(sqlite.prepare("SELECT count(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
   });
 
@@ -835,7 +835,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { interactive: { body: { text: string }; action: { buttons: Array<{ reply: { title: string } }> } } };
     expect(visibleWhatsAppText(request.interactive.body.text)).toContain("باقی 5 منٹ 30 سیکنڈ");
-    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["پیشگی ادائیگی", "ڈلیوری پر ادائیگی", "آرڈر منسوخ کریں"]);
+    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس Rs.250", "COD Rs.375", "آرڈر منسوخ کریں"]);
     expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT" });
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "AWAITING_DECISION", deadline_at: deadline });
   });

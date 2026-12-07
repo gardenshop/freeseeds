@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api, { syncPaymentReminderDeliveryStatuses } from "../apps/api/src/index";
 import admin from "../apps/admin/src/index";
 import { anonymizeTestWebhookPayload, codReferenceHmac, createSignedTestRelayRequest, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, isolatedTestConversationKey, isInsideWhatsAppServiceWindow, karachiOrderDate, MockWhatsAppProvider, persistFlowSubmission, persistInboundLeadAccounting, selectPaymentMethod, storeReceipt, whatsappIdentityHash } from "@gfs/core";
+import { queueDueOrderIntentReminders } from "../apps/api/src/order-intent";
 import { defaultPaymentChoiceRecoveryCopy, enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "../apps/api/src/payment-choice-recovery";
 
 // Synthetic fixtures only. SQLite executes the real migrations and journey SQL.
@@ -34,6 +35,7 @@ let qrReads: number;
 let remindersEnabled: boolean;
 let reminderAutomationEnabled: boolean;
 let recoveryEnabled: boolean;
+let intentEnabled = false;
 let lastSqliteFailure: string | null;
 // NON-PAYABLE PNG signature only, not an encoded or scannable payment QR.
 const syntheticQrBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -82,7 +84,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" } } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false" } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -196,6 +198,128 @@ async function createSyntheticPaymentReviewOrder(waId: string, idempotencyKey: s
   sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_message_id,last_inbound_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run(`conversation-${idempotencyKey}`,waId,"PAYMENT_REFERENCE",JSON.stringify({language:"en",orderId:order.orderId,orderNumber:order.orderNumber,amountPkr:order.quote.totalPayablePkr}),null,null,now,now);
   return {order,paymentId:payment.id,amount:order.quote.totalPayablePkr};
 }
+
+describe("Task056 one-tap COD inside the 30-minute workflow", () => {
+  afterEach(() => { intentEnabled = false; vi.useRealTimers(); });
+
+  const count = (sql: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get() as { count: number }).count);
+  const intent = () => sqlite.prepare("SELECT intent_id,order_id,state,deadline_at,presentation_message_id FROM order_confirmation_intents").get() as { intent_id: string; order_id: string; state: string; deadline_at: string | null; presentation_message_id: string };
+
+  async function reachOptions(locale: "en" | "ur") {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    intentEnabled = true;
+    await reachReview(locale);
+    const status = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: intent().presentation_message_id, recipient_id: sender, status: "delivered", timestamp: String(Math.ceil(Date.now() / 1000)) }] } };
+    expect((await callback([], [status])).status).toBe(200);
+    expect(intent().deadline_at).not.toBeNull();
+  }
+
+  async function sendReminder() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    expect(await queueDueOrderIntentReminders(db, new Date())).toBe(1);
+    const job = sqlite.prepare("SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE'").get() as { idempotency_key: string; entity_id: string };
+    sqlite.prepare("UPDATE outbox_jobs SET status='QUEUED' WHERE idempotency_key=?").run(job.idempotency_key);
+    const message = { body: { kind: "WHATSAPP_ORDER_INTENT_STAGE", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+    await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
+    expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT", last_error: null });
+  }
+
+  const confirmedOnce = (deadline: string | null) => {
+    expect(conversation()?.state).toBe("COD_PENDING");
+    expect(count("cod_order_details")).toBe(1);
+    expect(count("audit_log WHERE action='COD_ORDER_CONFIRMED'")).toBe(1);
+    expect(sqlite.prepare("SELECT base_amount_pkr,cod_fee_pkr,quoted_total_pkr FROM cod_order_details").get()).toEqual({ base_amount_pkr: 125, cod_fee_pkr: 125, quoted_total_pkr: 250 });
+    expect(intent()).toMatchObject({ state: "CONFIRMED_COD", deadline_at: deadline });
+  };
+
+  it.each(["en", "ur"] as const)("confirms once on the first COD amount tap with no second screen (%s)", async (locale) => {
+    await reachOptions(locale);
+    expect(buttonTitles().slice(0, 2)).toEqual(locale === "ur" ? ["ایڈوانس Rs.125", "COD Rs.250"] : ["Pay Advance Rs.125", "Pay COD Rs.250"]);
+    const deadline = intent().deadline_at;
+    const sentBefore = sends.length;
+    const event = await inbound(tap("PAY_COD"));
+    confirmedOnce(deadline);
+    expect(sends).toHaveLength(sentBefore + 1);
+    expect(body()).toContain("Rs.250");
+    expect(buttons()).toEqual(["CHECK_ORDER"]);
+    await callback([event]);
+    await callback([{ ...event, id: "synthetic-second-tap" }]);
+    expect(sends).toHaveLength(sentBefore + 1);
+    confirmedOnce(deadline);
+  });
+
+  it("never confirms from typed text or a button from another message", async () => {
+    await reachOptions("en");
+    await inbound("PAY_COD");
+    await callback([{ from: sender, id: "synthetic-foreign-tap", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: "synthetic-unknown-message" }, interactive: tap("PAY_COD") }]);
+    expect(count("cod_order_details")).toBe(0);
+    expect(conversation()?.state).toBe("REVIEW");
+    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD", "CANCEL_ORDER"]);
+    expect(body()).toContain("Nothing was changed");
+  });
+
+  it("switches from an advance choice to COD on one tap without resetting the deadline", async () => {
+    await reachOptions("en");
+    const deadline = intent().deadline_at;
+    await inbound(tap("PAY_ADVANCE"));
+    expect(listRows().find((row) => row.id === "PAY_COD")?.title).toBe("Pay COD Rs.250");
+    await inbound({ type: "list_reply", list_reply: { id: "PAY_COD", title: "Pay COD Rs.250" } });
+    confirmedOnce(deadline);
+  });
+
+  it.each([false, true])("keeps reminder amount buttons live (method already chosen: %s)", async (methodChosen) => {
+    await reachOptions("en");
+    const deadline = intent().deadline_at;
+    if (methodChosen) {
+      await inbound(tap("PAY_ADVANCE"));
+      await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+      expect(conversation()?.state).toBe("PAYMENT_PENDING");
+    }
+    await sendReminder();
+    expect(buttonTitles().slice(0, 2)).toEqual(["Pay Advance Rs.125", "Pay COD Rs.250"]);
+    await inbound(tap("PAY_COD"));
+    confirmedOnce(deadline);
+  });
+
+  it.each(["en", "ur"] as const)("answers a COD tap after T+30 with the expiry notice and no order change (%s)", async (locale) => {
+    await reachOptions(locale);
+    const sentBefore = sends.length;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await inbound(tap("PAY_COD"));
+    await inbound(tap("PAY_COD"));
+    expect(sends.length).toBeGreaterThan(sentBefore);
+    expect(body()).toContain(locale === "ur" ? "میعاد ختم" : "has expired");
+    expect(buttons()).toEqual(["START"]);
+    expect(count("cod_order_details")).toBe(0);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "EXPIRED", payment_status: "EXPIRED" });
+    await inbound(tap("START"));
+    expect(conversation()?.state).toBe("LANGUAGE");
+  });
+
+  it("does not confirm after the customer cancels", async () => {
+    await reachOptions("en");
+    await inbound(tap("CANCEL_ORDER"));
+    await inbound(tap("PAY_COD"));
+    expect(count("cod_order_details")).toBe(0);
+    expect(sqlite.prepare("SELECT state FROM orders").get()).toEqual({ state: "CANCELLED" });
+  });
+
+  it("does not convert a payment under review to COD", async () => {
+    await reachOptions("en");
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+    await sendReminder();
+    sqlite.prepare("UPDATE payments SET review_state='REVIEW',submitted_at=?").run(new Date().toISOString());
+    sqlite.prepare("UPDATE orders SET state='PAYMENT_REVIEW'").run();
+    await inbound(tap("PAY_COD"));
+    expect(count("cod_order_details")).toBe(0);
+    expect(body()).toContain("under Admin review");
+  });
+});
 
 describe("frozen V1 receipt hotfix", () => {
   it("allows a signed CTWA opening through the authenticated relay without device fields", async () => {
@@ -1042,24 +1166,6 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).toContain("Rs.325 سے زیادہ ادائیگی نہ کریں");
     expect(buttons()).toEqual(["CHECK_ORDER"]);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
-  });
-
-  it.skip("legacy: localizes the itemized Urdu COD quote and includes the base, fee, and total exactly once", async () => {
-    await enableAuditedCodPolicy();
-    codEnabled = true;
-    await reachReview("ur", true);
-    await inbound(tap("PLACE_ORDER"));
-    expect(body()).toContain("آپ کا آرڈر موصول ہو گیا ہے");
-    expect(body()).toContain("کیش آن ڈیلیوری پر اضافی PKR 125 کیش کلیکشن فیس لاگو ہوگی۔");
-    expect((sends.at(-1)?.interactive as { action: { buttons: Array<{ reply: { title: string } }> } }).action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس ادائیگی", "کیش آن ڈیلیوری"]);
-    await inbound(tap("COD"));
-    expect(body()).toContain("آرڈر کی بنیادی رقم: PKR 200");
-    expect(body()).toContain("COD وصولی فیس: PKR 125");
-    expect(body()).toContain("کل واجب الادا رقم: PKR 325");
-    expect(body()).not.toContain("بیج (5 مفت پیکٹ)");
-    expect(body()).not.toContain("مائیکرو نیوٹرینٹس کھاد (25 گرام)");
-    expect(body().match(/COD وصولی فیس/g)).toHaveLength(1);
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
   });
 
   it.each(["en", "ur"] as const)("shows only verified methods, without repeated reference or amount, when COD is unavailable (%s)", async (locale) => {
