@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task050 Closure Verification (2026-12-07)
+
+Deployed state verified read-only (API71c0a8b3, Admin9ba1ae75, schema0053, 37/37 triggers, 0 held orders). Workspace regression resolved: primary617/1, release608/1, hashes923/923. QR device acceptance is BLOCKED until Chrome DevTools MCP loads after a window reload. See the Task050 report.
+
 ## Task050 Claude MCP and Rules Reorganization
 
 Claude Code now has a local-scope `chrome-devtools` MCP server pinned to `chrome-devtools-mcp@1.13.0` with `--autoConnect`; the server health check connects. `list_pages`, profile and account verification, and live QR acceptance are not yet done (a new session is required). Active rules moved to a concise `rules.md` with `GFS-STORAGE-ALLOCATION-001`; the complete prior log is archived in `docs/archive/` and stays binding where not superseded. No deployment, migration, message or D1 write.
