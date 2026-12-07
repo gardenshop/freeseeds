@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task050 Claude MCP and Rules Reorganization
+
+Claude Code now has a local-scope `chrome-devtools` MCP server pinned to `chrome-devtools-mcp@1.13.0` with `--autoConnect`; the server health check connects. `list_pages`, profile and account verification, and live QR acceptance are not yet done (a new session is required). Active rules moved to a concise `rules.md` with `GFS-STORAGE-ALLOCATION-001`; the complete prior log is archived in `docs/archive/` and stays binding where not superseded. No deployment, migration, message or D1 write.
+
 ## Task050 Final Hold Regression
 
 Schema0053 is applied; safeguards API `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%, rollbacks API `91b080a0-bc2d-4ac6-8e4f-8af154666628` / Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`. Full suite608/1, build/lint and signed webhook→held order→JazzCash QR synthetic path pass. Both test flags remain OFF; D1 has0 test/held orders. No live test message/payment/dispatch/cancellation.

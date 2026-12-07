@@ -1,3 +1,7 @@
+## Task050 Claude MCP and Rules Reorganization
+
+Claude Code now has a local-scope `chrome-devtools` MCP server pinned to `chrome-devtools-mcp@1.13.0` with `--autoConnect`; the server health check connects. `list_pages`, profile and account verification, and live QR acceptance are not yet done (a new session is required). Active rules moved to a concise `rules.md` with `GFS-STORAGE-ALLOCATION-001`; the complete prior log is archived in `docs/archive/` and stays binding where not superseded. No deployment, migration, message or D1 write.
+
 ## GFS-ORDERFLOW-TASK038 Context-Bound FEP Gate (2026-12-05T16:33Z)
 
 - Accept the context-correlation repair: only a signed interactive inbound whose `context.id` hash exactly equals the stored first-response message hash can confirm delivery. It still requires existing CTWA policy, verified nonbillable PMP/FEP pricing and unexpired status evidence. No text-only, mismatched, paid, expired or missing evidence is promoted.
