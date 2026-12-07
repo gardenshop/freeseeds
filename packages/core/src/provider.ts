@@ -20,7 +20,7 @@ export interface WhatsAppProvider {
   sendTemplate(to: string, template: string, parameters: string[], languageCode?: TemplateLanguageCode, quickReplyPayloads?: string[]): Promise<{ providerMessageId: string }>;
   sendFlow(to: string, flowId: string, flowToken: string): Promise<{ providerMessageId: string }>;
   sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }): Promise<{ providerMessageId: string }>;
-  sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string }): Promise<{ providerMessageId: string }>;
+  sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string; caption?: string }): Promise<{ providerMessageId: string }>;
   sendConfirmation(to: string, body: string): Promise<{ providerMessageId: string }>;
   downloadMedia(mediaId: string): Promise<MediaResult>;
 }
@@ -152,17 +152,18 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     if (!qr) return text;
     return this.sendPaymentQr(to, qr);
   }
-  async sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string }) {
+  async sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string; caption?: string }) {
     this.assertRecipient(to);
     const imageHash = await this.bytesFingerprint(qr.body);
-    const identity = { messaging_product: "whatsapp", to, type: "image", image: { caption: "Payment QR", mimeType: qr.mimeType, sha256: imageHash } };
+    const caption = qr.caption ?? "Payment QR";
+    const identity = { messaging_product: "whatsapp", to, type: "image", image: { caption, mimeType: qr.mimeType, sha256: imageHash } };
     return this.sendWithGuard(to, identity, async () => {
       this.requireEnabled();
       const form = new FormData();
       form.append("messaging_product", "whatsapp");
       form.append("file", new Blob([qr.body], { type: qr.mimeType }), "payment-qr");
       const uploaded = await this.uploadOutboundMedia(form);
-      return this.performSend({ messaging_product: "whatsapp", to, type: "image", image: { id: uploaded.id, caption: "Payment QR" } });
+      return this.performSend({ messaging_product: "whatsapp", to, type: "image", image: { id: uploaded.id, caption } });
     });
   }
   async sendConfirmation(to: string, body: string) { return this.sendText(to, body); }

@@ -581,15 +581,16 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     const order = sqlite.prepare("SELECT id,order_number FROM orders").get() as { id: string; order_number: string };
     expect(conversation()?.data.orderId).toBe(order.id);
     expect(conversation()?.data.orderNumber).toBe(order.order_number);
-    await inbound(tap("COD"));
-    expect(conversation()?.state).toBe("COD_CONFIRM");
-    expect(buttons()).toContain("CONFIRM_COD_ORDER");
-    expect(body()).toContain("Confirm only if you agree to pay this full amount on delivery.");
+    await inbound("COD");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
     await inbound(tap("ADVANCE_PAYMENT"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(buttons()).not.toContain("ADVANCE_PAYMENT");
     expect(buttons()).not.toContain("COD");
     expect(buttons()).toContain("PAY_JAZZCASH");
+    expect(body()).toBe("Choose your payment method.");
     expect(body()).not.toContain("Choose payment method: Advance Payment or Cash on Delivery");
   });
 
@@ -602,7 +603,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(body()).toContain("💳 *پیشگی ادائیگی: Rs.125*");
     expect(body()).toContain("Rs.125 بچائیں");
-    expect(body()).toContain("🚚 *کیش آن ڈیلیوری: Rs.250*");
+    expect(body()).toContain("🚚 *ڈلیوری پر ادائیگی: Rs.250*");
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     expect(buttonTitles()).toEqual(["ایڈوانس Rs.125", "COD Rs.250"]);
   });
@@ -640,9 +641,8 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttonTitles()).toEqual(["Pay Advance Rs.200", "Pay COD Rs.325"]);
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     await inbound(tap("COD"), "synthetic-public-cod-choice");
-    expect(buttons()).toContain("CONFIRM_COD_ORDER");
-    expect(conversation()?.state).toBe("COD_CONFIRM");
-    await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-public-cod-confirm");
+    expect(conversation()?.state).toBe("COD_PENDING");
+    expect(body()).toContain("Total Payable: Rs.325");
     const order = sqlite.prepare("SELECT order_number,internal_sequence,internal_sequence_date FROM orders").get() as { order_number: string; internal_sequence: number; internal_sequence_date: string };
     expect(order.order_number).toMatch(/^FS-[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){2}$/);
     expect(order.internal_sequence).toBe(1);
@@ -655,8 +655,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
-    await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-held-cod-confirm");
+    await inbound(tap("COD"), "synthetic-held-cod-confirm");
     const held = sqlite.prepare("SELECT id,order_number FROM orders").get() as { id: string; order_number: string };
     const blocked = await adminPost(`/api/orders/${held.id}/cod-hold-release`, { confirmation: held.order_number, provenanceVerified: true, provenanceReference: "PUBLIC-COD-TEST-001", reason: "Synthetic tester must remain held" });
     expect(blocked.status).toBe(409);
@@ -689,8 +688,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await inbound(tap("PLACE_ORDER"), "synthetic-public-place-order", nonTester);
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     await inbound(tap("COD"), "synthetic-public-nontester-cod-choice", nonTester);
-    expect(conversation(nonTester)?.state).toBe("COD_CONFIRM");
-    expect(buttons()).toContain("CONFIRM_COD_ORDER");
+    expect(conversation(nonTester)?.state).toBe("COD_PENDING");
   });
 
   it("normalizes the configured tester identity before admitting COD", async () => {
@@ -739,10 +737,9 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview(locale, true);
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
     const sendsBeforeConfirmation = sends.length;
     failNextSend = true;
-    const confirmation = await inbound(tap("CONFIRM_COD_ORDER"), `synthetic-failed-cod-confirmation-${locale}-${intakeEnabled}`);
+    const confirmation = await inbound(tap("COD"), `synthetic-failed-cod-confirmation-${locale}-${intakeEnabled}`);
     const orderId = String(conversation()?.data.orderId);
     expect(sends).toHaveLength(sendsBeforeConfirmation);
     expect(conversation()?.state).toBe("COD_PENDING");
@@ -773,16 +770,14 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
     await enableAuditedCodPolicy(); // Same fee; a new audited revision invalidates the displayed quote.
-    await inbound(tap("CONFIRM_COD_ORDER"));
+    await inbound(tap("COD"));
     const orderId = (conversation()?.data as { orderId: string }).orderId;
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details WHERE order_id=?").get(orderId)).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT state FROM orders WHERE id=?").get(orderId)).toEqual({ state: "DETAILS_COMPLETED" });
     expect(body()).toContain("fresh quote");
+    expect(buttonTitles()).toEqual(["Pay Advance Rs.200", "Pay COD Rs.325"]);
     await inbound(tap("COD"));
-    expect(body()).toContain("Total Payable: PKR 325");
-    await inbound(tap("CONFIRM_COD_ORDER"));
     expect(sqlite.prepare("SELECT quoted_total_pkr FROM cod_order_details WHERE order_id=?").get(orderId)).toEqual({ quoted_total_pkr: 325 });
   });
 
@@ -791,9 +786,8 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
     sqlite.prepare("UPDATE province_delivery_rates SET enabled=0 WHERE province='Synthetic Province'").run();
-    await inbound(tap("CONFIRM_COD_ORDER"));
+    await inbound(tap("COD"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
@@ -804,14 +798,13 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
     beforeBatch = async (sql) => {
       if (!sql[0]?.startsWith("INSERT OR IGNORE INTO cod_order_details")) return;
       beforeBatch = undefined;
       if (change === "province") sqlite.prepare("UPDATE province_delivery_rates SET enabled=0").run();
       else await enableAuditedCodPolicy(); // Same price, different authorization revision.
     };
-    await inbound(tap("CONFIRM_COD_ORDER"));
+    await inbound(tap("COD"));
     const orderId = String(conversation()?.data.orderId);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 0 });
@@ -843,16 +836,15 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
     const quote = conversation()?.data.codQuote as Record<string, unknown>;
     expect(quote).toMatchObject({ baseAmountPkr: 125, feePkr: 125, totalPkr: 250 });
     const sentBefore = sends.length;
     beforeBatch = async (sql) => {
       if (!sql[0]?.startsWith("INSERT OR IGNORE INTO cod_order_details")) return;
       beforeBatch = undefined;
-      await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-winning-confirmation");
+      await inbound(tap("COD"), "synthetic-winning-confirmation");
     };
-    await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-losing-confirmation");
+    await inbound(tap("COD"), "synthetic-losing-confirmation");
     expect(conversation()?.state).toBe("COD_PENDING");
     expect(sends).toHaveLength(sentBefore + 1);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 1 });
@@ -865,11 +857,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
     beforeRun = async (sql) => {
       if (!sql.includes("WHERE whatsapp_conversations.state=?")) return;
       beforeRun = undefined;
-      await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-cod-wins-back-race");
+      await inbound(tap("COD"), "synthetic-cod-wins-back-race");
     };
     await inbound(tap("ADVANCE_PAYMENT"), "synthetic-stale-back");
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
@@ -884,7 +875,6 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
     await inbound(tap("COD"));
-    await inbound(tap("CONFIRM_COD_ORDER"));
     const orderId = String(conversation()?.data.orderId);
     await expect(selectPaymentMethod(db, orderId, "JAZZCASH", "en", sender, "SYNTHETIC-LOSING-ADVANCE")).rejects.toThrow("ORDER_NOT_ACCEPTING_ADVANCE_PAYMENT");
     expect(sqlite.prepare("SELECT method,review_state FROM payments WHERE order_id=?").get(orderId)).toEqual({ method: null, review_state: "COD_PENDING" });
@@ -915,7 +905,6 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
     await inbound(tap("COD"));
-    await inbound(tap("CONFIRM_COD_ORDER"));
     codEnabled = false;
     await inbound(tap("CHECK_ORDER"));
     expect(body()).toContain("Total Payable: PKR 250");
@@ -936,8 +925,6 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await inbound(tap("PLACE_ORDER"));
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     await inbound(tap("COD"));
-    expect(buttons()).toContain("CONFIRM_COD_ORDER");
-    await inbound(tap("CONFIRM_COD_ORDER"));
     expect(conversation()?.state).toBe("COD_PENDING");
   });
 
@@ -956,21 +943,14 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).not.toContain("COD total");
     const countBefore = Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count);
     await inbound(tap("PLACE_ORDER"));
-    await inbound(tap("COD"));
-    const orderData = conversation()?.data as { orderNumber?: string; amountPkr: number };
-    expect(conversation()?.state).toBe("COD_CONFIRM");
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
-    expect(body()).toContain("Order base amount: PKR 200");
-    expect(body()).toContain("COD collection fee: PKR 125");
-    expect(body()).toContain("Total Payable: PKR 325");
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
     const sendCountBeforeConfirmation = sends.length;
 
-    const confirmedEvent = await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-cod-confirmation-retry");
+    const confirmedEvent = await inbound(tap("COD"), "synthetic-cod-confirmation-retry");
     const confirmedData = conversation()?.data as { orderId: string; orderNumber: string };
 
     expect(conversation()?.state).toBe("COD_PENDING");
-    expect(body()).toContain("confirmed for Cash on Delivery");
+    expect(body()).toContain("COD Order Confirmed!");
+    expect(body()).toContain("Do not pay more than Rs.325.");
     expect(body()).toContain(confirmedData.orderNumber);
     expect(sends).toHaveLength(sendCountBeforeConfirmation + 1);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: countBefore + 1 });
@@ -982,6 +962,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE entity_id=? AND (kind LIKE '%REMINDER%' OR kind LIKE '%QR%')").get(confirmedData.orderId)).toEqual({ count: 0 });
     const audit = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='COD_ORDER_CONFIRMED' AND entity_id=?").get(confirmedData.orderId) as { metadata_json: string };
     expect(audit.metadata_json).toContain('"codFeePkr":125');
+    expect(audit.metadata_json).toContain('"consentSource":"WHATSAPP_INTERACTIVE"');
     expect(audit.metadata_json).not.toContain(codHmacKey);
 
     const adminResponse = await admin.fetch(new Request("https://admin.example.test/api/orders?tab=all", { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never);
@@ -1054,11 +1035,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("ur", true);
     await inbound(tap("PLACE_ORDER"));
     await inbound(tap("COD"));
-    expect(conversation()?.state).toBe("COD_CONFIRM");
-    expect(body()).toContain("PKR 200");
-    expect(body()).toContain("PKR 125");
-    expect(body()).toContain("PKR 325");
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
+    expect(conversation()?.state).toBe("COD_PENDING");
+    expect(body()).toContain("Rs.325 ادا کریں");
+    expect(body()).toContain("Rs.325 سے زیادہ ادائیگی نہ کریں");
+    expect(buttons()).toEqual(["CHECK_ORDER"]);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
   });
 
@@ -1080,6 +1060,60 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
   });
 
+  it.each(["en", "ur"] as const)("shows only verified methods, without repeated reference or amount, when COD is unavailable (%s)", async (locale) => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    codRolloutMode = "OFF";
+    await reachReview(locale);
+    await inbound(tap("PLACE_ORDER"));
+    const orderNumber = String(conversation()?.data.orderNumber);
+    expect(buttons()).toEqual(["PAY_JAZZCASH"]);
+    expect(body().split(orderNumber)).toHaveLength(2);
+    expect(body().split("Rs.125")).toHaveLength(2);
+    expect(body()).not.toContain("PKR");
+    expect(body()).not.toContain("COD");
+  });
+
+  it.each(["en", "ur"] as const)("answers a used COD button after Advance was chosen, without confirming COD (%s)", async (locale) => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview(locale);
+    await inbound(tap("PLACE_ORDER"));
+    const image1 = String((sqlite.prepare("SELECT provider_message_id AS id FROM outbound_messages WHERE kind='PAYMENT_CHOICE' ORDER BY rowid DESC LIMIT 1").get() as { id: string }).id);
+    await inbound(tap("ADVANCE_PAYMENT"));
+    expect(body()).not.toContain(String(conversation()?.data.orderNumber));
+    const before = sends.length;
+    await callback([{ from: sender, id: `synthetic-used-cod-${locale}`, timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", interactive: tap("COD"), context: { id: image1 } }]);
+    expect(sends).toHaveLength(before + 1);
+    expect(body()).toContain(String(conversation()?.data.orderNumber));
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
+  });
+
+  it.each(["en", "ur"] as const)("keeps recovery-message payment buttons live and shows the total before COD consent (%s)", async (locale) => {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    recoveryEnabled = true;
+    await reachReview(locale);
+    await inbound(tap("PLACE_ORDER"));
+    const orderId = String(conversation()?.data.orderId);
+    sqlite.prepare("UPDATE orders SET created_at=? WHERE id=?").run(new Date(Date.now() - 16 * 60_000).toISOString(), orderId);
+    await enqueueDuePaymentChoiceRecoveryStages(db, new Date(), true, new Date(Date.now() - 60 * 60_000).toISOString());
+    const message = { body: { kind: "WHATSAPP_PAYMENT_CHOICE_RECOVERY", idempotencyKey: `payment-choice-recovery:${orderId}:15`, entityId: orderId, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+    const before = sends.length;
+    await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
+    expect(sends).toHaveLength(before + 1);
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    await inbound(tap("COD"));
+    expect(buttonTitles()[1]).toBe("COD Rs.250".replace("COD", locale === "ur" ? "COD" : "Pay COD"));
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
+    await inbound(tap("COD"));
+    expect(conversation()?.state).toBe("COD_PENDING");
+  });
+
   it("accepts COD_PENDING with fixed PKR 125 and no collection HMAC secret", async () => {
     await enableAuditedCodPolicy();
     codRuntimeHmacKey = "";
@@ -1087,10 +1121,8 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
     await inbound(tap("COD"));
-    expect(body()).toContain("COD collection fee: PKR 125");
-    await inbound(tap("CONFIRM_COD_ORDER"));
     const orderId = (conversation()?.data as { orderId: string }).orderId;
-    expect(body()).toContain("Total Payable: Rs. 325");
+    expect(body()).toContain("Total Payable: Rs.325");
     expect(sqlite.prepare("SELECT state,payment_status,total_payable FROM orders WHERE id=?").get(orderId)).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING", total_payable: 200 });
     expect(sqlite.prepare("SELECT cod_fee_pkr,quoted_total_pkr,test_hold,collection_policy_hash,remittance_policy_hash FROM cod_order_details WHERE order_id=?").get(orderId)).toEqual({ cod_fee_pkr: 125, quoted_total_pkr: 325, test_hold: 1, collection_policy_hash: null, remittance_policy_hash: null });
   });

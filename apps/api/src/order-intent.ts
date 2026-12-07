@@ -8,7 +8,7 @@ export type OrderIntentLocale = "en" | "ur";
 export function orderIntentOptionRows(locale: OrderIntentLocale, codEnabled: boolean): Array<{ id: string; title: string }> {
   return [
     { id: "PAY_ADVANCE", title: locale === "ur" ? "پیشگی ادائیگی" : "Advance Payment" },
-    ...(codEnabled ? [{ id: "PAY_COD", title: locale === "ur" ? "کیش آن ڈیلیوری" : "Cash on Delivery" }] : []),
+    ...(codEnabled ? [{ id: "PAY_COD", title: locale === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" }] : []),
     { id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }
   ];
 }
@@ -69,8 +69,8 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
 export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number, codFeePkr?: number): string {
   if (locale === "ur") {
     const advance = `PKR ${advanceTotalPkr}`;
-    const cod = codTotalPkr === undefined ? "" : `\nکیش آن ڈیلیوری: PKR ${codTotalPkr}، جس میں PKR ${codFeePkr ?? 0} وصولی فیس شامل ہے۔ مکمل رقم پارسل وصول کرتے وقت ادا کریں؛ پیشگی ادائیگی کی ضرورت نہیں۔`;
-    return `پیشگی ادائیگی یا کیش آن ڈیلیوری (COD) کے ذریعے 30 منٹ کے اندر اپنے آرڈر کی تصدیق کریں۔\nپیشگی ادائیگی: ${advance}۔${cod}\nادائیگی کا طریقہ منتخب کرنے سے آرڈر کی تصدیق نہیں ہوتی۔`;
+    const cod = codTotalPkr === undefined ? "" : `\nڈلیوری پر ادائیگی: PKR ${codTotalPkr}، جس میں PKR ${codFeePkr ?? 0} کیش کلیکشن فیس شامل ہے۔ مکمل رقم پارسل وصول کرتے وقت ادا کریں؛ پیشگی ادائیگی کی ضرورت نہیں۔`;
+    return `پیشگی ادائیگی یا ڈلیوری پر ادائیگی (COD) کے ذریعے 30 منٹ کے اندر اپنے آرڈر کی تصدیق کریں۔\nپیشگی ادائیگی: ${advance}۔${cod}\nادائیگی کا طریقہ منتخب کرنے سے آرڈر کی تصدیق نہیں ہوتی۔`;
   }
   const cod = codTotalPkr === undefined ? "" : `\nCash on Delivery: PKR ${codTotalPkr}, including the PKR ${codFeePkr ?? 0} collection fee. Pay the complete amount in cash when the parcel arrives; no advance payment is required.`;
   return `Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD).\nAdvance payment: PKR ${advanceTotalPkr}.${cod}\nSelecting a payment method alone does not confirm your order.`;
@@ -89,9 +89,10 @@ export function orderIntentReminderText(stage: 10 | 25 | 30, locale: OrderIntent
 }
 
 export function orderIntentCodConfirmationText(orderNumber: string, totalPayablePkr: number, locale: OrderIntentLocale): string {
+  const total = `Rs.${totalPayablePkr}`;
   return locale === "ur"
-    ? `آپ کے COD آرڈر ${orderNumber} کی تصدیق ہو گئی ہے۔ کل واجب الادا رقم: Rs. ${totalPayablePkr}۔ پارسل وصول کرتے وقت ڈیلیوری رائیڈر یا پاکستان پوسٹ کے ڈاکیے کو یہی مکمل رقم ادا کریں۔ پیشگی ادائیگی کی ضرورت نہیں۔ ٹریکنگ کی تفصیلات دستیاب ہوتے ہی بھیج دی جائیں گی۔`
-    : `Your COD order ${orderNumber} is confirmed. Total Payable: Rs. ${totalPayablePkr}. Please pay this exact amount to the delivery rider or Pakistan Post postman when you receive your parcel. No advance payment is required. Your tracking details will be shared once available.`;
+    ? `✅ *آپ کا ڈلیوری پر ادائیگی والا آرڈر کنفرم ہو گیا!*\nآرڈر: ${orderNumber}\nکل قابلِ ادائیگی رقم: ${total}\nپارسل پہنچنے پر رائیڈر یا پوسٹ مین کو صرف ${total} ادا کریں۔\n${total} سے زیادہ ادائیگی نہ کریں۔\nآرڈر کرنے کا شکریہ!`
+    : `✅ *COD Order Confirmed!*\nOrder: ${orderNumber}\nTotal Payable: ${total}\nPlease pay ${total} only to the rider or postman when your parcel arrives.\nDo not pay more than ${total}.\nThank you for your order!`;
 }
 
 export async function anchorOrderIntentOnDelivery(db: D1Database, intentId: string, providerMessageId: string, now = new Date()): Promise<boolean> {

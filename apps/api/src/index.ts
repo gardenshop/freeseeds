@@ -850,7 +850,7 @@ Pay now using available payment methods.`;
 💳 *پیشگی ادائیگی: Rs.${advanceTotal}*
 دستیاب طریقوں سے ابھی ادائیگی کریں اور *Rs.${codFee} بچائیں۔*
 
-🚚 *کیش آن ڈیلیوری: Rs.${codTotal}*
+🚚 *ڈلیوری پر ادائیگی: Rs.${codTotal}*
 ڈیلیوری پر رائیڈر/پوسٹ مین کو ادائیگی کریں۔
 اس میں Rs.${codFee} COD کلیکشن فیس شامل ہے۔`;
   return `*Order Confirmed!* ✅
@@ -1274,7 +1274,7 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     } else {
       try {
         const qr = await paymentQrFromR2(db, bucket, currentConfig);
-        qrStatus = qr ? await sendPaymentPart(db, to, orderId, qrKey, "WHATSAPP_PAYMENT_QR", () => provider.sendPaymentQr(to, qr), locale, undefined, Boolean(qrReactiveReservationKey)) : "SKIPPED";
+        qrStatus = qr ? await sendPaymentPart(db, to, orderId, qrKey, "WHATSAPP_PAYMENT_QR", () => provider.sendPaymentQr(to, { ...qr, caption: locale === "ur" ? "ادائیگی کا QR کوڈ" : "Payment QR" }), locale, undefined, Boolean(qrReactiveReservationKey)) : "SKIPPED";
       } catch (error) {
         const reason = error instanceof Error ? error.message.slice(0, 160) : "PAYMENT_QR_DELIVERY_BLOCKED";
         qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", reason);
@@ -1340,11 +1340,11 @@ function checkoutReviewLines(summary: { items: Array<{ type: string; code: strin
 }
 
 function codConfirmationLines(baseAmountPkr: number, feePkr: number, totalPkr: number, locale: "en" | "ur"): string[] {
-  if (locale === "ur") return [`آرڈر کی بنیادی رقم: PKR ${baseAmountPkr}`, `COD وصولی فیس: PKR ${feePkr}`, `کل واجب الادا رقم: PKR ${totalPkr}`, "مکمل رقم سے اتفاق ہو تو صرف ایک بار تصدیق کریں۔"];
+  if (locale === "ur") return [`آرڈر کی بنیادی رقم: PKR ${baseAmountPkr}`, `ڈلیوری پر ادائیگی کی فیس: PKR ${feePkr}`, `کل واجب الادا رقم: PKR ${totalPkr}`, "مکمل رقم سے اتفاق ہو تو صرف ایک بار تصدیق کریں۔"];
   return [`Order base amount: PKR ${baseAmountPkr}`, `COD collection fee: PKR ${feePkr}`, `Total Payable: PKR ${totalPkr}`, "Confirm only if you agree to pay this full amount on delivery."];
 }
 
-export async function finalizeCodOrder(db: D1Database, orderId: string, quote: CodQuoteSnapshot | undefined, correlationId: string, waId: string, stateData: string, testHold: 0 | 1 | undefined, intentId?: string): Promise<"CREATED" | "NOT_ELIGIBLE"> {
+export async function finalizeCodOrder(db: D1Database, orderId: string, quote: CodQuoteSnapshot | undefined, correlationId: string, waId: string, stateData: string, testHold: 0 | 1 | undefined, intentId?: string, consent: { conversationState?: "COD_CONFIRM" | "PAYMENT_METHOD"; evidence?: Record<string, string> } = {}): Promise<"CREATED" | "NOT_ELIGIBLE"> {
   if (testHold === undefined) return "NOT_ELIGIBLE";
   if (!quote || codQuote(quote.baseAmountPkr, quote.feePkr) !== quote.totalPkr) return "NOT_ELIGIBLE";
   const now = new Date().toISOString();
@@ -1366,10 +1366,10 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
       AND p.method IS NULL AND p.review_state='PENDING' AND p.approved_amount IS NULL AND p.approved_by IS NULL AND p.approved_at IS NULL AND p.submitted_at IS NULL AND p.customer_transaction_reference IS NULL
       AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)
       ${priorAdvanceGuard} ${instructionsGuard}
-      AND EXISTS(SELECT 1 FROM whatsapp_conversations c WHERE c.wa_id=? AND c.state='COD_CONFIRM' AND c.state_data=?) ${intentGuard}`).bind(quote.totalPkr, quote.policyRevision, testHold, now, now, orderId, quote.baseAmountPkr, quote.policyRevision, quote.feePkr, quote.collectionPolicyHash, quote.remittancePolicyHash, waId, stateData, ...(intentId ? [intentId, ORDER_INTENT_VERSION, now] : [])),
+      AND EXISTS(SELECT 1 FROM whatsapp_conversations c WHERE c.wa_id=? AND c.state=? AND c.state_data=?) ${intentGuard}`).bind(quote.totalPkr, quote.policyRevision, testHold, now, now, orderId, quote.baseAmountPkr, quote.policyRevision, quote.feePkr, quote.collectionPolicyHash, quote.remittancePolicyHash, waId, consent.conversationState ?? "COD_CONFIRM", stateData,...(intentId ? [intentId, ORDER_INTENT_VERSION, now] : [])),
     db.prepare("UPDATE orders SET state='COD_PENDING',payment_status='COD_PENDING',updated_at=? WHERE id=? AND changes()=1").bind(now, orderId),
     db.prepare("UPDATE payments SET review_state='COD_PENDING',updated_at=? WHERE order_id=? AND changes()=1").bind(now, orderId),
-    db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(auditId, "COD_ORDER_CONFIRMED", "CUSTOMER", "ORDER", orderId, correlationHash, JSON.stringify({ orderId, baseAmountPkr: quote.baseAmountPkr, codFeePkr: quote.feePkr, totalPkr: quote.totalPkr, policyRevision: quote.policyRevision, admission: testHold === 0 ? "PUBLIC" : "TESTER_ONLY", testHold }), now)
+    db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(auditId, "COD_ORDER_CONFIRMED", "CUSTOMER", "ORDER", orderId, correlationHash, JSON.stringify({ orderId, baseAmountPkr: quote.baseAmountPkr, codFeePkr: quote.feePkr, totalPkr: quote.totalPkr, policyRevision: quote.policyRevision, admission: testHold === 0 ? "PUBLIC" : "TESTER_ONLY", testHold, ...consent.evidence }), now)
   ]);
   return results.every((result) => Number(result.meta?.changes ?? 0) === 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
@@ -1425,6 +1425,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     structuredContextValid = currentPromptMatches;
     const canRefreshStructuredPrompt = ["NEW", "LANGUAGE", "OFFER", "FERTILIZER", "PRODUCT", "PROVINCE", "FULL_NAME", "ADDRESS", "NEARBY", "CITY", "CONTACT", "REVIEW"].includes(state);
     const repeatsConsumedPrompt = Boolean(currentPrompt && contextHash && contextHash === (data as ConversationData & { consumedPromptHash?: unknown }).consumedPromptHash);
+    // Only the same button tapped again is a duplicate; a different choice on a used prompt still gets an answer.
+    const consumedActionId = (data as ConversationData & { consumedActionId?: unknown }).consumedActionId;
+    const duplicateTap = repeatsConsumedPrompt && (consumedActionId === undefined || consumedActionId === interactionId);
     // The order's own payment buttons stay usable to change the method before payment.
     if (!currentPromptMatches && repeatsConsumedPrompt && state === "PAYMENT_PENDING" && paymentMethodFromAction(interactionId ?? "")) {
       const switchClaim = await db.prepare("UPDATE whatsapp_events SET status='GUIDED_ACTION_CONSUMED' WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE')").bind(`message:${event.id}`).run();
@@ -1433,8 +1436,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
     if (!structuredContextValid && !canRefreshStructuredPrompt) {
       // An outdated button changes nothing, but the customer still gets an answer. A repeat of
-      // the just-used prompt stays silent so that one action can never produce two replies.
-      const order = !currentPrompt || contextHash === currentPromptHash || repeatsConsumedPrompt || !data.language ? null : await getLatestOrderForWaId(db, event.from, data.orderId);
+      // the just-used button stays silent so that one action can never produce two replies.
+      const order = !currentPrompt || contextHash === currentPromptHash || duplicateTap || !data.language ? null : await getLatestOrderForWaId(db, event.from, data.orderId);
       if (order && data.language) await sendConversationReply(db, provider, event.from, event.id, formatCustomerOrderStatus(order, data.language), {}, `conversation_reply:${event.id}`, { kind: "CONVERSATION_REPLY", locale: data.language, reactiveBudget });
       return true;
     }
@@ -1443,8 +1446,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       normalized = "INVALID_CALLBACK";
     }
     if (currentPromptMatches) {
-    const consumedData = { ...data } as ConversationData & { currentPromptHash?: string; currentPromptActionIds?: string[]; currentPromptState?: string; currentPromptPresentedAt?: string; consumedPromptHash?: string };
+    const consumedData = { ...data } as ConversationData & { currentPromptHash?: string; currentPromptActionIds?: string[]; currentPromptState?: string; currentPromptPresentedAt?: string; consumedPromptHash?: string; consumedActionId?: string };
     consumedData.consumedPromptHash = currentPromptHash;
+    consumedData.consumedActionId = interactionId;
     delete consumedData.currentPromptHash;
     delete consumedData.currentPromptActionIds;
     delete consumedData.currentPromptState;
@@ -1495,8 +1499,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if (origin?.kind === "CONVERSATION_OFFER") callbackOrigin = "OFFER";
     if (origin?.kind === "CONVERSATION_REVIEW") callbackOrigin = "REVIEW";
   }
-  const codConfirmationReply = (orderNumber: string, total: number) => data.language === "ur" ? `آرڈر ${orderNumber} کی کیش آن ڈیلیوری کے لیے تصدیق ہو گئی ہے۔ کل واجب الادا رقم: Rs. ${total}۔ پارسل وصول کرتے وقت یہی رقم ڈیلیوری رائیڈر یا پاکستان پوسٹ کے ڈاکیے کو ادا کریں۔` : `Order ${orderNumber} is confirmed for Cash on Delivery. Total Payable: Rs. ${total}. Pay this exact amount to the delivery rider or Pakistan Post postman when you receive the parcel.`;
-  if (state === "COD_PENDING" && normalized === "CONFIRM_COD_ORDER" && data.orderId) {
+  const codConfirmationReply = (orderNumber: string, total: number) => orderIntentCodConfirmationText(orderNumber, total, data.language === "ur" ? "ur" : "en");
+  if (state === "COD_PENDING" && (normalized === "CONFIRM_COD_ORDER" || normalized === "COD") && data.orderId) {
     // Only the winning event can recover its reply; this never reopens COD intake or changes the winning state.
     const confirmed = await db.prepare(`SELECT o.order_number,cod.quoted_total_pkr FROM orders o
       JOIN cod_order_details cod ON cod.order_id=o.id JOIN payments p ON p.order_id=o.id
@@ -1511,7 +1515,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       .bind(event.from, data.orderId, await customerTransactionReferenceHash(event.id)).first<{ order_number: string; quoted_total_pkr: number }>();
     if (confirmed) {
       const status = await sessionContent("ORDER_STATUS", "Use Check Order to see the current order and payment status.");
-      const confirmation = data.intentId ? orderIntentCodConfirmationText(confirmed.order_number, Number(confirmed.quoted_total_pkr), data.language === "ur" ? "ur" : "en") : codConfirmationReply(confirmed.order_number, Number(confirmed.quoted_total_pkr));
+      const confirmation = codConfirmationReply(confirmed.order_number, Number(confirmed.quoted_total_pkr));
       await sendConversationReply(db, provider, event.from, event.id, confirmation, { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status, "CHECK_ORDER") }] }, `conversation_reply:${event.id}`, { kind: "COD_CONFIRMATION", locale: data.language });
       return true;
     }
@@ -1537,6 +1541,18 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let nextState = state;
   let reply: string | null = null;
   const noPaymentRequest = () => data.language === "ur" ? "فی الحال کوئی تصدیق شدہ ادائیگی کا طریقہ دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "No verified payment method is currently available; no payment request was sent.";
+  const advanceMethodPrompt = () => data.language === "ur" ? "اپنا ادائیگی کا طریقہ منتخب کریں۔" : "Choose your payment method.";
+  const quoteChangedNotice = () => data.language === "ur" ? "کوٹ یا آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD آرڈر جمع نہیں ہوا۔ نیا کوٹ دیکھ کر دوبارہ تصدیق کریں۔" : "The quote or order eligibility changed; no COD confirmation was applied. Check the fresh quote and confirm it again.";
+  // Shows Image1 and records the exact COD quote it displays, so one tap on it is complete consent.
+  const presentPaymentChoice = (orderNumber: string, advanceTotal: number) => {
+    const feePkr = Number(codSettings!.fee_pkr);
+    data.codQuote = { baseAmountPkr: advanceTotal, feePkr, totalPkr: codQuote(advanceTotal, feePkr), policyRevision: codSettings!.revision, collectionPolicyHash: codSettings!.collection_policy_hash, remittancePolicyHash: codSettings!.remittance_policy_hash };
+    nextState = "PAYMENT_METHOD";
+    showPaymentChoice = true;
+    paymentChoiceAdvancePkr = advanceTotal;
+    paymentChoiceCodPkr = data.codQuote.totalPkr;
+    return paymentChoiceMessage(data.language ?? "en", orderNumber, advanceTotal, feePkr);
+  };
   const ensureProvisionalOrder = async () => {
     if (data.orderId) {
       const quote = await getPersistedOrderSummary(db, data.orderId);
@@ -1806,9 +1822,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       } else if (normalized === "PAY_ADVANCE") {
         try {
           const result = await ensureProvisionalOrder();
+          data.orderId = result.orderId;
           nextState = "PAYMENT_METHOD";
           showAdvanceMethods = true;
-          reply = (await sessionContent("PAYMENT", "Choose an enabled advance payment method for order {orderNumber}.", { orderNumber: result.orderNumber, amount: result.quote.totalPayablePkr })).text;
+          reply = advanceMethodPrompt();
         } catch (error) { if (error instanceof OrderCooldownError) { nextState = "PAYMENT_PENDING"; data.orderNumber = error.orderNumber; reply = `You already have order ${error.orderNumber}.`; } else throw error; }
       } else if (data.codQuote) {
         nextState = "COD_CONFIRM";
@@ -1820,8 +1837,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     } else {
       try {
         const result = await ensureProvisionalOrder();
-        if (normalized === "PAY_ADVANCE") { nextState = "PAYMENT_METHOD"; showAdvanceMethods = true; reply = (await sessionContent("PAYMENT", "Choose an enabled advance payment method for order {orderNumber}.", { orderNumber: result.orderNumber, amount: result.quote.totalPayablePkr })).text; }
-        else { const feePkr = Number(codSettings!.fee_pkr); const total = codQuote(result.quote.totalPayablePkr, feePkr); data.codQuote = { baseAmountPkr: result.quote.totalPayablePkr, feePkr, totalPkr: total, policyRevision: codSettings!.revision, collectionPolicyHash: codSettings!.collection_policy_hash, remittancePolicyHash: codSettings!.remittance_policy_hash }; nextState = "COD_CONFIRM"; reply = codConfirmationLines(result.quote.totalPayablePkr, feePkr, total, data.language ?? "en").join("\n"); }
+        if (normalized === "PAY_ADVANCE") { nextState = "PAYMENT_METHOD"; showAdvanceMethods = true; reply = advanceMethodPrompt(); }
+        else reply = presentPaymentChoice(result.orderNumber, Number(result.quote.totalPayablePkr));
       } catch (error) { if (error instanceof OrderCooldownError) { nextState = "PAYMENT_PENDING"; data.orderNumber = error.orderNumber; reply = `You already have order ${error.orderNumber}.`; } else throw error; }
     }
   }
@@ -1838,11 +1855,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         data.orderNumber = result.orderNumber;
         const summary = ("quote" in result ? result.quote : undefined) ?? await getPersistedOrderSummary(db, result.orderId);
         data.amountPkr = summary.totalPayablePkr;
-        nextState = "PAYMENT_METHOD";
-        showPaymentChoice = true;
-        paymentChoiceAdvancePkr = Number(summary.totalPayablePkr);
-        paymentChoiceCodPkr = paymentChoiceAdvancePkr + Number(codSettings!.fee_pkr);
-        reply = paymentChoiceMessage(data.language ?? "en", result.orderNumber, paymentChoiceAdvancePkr, Number(codSettings!.fee_pkr));
+        reply = presentPaymentChoice(result.orderNumber, Number(summary.totalPayablePkr));
       } catch (error) {
         if (!(error instanceof OrderCooldownError)) throw error;
         nextState = "PAYMENT_PENDING";
@@ -1873,7 +1886,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "PAYMENT_METHOD" && normalized === "ADVANCE_PAYMENT" && data.orderId) {
     nextState = "PAYMENT_METHOD";
     showAdvanceMethods = true;
-    reply = (await sessionContent("PAYMENT", "Choose an enabled advance payment method for order {orderNumber}.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
+    if (!data.intentId) delete data.codQuote;
+    reply = advanceMethodPrompt();
   }
   else if (state === "PAYMENT_METHOD" && normalized === "COD" && data.orderId && codAvailable) {
     if (orderIntentAutomationEnabled && data.intentId) {
@@ -1882,15 +1896,21 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       else if(data.codQuote){nextState="COD_CONFIRM";reply=codConfirmationLines(data.codQuote.baseAmountPkr,data.codQuote.feePkr,data.codQuote.totalPkr,data.language??"en").join("\n");}
       else{reply=noPaymentRequest();}
     } else {
-      try {
-        const summary = await getPersistedOrderSummary(db, data.orderId);
-        const feePkr = Number(codSettings!.fee_pkr);
-        const total = codQuote(summary.totalPayablePkr, feePkr);
-        data.codQuote = { baseAmountPkr: summary.totalPayablePkr, feePkr, totalPkr: total, policyRevision: codSettings!.revision, collectionPolicyHash: codSettings!.collection_policy_hash, remittancePolicyHash: codSettings!.remittance_policy_hash };
-        nextState = "COD_CONFIRM";
-        reply = codConfirmationLines(summary.totalPayablePkr, feePkr, total, data.language ?? "en").join("\n");
-      } catch {
-        reply = data.language === "ur" ? "COD کوٹ دستیاب نہیں۔ آپ کا موجودہ آرڈر تبدیل نہیں ہوا۔" : "The COD quote is unavailable. Your existing order is unchanged.";
+      // Only a tap on the live Image1 button confirms COD. Typed text, or a prompt without a
+      // recorded quote, shows Image1 again and changes nothing.
+      const consented = structuredAction && structuredContextValid && Boolean(data.codQuote);
+      const finalized = consented ? await finalizeCodOrder(db, data.orderId, data.codQuote, event.id, event.from, originalStateData, codTestHoldForAdmission(codRolloutMode), undefined, { conversationState: "PAYMENT_METHOD", evidence: { consentSource: "WHATSAPP_INTERACTIVE", orderNumber: data.orderNumber ?? "", promptHash: String((data as ConversationData & { consumedPromptHash?: unknown }).consumedPromptHash ?? "") } }) : "NOT_ELIGIBLE";
+      if (finalized === "CREATED") {
+        nextState = "COD_PENDING";
+        reply = codConfirmationReply(data.orderNumber ?? "", data.codQuote!.totalPkr);
+      } else {
+        try {
+          const summary = await getPersistedOrderSummary(db, data.orderId);
+          const choice = presentPaymentChoice(summary.orderNumber, Number(summary.totalPayablePkr));
+          reply = consented ? `${quoteChangedNotice()}\n\n${choice}` : choice;
+        } catch {
+          reply = data.language === "ur" ? "COD کوٹ دستیاب نہیں۔ آپ کا موجودہ آرڈر تبدیل نہیں ہوا۔" : "The COD quote is unavailable. Your existing order is unchanged.";
+        }
       }
     }
   }
@@ -1910,7 +1930,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if(orderIntentAutomationEnabled&&data.intentId){
       const transitioned=await setOrderIntentChoiceState(db,data.intentId,"ADVANCE_PENDING",new Date());
       if(!transitioned){await expireOrderIntent(db,data.intentId,new Date());nextState="EXPIRED";reply=orderIntentReminderText(30,data.language??"en",data.orderNumber);}
-      else{nextState="PAYMENT_METHOD";showAdvanceMethods=true;reply=(await sessionContent("PAYMENT","Choose an enabled advance payment method for order {orderNumber}.",{orderNumber:data.orderNumber??"",amount:data.amountPkr})).text;}
+      else{nextState="PAYMENT_METHOD";showAdvanceMethods=true;reply=advanceMethodPrompt();}
     }else{
       if (!data.orderId) {
         const provisional = await ensureProvisionalOrder();
@@ -1921,7 +1941,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       delete data.codQuote;
       nextState = "PAYMENT_METHOD";
       showAdvanceMethods = true;
-      reply = (await sessionContent("PAYMENT", "Choose an enabled advance payment method for order {orderNumber}.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
+      reply = advanceMethodPrompt();
     }
   }
   else if (state === "COD_CONFIRM" && normalized === "CONFIRM_COD_ORDER") {
@@ -1946,7 +1966,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     } else if (finalized === "CREATED") {
       nextState = "COD_PENDING";
       const total = data.codQuote!.totalPkr;
-      reply = orderIntentAutomationEnabled && data.intentId ? orderIntentCodConfirmationText(data.orderNumber ?? "", total, data.language === "ur" ? "ur" : "en") : codConfirmationReply(data.orderNumber ?? "", total);
+      reply = codConfirmationReply(data.orderNumber ?? "", total);
     } else {
       if(orderIntentAutomationEnabled&&data.intentId){
         const outcome=await expireOrderIntent(db,data.intentId,new Date());
@@ -1956,8 +1976,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       }else{
         delete data.codQuote;
         nextState = "PAYMENT_METHOD";
-        showPaymentChoice = codAvailable;
-        reply = data.language === "ur" ? "کوٹ یا آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD آرڈر جمع نہیں ہوا۔ نیا کوٹ دیکھ کر دوبارہ تصدیق کریں۔" : "The quote or order eligibility changed; no COD confirmation was applied. Request a fresh quote and confirm it again.";
+        reply = quoteChangedNotice();
+        if (codAvailable && data.orderId) {
+          const summary = await getPersistedOrderSummary(db, data.orderId);
+          reply = `${reply}\n\n${presentPaymentChoice(summary.orderNumber, Number(summary.totalPayablePkr))}`;
+        }
       }
     }
   }
@@ -1983,9 +2006,12 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "COMPLETE" && normalized === "START") { const order = await getLatestOrderForWaId(db, event.from, data.orderId); reply = order ? `${formatCustomerOrderStatus(order, data.language ?? "en")}\n${noPaymentRequest()}` : noPaymentRequest(); }
   else if (state === "CANCELLED") { reply = cancellationFeedbackComplete(data.language ?? "en"); }
   if (!reply && state === "LANGUAGE") reply = LANGUAGE_SELECTION_PROMPT;
+  // Text sent while the Advance/COD choice is still open repeats that choice.
+  if (!reply && state === "PAYMENT_METHOD" && data.orderId && data.orderNumber && data.codQuote && !data.intentId && codAvailable) reply = presentPaymentChoice(data.orderNumber, Number(data.codQuote.baseAmountPkr));
+  if (!reply && state === "PAYMENT_METHOD") reply = advanceMethodPrompt();
   if (!reply) {
-    const invalidKey: WhatsAppTemplateKey = state === "PAYMENT_METHOD" ? "PAYMENT" : state === "PAYMENT_PENDING" ? "ORDER_STATUS" : state === "LANGUAGE" ? "WELCOME" : "VALIDATION";
-    reply = (await sessionContent(invalidKey, invalidKey === "PAYMENT" ? "Choose a verified payment method." : "Please choose one of the listed options.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
+    const invalidKey: WhatsAppTemplateKey = state === "PAYMENT_PENDING" ? "ORDER_STATUS" : state === "LANGUAGE" ? "WELCOME" : "VALIDATION";
+    reply = (await sessionContent(invalidKey, "Please choose one of the listed options.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
   }
   const [offer, fertilizer, province, review, status, support, payment] = await Promise.all([
     sessionContent("OFFER", "Choose whether to continue your free seed order or cancel this unsubmitted request."),
@@ -2017,8 +2043,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     } else if (!completePaymentMethods.length) {
       nextState = "COMPLETE";
       reply = state === "REVIEW" ? `${reply}\n${noPaymentRequest()}` : noPaymentRequest();
-    } else if (state === "REVIEW" && !showPaymentChoice) {
-      reply = `${reply}\n${(await sessionContent("PAYMENT", "Choose a verified payment method for order {orderNumber}.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text}`;
     }
   }
   const previousContactNumber = data.contactNumber;
@@ -2064,7 +2088,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     options = { buttons: [{ id: "CONFIRM_COD_ORDER", title: data.language === "ur" ? "COD آرڈر کی تصدیق" : "Confirm COD Order" }, { id: "ADVANCE_PAYMENT", title: data.language === "ur" ? "ایڈوانس ادائیگی" : "Advance Payment" }, ...(data.intentId ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] : [])] };
   } else if (nextState === "PAYMENT_METHOD" && paymentOptions.length) {
     options = intentRow && orderIntentAutomationEnabled
-      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? "کیش آن ڈیلیوری" : "Cash on Delivery" }] : []), { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] } }
+      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" }] : []), { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] } }
       : { buttons: paymentOptions };
   } else if (["PAYMENT_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW", "COD_PENDING"].includes(state) || nextState === "PAYMENT_REVIEW" || nextState === "COD_PENDING" || nextState === "COMPLETE") {
     options = { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status, "CHECK_ORDER") }] };
@@ -3175,16 +3199,21 @@ export default {
               : await env.DB.prepare("UPDATE payment_choice_recoveries SET status='SENDING',updated_at=? WHERE order_id=? AND status='PENDING'").bind(new Date().toISOString(), current.order_id).run();
             if (Number(status.meta?.changes ?? 0) !== 1) { message.ack(); continue; }
             const buttons: InteractiveButton[] = [{ id: "ADVANCE_PAYMENT", title: locale === "ur" ? "پیشگی ادائیگی" : "Advance Payment" }];
-            if (codSettings) buttons.push({ id: "COD", title: locale === "ur" ? "کیش آن ڈیلیوری" : "Cash on Delivery" });
+            if (codSettings) buttons.push({ id: "COD", title: locale === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" });
             const sent = await sendConversationReply(env.DB, provider, recipient, current.last_inbound_message_id, payment.text, { buttons }, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "PAYMENT_CHOICE_RECOVERY" });
             if (sent.sent) {
               const sentAt = new Date().toISOString();
+              // Register the recovery buttons as the live prompt, otherwise every tap on them is outdated.
+              // No COD quote is recorded: this message shows no COD total, so a COD tap shows Image1 first.
+              const recoveredData = { ...(JSON.parse(current.state_data ?? "{}") as Record<string, unknown>), language: locale, orderId: current.order_id, orderNumber: current.order_number, amountPkr: current.total_payable } as Record<string, unknown>;
+              delete recoveredData.codQuote;
+              if (sent.messageId) Object.assign(recoveredData, { currentPromptHash: await hashSourceEvidence(sent.messageId), currentPromptActionIds: buttons.map(({ id }) => id), currentPromptState: "PAYMENT_METHOD", currentPromptPresentedAt: sentAt });
               await env.DB.batch([
                 env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=?").bind(nextAttempt, sentAt, message.body.idempotencyKey),
                 recoveryStageMinutes
                   ? env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='SENT',provider_message_id=?,last_error=NULL,updated_at=? WHERE order_id=? AND stage_minutes=?").bind(sent.messageId ?? null, sentAt, current.order_id, recoveryStageMinutes)
                   : env.DB.prepare("UPDATE payment_choice_recoveries SET status='SENT',provider_message_id=?,last_error=NULL,updated_at=? WHERE order_id=?").bind(sent.messageId ?? null, sentAt, current.order_id),
-                env.DB.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_METHOD',state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state NOT IN ('COD_PENDING','PAID')").bind(JSON.stringify({ ...(JSON.parse(current.state_data ?? "{}") as Record<string, unknown>), language: locale, orderId: current.order_id, orderNumber: current.order_number, amountPkr: current.total_payable }), sentAt, recipient, current.last_inbound_message_id)
+                env.DB.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_METHOD',state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state NOT IN ('COD_PENDING','PAID')").bind(JSON.stringify(recoveredData), sentAt, recipient, current.last_inbound_message_id)
               ]);
               message.ack();
               continue;
