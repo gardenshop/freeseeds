@@ -321,6 +321,60 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
   });
 });
 
+describe("Task056 Admin groups, internal references and labels", () => {
+  const identity = { "cf-access-authenticated-user-email": "admin@example.test" };
+  const adminGet = (path: string) => admin.fetch(new Request(`https://admin.example.test${path}`, { headers: identity }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never);
+
+  it("filters by group, allocates one VPL reference per order and prints the amount including the COD fee", async () => {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview("en", true);
+    await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
+    const orderId = String(conversation()?.data.orderId);
+    const orderNumber = String(conversation()?.data.orderNumber);
+
+    const listed = async (group: string) => (await (await adminGet(`/api/orders?tab=reconcile&group=${group}`)).json()) as { total: number; orders: Array<{ id: string }>; reconciliationCounts: { groups: Record<string, number> } };
+    const confirmed = await listed("B");
+    expect(confirmed.orders.map((order) => order.id)).toEqual([orderId]);
+    expect(confirmed.total).toBe(1);
+    expect(Object.values(confirmed.reconciliationCounts.groups).reduce((sum, value) => sum + value, 0)).toBe(1);
+    for (const group of ["A", "C", "D", "E", "F", "G"]) expect((await listed(group)).orders).toEqual([]);
+    expect((await adminGet("/api/orders?tab=reconcile&group=Z")).status).toBe(400);
+
+    const allocate = async () => (await (await adminPost("/api/tracking-references", { orderIds: [orderId, orderId, "missing-order"], confirmation: "ALLOCATE 2" })).json()) as { postalBooking: boolean; results: Array<{ status: string; reference?: string }> };
+    const first = await allocate();
+    expect(first.postalBooking).toBe(false);
+    expect(first.results).toMatchObject([{ status: "ALLOCATED", reference: expect.stringMatching(/^VPL[0-9]{8}$/) }, { status: "NOT_ELIGIBLE" }]);
+    expect((await allocate()).results[0]).toMatchObject({ status: "EXISTING", reference: first.results[0]!.reference });
+
+    const move = (from: string, to: string) => adminPost(`/api/orders/${orderId}/transition`, { from, to, confirmation: orderNumber });
+    expect((await move("COD_PENDING", "PACKING")).status).toBe(200);
+    // An internal reference is not a postal booking.
+    expect((await move("PACKING", "DISPATCHED")).status).toBe(409);
+    expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "SYNTHETIC-TRACK-001", confirmation: orderNumber })).status).toBe(200);
+    const label = await (await adminGet(`/api/orders/${orderId}/shipping-label?format=4x6`)).text();
+    expect(label).toContain("Collect Rs.325 (includes COD fee)");
+    expect(label).toContain(first.results[0]!.reference!);
+    expect(label).toContain("Tracking: SYNTHETIC-TRACK-001");
+    expect(sqlite.prepare("SELECT base_amount_pkr FROM cod_order_details").get()).toEqual({ base_amount_pkr: 200 });
+    expect(() => sqlite.prepare("DELETE FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").run()).toThrow("FINANCIAL_AUDIT_IMMUTABLE");
+    expect(() => sqlite.prepare("UPDATE audit_log SET metadata_json='{}' WHERE action='COD_ORDER_CONFIRMED'").run()).toThrow("FINANCIAL_AUDIT_IMMUTABLE");
+  });
+
+  it("allocates nothing for an unconfirmed order", async () => {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview("en");
+    await inbound(tap("PLACE_ORDER"));
+    const response = await adminPost("/api/tracking-references", { orderIds: [String(conversation()?.data.orderId)], confirmation: "ALLOCATE 1" });
+    expect((await response.json() as { results: unknown[] }).results).toMatchObject([{ status: "NOT_ELIGIBLE" }]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM tracking_references").get()).toEqual({ count: 0 });
+  });
+});
+
 describe("frozen V1 receipt hotfix", () => {
   it("allows a signed CTWA opening through the authenticated relay without device fields", async () => {
     const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString(), WHATSAPP_TEST_RELAY_SECRET: relaySecret } as never;
@@ -784,6 +838,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     const held = sqlite.prepare("SELECT id,order_number FROM orders").get() as { id: string; order_number: string };
     const blocked = await adminPost(`/api/orders/${held.id}/cod-hold-release`, { confirmation: held.order_number, provenanceVerified: true, provenanceReference: "PUBLIC-COD-TEST-001", reason: "Synthetic tester must remain held" });
     expect(blocked.status).toBe(409);
+    sqlite.exec("DROP TRIGGER financial_audit_append_only_update"); // builds a pre-ledger legacy fixture
     sqlite.prepare("UPDATE audit_log SET metadata_json=json_remove(metadata_json,'$.admission','$.testHold') WHERE entity_type='ORDER' AND entity_id=? AND action='COD_ORDER_CONFIRMED'").run(held.id);
     const released = await adminPost(`/api/orders/${held.id}/cod-hold-release`, { confirmation: held.order_number, provenanceVerified: true, provenanceReference: "PUBLIC-COD-LEGACY-001", reason: "Synthetic legacy public provenance verified" });
     expect(released.status).toBe(200);

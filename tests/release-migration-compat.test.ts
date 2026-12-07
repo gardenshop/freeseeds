@@ -209,12 +209,12 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     }
   });
   it("pins the reviewed migration bytes and preserves all pre-0049 rows and old schema definitions", () => {
-    const hashes = ["01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4", "900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a", "2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0", "2c5e307bc56a8fa46deca340829ec891e4805dd2b67539f095d891b1c12683fb", "5d06b363cdb82a2a333e59424a81bec98e212e49b8cd48aa9916fa241145b148"];
-    expect(releaseFiles).toHaveLength(6);
+    const hashes = ["01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4", "900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a", "2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0", "2c5e307bc56a8fa46deca340829ec891e4805dd2b67539f095d891b1c12683fb", "5d06b363cdb82a2a333e59424a81bec98e212e49b8cd48aa9916fa241145b148", "947e47f222c55c460ada99bb7df1f3d17d645639aba78bbb8cade5ca0df4a3ad"];
+    expect(releaseFiles).toHaveLength(7);
     releaseFiles.forEach((file, index) => expect(createHash("sha256").update(readFileSync(`migrations/${file}`, "utf8").replace(/\r\n/g, "\n")).digest("hex")).toBe(hashes[index]));
     const before = snapshot();
     const schema = sqlite.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    migrateThrough(54);
+    migrateThrough(55);
     const after = snapshot();
     for (const [name, rows] of Object.entries(before)) {
       if (name === "orders") {
@@ -227,7 +227,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
       if (definition.name === "orders") expect(String(actual?.sql)).toContain("test_order INTEGER NOT NULL DEFAULT 0");
       else expect(actual).toEqual(definition);
     }
-    expect(sqlite.prepare("SELECT version FROM cod_schema_migrations WHERE version>='0048' ORDER BY version").all()).toEqual([{ version: "0048" }, { version: "0049" }, { version: "0051" }, { version: "0052" }, { version: "0053" }, { version: "0054" }]);
+    expect(sqlite.prepare("SELECT version FROM cod_schema_migrations WHERE version>='0048' ORDER BY version").all()).toEqual([{ version: "0048" }, { version: "0049" }, { version: "0051" }, { version: "0052" }, { version: "0053" }, { version: "0054" }, { version: "0055" }]);
     // 0050 deliberately has no custom marker; objects, not invented ledger rows, prove it.
     expect(sqlite.prepare("SELECT count(*) AS n FROM order_confirmation_intents").get()).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT count(*) AS n FROM d1_migrations").get()).toEqual({ n: 0 });
