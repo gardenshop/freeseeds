@@ -2293,6 +2293,18 @@ describe("Task053 outdated and reused buttons at the payment stage", () => {
     return { runtime, prompt: await promptId() };
   };
 
+  it("still answers a chat that points at a held test order, without linking the reply to it", async () => {
+    const { prompt } = await atPaymentChoice();
+    const runtime = env();
+    await press("task054-held-jazz", "PAY_JAZZCASH", prompt, runtime);
+    const sentBefore = sends.length;
+    const response = await callback([{ from: sender, id: "task054-held-status", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "STATUS" } }], [], runtime as never);
+    expect(response.status).toBe(200);
+    expect(sends.length).toBe(sentBefore + 1);
+    expect(sqlite.prepare("SELECT order_id,status FROM outbound_messages WHERE idempotency_key='conversation_reply:task054-held-status'").get()).toEqual({ order_id: null, status: "SENT" });
+    expect(sqlite.prepare("SELECT financial_fulfillment_hold AS hold FROM orders").get()).toEqual({ hold: 1 });
+  });
+
   it("lets the order's own payment buttons change the method before payment", async () => {
     const { prompt } = await atPaymentChoice();
     const runtime = env();

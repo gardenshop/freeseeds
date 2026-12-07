@@ -912,10 +912,16 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   const outboundId = existing?.id ?? crypto.randomUUID();
   const initialLeadJob=()=>db.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,attempts,last_error,available_at,created_at,updated_at) VALUES (?,?,?,?,?,'PROCESSING',0,NULL,?,?,?)").bind(crypto.randomUUID(),key,"WHATSAPP_INITIAL_LEAD_REPLY",outboundId,JSON.stringify({inboundId,locale:association.locale??"en"}),now,now,now);
-  if (!existing) await db.batch([
-    db.prepare("INSERT OR IGNORE INTO outbound_messages (id,idempotency_key,order_id,customer_id,kind,status,attempt_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(outboundId, key, association.orderId ?? null, association.customerId ?? null, association.kind ?? "CONVERSATION_REPLY", "PENDING", 0, now, now),
+  const createOutbound = (orderId: string | null) => db.batch([
+    db.prepare("INSERT OR IGNORE INTO outbound_messages (id,idempotency_key,order_id,customer_id,kind,status,attempt_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(outboundId, key, orderId, association.customerId ?? null, association.kind ?? "CONVERSATION_REPLY", "PENDING", 0, now, now),
     ...(isInitialLeadResponse?[initialLeadJob()]:[])
   ]);
+  if (!existing) await createOutbound(association.orderId ?? null).catch((error: unknown) => {
+    // A held test order accepts no ordinary messages. The safeguard stays; the chat reply is simply not linked to that order.
+    const ordinaryReply = (association.kind ?? "CONVERSATION_REPLY") === "CONVERSATION_REPLY";
+    if (!ordinaryReply || !association.orderId || !String(error instanceof Error ? error.message : error).includes("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD")) throw error;
+    return createOutbound(null);
+  });
   else if(isInitialLeadResponse){
     await initialLeadJob().run();
     await db.prepare("UPDATE outbox_jobs SET status='PROCESSING',updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status IN ('PENDING','RETRY','QUEUED')").bind(now,key).run();
