@@ -1,3 +1,8 @@
+## Task053 (2026-12-07)
+
+- The order's own payment buttons may change the method before payment; other outdated buttons are answered without changing state.
+- Report billing from Meta insights; internal reservations are estimates only.
+
 ## Task052 (2026-12-07)
 
 - The tester window restricts only the configured recipient; this supersedes the Task051 flag prohibition once `30b4692` is deployed.

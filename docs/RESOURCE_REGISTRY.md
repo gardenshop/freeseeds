@@ -1,5 +1,9 @@
 # Resource Registry
 
+## Task053 Verification (2026-12-07)
+
+- Cloudflare account verified; API `64ef45ba` active, rollback `71c0a8b3`, Admin `9ba1ae75`, Smart Placement on for the API. WhatsApp Manager insights read for the registered account. No Meta setting changed.
+
 ## Task050 QR and Safeguard Release (2026-12-07)
 
 - API safeguard version `71c0a8b3-597f-47c8-93d3-d82f70c8fa2f` and Admin safeguard version `9ba1ae75-7dbe-48c8-b153-4d871075b03e` are active100%; immediate rollbacks API `91b080a0-bc2d-4ac6-8e4f-8af154666628`, Admin `4a1078fa-9bc9-451f-8dfc-ef5999bd4a86`; schema0053 is applied, test mode/window remain off.

@@ -22,6 +22,7 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 
 - Measure before optimizing; record median, P95, maximum and sample count, and name missing evidence.
 - Customer reply continuity comes first: no test, budget or optimization control may block ordinary customers.
+- Every customer-initiated message must end in a reply or a named, recorded reason; outdated buttons are answered, not dropped.
 - Monitor latency and suppression reasons; retest identically after a change. Target1-3s for ordinary text replies where practical.
 
 ## Identity and isolation
