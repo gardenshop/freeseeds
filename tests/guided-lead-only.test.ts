@@ -397,6 +397,25 @@ describe("Task056 Admin groups, internal references and labels", () => {
   });
 });
 
+describe("Task057 late-arriving typed answers", () => {
+  it.each(["en", "ur"] as const)("does not put an older answer into the next field (%s)", async (locale) => {
+    await reachReview(locale);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='FULL_NAME',state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    const now = Math.floor(Date.now() / 1000);
+    const typed = (id: string, text: string, at: number) => callback([{ from: sender, id, timestamp: String(at), type: "text", text: { body: text } }]);
+    await typed("synthetic-newer", "Synthetic Customer", now);
+    const before = conversation();
+    const sentBefore = sends.length;
+    await typed("synthetic-older", "123 Synthetic Street", now - 20);
+    await typed("synthetic-older", "123 Synthetic Street", now - 20);
+    expect(conversation()).toEqual(before);
+    expect(sends).toHaveLength(sentBefore);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE reason_code='LATE_OLDER_MESSAGE_NOT_APPLIED'").get()).toEqual({ count: 1 });
+    await typed("synthetic-same-second", "456 Synthetic Avenue", now);
+    expect(conversation()?.data).toMatchObject({ deliveryAddress: "456 Synthetic Avenue" });
+  });
+});
+
 describe("Task057 confirm received payments", () => {
   const identity = { "cf-access-authenticated-user-email": "admin@example.test" };
   const queue = async () => (await (await admin.fetch(new Request("https://admin.example.test/api/payments/verify-queue", { headers: identity }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never)).json()) as { payments: Array<{ paymentId: string; orderId: string; kind: string; methodVerified: boolean }> };
@@ -2614,6 +2633,8 @@ describe("Task055 rapid consecutive typed answers", () => {
     await inbound(tap("SEEDS_ONLY"));
     await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
     expect(conversation()?.state).toBe("FULL_NAME");
+    // The race tests back-date messages by seconds, which would otherwise predate the START above.
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.lastTypedInput')").run();
   };
   /** Processes `first` completely while `second` is between reading and saving the conversation. */
   const race = async (first: () => Promise<unknown>, second: () => Promise<unknown>) => {

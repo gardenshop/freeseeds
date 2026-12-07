@@ -1417,6 +1417,14 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let originalStateData = row?.state_data ?? "{}";
   let data: ConversationData = {};
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
+  // An answer typed before the last one already used must not fill a later question.
+  const appliedSentAt = Number((data as ConversationData & { lastTypedInput?: { sentAt?: number } }).lastTypedInput?.sentAt ?? 0);
+  const sentAt = Number((message as { timestamp?: unknown }).timestamp) || 0;
+  if (typeof message.text?.body === "string" && sentAt > 0 && sentAt < appliedSentAt && !/^(START|STATUS|CHECK_ORDER|HELP|SUPPORT|CANCEL|CANCEL_ORDER)$/.test(normalized)) {
+    // The newer message already carried the current question, so this one is only recorded.
+    await recordSilentInbound(db, event.id, "LATE_OLDER_MESSAGE_NOT_APPLIED");
+    return true;
+  }
   const structuredAction = Boolean(message.interactive?.button_reply || message.interactive?.list_reply || message.button?.payload);
   let structuredActionInvalid = false;
   let structuredContextValid = true;
