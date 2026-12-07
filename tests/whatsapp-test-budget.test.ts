@@ -36,8 +36,32 @@ describe("isolated WhatsApp test budget", () => {
     const guard = createRecipientAttemptBudgetGuard(test.db, { enabled: "true", recipient: test.settings.recipient, windowStart: test.settings.windowStart }, () => test.now)!;
     const send = (body: string, to = test.settings.recipient) => guard.send(to!, { type: "text", text: { body } }, async () => ({ providerMessageId: body }));
     await send("synthetic-one");
-    await expect(send("synthetic-other", "+15555550124")).rejects.toThrow("WHATSAPP_TEST_RECIPIENT_REJECTED");
+    await expect(send("synthetic-other", "+15555550124")).resolves.toEqual({ providerMessageId: "synthetic-other" });
     expect(test.sqlite.prepare("SELECT status,attempt_count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ status: "SENT", attempt_count: 1 });
+  });
+
+  it("never blocks ordinary customers when the tester window is future, expired, malformed or exhausted", async () => {
+    const test = fixture();
+    const tester = test.settings.recipient;
+    const other = "+15555550124";
+    const guardFor = (windowStart: string) => createRecipientAttemptBudgetGuard(test.db, { enabled: "true", recipient: tester, windowStart }, () => test.now)!;
+    const blocked: Array<[string, string]> = [
+      [new Date(test.now.getTime() + 60_000).toISOString(), "WHATSAPP_TEST_WINDOW_NOT_STARTED"],
+      [new Date(test.now.getTime() - WHATSAPP_TEST_WINDOW_MS).toISOString(), "WHATSAPP_TEST_WINDOW_EXPIRED"],
+      ["not-a-timestamp", "WHATSAPP_TEST_WINDOW_INVALID"]
+    ];
+    for (const [windowStart, reason] of blocked) {
+      const guard = guardFor(windowStart);
+      expect(() => guard.assertRecipient(other)).not.toThrow();
+      await expect(guard.send(other, {}, async () => "sent")).resolves.toBe("sent");
+      expect(() => guard.assertRecipient(tester)).toThrow(reason);
+      await expect(guard.send(tester, {}, async () => "never")).rejects.toThrow(reason);
+    }
+    const guard = guardFor(test.settings.windowStart);
+    for (let index = 1; index <= WHATSAPP_TEST_MESSAGE_LIMIT; index += 1) await guard.send(tester, { index }, async () => "sent");
+    await expect(guard.send(tester, { index: 11 }, async () => "never")).rejects.toThrow("WHATSAPP_TEST_BUDGET_EXHAUSTED");
+    await expect(guard.send(other, {}, async () => "sent")).resolves.toBe("sent");
+    expect(test.sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get()).toEqual({ n: WHATSAPP_TEST_MESSAGE_LIMIT });
   });
 
   it("holds the recipient window on unknown provider acceptance", async () => {

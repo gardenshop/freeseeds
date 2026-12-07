@@ -25,18 +25,20 @@ export function isExactConfiguredRecipient(value: string | undefined, configured
 export function createRecipientAttemptBudgetGuard(db: D1Database, settings: RecipientAttemptBudgetSettings, clock: () => Date = () => new Date()): WhatsAppOutboundGuard | undefined {
   if (settings.enabled !== "true" || !settings.recipient || !settings.windowStart) return undefined;
   const startMs = Date.parse(settings.windowStart);
-  if (!Number.isSafeInteger(startMs) || new Date(startMs).toISOString() !== settings.windowStart) throw new Error("WHATSAPP_TEST_WINDOW_INVALID");
   const recipient = normalizedPhone(settings.recipient);
   const prefix = `whatsapp_test_budget:${recipient}:${startMs}:`;
   const legacyPrefix = `whatsapp_test_budget:${startMs}:`;
+  // The window and budget restrict only the configured tester. Ordinary customers are not
+  // test traffic, so an open, expired or malformed window must not stop their replies.
   const assertWindow = () => {
+    if (!Number.isSafeInteger(startMs) || new Date(startMs).toISOString() !== settings.windowStart) throw new Error("WHATSAPP_TEST_WINDOW_INVALID");
     if (clock().getTime() < startMs) throw new Error("WHATSAPP_TEST_WINDOW_NOT_STARTED");
     if (clock().getTime() >= startMs + RECIPIENT_ATTEMPT_WINDOW_MS) throw new Error("WHATSAPP_TEST_WINDOW_EXPIRED");
   };
   return {
-    assertRecipient(to: string) { assertWindow(); if (!isExactConfiguredRecipient(to, settings.recipient)) throw new Error("WHATSAPP_TEST_RECIPIENT_REJECTED"); },
+    assertRecipient(to: string) { if (isExactConfiguredRecipient(to, settings.recipient)) assertWindow(); },
     async send<T>(to: string, payload: unknown, performSend: () => Promise<T>, getProviderMessageId?: (result: T) => string | undefined): Promise<T> {
-      if (!isExactConfiguredRecipient(to, settings.recipient)) throw new Error("WHATSAPP_TEST_RECIPIENT_REJECTED");
+      if (!isExactConfiguredRecipient(to, settings.recipient)) return performSend();
       assertWindow();
       const fingerprint = await payloadFingerprint(payload);
       const key = `${prefix}${fingerprint}`;
