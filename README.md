@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task057, 2026-12-08)
+
+Not released. Adds `/payments/verify`, label barcodes, dispatch manifest and a mock postal core. See `docs/GFS_ORDERFLOW_TASK057_V2_FULFILLMENT_AND_RELIABILITY.md`.
+
 ## GFS-NEXT-V2 (Task056, 2026-12-08)
 
 Not released. See `docs/GFS_ORDERFLOW_TASK056_V2_CORE_COMPLETION.md`. After a new checkout run `node scripts/install-v2-isolation.mjs` before any Wrangler command.

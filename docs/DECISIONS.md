@@ -1,3 +1,10 @@
+## Task057 (2026-12-08)
+
+- Pending orders are not bulk-marked paid; PAID needs verified funds, confirmed per payment against a named statement.
+- Evidence added to an approved payment is a new audit row, never a second approval.
+- An older typed message is recorded and not applied.
+- Postal sync runs only with a provider carrying recorded authorization.
+
 ## Task056 (2026-12-08)
 
 - In the 30-minute workflow the COD amount button is the only COD consent; the second confirmation screen is removed.

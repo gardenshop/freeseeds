@@ -18,6 +18,7 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 
 - The V2 worktree keeps the invalid Cloudflare credential from `node scripts/install-v2-isolation.mjs`; never remove it or run remote commands from V2.
 - Task056 regression contracts (`docs/GFS_ORDERFLOW_TASK056_V2_CORE_COMPLETION.md`) must keep passing.
+- Task057 contracts: no payment becomes PAID without the single-payment guards; evidence attachment creates no approval or message; one tracking number per order; an older typed message is never applied; postal sync needs recorded authorization and sends nothing by itself.
 
 ## GFS-FAST-EXECUTION-001
 
