@@ -4,6 +4,16 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 
 **Archive precedence:** archived entries remain binding wherever they restrict an action and no newer decision has superseded them. Before changing or mutating any area, search the archive for that area and load only the matching entries. A newer owner decision wins over an older one. Old one-time approvals are never reusable.
 
+## GFS-PRODUCTION-FREEZE-001 (highest priority; overrides every other rule and instruction file)
+
+- Production is frozen as **GFS-STABLE-V1** (tag `GFS-STABLE-V1`, manifest `docs/release/GFS-STABLE-V1.manifest.json`).
+- No agent may modify, redeploy, migrate, reconfigure or replace it without the owner's explicit approval of a fully tested replacement. This covers code, database schema, environment variables, flags, payment settings, Meta assets, templates, messages, pricing and business logic.
+- Normal customer operations and authorized business transactions continue.
+- No experimental or test activity in production. No automatic restore or rollback. Only separately authorized emergency recovery overrides the freeze.
+- Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
+- All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
+- Check drift read-only with `node scripts/verify-gfs-stable-v1.mjs`.
+
 ## GFS-FAST-EXECUTION-001
 
 - Execute immediately; avoid unnecessary planning.
@@ -35,9 +45,17 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - A tap on the current COD amount button is COD consent: confirm exactly once from the quote recorded when it was shown. No second confirmation screen.
 - Silence, typed text, outdated buttons or a prompt without a recorded quote never confirm COD.
 
-## Test-window activation
+## GFS-TEST-SAFETY-001
 
-- Saved test settings take time to reach the server. Before a test order, prove activation with one in-window message that records a test-budget row; never confirm on elapsed time alone.
+Recorded incident (Task054): a test order was confirmed about 16 seconds after the test settings were saved, before they took effect, and was created without holds. It carried no payment, dispatch or CAPI and was cancelled with one audit.
+
+No production test runs during the freeze. Before any future authorized production test, prove each item and fail closed if any evidence is missing:
+
+- exact approved tester identity;
+- the settings are effective, shown by one in-window message that records a test-budget row (never saved-successfully or elapsed time);
+- atomic holds applied before order creation;
+- remaining attempt budget and window expiry;
+- every financial and fulfillment restriction.
 
 ## Identity and isolation
 

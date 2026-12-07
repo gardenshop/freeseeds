@@ -1,0 +1,157 @@
+{
+  "release": "GFS-STABLE-V1",
+  "frozenOn": "2026-12-08",
+  "rule": "GFS-PRODUCTION-FREEZE-001",
+  "cloudflareAccountId": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "repository": "gardenshop/freeseeds",
+  "branch": "codex/gfs-order-001-rev2",
+  "api": {
+    "worker": "getfreeseeds-api-staging",
+    "version": "2af4c35e-839e-4102-98fe-97a6d374cf3e",
+    "sourceCommit": "3bc514b",
+    "config": "apps/api/wrangler.production.jsonc",
+    "rebuiltBundleSha256": "4251cc9e2a60d44dec08416d02a71e42d422eefd1439725a4d3a213426bbc726",
+    "previousVersion": "2b08ffe0-957d-4e38-bf08-7a2971ef2874",
+    "previousVersionSourceCommit": "66c2662"
+  },
+  "admin": {
+    "worker": "getfreeseeds-admin-staging",
+    "version": "9ba1ae75-7dbe-48c8-b153-4d871075b03e",
+    "sourceCommit": "67555a8",
+    "sourceCommitEvidence": "Inferred: last commit before the version upload time; the upload recorded no commit.",
+    "config": "apps/admin/wrangler.jsonc",
+    "rebuiltBundleSha256": "3aab4fb1c43110dae28eb998290f5b2bf6234c55ffd407712270573778bc4c44",
+    "previousVersion": "4a1078fa-9bc9-451f-8dfc-ef5999bd4a86"
+  },
+  "hashLimit": "Bundle hashes come from a local dry-run build (wrangler 4.149.0) of the source commit. The bytes held by Cloudflare were not downloaded.",
+  "resources": {
+    "d1": {
+      "name": "getfreeseeds-staging",
+      "id": "17b7e9f6-e08b-4bff-a756-10de30b49ab1",
+      "role": "PRODUCTION"
+    },
+    "r2": "getfreeseeds-receipts-staging",
+    "queue": {
+      "name": "getfreeseeds-events-staging",
+      "deadLetterQueue": "getfreeseeds-events-staging-dlq",
+      "producers": [
+        "getfreeseeds-api-staging",
+        "getfreeseeds-admin-staging"
+      ],
+      "consumer": "getfreeseeds-api-staging",
+      "maxBatchSize": 10,
+      "maxBatchTimeoutSeconds": 5,
+      "maxRetries": 5
+    },
+    "apiCron": "* * * * *",
+    "apiPlacement": "smart",
+    "compatibilityDate": "2026-09-27"
+  },
+  "apiVariables": {
+    "DEPLOYMENT_STATE": "PRODUCTION_INTEGRATION_READY",
+    "WHATSAPP_PROVIDER": "meta",
+    "WHATSAPP_CHECKOUT_MODE": "guided",
+    "META_PROVIDER_ENABLED": "true",
+    "COD_V1_ENABLED": "true",
+    "COD_ROLLOUT_MODE": "PUBLIC",
+    "PAYMENT_CHOICE_RECOVERY_ENABLED": "true",
+    "PAYMENT_CHOICE_RECOVERY_START_AT": "2026-10-28T20:05:20.290Z",
+    "PAYMENT_AUTOMATION_V2_ENABLED": "false",
+    "PAYMENT_REMINDERS_V2_ENABLED": "false",
+    "PAYMENT_UTILITY_TEMPLATES_APPROVED": "false",
+    "ORDER_INTENT_AUTOMATION_ENABLED": "false",
+    "RECOVERY_MODE": "false",
+    "RECOVERY_RESUME_AUTOMATION_ENABLED": "false",
+    "META_CAPI_ENABLED": "false",
+    "META_INSTANT_FORM_ENABLED": "false",
+    "WHATSAPP_TEST_MODE": "false",
+    "WHATSAPP_TEST_RELAY_ENABLED": "false",
+    "WHATSAPP_REACTIVE_RESPONSE_ENABLED": "true",
+    "WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID": "GFS-REACTIVE-RESPONSE-001",
+    "WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS": "500",
+    "WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS": "2",
+    "META_DIAGNOSTIC_EXPIRES_AT": "2026-11-29T13:01:50.685Z"
+  },
+  "paymentBaseline": "Payment table fingerprints are private: .audit-local/gfs-stable-v1-private.json in the primary folder.",
+  "acceptedBehavior": "docs/GFS_ORDERFLOW_TASK054_LANGUAGE_PARITY_DIRECT_COD.md",
+  "verify": "node scripts/verify-gfs-stable-v1.mjs --private <private baseline>",
+  "live": {
+    "apiVersion": "2af4c35e-839e-4102-98fe-97a6d374cf3e",
+    "adminVersion": "9ba1ae75-7dbe-48c8-b153-4d871075b03e",
+    "apiSecretNames": [
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0053",
+      "tables": 62,
+      "indexes": 62,
+      "triggers": 71,
+      "testOrderSafeguards": 37,
+      "sha256": "7ce0dde2136eb89e44b2934d7e6c08588ce58083a0a6d7ca11634a5faffee8e1"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "998e800d067ef5e56efabf21c86976fd244c603be1edca7146a90ae683444ac7"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 88,
+        "sha256": "9866445f21fae192f7d91d445cb878a15c4eebe2657c99febb90df9d86a50262"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 123,
+        "sha256": "12411ec46197397063e6de90699413e6976fee3c34e7b18316ed281954851108"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  }
+}
