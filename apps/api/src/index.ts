@@ -133,6 +133,12 @@ async function recordInboundLeadOutcome(db: D1Database, inboundId: string, statu
   await db.prepare("UPDATE whatsapp_events SET status=? WHERE provider_event_id=? AND event_type<>'STATUS'").bind(status, `message:${inboundId}`).run();
 }
 
+// Names why an inbound message got no reply, without overwriting an outcome already recorded for it.
+async function recordSilentInbound(db: D1Database, inboundId: string, reason: string): Promise<void> {
+  const stored = await db.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${inboundId}`).first<{ status: string }>();
+  if (stored && ["RECEIVED", "GUIDED_ACTION_CONSUMED"].includes(stored.status)) await recordInboundLeadOutcome(db, inboundId, "UNRESOLVED_NO_RESPONSE", reason);
+}
+
 async function recoveryAccountingAvailable(db: D1Database): Promise<boolean> {
   const result = await db.prepare(`SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN
     ('whatsapp_lead_accounting','whatsapp_lead_responses','whatsapp_billing_incidents','whatsapp_send_blocks','whatsapp_system_send_pauses')`).first<{ count: number }>();
@@ -1439,6 +1445,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       // the just-used button stays silent so that one action can never produce two replies.
       const order = !currentPrompt || contextHash === currentPromptHash || duplicateTap || !data.language ? null : await getLatestOrderForWaId(db, event.from, data.orderId);
       if (order && data.language) await sendConversationReply(db, provider, event.from, event.id, formatCustomerOrderStatus(order, data.language), {}, `conversation_reply:${event.id}`, { kind: "CONVERSATION_REPLY", locale: data.language, reactiveBudget });
+      else await recordSilentInbound(db, event.id, duplicateTap || contextHash === currentPromptHash ? "DUPLICATE_BUTTON_TAP" : "OUTDATED_BUTTON_WITHOUT_ORDER");
       return true;
     }
     if (!structuredContextValid) {
@@ -2122,7 +2129,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   const savedResults = pendingCancellationEvent || pendingCancellationFeedback ? await db.batch(statements) : [await conversationStatement.run()];
   const savedConversation = savedResults[0];
-  if (!savedConversation.meta.changes) return true;
+  if (!savedConversation.meta.changes) { await recordSilentInbound(db, event.id, "SUPERSEDED_BY_CONCURRENT_MESSAGE"); return true; }
   if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) !== 1) return true;
   if (paymentSelection) {
     const delivery = await deliverPaymentInstructions(db, bucket, provider, event.from, paymentSelection.orderId, paymentSelection.orderNumber, paymentSelection.amount, paymentSelection.method, paymentSelection.locale, paymentSelection.message, paymentSelection.idempotencyKey, paymentSelection.config, reactiveBudget);

@@ -864,6 +864,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     };
     await inbound(tap("ADVANCE_PAYMENT"), "synthetic-stale-back");
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE outcome='UNRESOLVED_NO_RESPONSE' AND reason_code='NO_RESPONSE_OUTCOME_RECORDED'").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbox_jobs WHERE kind='WHATSAPP_PAYMENT_INSTRUCTIONS'").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").get()).toEqual({ count: 0 });
   });
