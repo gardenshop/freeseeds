@@ -10,8 +10,68 @@ export type WhatsAppTestBudgetSettings = {
   windowStart?: string;
 };
 
+export const RECIPIENT_ATTEMPT_WINDOW_MS = WHATSAPP_TEST_WINDOW_MS;
+export const RECIPIENT_ATTEMPT_LIMIT = WHATSAPP_TEST_MESSAGE_LIMIT;
+export type RecipientAttemptBudgetSettings = { enabled?: string; recipient?: string; windowStart?: string };
+
 function normalizedPhone(value: string): string {
   return value.replace(/\D/g, "");
+}
+
+export function isExactConfiguredRecipient(value: string | undefined, configured: string | undefined): boolean {
+  return Boolean(value && configured && /^\+?\d{8,15}$/.test(value) && /^\+?\d{8,15}$/.test(configured) && normalizedPhone(value) === normalizedPhone(configured));
+}
+
+export function createRecipientAttemptBudgetGuard(db: D1Database, settings: RecipientAttemptBudgetSettings, clock: () => Date = () => new Date()): WhatsAppOutboundGuard | undefined {
+  if (settings.enabled !== "true" || !settings.recipient || !settings.windowStart) return undefined;
+  const startMs = Date.parse(settings.windowStart);
+  if (!Number.isSafeInteger(startMs) || new Date(startMs).toISOString() !== settings.windowStart) throw new Error("WHATSAPP_TEST_WINDOW_INVALID");
+  const recipient = normalizedPhone(settings.recipient);
+  const prefix = `whatsapp_test_budget:${recipient}:${startMs}:`;
+  const legacyPrefix = `whatsapp_test_budget:${startMs}:`;
+  const assertWindow = () => {
+    if (clock().getTime() < startMs) throw new Error("WHATSAPP_TEST_WINDOW_NOT_STARTED");
+    if (clock().getTime() >= startMs + RECIPIENT_ATTEMPT_WINDOW_MS) throw new Error("WHATSAPP_TEST_WINDOW_EXPIRED");
+  };
+  return {
+    assertRecipient(to: string) { assertWindow(); if (!isExactConfiguredRecipient(to, settings.recipient)) throw new Error("WHATSAPP_TEST_RECIPIENT_REJECTED"); },
+    async send<T>(to: string, payload: unknown, performSend: () => Promise<T>, getProviderMessageId?: (result: T) => string | undefined): Promise<T> {
+      if (!isExactConfiguredRecipient(to, settings.recipient)) throw new Error("WHATSAPP_TEST_RECIPIENT_REJECTED");
+      assertWindow();
+      const fingerprint = await payloadFingerprint(payload);
+      const key = `${prefix}${fingerprint}`;
+      const now = clock().toISOString();
+      let reservation: D1Result;
+      try {
+        reservation = await db.prepare(`INSERT INTO outbound_messages (id,idempotency_key,kind,status,attempt_count,created_at,updated_at)
+          SELECT ?,?,'WHATSAPP_TEST_BUDGET','SENDING',1,?,? WHERE
+          (SELECT COALESCE(SUM(attempt_count),0) FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%')) < ?
+          AND NOT EXISTS(SELECT 1 FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND status IN ('UNKNOWN','SENDING') AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%'))
+          ON CONFLICT(idempotency_key) DO NOTHING`).bind(crypto.randomUUID(), key, now, now, prefix, legacyPrefix, RECIPIENT_ATTEMPT_LIMIT, prefix, legacyPrefix).run();
+      } catch { throw new Error("WHATSAPP_TEST_BUDGET_UNAVAILABLE"); }
+      if (Number(reservation.meta?.changes ?? 0) !== 1) {
+        const existing = await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(key).first<{ status: string }>();
+        if (existing) throw new Error(existing.status === "UNKNOWN" || existing.status === "SENDING" ? "WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED" : "WHATSAPP_TEST_DUPLICATE_SUPPRESSED");
+        const unresolved = await db.prepare("SELECT 1 AS found FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND status IN ('UNKNOWN','SENDING') AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%') LIMIT 1").bind(prefix, legacyPrefix).first<{ found: number }>();
+        throw new Error(unresolved ? "WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED" : "WHATSAPP_TEST_BUDGET_EXHAUSTED");
+      }
+      try { assertWindow(); }
+      catch (error) {
+        await db.prepare("UPDATE outbound_messages SET status='BLOCKED',last_error='WHATSAPP_TEST_WINDOW_EXPIRED',updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(clock().toISOString(), key).run();
+        throw error;
+      }
+      try {
+        const result = await performSend();
+        await db.prepare("UPDATE outbound_messages SET status='SENT',provider_message_id=?,updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(getProviderMessageId?.(result) ?? null, clock().toISOString(), key).run();
+        return result;
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        const status = /^META_MESSAGE_SEND_4\\d\\d$/.test(code) || /^META_MEDIA_UPLOAD_4\\d\\d$/.test(code) ? "REJECTED" : "UNKNOWN";
+        await db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(status, status === "UNKNOWN" ? "WHATSAPP_TEST_ACCEPTANCE_UNKNOWN" : code, clock().toISOString(), key).run();
+        throw new Error(status === "UNKNOWN" ? "WHATSAPP_TEST_ACCEPTANCE_UNKNOWN" : "WHATSAPP_TEST_PROVIDER_REJECTED");
+      }
+    }
+  };
 }
 
 function testWindow(settings: WhatsAppTestBudgetSettings, now: Date): { startMs: number; prefix: string } {

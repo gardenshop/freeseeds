@@ -31,3 +31,17 @@ Owner-provided screenshot at2026-12-07 14:57 PKT is recorded as LIVE PASS: order
 - Count reconciliation: prior clean rendering suite599/1 plus the two method-specific QR cases equals601/1. The separate mixed-workspace611/1 included unmerged safeguard tests; no rendering tests were removed.
 - QR fix is deployed at `91b080a0-bc2d-4ac6-8e4f-8af154666628`100%; immediate rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`. Config/bindings/schema0052 unchanged.
 - Guarded live test was authorized, but backup preflight stopped at the approved fep-004 target (`RESTORE_TARGET_NOT_EMPTY`). No backup export, migration, safeguard deployment, test order, QR send or cancellation ran. A new empty isolated restore/backup target requires separate authorization; do not clear/reuse fep-004.
+
+## Backup Target Correction
+
+- fep-005 was separately authorized and created as `getfreeseeds-v2-restore-fep-005` / `0bebded0-ade3-4bc1-b575-94e6fabbfbba`, WEUR, without Worker/R2/Queue/routes. Its D1 info showed0 tables and0 writes; fep-004 remains preserved.
+- Initial preflight failed closed with `EXACT_ISOLATED_RESTORE_TARGET_REQUIRED`. Added the exact ID consistently to the backup launcher, unbound config, encrypted-vault allowlist and synthetic tests; no validation guard was bypassed.
+- Fresh encrypted snapshot `gfs-orderflow-20261207132922Z-fep-005.gfsenc`: SHA-256 `0217cd8360cc6d8f73625d29177d70f92d99699776c10b713e077d4577b30efa`,290086496 encrypted bytes. DPAPI and recovery-key decryption pass, plaintext files0. In-memory SQLite `quick_check=ok`, foreign-key violations0, 62 application tables and623873 aggregate rows; financial mismatch counters0.
+- Pre-migration canonical aggregates:2623 orders/836250 total,2623 payments/836250 expected/1100 approved,111 receipts,1422 COD sidecars/632550 quoted,6 existing COD holds. Migration0053 remains pending; compare these aggregates after application.
+
+## Final Local Hold Regression (2026-12-07)
+
+- The signed API webhook lifecycle now passes synthetic coverage: exact-recipient held-order creation, JazzCash selection, image/text acceptance and hold retention. Full suite608/1 skipped; typecheck/build, lint, and diff-check pass.
+- No production migration, test window, live held order, WhatsApp QR send or cancellation occurred. The verified backup is outside the30-minute migration window; schema0052 remains canonical. A fresh backup requires separate authorization before any migration/test.
+- API `91b080a0-bc2d-4ac6-8e4f-8af154666628` remains active100%, rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`. Safeguard/migration changes remain local/unpushed.
+- Test-count reconciliation is incomplete across worktrees: clean Task050 branch608 passed/1 skipped; prior mixed baseline611/1; current primary mixed run606 passed/10 failed/1 skipped. The ten primary failures are in COD/Admin fulfillment assertions (500/hold error versus expected409); do not claim primary mixed-suite regression-free or deploy its dirty tree. The signed webhook test added locally passes in the clean branch.

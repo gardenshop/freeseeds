@@ -2782,7 +2782,11 @@ async function orderRetentionAction(c: AdminContext, action: "cancel" | "archive
   let body: { reason?: unknown; confirmation?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
   const orderId = c.req.param("id");
-  const order = await c.env.DB.prepare("SELECT order_number FROM orders WHERE id=?").bind(orderId).first<{ order_number: string }>();
+  const holdMigration = await c.env.DB.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0053'").first<{ 1: number }>();
+  const orderRow = holdMigration
+    ? await c.env.DB.prepare("SELECT order_number,financial_fulfillment_hold FROM orders WHERE id=?").bind(orderId).first<{ order_number: string; financial_fulfillment_hold?: number }>()
+    : await c.env.DB.prepare("SELECT order_number FROM orders WHERE id=?").bind(orderId).first<{ order_number: string; financial_fulfillment_hold?: number }>();
+  const order = orderRow ? { ...orderRow, financial_fulfillment_hold: holdMigration ? Number(orderRow.financial_fulfillment_hold) : 0 } : null;
   if (!order) return c.json({ error: "ORDER_NOT_FOUND" }, 404);
   if (body.confirmation !== order.order_number) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
   const reason = requiredReason(body.reason);
@@ -2793,6 +2797,21 @@ async function orderRetentionAction(c: AdminContext, action: "cancel" | "archive
     ? c.env.DB.prepare(`UPDATE orders SET state='CANCELLED',cancelled_at=?,cancelled_by=?,cancellation_reason=?,updated_at=? WHERE id=? AND archived_at IS NULL AND state<>'CANCELLED' AND ${eligible}`).bind(now, c.env.ADMIN_EMAIL, reason, now, orderId)
     : c.env.DB.prepare(`UPDATE orders SET archived_at=?,archived_by=?,archive_reason=?,updated_at=? WHERE id=? AND archived_at IS NULL AND ${eligible}`).bind(now, c.env.ADMIN_EMAIL, reason, now, orderId);
   const audit = c.env.DB.prepare(`INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders WHERE id=? AND ${action === "cancel" ? "cancelled_at" : "archived_at"}=?`).bind(crypto.randomUUID(), action === "cancel" ? "ORDER_CANCELLED" : "ORDER_ARCHIVED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: order.order_number, reason, financialHistoryPreserved: true }), now, orderId, now);
+  if (Number(order.financial_fulfillment_hold ?? 0) !== 0) {
+    if (action !== "cancel") return c.json({ error: "TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD" }, 409);
+    const cancelAuditId = crypto.randomUUID();
+    const heldAudit = c.env.DB.prepare(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
+      SELECT ?, 'ORDER_CANCELLED','ADMIN',?,'ORDER',?,?,?,? FROM orders WHERE id=? AND financial_fulfillment_hold=1
+       AND archived_at IS NULL AND state<>'CANCELLED' AND ${eligible}`)
+      .bind(cancelAuditId, c.env.ADMIN_EMAIL, orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: order.order_number, reason, financialHistoryPreserved: true }), now, orderId);
+    const heldUpdate = c.env.DB.prepare(`UPDATE orders SET state='CANCELLED',cancelled_at=?,cancelled_by=?,cancellation_reason=?,updated_at=?
+      WHERE id=? AND financial_fulfillment_hold=1 AND archived_at IS NULL AND state<>'CANCELLED' AND ${eligible}
+       AND EXISTS(SELECT 1 FROM audit_log WHERE id=? AND action='ORDER_CANCELLED' AND actor_id=? AND entity_id=orders.id AND created_at=?)`)
+      .bind(now, c.env.ADMIN_EMAIL, reason, now, orderId, cancelAuditId, c.env.ADMIN_EMAIL, now);
+    const heldResult = await c.env.DB.batch([heldAudit, heldUpdate]);
+    if (Number(heldResult[1].meta?.changes ?? 0) !== 1) return c.json({ error: "ORDER_NOT_ELIGIBLE_FOR_CANCELLATION" }, 409);
+    return c.json({ ok: true, orderId, orderNumber: order.order_number, action, historyPreserved: true });
+  }
   const result = await c.env.DB.batch([update, audit]);
   if (result[0].meta.changes !== 1) return c.json({ error: action === "cancel" ? "ORDER_NOT_ELIGIBLE_FOR_CANCELLATION" : "ORDER_NOT_ELIGIBLE_FOR_ARCHIVE" }, 409);
   return c.json({ ok: true, orderId, orderNumber: order.order_number, action, historyPreserved: true });
@@ -2816,13 +2835,16 @@ app.post("/api/orders/:id/transition", async (c) => {
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
   if (!canTransition(from.data, to.data)) return c.json({ error: "INVALID_STATE_TRANSITION" }, 409);
   if (!c.env.DB) return c.json({ ok: true, simulated: true });
-  const current = await c.env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.archived_at,p.id AS payment_id,p.review_state,p.expected_amount,p.approved_amount,p.approved_at,cod.status AS cod_status,cod.test_hold,
+  const holdMigration = await c.env.DB.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0053'").first<{ 1: number }>();
+  const holdColumn = holdMigration ? "o.financial_fulfillment_hold" : "0";
+  const current = await c.env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.archived_at,${holdColumn} AS financial_fulfillment_hold,p.id AS payment_id,p.review_state,p.expected_amount,p.approved_amount,p.approved_at,cod.status AS cod_status,cod.test_hold,
     EXISTS(SELECT 1 FROM payment_receipts verified_receipt WHERE verified_receipt.order_id=o.id AND verified_receipt.payment_id=p.id AND verified_receipt.r2_object_key<>'' AND verified_receipt.sha256<>'') AS verified_receipt,
     ${paymentApprovalEvidenceSql("o", "p")} AS payment_approval_evidence_verified
-    FROM orders o LEFT JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id WHERE o.id=?`).bind(c.req.param("id")).first<{ order_number: string; state: OrderState; payment_status: string; total_payable: number; review_state: string | null; expected_amount: number | null; approved_amount: number | null; approved_at: string | null; payment_id: string | null; verified_receipt: number; payment_approval_evidence_verified: number; archived_at: string | null; cod_status: string | null; test_hold: number | null }>();
+    FROM orders o LEFT JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id WHERE o.id=?`).bind(c.req.param("id")).first<{ order_number: string; state: OrderState; payment_status: string; total_payable: number; review_state: string | null; expected_amount: number | null; approved_amount: number | null; approved_at: string | null; payment_id: string | null; verified_receipt: number; payment_approval_evidence_verified: number; archived_at: string | null; cod_status: string | null; test_hold: number | null; financial_fulfillment_hold: number }>();
   if (!current) return c.json({ error: "ORDER_NOT_FOUND" }, 404);
   if (body.confirmation !== current.order_number) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
   if (current.order_number === "FS-261019-000001") return c.json({ error: "FULFILLMENT_HOLD_INCIDENT_REVIEW_REQUIRED" }, 409);
+  if (Number(current.financial_fulfillment_hold ?? 0) !== 0) return c.json({ error: "TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD" }, 409);
   if (current.cod_status != null && Number(current.test_hold) !== 0) return c.json({ error: "COD_TEST_HOLD_DO_NOT_SHIP" }, 409);
   if (current.archived_at != null || current.state !== from.data) return c.json({ error: "STATE_CONFLICT" }, 409);
   const cod = current.cod_status != null;

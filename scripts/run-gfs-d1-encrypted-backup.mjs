@@ -30,11 +30,19 @@ const TARGETS = {
     config: "apps/api/wrangler.d1-restore-fep-004.jsonc",
     configName: "gfs-d1-restore-fep-004",
     artifactSuffix: "fep-004"
+  },
+  "getfreeseeds-v2-restore-fep-005": {
+    id: "0bebded0-ade3-4bc1-b575-94e6fabbfbba",
+    config: "apps/api/wrangler.d1-restore-fep-005.jsonc",
+    configName: "gfs-d1-restore-fep-005",
+    artifactSuffix: "fep-005"
   }
 };
 const targetName = process.argv.includes("--target-fep-004")
   ? "getfreeseeds-v2-restore-fep-004"
-  : process.argv.includes("--target-fep-003")
+  : process.argv.includes("--target-fep-005")
+    ? "getfreeseeds-v2-restore-fep-005"
+    : process.argv.includes("--target-fep-003")
     ? "getfreeseeds-v2-restore-fep-003"
     : "getfreeseeds-v2-restore-fep-002";
 const approvedTarget = targetName;

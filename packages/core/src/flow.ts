@@ -56,15 +56,15 @@ export function isAllowedInstantFormLead(input: { page_id?: unknown; form_id?: u
 
 type Attribution = { ctwaClid?: string; campaignId?: string; adSetId?: string; adId?: string };
 export type OrderIntentPersistence = { intentId: string; conversationId: string; version: string; locale: "en" | "ur"; codFeePkr?: number; codTotalPkr?: number; codPolicyRevision?: string | null; collectionPolicyHash?: string | null; remittancePolicyHash?: string | null };
-type PersistOptions = { source: LeadSource; attribution?: Attribution; providerLeadId?: string; formId?: string; pageId?: string; createdTime?: string; idempotencyKey?: string; orderIntent?: OrderIntentPersistence };
+type PersistOptions = { source: LeadSource; attribution?: Attribution; providerLeadId?: string; formId?: string; pageId?: string; createdTime?: string; idempotencyKey?: string; orderIntent?: OrderIntentPersistence; testOrder?: boolean };
 export type PersistLeadResult = { customerId: string; leadId: string; orderId: string; orderNumber: string; duplicate: boolean; quote?: OrderQuote };
 
 export class OrderCooldownError extends Error {
   constructor(readonly orderNumber: string, readonly nextEligibleAt: string) { super("ORDER_COOLDOWN_ACTIVE"); }
 }
 
-export async function persistFlowSubmission(db: D1Database, submission: FlowSubmission, attribution?: Attribution, idempotencyKey?: string, trustedWaId?: string, orderIntent?: OrderIntentPersistence): Promise<PersistLeadResult> {
-  return persistLeadSubmission(db, submission, { source: "WHATSAPP", attribution, idempotencyKey, orderIntent }, trustedWaId);
+export async function persistFlowSubmission(db: D1Database, submission: FlowSubmission, attribution?: Attribution, idempotencyKey?: string, trustedWaId?: string, orderIntent?: OrderIntentPersistence, testOrder = false): Promise<PersistLeadResult> {
+  return persistLeadSubmission(db, submission, { source: "WHATSAPP", attribution, idempotencyKey, orderIntent, testOrder }, trustedWaId);
 }
 
 export async function persistInstantFormSubmission(db: D1Database, submission: InstantFormSubmission): Promise<PersistLeadResult> {
@@ -95,8 +95,9 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
   const addressHash = await digestText(`${submission.deliveryAddress.trim().toLowerCase()}|${submission.city.trim().toLowerCase()}`);
   const normalizedTrustedWaId = trustedWaId ? normalizeWhatsAppWaId(trustedWaId) : undefined;
   const existingWhatsAppCustomer = normalizedTrustedWaId
-    ? await db.prepare("SELECT id FROM customers WHERE wa_id IN (?,?) LIMIT 1").bind(normalizedTrustedWaId, `+${normalizedTrustedWaId}`).first<{ id: string }>()
+    ? await db.prepare("SELECT id,wa_id FROM customers WHERE wa_id IN (?,?) LIMIT 1").bind(normalizedTrustedWaId, `+${normalizedTrustedWaId}`).first<{ id: string; wa_id: string | null }>()
     : undefined;
+  if (options.testOrder && (!normalizedTrustedWaId || (existingWhatsAppCustomer && existingWhatsAppCustomer.wa_id !== normalizedTrustedWaId))) throw new Error("TEST_ORDER_CANONICAL_RECIPIENT_REQUIRED");
   const cooldownExempt = normalizedTrustedWaId ? Boolean(await db.prepare("SELECT wa_id FROM cooldown_exemptions WHERE wa_id=?").bind(normalizedTrustedWaId).first<{ wa_id: string }>()) : false;
   let cooldownClaimed = false;
   if (!cooldownExempt) {
@@ -121,7 +122,9 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
     const leadEventId = leadEvent.eventId;
     return [
     db.prepare("INSERT INTO customers (id,wa_id,bsuid,bsuid_business_id,whatsapp_username,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(customerId, snapshotWaId ?? null, submission.bsuid ?? null, submission.bsuidBusinessId ?? null, submission.whatsappUsername ?? null, submission.fullName, submission.deliveryAddress, submission.nearbyPlace, submission.city, storedContactNumber, normalizeContactNumber(storedContactNumber), addressHash, now, now, normalizeContactNumber(storedContactNumber), whatsappNumber ?? null, whatsappNumber ? normalizeContactNumber(whatsappNumber) : null),
-     db.prepare("INSERT INTO orders (id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(orderId, orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, quote?.productCode ?? "GET_FREE_SEEDS_5_PACKS", quote ? 1 : 5, productItem?.lineTotalPkr ?? 0, quote?.deliveryFeePkr ?? paymentAmount, fertilizerItem?.lineTotalPkr ?? 0, paymentAmount, quote?.province ?? null, quote?.fertilizerSelected ? 1 : 0, "DETAILS_COMPLETED", "PENDING", now, now),
+       options.testOrder
+         ? db.prepare("INSERT INTO orders (id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(orderId, orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, quote?.productCode ?? "GET_FREE_SEEDS_5_PACKS", quote ? 1 : 5, productItem?.lineTotalPkr ?? 0, quote?.deliveryFeePkr ?? paymentAmount, fertilizerItem?.lineTotalPkr ?? 0, paymentAmount, quote?.province ?? null, quote?.fertilizerSelected ? 1 : 0, "DETAILS_COMPLETED", "PENDING", 1, 1, "RECIPIENT_SCOPED_TEST_ORDER", now, now)
+         : db.prepare("INSERT INTO orders (id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(orderId, orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, quote?.productCode ?? "GET_FREE_SEEDS_5_PACKS", quote ? 1 : 5, productItem?.lineTotalPkr ?? 0, quote?.deliveryFeePkr ?? paymentAmount, fertilizerItem?.lineTotalPkr ?? 0, paymentAmount, quote?.province ?? null, quote?.fertilizerSelected ? 1 : 0, "DETAILS_COMPLETED", "PENDING", now, now),
       ...(options.orderIntent ? [db.prepare("INSERT INTO order_confirmation_intents(intent_id,workflow_version,order_id,conversation_id,state,advance_total_pkr,cod_enabled,cod_fee_pkr,cod_total_pkr,cod_policy_revision,collection_policy_hash,remittance_policy_hash,created_at,updated_at) VALUES(?,?,?,?,'PRESENTATION_PENDING',?,?,?,?,?,?,?,?,?)").bind(options.orderIntent.intentId, options.orderIntent.version, orderId, options.orderIntent.conversationId, paymentAmount, options.orderIntent.codFeePkr === undefined ? 0 : 1, options.orderIntent.codFeePkr ?? null, options.orderIntent.codFeePkr === undefined ? null : paymentAmount + options.orderIntent.codFeePkr, options.orderIntent.codPolicyRevision ?? null, options.orderIntent.collectionPolicyHash ?? null, options.orderIntent.remittancePolicyHash ?? null, now, now)] : []),
       ...(options.orderIntent ? [db.prepare("INSERT INTO order_confirmation_intent_preferences(intent_id,locale,created_at) VALUES(?,?,?)").bind(options.orderIntent.intentId, options.orderIntent.locale, now)] : []),
     ...(quote ? quote.items.map((item) => db.prepare("INSERT INTO order_items (id,order_id,product_id,item_type,product_code,description,quantity,unit_price_pkr,line_total_pkr,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), orderId, item.type === "PRODUCT" ? productRow?.id ?? null : null, item.type, item.code, item.name, item.quantity, item.unitPricePkr, item.lineTotalPkr, now)) : []),

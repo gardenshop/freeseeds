@@ -33,6 +33,7 @@ let qrReads: number;
 let remindersEnabled: boolean;
 let reminderAutomationEnabled: boolean;
 let recoveryEnabled: boolean;
+let lastSqliteFailure: string | null;
 // NON-PAYABLE PNG signature only, not an encoded or scannable payment QR.
 const syntheticQrBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -43,7 +44,7 @@ function statement(sql: string) {
     bind: (...args: SQLInputValue[]) => { values = args; return prepared; },
     first: async () => sqlite.prepare(sql).get(...values) ?? null,
     all: async () => ({ results: sqlite.prepare(sql).all(...values), success: true }),
-    run: async () => { await beforeRun?.(sql); return { meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) }, success: true }; }
+    run: async () => { await beforeRun?.(sql); try { return { meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) }, success: true }; } catch (error) { const kind = sql.includes("INSERT OR IGNORE INTO outbound_messages") ? String(values[3] ?? "") : ""; lastSqliteFailure = `${error instanceof Error ? error.message : "SYNTHETIC_SQLITE_FAILURE"}|kind=${kind}|${sql}`; throw error; } }
   };
   return prepared;
 }
@@ -112,7 +113,7 @@ async function adminPost(path: string, body: Record<string, unknown>, referenceR
   return admin.fetch(new Request(`https://admin.example.test${path}`, { method: "POST", headers: { ...identity, origin:"https://admin.example.test", cookie, "x-csrf-token": csrf.csrfToken, "content-type": "application/json" }, body: JSON.stringify(body) }), adminEnv);
 }
 
-async function inbound(input: string | Record<string, unknown>, id = `synthetic-inbound-${++sequence}`, waId = sender) {
+async function inbound(input: string | Record<string, unknown>, id = `synthetic-inbound-${++sequence}`, waId = sender, runtime: unknown = env()) {
   if (typeof input !== "string" && "type" in input && input.type === "button_reply") {
     const button = input as { button_reply: { id: string; title?: string } };
     const currentState = conversation(waId)?.state;
@@ -129,8 +130,8 @@ async function inbound(input: string | Record<string, unknown>, id = `synthetic-
     if (hash === expectedPromptHash) { currentPrompt = candidate; break; }
   }
   const message = { from: waId, id, timestamp: String(Math.floor(Date.now() / 1000)), ...(typeof input === "string" ? { type: "text", text: { body: input } } : { type: "interactive", interactive: input, ...(currentPrompt ? { context: { id: currentPrompt.provider_message_id } } : {}) }) };
-  const response = await callback([message]);
-  expect(response.status).toBe(200);
+  const response = await callback([message], [], runtime as never);
+  expect(response.status, `synthetic webhook DB failure: ${lastSqliteFailure ?? "none"}`).toBe(200);
   return message;
 }
 
@@ -1133,7 +1134,7 @@ beforeEach(() => {
       }
       return results;
     }
-    catch (error) { sqlite.exec("ROLLBACK"); throw error; }
+    catch (error) { sqlite.exec("ROLLBACK"); lastSqliteFailure = `${error instanceof Error ? error.message : "SYNTHETIC_SQLITE_BATCH_FAILURE"}|${lastSqliteFailure ?? statements.map((item) => item.sql).join(";")}`; throw error; }
   } } as unknown as D1Database;
   sequence = 0;
   sends = [];
@@ -1152,6 +1153,7 @@ beforeEach(() => {
   remindersEnabled = false;
   reminderAutomationEnabled = false;
   recoveryEnabled = false;
+  lastSqliteFailure = null;
   queueSend = vi.fn(async () => undefined);
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
     if (timeoutNextSend) { timeoutNextSend = false; throw new DOMException("Synthetic timeout", "AbortError"); }
@@ -2077,6 +2079,58 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
 });
 
 describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", () => {
+  it("creates the held order through a signed webhook callback for the exact test recipient", async () => {
+    await enableSyntheticPaymentMethod("JAZZCASH");
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    await reachReview("en");
+    qrAvailable = true;
+    const testRuntime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_TEST_ORDER_ENABLED: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 60_000).toISOString() };
+    await inbound(tap("CONFIRM_ORDER"), "synthetic-signed-test-order-confirm", sender, testRuntime);
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA"]);
+    expect(buttons()).not.toContain("COD");
+    expect(body()).toContain("Advance Payment: Rs.");
+    const order = sqlite.prepare("SELECT id,order_number,test_order,financial_fulfillment_hold,total_payable,state,payment_status FROM orders").get() as { id: string; order_number: string; test_order: number; financial_fulfillment_hold: number; total_payable: number; state: string; payment_status: string };
+    expect(order).toMatchObject({ test_order: 1, financial_fulfillment_hold: 1, state: "DETAILS_COMPLETED", payment_status: "PENDING" });
+    expect(conversation()?.data.orderId).toBe(order.id);
+    expect(conversation()?.data.orderNumber).toBe(order.order_number);
+    await inbound(tap("PAY_JAZZCASH"), "synthetic-signed-test-order-method", sender, testRuntime);
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(order.id)).toEqual({ method: "JAZZCASH", review_state: "PENDING", expected_amount: order.total_payable });
+    expect(sqlite.prepare("SELECT state,payment_status,test_order,financial_fulfillment_hold FROM orders WHERE id=?").get(order.id)).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING", test_order: 1, financial_fulfillment_hold: 1 });
+    expect(sqlite.prepare("SELECT kind,status FROM outbox_jobs WHERE entity_id=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS'").get(order.id)).toEqual({ kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", status: "SENT" });
+    expect(qrReads).toBe(1);
+    expect(sends.some((message) => message.type === "image")).toBe(true);
+    expect(sqlite.prepare("SELECT kind,status,provider_message_id FROM outbound_messages WHERE order_id=? AND kind IN ('WHATSAPP_PAYMENT_TEXT','WHATSAPP_PAYMENT_QR') ORDER BY kind").all(order.id)).toMatchObject([
+      { kind: "WHATSAPP_PAYMENT_QR", status: "SENT", provider_message_id: expect.any(String) },
+      { kind: "WHATSAPP_PAYMENT_TEXT", status: "SENT", provider_message_id: expect.any(String) }
+    ]);
+  });
+
+  it("holds a test order across payment selection, Queue delivery, and audited Admin cancellation", async () => {
+    await reachReview("en");
+    const submission = { fullName: "NON-PAYABLE Synthetic", deliveryAddress: "SYNTHETIC HELD API SELECTION", nearbyPlace: "SYNTHETIC ONLY", city: "Synthetic City", contactNumber: "03001234567", productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: "Synthetic Province", fertilizerSelected: false };
+    await expect(persistFlowSubmission(db, submission, undefined, "SYNTHETIC-MISSING-CANONICAL-RECIPIENT", undefined, undefined, true)).rejects.toThrow("TEST_ORDER_CANONICAL_RECIPIENT_REQUIRED");
+    const saved = await persistFlowSubmission(db, submission, undefined, "SYNTHETIC-HELD-API-SELECTION", sender, undefined, true);
+    const held = sqlite.prepare("SELECT id,order_number,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason,total_payable,state,payment_status FROM orders").get() as { id: string; order_number: string; test_order: number; financial_fulfillment_hold: number; financial_fulfillment_hold_reason: string; total_payable: number; state: string; payment_status: string };
+    expect(sqlite.prepare("SELECT wa_id FROM customers WHERE id=?").get(saved.customerId)).toEqual({ wa_id: sender });
+    expect(held).toMatchObject({ test_order: 1, financial_fulfillment_hold: 1, financial_fulfillment_hold_reason: "RECIPIENT_SCOPED_TEST_ORDER", state: "DETAILS_COMPLETED", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(held.id)).toEqual({ method: null, review_state: "PENDING", expected_amount: held.total_payable });
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const selected = await selectPaymentMethod(db, held.id, "EASYPAISA", "en", sender, "synthetic-held-method-selection");
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(held.id)).toEqual({ method: "EASYPAISA", review_state: "PENDING", expected_amount: held.total_payable });
+    expect(sqlite.prepare("SELECT state,payment_status,test_order,financial_fulfillment_hold FROM orders WHERE id=?").get(held.id)).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING", test_order: 1, financial_fulfillment_hold: 1 });
+    expect(sqlite.prepare("SELECT kind,status FROM outbox_jobs WHERE entity_id=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS'").get(held.id)).toEqual({ kind: "WHATSAPP_PAYMENT_INSTRUCTIONS", status: expect.stringMatching(/^(PENDING|QUARANTINED_NOT_FREE_ELIGIBLE)$/) });
+    qrAvailable = true;
+    await runPaymentJob(held.id, selected.idempotencyKey, { ...(env() as unknown as Record<string, unknown>), WHATSAPP_TEST_ORDER_ENABLED: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 60_000).toISOString() });
+    expect(sqlite.prepare("SELECT kind FROM outbound_messages WHERE order_id=? AND kind IN ('WHATSAPP_PAYMENT_TEXT','WHATSAPP_PAYMENT_QR') ORDER BY kind").all(held.id)).toEqual([{ kind: "WHATSAPP_PAYMENT_QR" }, { kind: "WHATSAPP_PAYMENT_TEXT" }]);
+    const paymentBeforeCancel = sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(held.id);
+    const cancelled = await adminPost(`/api/orders/${held.id}/cancel`, { confirmation: held.order_number, reason: "SYNTHETIC TEST COMPLETE" });
+    expect(cancelled.status).toBe(200);
+    expect(sqlite.prepare("SELECT state,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason FROM orders WHERE id=?").get(held.id)).toEqual({ state: "CANCELLED", test_order: 1, financial_fulfillment_hold: 1, financial_fulfillment_hold_reason: "RECIPIENT_SCOPED_TEST_ORDER" });
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id=?").get(held.id)).toEqual(paymentBeforeCancel);
+    expect(sqlite.prepare("SELECT action,actor_type,actor_id FROM audit_log WHERE action='ORDER_CANCELLED' AND entity_id=?").get(held.id)).toEqual({ action: "ORDER_CANCELLED", actor_type: "ADMIN", actor_id: "admin@example.test" });
+  });
+
   it.each(["en", "ur"] as const)("uses the distinct OFFER action and completes optional %s feedback without creating an order", async (locale) => {
     await inbound("START");
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Task050 Current State
+
+Owner evidence confirms Image1 PASS at14:57 PKT. QR per-image reactive reservations are deployed in API `91b080a0-bc2d-4ac6-8e4f-8af154666628`100%, rollback `a0149cc8-51ba-4e04-aaed-43e44cfc0826`; schema0052 unchanged. Local recipient-specific safeguards pass608/1, including signed API webhook order creation, method selection and QR. Migration0053/safeguards deployment remain blocked because the verified backup is outside its30-minute window; no live test order/send/cancellation occurred.
+
 ## Task049 Image1 Rendering Release
 
 The corrected handler routes Confirm Order through persistence/recovery, then renders the dynamic EN/UR Advance/COD choice before payment selection. COD still requires a separate consent action. API `a0149cc8-51ba-4e83-897e-e8be297b580c` is deployed at100%; schema0052 and existing bindings/settings are unchanged. Rendering is isolated from recipient-test-budget/order-hold infrastructure. Device-level post-deploy acceptance remains unverified. See [Task049 report](docs/GFS_ORDERFLOW_TASK049_PAYMENT_CHOICE_DESIGN.md).

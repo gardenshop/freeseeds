@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
 import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -50,6 +51,7 @@ type Env = {
     PAYMENT_CHOICE_RECOVERY_ENABLED?: string;
     PAYMENT_CHOICE_RECOVERY_START_AT?: string;
     WHATSAPP_TEST_MODE?: string;
+    WHATSAPP_TEST_ORDER_ENABLED?: string;
     WHATSAPP_TEST_RECIPIENT?: string;
     WHATSAPP_TEST_WINDOW_START?: string;
     WHATSAPP_TEST_RELAY_ENABLED?: string;
@@ -104,7 +106,7 @@ function whatsappProvider(env: Env["Bindings"], kind = env.WHATSAPP_PROVIDER, en
     phoneNumberId: env.META_PHONE_NUMBER_ID,
     verifyToken: env.WEBHOOK_VERIFY_TOKEN,
     appSecret: env.META_APP_SECRET,
-    outboundGuard: testOutboundGuard ?? createWhatsAppRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT)
+    outboundGuard: testOutboundGuard ?? createRecipientAttemptBudgetGuard(env.DB, { enabled: env.WHATSAPP_TEST_ORDER_ENABLED, recipient: env.WHATSAPP_TEST_RECIPIENT, windowStart: env.WHATSAPP_TEST_WINDOW_START }) ?? createWhatsAppRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT)
   });
 }
 
@@ -1372,7 +1374,7 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
   return results.every((result) => Number(result.meta?.changes ?? 0) === 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
 
-async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings): Promise<boolean> {
+async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false): Promise<boolean> {
   const sessionContent = (key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}) => contentFor(db, key, fallback, values, `CHAT:${event.from}`, data.language ?? "en");
   const message = event.payload && typeof event.payload === "object" ? event.payload as { text?: { body?: string }; interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }; button?: { payload?: string; text?: string }; context?: { id?: string } } : {};
   const interaction = message.interactive?.button_reply ?? message.interactive?.list_reply;
@@ -1502,7 +1504,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   const codSettings = isCodAdmitted(event.from, codEnabled, codRolloutMode, codTesterWaId) ? await codPolicy(db) : null;
-  const codAvailable = Boolean(codSettings);
+  const codAvailable = !recipientScopedTestOrder && Boolean(codSettings);
   if (checkoutMode !== "guided" && state === "FLOW_ACTIVE" && message.interactive?.nfm_reply?.response_json) {
     try {
       const flowData = JSON.parse(message.interactive.nfm_reply.response_json) as { orderId?: string; orderNumber?: string };
@@ -1544,7 +1546,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
           remittancePolicyHash: data.codQuote.remittancePolicyHash
         } : {})
       } satisfies OrderIntentPersistence : undefined;
-      const result = await persistFlowSubmission(db, submission, undefined, key, event.from, orderIntent);
+      const result = await persistFlowSubmission(db, submission, undefined, key, event.from, orderIntent, recipientScopedTestOrder);
       data.orderId = result.orderId; data.orderNumber = result.orderNumber;
       const quote = await getPersistedOrderSummary(db, result.orderId);
       data.amountPkr = quote.totalPayablePkr;
@@ -1818,7 +1820,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     } else if (codAvailable) {
       const submission = { fullName: data.fullName, deliveryAddress: data.deliveryAddress, nearbyPlace: data.nearbyPlace, city: data.city, contactNumber: data.contactNumber, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };
       try {
-        const result = await recoverPendingGuidedOrder(db, event.from, data) ?? await persistFlowSubmission(db, submission, undefined, `WHATSAPP:${event.id}`, event.from);
+        const result = await recoverPendingGuidedOrder(db, event.from, data) ?? await persistFlowSubmission(db, submission, undefined, `WHATSAPP:${event.id}`, event.from, undefined, recipientScopedTestOrder);
         data.orderId = result.orderId;
         data.orderNumber = result.orderNumber;
         const summary = ("quote" in result ? result.quote : undefined) ?? await getPersistedOrderSummary(db, result.orderId);
@@ -1838,7 +1840,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     } else {
       const submission = { fullName: data.fullName, deliveryAddress: data.deliveryAddress, nearbyPlace: data.nearbyPlace, city: data.city, contactNumber: data.contactNumber, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };
       try {
-        const result = await recoverPendingGuidedOrder(db, event.from, data) ?? await persistFlowSubmission(db, submission, undefined, `WHATSAPP:${event.id}`, event.from);
+        const result = await recoverPendingGuidedOrder(db, event.from, data) ?? await persistFlowSubmission(db, submission, undefined, `WHATSAPP:${event.id}`, event.from, undefined, recipientScopedTestOrder);
         data.orderId = result.orderId; data.orderNumber = result.orderNumber;
         const summary = ("quote" in result ? result.quote : undefined) ?? await getPersistedOrderSummary(db, result.orderId);
         data.amountPkr = summary.totalPayablePkr;
@@ -2411,7 +2413,7 @@ app.post("/webhooks/whatsapp", async (c) => {
       else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
       continue;
     }
-    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget)) { handledEvents += 1; continue; }
+    if (await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, c.env.WHATSAPP_TEST_RECIPIENT))) { handledEvents += 1; continue; }
     const activeConversation = c.env.DB ? await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>() : null;
     if (activeConversation) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNHANDLED_INPUT", "ACTIVE_CONVERSATION_NO_HANDLER"); handledEvents += 1; continue; }
     const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS,reactiveBudget});

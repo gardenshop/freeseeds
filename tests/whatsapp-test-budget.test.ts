@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import apiWorker from "../apps/api/src/index.js";
-import { createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, WHATSAPP_TEST_MESSAGE_LIMIT, WHATSAPP_TEST_WINDOW_MS } from "../packages/core/src/index.js";
+import { createMetaActivationService, createRecipientAttemptBudgetGuard, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, WHATSAPP_TEST_MESSAGE_LIMIT, WHATSAPP_TEST_WINDOW_MS } from "../packages/core/src/index.js";
 
 function fixture(start = "2026-11-27T13:00:00.000Z") {
   const sqlite = new DatabaseSync(":memory:");
@@ -30,6 +30,23 @@ function fixture(start = "2026-11-27T13:00:00.000Z") {
 }
 
 describe("isolated WhatsApp test budget", () => {
+  it("enforces an opt-in recipient-specific ten-attempt window without global test mode", async () => {
+    const test = fixture();
+    expect(createRecipientAttemptBudgetGuard(test.db, { recipient: test.settings.recipient, windowStart: test.settings.windowStart })).toBeUndefined();
+    const guard = createRecipientAttemptBudgetGuard(test.db, { enabled: "true", recipient: test.settings.recipient, windowStart: test.settings.windowStart }, () => test.now)!;
+    const send = (body: string, to = test.settings.recipient) => guard.send(to!, { type: "text", text: { body } }, async () => ({ providerMessageId: body }));
+    await send("synthetic-one");
+    await expect(send("synthetic-other", "+15555550124")).rejects.toThrow("WHATSAPP_TEST_RECIPIENT_REJECTED");
+    expect(test.sqlite.prepare("SELECT status,attempt_count FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ status: "SENT", attempt_count: 1 });
+  });
+
+  it("holds the recipient window on unknown provider acceptance", async () => {
+    const test = fixture();
+    const guard = createRecipientAttemptBudgetGuard(test.db, { enabled: "true", recipient: test.settings.recipient, windowStart: test.settings.windowStart }, () => test.now)!;
+    await expect(guard.send(test.settings.recipient!, { type: "text", text: { body: "synthetic-ambiguous" } }, async () => { throw new Error("socket closed"); })).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNKNOWN");
+    await expect(guard.send(test.settings.recipient!, { type: "text", text: { body: "synthetic-next" } }, async () => ({ providerMessageId: "never" }))).rejects.toThrow("WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED");
+  });
+
   it("allows ten eligible message attempts and atomically blocks eleven", async () => {
     const test = fixture();
     for (let index = 1; index <= WHATSAPP_TEST_MESSAGE_LIMIT; index += 1) await test.send(`synthetic-${index}`);

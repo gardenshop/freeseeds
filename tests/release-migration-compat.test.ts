@@ -100,6 +100,88 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); sqlite.close(); });
 
 describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility", () => {
+  it("atomically holds recipient-scoped test orders against financial and fulfillment writes", () => {
+    migrateThrough(53);
+    order("plain");
+    receipt("NORMAL", "cod", "synthetic-held-cod-settlement-reference");
+    receipt("HISTORICAL", "cod", "synthetic-held-historical-reference");
+    sqlite.prepare("UPDATE orders SET test_order=1,financial_fulfillment_hold=1,financial_fulfillment_hold_reason='RECIPIENT_SCOPED_TEST_ORDER' WHERE id='advance'").run();
+    sqlite.prepare("UPDATE orders SET test_order=1,financial_fulfillment_hold=1,financial_fulfillment_hold_reason='RECIPIENT_SCOPED_TEST_ORDER' WHERE id='cod'").run();
+    sqlite.prepare("UPDATE orders SET test_order=1,financial_fulfillment_hold=1,financial_fulfillment_hold_reason='RECIPIENT_SCOPED_TEST_ORDER' WHERE id='review'").run();
+    sqlite.prepare("UPDATE customers SET wa_id='923000000000' WHERE id='synthetic-customer'").run();
+    sqlite.prepare(`INSERT INTO payment_qr_assets(id,method,source_r2_key,source_sha256,source_mime_type,source_size_bytes,derivative_r2_key,derivative_sha256,derivative_mime_type,derivative_size_bytes,derivative_width,derivative_height,payload_sha256,decoder_agreement,payload_match,scan_pass,decoder_versions,extractor_version,independent_ownership_verified,independent_evidence_ref,created_at,created_by)
+      VALUES('synthetic-asset','JAZZCASH','synthetic/source.png','${"a".repeat(64)}','image/png',8,'synthetic/jazz.png','${"b".repeat(64)}','image/png',8,1,1,'${"c".repeat(64)}',1,1,1,'SYNTHETIC','SYNTHETIC',1,'SYNTHETIC-INDEPENDENT-EVIDENCE',?,'SYNTHETIC')`).run(now);
+    sqlite.prepare("UPDATE payment_methods SET qr_r2_key='synthetic/jazz.png',qr_sha256=?,qr_mime_type='image/png',qr_size_bytes=8 WHERE method='JAZZCASH'").run("b".repeat(64));
+    sqlite.prepare("UPDATE payment_methods SET enabled=1,qr_owner_verified=1 WHERE method='JAZZCASH'").run();
+    sqlite.prepare("INSERT INTO customers(id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at) VALUES('synthetic-customer-2','SYNTHETIC','Synthetic lane','Synthetic park','Synthetic city','03000000001','923000000001','synthetic-household-2',?,?)").run(now,now);
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('held-selection','PAYMENT_METHOD_SELECTED','CUSTOMER','ORDER','advance','synthetic','{}',?)").run(now);
+    sqlite.prepare("UPDATE orders SET state='PAYMENT_PENDING',payment_status='PENDING',updated_at=? WHERE id='advance'").run(now);
+    const requestKey = 'payment_instructions_advance_JAZZCASH_en';
+    sqlite.prepare(`INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at)
+      VALUES('held-instructions',?,'WHATSAPP_PAYMENT_INSTRUCTIONS','advance',?,'PENDING',0,?,?,?)`)
+      .run(requestKey, JSON.stringify({ orderId: 'advance', orderNumber: 'SYNTHETIC-advance', amount: 250, method: 'JAZZCASH', locale: 'en', recipient: '923000000000', requestKey, qrR2Key: 'synthetic/jazz.png' }), now, now, now);
+    sqlite.prepare(`INSERT INTO outbound_messages(id,idempotency_key,order_id,kind,status,attempt_count,created_at,updated_at)
+      VALUES('held-text',?,'advance','WHATSAPP_PAYMENT_TEXT','PENDING',0,?,?),('held-qr',?,'advance','WHATSAPP_PAYMENT_QR','PENDING',0,?,?)`)
+      .run(`${requestKey}:text`, now, now, `${requestKey}:qr`, now, now);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='advance'").get()).toEqual({ state: 'PAYMENT_PENDING', payment_status: 'PENDING' });
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id='advance'").get()).toEqual({ method: 'JAZZCASH', review_state: 'PENDING', expected_amount: 250 });
+    expect(sqlite.prepare("SELECT kind,status FROM outbound_messages WHERE order_id='advance' ORDER BY kind").all()).toEqual([{ kind: 'WHATSAPP_PAYMENT_QR', status: 'PENDING' }, { kind: 'WHATSAPP_PAYMENT_TEXT', status: 'PENDING' }]);
+    sqlite.prepare(`INSERT INTO orders(id,order_number,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,total_payable,state,payment_status,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason,created_at,updated_at)
+      VALUES('held-initial-payment','SYNTHETIC-held-initial-payment','synthetic-customer','SYNTHETIC',5,0,250,250,'DETAILS_COMPLETED','PENDING',1,1,'RECIPIENT_SCOPED_TEST_ORDER',?,?)`).run(now, now);
+    sqlite.prepare("INSERT INTO payments(id,order_id,method,expected_amount,review_state,created_at,updated_at) VALUES('held-initial-payment-row','held-initial-payment',NULL,250,'PENDING',?,?)").run(now, now);
+    expect(() => sqlite.prepare("INSERT INTO payments(id,order_id,method,expected_amount,review_state,created_at,updated_at) VALUES('held-invalid-payment-row','held-initial-payment','JAZZCASH',1,'APPROVED',?,?)").run(now, now)).toThrow("TEST_ORDER_INITIAL_PAYMENT_INVALID");
+    expect(() => sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES('wrong-job','wrong-job','WHATSAPP_PAYMENT_REMINDER','advance','{}','PENDING',0,?,?,?)").run(now, now, now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO outbound_messages(id,idempotency_key,order_id,kind,status,attempt_count,created_at,updated_at) VALUES('wrong-part','wrong-part','advance','WHATSAPP_ORDER_CONFIRMATION','PENDING',0,?,?)").run(now, now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    for (const sql of [
+      "UPDATE payments SET review_state='APPROVED' WHERE order_id='advance'",
+      "UPDATE payments SET customer_transaction_reference='synthetic-tid' WHERE order_id='advance'",
+      "UPDATE payments SET order_id='plain' WHERE order_id='advance'",
+      "UPDATE payments SET approved_amount=250 WHERE order_id='advance'",
+      "UPDATE orders SET total_payable=1 WHERE id='advance'",
+      "UPDATE orders SET delivery_fee=1 WHERE id='advance'",
+      "UPDATE orders SET test_order=0 WHERE id='advance'",
+      "UPDATE orders SET financial_fulfillment_hold=0 WHERE id='advance'",
+      "UPDATE orders SET financial_fulfillment_hold_reason='CLEARED' WHERE id='advance'",
+      "UPDATE orders SET payment_status='PAID' WHERE id='advance'",
+      "UPDATE orders SET customer_id='synthetic-customer-2' WHERE id='advance'",
+      "UPDATE orders SET archived_at='2026-01-02',archived_by='synthetic-admin',archive_reason='SYNTHETIC' WHERE id='advance'",
+      "UPDATE orders SET cancelled_by='synthetic-unaudited-admin' WHERE id='advance'",
+      "UPDATE cod_order_details SET collection_actor='synthetic-actor',collection_at='2026-01-02' WHERE order_id='cod'",
+      "INSERT INTO order_items(id,order_id,item_type,product_code,description,quantity,unit_price_pkr,line_total_pkr,created_at) VALUES('held-item','advance','PRODUCT','SYNTHETIC','SYNTHETIC',1,1,1,'2026-01-01T00:00:00.000Z')",
+      "UPDATE outbox_jobs SET status='APPROVED' WHERE id='held-instructions'",
+      "DELETE FROM outbox_jobs WHERE id='held-instructions'",
+      "UPDATE outbound_messages SET status='APPROVED',provider_message_id='synthetic-forged' WHERE idempotency_key='payment_instructions_advance_JAZZCASH_en:text'",
+      "DELETE FROM outbound_messages WHERE idempotency_key='payment_instructions_advance_JAZZCASH_en:text'",
+      "UPDATE audit_log SET metadata_json='{}' WHERE id='held-selection'",
+      "DELETE FROM audit_log WHERE id='held-selection'",
+      "DELETE FROM payments WHERE order_id='advance'",
+      "DELETE FROM orders WHERE id='advance'",
+      "DELETE FROM payment_receipts WHERE order_id='review'",
+      "UPDATE payment_receipts SET order_id='plain' WHERE order_id='review'",
+      "DELETE FROM cod_order_details WHERE order_id='cod'",
+      "DELETE FROM cod_mo_receipts WHERE order_id='cod'",
+      "DELETE FROM cod_historical_mo_receipts WHERE order_id='cod'"
+    ]) expect(() => sqlite.exec(sql), sql).toThrow(/TEST_ORDER_/);
+    sqlite.prepare("INSERT INTO orders(id,order_number,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,total_payable,state,payment_status,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason,created_at,updated_at) VALUES('held-item-order','SYNTHETIC-held-item','synthetic-customer','SYNTHETIC',1,0,250,250,'DETAILS_COMPLETED','PENDING',1,1,'RECIPIENT_SCOPED_TEST_ORDER',?,?)").run(now,now);
+    sqlite.prepare("INSERT INTO order_items(id,order_id,item_type,product_code,description,quantity,unit_price_pkr,line_total_pkr,created_at) VALUES('held-item','held-item-order','PRODUCT','SYNTHETIC','SYNTHETIC',1,0,0,?)").run(now);
+    expect(() => sqlite.prepare("UPDATE order_items SET description='ALTERED' WHERE id='held-item'").run()).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("DELETE FROM order_items WHERE id='held-item'").run()).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("UPDATE payments SET review_state='APPROVED' WHERE order_id='advance'").run()).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("UPDATE orders SET state='PAID',payment_status='PAID' WHERE id='advance'").run()).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO payment_receipts(id,payment_id,order_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,submitted_at,created_at) VALUES('held-receipt','payment-advance','advance','synthetic','private/synthetic','synthetic','image/png',8,?,?)").run(now, now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,created_at,updated_at) VALUES('advance',250,125,375,?,?)").run(now, now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("UPDATE cod_order_details SET status='PACKING' WHERE order_id='cod'").run()).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO cod_mo_receipts(order_id,mo_reference_hmac,mo_amount_pkr,operator_id,received_at) VALUES('cod','synthetic-mo',375,'synthetic-operator',?)").run(now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO cod_historical_mo_receipts(order_id,mo_reference_hmac,received_amount_pkr,receipt_date,evidence_reference_hmac,settlement_reason,operator_id,received_at) VALUES('cod','synthetic-historical-mo',250,'2026-01-01','synthetic-evidence','synthetic-only','synthetic-operator',?)").run(now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO capi_events(id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES('held-capi','held-capi','Purchase','advance','synthetic-customer','PENDING',?,?)").run(now, now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(() => sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES('held-job','held-job','WHATSAPP_PAYMENT_INSTRUCTIONS','advance','{}','PENDING',0,?,?,?)").run(now, now, now)).toThrow("TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD");
+    expect(sqlite.prepare("SELECT test_order,financial_fulfillment_hold FROM orders WHERE id='advance'").get()).toEqual({ test_order: 1, financial_fulfillment_hold: 1 });
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('held-cancel-audit','ORDER_CANCELLED','ADMIN','synthetic-admin','ORDER','advance','synthetic','{\"financialHistoryPreserved\":true}',?)").run(now);
+    sqlite.prepare("UPDATE orders SET state='CANCELLED',cancelled_at=?,cancelled_by='synthetic-admin',cancellation_reason='SYNTHETIC TEST',updated_at=? WHERE id='advance'").run(now, now);
+    expect(sqlite.prepare("SELECT state,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason FROM orders WHERE id='advance'").get()).toEqual({ state: 'CANCELLED', test_order: 1, financial_fulfillment_hold: 1, financial_fulfillment_hold_reason: 'RECIPIENT_SCOPED_TEST_ORDER' });
+    expect(sqlite.prepare("SELECT method,review_state,expected_amount FROM payments WHERE order_id='advance'").get()).toEqual({ method: 'JAZZCASH', review_state: 'PENDING', expected_amount: 250 });
+  });
+
   it("restores a synthetic SQLite backup with financial claims, COD totals, receipts and intent guards intact", () => {
     migrate();
     receipt("NORMAL", "cod", "synthetic-backup-claim");
@@ -127,18 +209,25 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     }
   });
   it("pins the reviewed migration bytes and preserves all pre-0049 rows and old schema definitions", () => {
-    const hashes = ["01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4", "900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a", "2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0"];
-    expect(releaseFiles).toHaveLength(4);
+    const hashes = ["01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4", "900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a", "2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0", "2c5e307bc56a8fa46deca340829ec891e4805dd2b67539f095d891b1c12683fb"];
+    expect(releaseFiles).toHaveLength(5);
     releaseFiles.forEach((file, index) => expect(createHash("sha256").update(readFileSync(`migrations/${file}`, "utf8").replace(/\r\n/g, "\n")).digest("hex")).toBe(hashes[index]));
     const before = snapshot();
     const schema = sqlite.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    migrate();
+    migrateThrough(53);
     const after = snapshot();
     for (const [name, rows] of Object.entries(before)) {
-      if (name !== "cod_schema_migrations") expect(after[name]).toEqual(rows);
+      if (name === "orders") {
+        const added = new Set(["test_order", "financial_fulfillment_hold", "financial_fulfillment_hold_reason"]);
+        expect((after[name] as Array<Record<string, unknown>>).map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => !added.has(key))))).toEqual(rows);
+      } else if (name !== "cod_schema_migrations") expect(after[name]).toEqual(rows);
     }
-    for (const definition of schema) expect(sqlite.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name=?").get(String(definition.name))).toEqual(definition);
-    expect(sqlite.prepare("SELECT version FROM cod_schema_migrations WHERE version>='0048' ORDER BY version").all()).toEqual([{ version: "0048" }, { version: "0049" }, { version: "0051" }, { version: "0052" }]);
+    for (const definition of schema) {
+      const actual = sqlite.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name=?").get(String(definition.name));
+      if (definition.name === "orders") expect(String(actual?.sql)).toContain("test_order INTEGER NOT NULL DEFAULT 0");
+      else expect(actual).toEqual(definition);
+    }
+    expect(sqlite.prepare("SELECT version FROM cod_schema_migrations WHERE version>='0048' ORDER BY version").all()).toEqual([{ version: "0048" }, { version: "0049" }, { version: "0051" }, { version: "0052" }, { version: "0053" }]);
     // 0050 deliberately has no custom marker; objects, not invented ledger rows, prove it.
     expect(sqlite.prepare("SELECT count(*) AS n FROM order_confirmation_intents").get()).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT count(*) AS n FROM d1_migrations").get()).toEqual({ n: 0 });
