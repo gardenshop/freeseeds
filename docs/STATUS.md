@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task051 (2026-12-07)
+
+Test window not opened: the recipient budget flag would block all other customers' replies. Lead-accounting acceptance defect fixed in source (609/1), not deployed. See `GFS_ORDERFLOW_TASK051_OPERATIONAL_ACCEPTANCE.md`.
+
 ## Task050 Closure Verification (2026-12-07)
 
 Deployed state verified read-only (API71c0a8b3, Admin9ba1ae75, schema0053, 37/37 triggers, 0 held orders). Workspace regression resolved: primary617/1, release608/1, hashes923/923. QR device acceptance is BLOCKED until Chrome DevTools MCP loads after a window reload. See the Task050 report.

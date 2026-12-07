@@ -1447,7 +1447,7 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     const results = await Promise.all([callback([action]), callback([action])]);
     expect(results.every((result) => result.status === 200)).toBe(true);
     expect(conversation()?.state).toBe("FERTILIZER");
-    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-concurrent-language-action")).toEqual({ status: "ELIGIBLE_RESPONSE_ATTEMPTED" });
+    expect(sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get("message:synthetic-concurrent-language-action")).toEqual({ status: "RESPONSE_ACCEPTED" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE idempotency_key LIKE 'conversation_reply:synthetic-concurrent-language-action%'").get()).toEqual({ count: 1 });
   });
 
@@ -2225,5 +2225,14 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
     expect(sqlite.prepare("SELECT * FROM orders").get()).toEqual(beforeOrder);
     expect(sqlite.prepare("SELECT * FROM payments").get()).toEqual(beforePayment);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM checkout_cancellation_events").get()).toEqual({ count: 0 });
+  });
+});
+
+describe("Task051 lead accounting for follow-up replies", () => {
+  it("records provider acceptance for every answered inbound, not only the welcome reply", async () => {
+    await reachReview("en");
+    const totals = sqlite.prepare("SELECT SUM(attempted) AS attempted,SUM(accepted) AS accepted,SUM(CASE WHEN outcome='ELIGIBLE_RESPONSE_ATTEMPTED' THEN 1 ELSE 0 END) AS stuck FROM whatsapp_lead_accounting").get() as { attempted: number; accepted: number; stuck: number };
+    expect(totals.attempted).toBeGreaterThan(1);
+    expect(totals).toEqual({ attempted: totals.attempted, accepted: totals.attempted, stuck: 0 });
   });
 });

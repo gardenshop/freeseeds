@@ -1,3 +1,8 @@
+## Task051 Release Source and Test Flag (2026-12-07)
+
+- `.task049-rendering-release` is the only authoritative release source.
+- Do not enable `WHATSAPP_TEST_ORDER_ENABLED` in production until its guard no longer affects other recipients.
+
 ## Task050 Claude MCP and Rules Reorganization
 
 Claude Code now has a local-scope `chrome-devtools` MCP server pinned to `chrome-devtools-mcp@1.13.0` with `--autoConnect`; the server health check connects. `list_pages`, profile and account verification, and live QR acceptance are not yet done (a new session is required). Active rules moved to a concise `rules.md` with `GFS-STORAGE-ALLOCATION-001`; the complete prior log is archived in `docs/archive/` and stays binding where not superseded. No deployment, migration, message or D1 write.

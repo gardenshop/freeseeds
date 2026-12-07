@@ -1021,19 +1021,19 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       if (Number(saved[0]?.meta?.changes ?? 0)) {
         if(openingResponseKeyHash)await reconcileFirstResponseFreeWindowStatuses(db,conversationKey);
         if (association.intentId) await anchorOrderIntentOnDelivery(db, association.intentId, sent.providerMessageId, new Date(now));
-        if (isInitialLeadResponse) await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
+        await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
         return { sent: true, messageId: sent.providerMessageId };
       }
       const current = await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ provider_message_id: string | null }>();
       if (current?.provider_message_id === sent.providerMessageId) {
         if(openingResponseKeyHash)await reconcileFirstResponseFreeWindowStatuses(db,conversationKey);
         if (association.intentId) await linkOrderIntentPresentation(db, association.intentId, sent.providerMessageId);
-        if (isInitialLeadResponse) await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
+        await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
         return { sent: true, messageId: sent.providerMessageId };
       }
     } catch { /* bounded retry below */ }
   }
-  if (isInitialLeadResponse) await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
+  await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
   return { sent: true, messageId: sent.providerMessageId };
 }
 
