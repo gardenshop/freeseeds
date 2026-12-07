@@ -9,7 +9,8 @@ import { readAttributionReport } from "./attribution";
 import { classifyOrderReconciliation, reconciliationGroup } from "./order-reconciliation";
 import { allocateTrackingReference } from "./tracking-allocator";
 
-  type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
+  type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; LABEL_SENDER?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
+import { code128Svg } from "./code128";
 import { PAYMENT_VERIFY_PAGE } from "./payment-verify-page";
 
 const app = new Hono<Env>();
@@ -182,11 +183,11 @@ function trackingNumber(value: unknown): string | undefined {
   return /^[A-Za-z0-9][A-Za-z0-9 ._\/-]{0,59}$/.test(normalized) ? normalized : undefined;
 }
 
-export function renderShippingLabelHtml(order: Record<string, unknown>, format: ShippingLabelFormat, assignedTrackingNumber?: string, internalReference?: string): string {
+export function renderShippingLabelHtml(order: Record<string, unknown>, format: ShippingLabelFormat, assignedTrackingNumber?: string, internalReference?: string, extra: { sender?: string; priorPrints?: number } = {}): string {
   const tracking = trackingNumber(assignedTrackingNumber ?? order.trackingNumber);
   const size = format === "A6" ? "105mm 148mm" : "4in 6in";
   const value = (key: string) => escapeHtml(order[key]);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12pt/1.3 Arial,sans-serif}.label{width:100%;min-height:100%;padding:8mm;display:flex;flex-direction:column;gap:5mm}.brand{font-size:18pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:20pt;font-weight:800}.caption{font-size:8pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:16pt;font-weight:700;line-height:1.35;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr;gap:3mm 6mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:3mm;font-size:13pt;font-weight:800}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><div class="brand">Get Free Seeds</div><div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal reference: ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12pt/1.3 Arial,sans-serif}.label{width:100%;min-height:100%;padding:8mm;display:flex;flex-direction:column;gap:5mm}.brand{font-size:18pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:20pt;font-weight:800}.caption{font-size:8pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:16pt;font-weight:700;line-height:1.35;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr;gap:3mm 6mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:3mm;font-size:13pt;font-weight:800}.barcode{width:100%;height:14mm}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal reference: ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main></body></html>`;
 }
 
 async function internalTrackingReference(db: D1Database, orderId: string): Promise<string | undefined> {
@@ -2958,9 +2959,15 @@ app.post("/api/orders/:id/tracking", async (c) => {
   if (!["PAID", "PACKING", "DISPATCHED", "DELIVERED", "COD_PENDING"].includes(current.state)) return c.json({ error: "TRACKING_NOT_READY" }, 409);
   if (Number(current.fulfillment_evidence_verified) !== 1) return c.json({ error: "FULFILLMENT_EVIDENCE_REQUIRED" }, 409);
   const now = new Date().toISOString();
-  const result = await c.env.DB.batch([
-    fulfillmentAuditStatement(c, "ORDER_TRACKING_ASSIGNED", { orderNumber: current.order_number, trackingNumber: value }, now, current.state)
-  ]);
+  let result: D1Result[];
+  try {
+    result = await c.env.DB.batch([
+      fulfillmentAuditStatement(c, "ORDER_TRACKING_ASSIGNED", { orderNumber: current.order_number, trackingNumber: value }, now, current.state)
+    ]);
+  } catch (error) {
+    if (String(error instanceof Error ? error.message : error).includes("TRACKING_NUMBER_DUPLICATE")) return c.json({ error: "TRACKING_NUMBER_DUPLICATE", message: "This tracking number is already on another order." }, 409);
+    throw error;
+  }
   return result[0].meta.changes === 1 ? c.json({ ok: true, trackingNumber: value }) : c.json({ error: "FULFILLMENT_EVIDENCE_REQUIRED" }, 409);
 });
 
@@ -2977,7 +2984,9 @@ async function shippingLabelResponse(c: AdminContext) {
   if (!order.canPrintShippingLabel) return c.json({ error: "SHIPPING_LABEL_NOT_READY" }, 409);
   const tracking = await assignedTrackingNumber(c.env.DB, c.req.param("id") ?? "");
   if (order.paymentMethod === "COD" && !(Number(order.codQuotedTotalPkr) > 0)) return c.json({ error: "SHIPPING_LABEL_AMOUNT_UNAVAILABLE" }, 409);
-  const html = renderShippingLabelHtml(order, format, tracking, await internalTrackingReference(c.env.DB, c.req.param("id") ?? ""));
+  const prints = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action='ORDER_LABEL_PRINTED'").bind(c.req.param("id")).first<{ count: number }>();
+  const html = renderShippingLabelHtml(order, format, tracking, await internalTrackingReference(c.env.DB, c.req.param("id") ?? ""), { sender: c.env.LABEL_SENDER, priorPrints: Number(prints?.count ?? 0) });
+  await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "ORDER_LABEL_PRINTED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ format }), new Date().toISOString()).run();
   return new Response(html, { headers: { "Content-Type": "text/html; charset=UTF-8", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none';", "X-Content-Type-Options": "nosniff", "Content-Disposition": `inline; filename="${order.orderNumber}-${format}.html"` } });
 }
 
@@ -3000,6 +3009,19 @@ app.post("/api/tracking-references", async (c) => {
     results.push({ orderId, ...allocation });
   }
   return c.json({ ok: true, postalBooking: false, results });
+});
+
+// Parcels ready to hand over: packed, with fulfillment evidence and a postal tracking number.
+app.get("/api/dispatch-manifest", async (c) => {
+  if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return c.json({ error: "RECOVERY_MODE_FULFILLMENT_PAUSED" }, 503);
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  const rows = await c.env.DB.prepare(`SELECT o.order_number,c.city,o.province,cod.quoted_total_pkr,
+    (SELECT json_extract(t.metadata_json,'$.trackingNumber') FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action='ORDER_TRACKING_ASSIGNED' ORDER BY t.created_at DESC LIMIT 1) AS tracking
+    FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
+    WHERE o.state='PACKING' AND o.archived_at IS NULL AND ${fulfillmentEvidenceSql("o")} ORDER BY o.created_at,o.id LIMIT 500`).all<{ order_number: string; city: string | null; province: string | null; quoted_total_pkr: number | null; tracking: string | null }>();
+  const ready = (rows.results ?? []).filter((row) => row.tracking);
+  const lines = [["Sr", "Order", "Tracking", "City", "Province", "Collect Rs."], ...ready.map((row, index) => [index + 1, row.order_number, row.tracking, row.city, row.province, row.quoted_total_pkr ?? 0])];
+  return new Response(`\uFEFF${lines.map((line) => line.map(exportCsvCell).join(",")).join("\r\n")}\r\n`, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": 'attachment; filename="dispatch-manifest.csv"' } });
 });
 
 app.get("/api/orders/:id/shipping-label", shippingLabelResponse);

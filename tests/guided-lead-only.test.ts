@@ -380,6 +380,13 @@ describe("Task056 Admin groups, internal references and labels", () => {
     expect(label).toContain("Collect Rs.325 (includes COD fee)");
     expect(label).toContain(first.results[0]!.reference!);
     expect(label).toContain("Tracking: SYNTHETIC-TRACK-001");
+    expect(label).toContain('class="barcode"');
+    expect(label).not.toContain("REPRINT");
+    expect(await (await adminGet(`/api/orders/${orderId}/shipping-label?format=a6`)).text()).toContain("REPRINT 1");
+    const manifest = await (await adminGet("/api/dispatch-manifest")).text();
+    expect(manifest).toContain(`"1","${orderNumber}","SYNTHETIC-TRACK-001"`);
+    expect(manifest).toContain('"325"');
+    expect(() => sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('dup','ORDER_TRACKING_ASSIGNED','ADMIN','ORDER','another-order','x','{\"trackingNumber\":\"synthetic-track-001\"}','2026-01-01')").run()).toThrow("TRACKING_NUMBER_DUPLICATE");
     expect(sqlite.prepare("SELECT base_amount_pkr FROM cod_order_details").get()).toEqual({ base_amount_pkr: 200 });
     expect(() => sqlite.prepare("DELETE FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").run()).toThrow("FINANCIAL_AUDIT_IMMUTABLE");
     expect(() => sqlite.prepare("UPDATE audit_log SET metadata_json='{}' WHERE action='COD_ORDER_CONFIRMED'").run()).toThrow("FINANCIAL_AUDIT_IMMUTABLE");
