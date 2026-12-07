@@ -6,7 +6,7 @@ import { ConversationInputError, parseConversationFilters, readConversation, rea
 import { conversationsDashboardPageHtml } from "./conversations-dashboard";
 import { CancellationInputError, cancellationDashboardPageHtml, parseCancellationFilters, readCancellationReport } from "./cancellations";
 import { readAttributionReport } from "./attribution";
-import { classifyOrderReconciliation } from "./order-reconciliation";
+import { classifyOrderReconciliation, reconciliationGroup } from "./order-reconciliation";
 
   type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
 const app = new Hono<Env>();
@@ -257,7 +257,7 @@ function orderView(row: Record<string, unknown>, referenceRequestDispatchEnabled
     internalSequence: row.internal_sequence == null ? null : Number(row.internal_sequence),
     internalSequenceDate: row.internal_sequence_date == null ? null : String(row.internal_sequence_date),
     state,
-    reconciliation,
+    reconciliation: { ...reconciliation, group: reconciliationGroup(reconciliation, state) },
     fulfillmentHold,
     fulfillmentHoldReason: codTestHold ? "TEST ONLY / DO NOT SHIP. Release requires authenticated Admin provenance verification; registered test orders remain blocked." : fulfillmentHold ? "Independent bank settlement and customer transaction reference are missing." : null,
     codTestHold,
@@ -2365,7 +2365,7 @@ const ORDER_RECONCILIATION_JOINS = `${ORDER_ADMIN_JOINS} LEFT JOIN cod_order_det
 
 const PAYMENT_APPROVAL_EVIDENCE_SQL = paymentApprovalEvidenceSql("o", "p");
 const PAID_RECORDED_SQL = `(
-  (o.state='PAID' AND o.payment_status='PAID' AND p.review_state='APPROVED' AND p.approved_amount=o.total_payable AND p.expected_amount=o.total_payable AND p.approved_at IS NOT NULL AND ${PAYMENT_APPROVAL_EVIDENCE_SQL})
+  (o.state IN ('PAID','PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND o.payment_status='PAID' AND p.review_state='APPROVED' AND p.approved_amount=o.total_payable AND p.expected_amount=o.total_payable AND p.approved_at IS NOT NULL AND ${PAYMENT_APPROVAL_EVIDENCE_SQL})
   OR (o.state='PAID' AND o.payment_status='PAID' AND p.review_state='COD_PAID' AND cod.status='PAID' AND p.approved_amount=cod.quoted_total_pkr AND cod.collection_amount_pkr=cod.quoted_total_pkr AND cod.remittance_amount_pkr=cod.quoted_total_pkr AND p.approved_at IS NOT NULL)
   OR (o.state='PAID' AND o.payment_status='PAID' AND historical_mo.order_id IS NOT NULL AND historical_mo.received_amount_pkr=o.total_payable)
 )`;
@@ -2373,7 +2373,20 @@ const PAYMENT_STATE_CONFLICT_SQL = `((o.state='PAID' OR o.payment_status='PAID')
 const PAYMENT_REVIEW_SQL = `(NOT ${PAID_RECORDED_SQL} AND NOT ${PAYMENT_STATE_CONFLICT_SQL} AND (o.state='PAYMENT_REVIEW' OR p.review_state='REVIEW' OR EXISTS(SELECT 1 FROM payment_receipts evidence WHERE evidence.order_id=o.id) OR trim(COALESCE(p.customer_transaction_reference,''))<>''))`;
 const COD_CONFIRMATION_SQL = codConfirmationEvidenceSql("o", "cod");
 const CONFIRMED_COD_SQL = `(cod.order_id IS NOT NULL AND cod.status<>'PAID' AND o.payment_status='COD_PENDING' AND ${COD_CONFIRMATION_SQL})`;
-const RECONCILIATION_COUNT_COLUMNS = `,SUM(CASE WHEN ${PAID_RECORDED_SQL} THEN 1 ELSE 0 END) AS reconciliation_paid_recorded_count,
+/** SQL form of reconciliationGroup(); no persisted free-eligibility evidence exists, so D is never counted. */
+const PAID_FOR_GROUP_SQL = `COALESCE(${PAID_RECORDED_SQL},0)`;
+const REVIEW_FOR_GROUP_SQL = `(o.state='PAYMENT_REVIEW' OR COALESCE(p.review_state,'')='REVIEW' OR EXISTS(SELECT 1 FROM payment_receipts group_receipt WHERE group_receipt.order_id=o.id) OR trim(COALESCE(p.customer_transaction_reference,''))<>'')`;
+export const RECONCILIATION_GROUP_SQL = `CASE
+  WHEN ((o.state='PAID' OR o.payment_status='PAID') AND NOT ${PAID_FOR_GROUP_SQL})
+    OR (o.state IN ('PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND NOT ${PAID_FOR_GROUP_SQL} AND (NOT COALESCE(${CONFIRMED_COD_SQL},0) OR ${REVIEW_FOR_GROUP_SQL})) THEN 'G'
+  WHEN o.state IN ('DISPATCHED','DELIVERED','COLLECTION_PENDING') THEN 'F'
+  WHEN ${PAID_FOR_GROUP_SQL} THEN 'A'
+  WHEN ${REVIEW_FOR_GROUP_SQL} THEN 'C'
+  WHEN ${CONFIRMED_COD_SQL} THEN 'B'
+  ELSE 'E' END`;
+export const RECONCILIATION_GROUP_JOINS = ORDER_RECONCILIATION_JOINS;
+const RECONCILIATION_GROUPS = ["A", "B", "C", "E", "F", "G"] as const;
+const RECONCILIATION_COUNT_COLUMNS = `${RECONCILIATION_GROUPS.map((group) => `,SUM(CASE WHEN (${RECONCILIATION_GROUP_SQL})='${group}' THEN 1 ELSE 0 END) AS reconciliation_group_${group.toLowerCase()}_count`).join("")},SUM(CASE WHEN ${PAID_RECORDED_SQL} THEN 1 ELSE 0 END) AS reconciliation_paid_recorded_count,
   SUM(CASE WHEN ${CONFIRMED_COD_SQL} THEN 1 ELSE 0 END) AS reconciliation_confirmed_cod_count,
   SUM(CASE WHEN ${PAYMENT_REVIEW_SQL} THEN 1 ELSE 0 END) AS reconciliation_payment_review_count,
   SUM(CASE WHEN o.state IN ('NEW','DETAILS_COMPLETED','PAYMENT_PENDING','PAYMENT_REJECTED') AND o.payment_status NOT IN ('PAID','COD_PENDING','COD_PAID','EXPIRED','CANCELLED') AND COALESCE(p.review_state,'PENDING') NOT IN ('REVIEW','APPROVED','COD_PAID','CANCELLED') AND cod.order_id IS NULL AND NOT EXISTS(SELECT 1 FROM payment_receipts pending_receipt WHERE pending_receipt.order_id=o.id) AND trim(COALESCE(p.customer_transaction_reference,''))='' THEN 1 ELSE 0 END) AS reconciliation_unresolved_count,
@@ -2476,6 +2489,7 @@ app.get("/api/orders", async (c) => {
     unreachable: Number(countsRow?.reconciliation_unreachable_count ?? 0),
     fulfillmentConflict: Number(countsRow?.reconciliation_fulfillment_conflict_count ?? 0),
     fulfillmentStarted: Number(countsRow?.reconciliation_fulfillment_started_count ?? 0),
+    groups: { ...Object.fromEntries(RECONCILIATION_GROUPS.map((group) => [group, Number(countsRow?.[`reconciliation_group_${group.toLowerCase()}_count`] ?? 0)])), D: 0 },
     activeIntent: intentCount.count,
     intentSchemaAvailable: intentCount.available
   } : null;
@@ -2796,7 +2810,10 @@ async function orderRetentionAction(c: AdminContext, action: "cancel" | "archive
   const update = action === "cancel"
     ? c.env.DB.prepare(`UPDATE orders SET state='CANCELLED',cancelled_at=?,cancelled_by=?,cancellation_reason=?,updated_at=? WHERE id=? AND archived_at IS NULL AND state<>'CANCELLED' AND ${eligible}`).bind(now, c.env.ADMIN_EMAIL, reason, now, orderId)
     : c.env.DB.prepare(`UPDATE orders SET archived_at=?,archived_by=?,archive_reason=?,updated_at=? WHERE id=? AND archived_at IS NULL AND ${eligible}`).bind(now, c.env.ADMIN_EMAIL, reason, now, orderId);
-  const audit = c.env.DB.prepare(`INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders WHERE id=? AND ${action === "cancel" ? "cancelled_at" : "archived_at"}=?`).bind(crypto.randomUUID(), action === "cancel" ? "ORDER_CANCELLED" : "ORDER_ARCHIVED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: order.order_number, reason, financialHistoryPreserved: true }), now, orderId, now);
+  const auditId = crypto.randomUUID();
+  // Confirm by what was committed: the reported change count also counts trigger writes.
+  const committed = async (id: string) => Boolean(await c.env.DB!.prepare(`SELECT 1 AS done FROM orders WHERE id=? AND ${action === "cancel" ? "cancelled_at" : "archived_at"}=? AND EXISTS(SELECT 1 FROM audit_log WHERE id=? AND entity_id=orders.id)`).bind(orderId, now, id).first());
+  const audit = c.env.DB.prepare(`INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders WHERE id=? AND ${action === "cancel" ? "cancelled_at" : "archived_at"}=?`).bind(auditId, action === "cancel" ? "ORDER_CANCELLED" : "ORDER_ARCHIVED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: order.order_number, reason, financialHistoryPreserved: true }), now, orderId, now);
   if (Number(order.financial_fulfillment_hold ?? 0) !== 0) {
     if (action !== "cancel") return c.json({ error: "TEST_ORDER_FINANCIAL_FULFILLMENT_HOLD" }, 409);
     const cancelAuditId = crypto.randomUUID();
@@ -2808,12 +2825,12 @@ async function orderRetentionAction(c: AdminContext, action: "cancel" | "archive
       WHERE id=? AND financial_fulfillment_hold=1 AND archived_at IS NULL AND state<>'CANCELLED' AND ${eligible}
        AND EXISTS(SELECT 1 FROM audit_log WHERE id=? AND action='ORDER_CANCELLED' AND actor_id=? AND entity_id=orders.id AND created_at=?)`)
       .bind(now, c.env.ADMIN_EMAIL, reason, now, orderId, cancelAuditId, c.env.ADMIN_EMAIL, now);
-    const heldResult = await c.env.DB.batch([heldAudit, heldUpdate]);
-    if (Number(heldResult[1].meta?.changes ?? 0) !== 1) return c.json({ error: "ORDER_NOT_ELIGIBLE_FOR_CANCELLATION" }, 409);
+    await c.env.DB.batch([heldAudit, heldUpdate]);
+    if (!await committed(cancelAuditId)) return c.json({ error: "ORDER_NOT_ELIGIBLE_FOR_CANCELLATION" }, 409);
     return c.json({ ok: true, orderId, orderNumber: order.order_number, action, historyPreserved: true });
   }
-  const result = await c.env.DB.batch([update, audit]);
-  if (result[0].meta.changes !== 1) return c.json({ error: action === "cancel" ? "ORDER_NOT_ELIGIBLE_FOR_CANCELLATION" : "ORDER_NOT_ELIGIBLE_FOR_ARCHIVE" }, 409);
+  await c.env.DB.batch([update, audit]);
+  if (!await committed(auditId)) return c.json({ error: action === "cancel" ? "ORDER_NOT_ELIGIBLE_FOR_CANCELLATION" : "ORDER_NOT_ELIGIBLE_FOR_ARCHIVE" }, 409);
   return c.json({ ok: true, orderId, orderNumber: order.order_number, action, historyPreserved: true });
 }
 

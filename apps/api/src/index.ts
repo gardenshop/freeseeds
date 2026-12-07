@@ -1386,7 +1386,7 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
   return results.every((result) => Number(result.meta?.changes ?? 0) === 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
 
-async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false): Promise<boolean> {
+async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0): Promise<boolean> {
   const sessionContent = (key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}) => contentFor(db, key, fallback, values, `CHAT:${event.from}`, data.language ?? "en");
   const message = event.payload && typeof event.payload === "object" ? event.payload as { text?: { body?: string }; interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }; button?: { payload?: string; text?: string }; context?: { id?: string } } : {};
   const interaction = message.interactive?.button_reply ?? message.interactive?.list_reply;
@@ -2112,6 +2112,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const now = new Date().toISOString();
   const statusReply = /^(STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized) || (normalized === "START" && ["PAYMENT_PENDING", "COMPLETE"].includes(state));
   const conversationId = row?.id ?? pendingCancellationEvent?.conversationId ?? crypto.randomUUID();
+  const typedInput = typeof message.text?.body === "string"
+    ? { sentAt: Number((message as { timestamp?: unknown }).timestamp) || 0, hash: await hashSourceEvidence(text) }
+    : undefined;
+  // Recorded only when the step advances: that is when another message can lose the save.
+  if (typedInput && nextState !== state) (data as ConversationData & { lastTypedInput?: typeof typedInput }).lastTypedInput = typedInput;
   const conversationStatement = db.prepare(`INSERT INTO whatsapp_conversations (id,wa_id,state,state_data,last_inbound_message_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,state_data=excluded.state_data,last_inbound_message_id=excluded.last_inbound_message_id,updated_at=excluded.updated_at
     WHERE whatsapp_conversations.state=? AND whatsapp_conversations.state_data=?
@@ -2135,7 +2140,18 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   const savedResults = pendingCancellationEvent || pendingCancellationFeedback ? await db.batch(statements) : [await conversationStatement.run()];
   const savedConversation = savedResults[0];
-  if (!savedConversation.meta.changes) { await recordSilentInbound(db, event.id, "SUPERSEDED_BY_CONCURRENT_MESSAGE"); return true; }
+  if (!savedConversation.meta.changes) {
+    // A typed message that lost the save to a concurrent one is applied again to the newer state, so
+    // rapid consecutive answers are not lost. Buttons are bound to one prompt and are never re-applied.
+    const winner = typedInput && conflictRetries < 2
+      ? await db.prepare("SELECT json_extract(state_data,'$.lastTypedInput.sentAt') AS sentAt,json_extract(state_data,'$.lastTypedInput.hash') AS hash FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ sentAt: number | null; hash: string | null }>()
+      : null;
+    const reason = !winner ? "SUPERSEDED_BY_CONCURRENT_MESSAGE"
+      : winner.hash === typedInput!.hash ? "DUPLICATE_TEXT_MESSAGE"
+        : Number(winner.sentAt ?? 0) > typedInput!.sentAt ? "SUPERSEDED_BY_NEWER_MESSAGE" : null;
+    if (reason) { await recordSilentInbound(db, event.id, reason); return true; }
+    return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
+  }
   if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) !== 1) return true;
   if (paymentSelection) {
     const delivery = await deliverPaymentInstructions(db, bucket, provider, event.from, paymentSelection.orderId, paymentSelection.orderNumber, paymentSelection.amount, paymentSelection.method, paymentSelection.locale, paymentSelection.message, paymentSelection.idempotencyKey, paymentSelection.config, reactiveBudget);

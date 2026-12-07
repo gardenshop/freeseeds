@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -2329,5 +2330,52 @@ describe("Task053 outdated and reused buttons at the payment stage", () => {
     expect(method()).toBe("JAZZCASH");
     expect(conversation()?.state).toBe("PAYMENT_PENDING");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
+  });
+});
+
+describe("Task055 rapid consecutive typed answers", () => {
+  const nowSeconds = () => Math.floor(Date.now() / 1000);
+  const typed = (id: string, body: string, timestamp = nowSeconds()) => callback([{ from: sender, id, timestamp: String(timestamp), type: "text", text: { body } }]);
+  const atFullName = async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    await inbound(tap("SEEDS_ONLY"));
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    expect(conversation()?.state).toBe("FULL_NAME");
+  };
+  /** Processes `first` completely while `second` is between reading and saving the conversation. */
+  const race = async (first: () => Promise<unknown>, second: () => Promise<unknown>) => {
+    beforeRun = async (sql) => {
+      if (!sql.includes("WHERE whatsapp_conversations.state=?")) return;
+      beforeRun = undefined;
+      await first();
+    };
+    await second();
+  };
+  const silentReason = (id: string) => sqlite.prepare("SELECT reason_code FROM whatsapp_lead_accounting WHERE outcome='UNRESOLVED_NO_RESPONSE' AND received_at IS NOT NULL AND inbound_event_hash=?").get(createHash("sha256").update(id).digest("hex"));
+
+  it("applies the later of two racing answers to the next step", async () => {
+    await atFullName();
+    const sentBefore = sends.length;
+    await race(() => typed("rapid-name", "Synthetic Customer"), () => typed("rapid-address", "123 Synthetic Street"));
+    expect(conversation()?.state).toBe("NEARBY");
+    expect(conversation()?.data).toMatchObject({ fullName: "Synthetic Customer", deliveryAddress: "123 Synthetic Street" });
+    expect(sends.length).toBe(sentBefore + 2);
+  });
+
+  it("does not use a repeated message as the next answer", async () => {
+    await atFullName();
+    const sentBefore = sends.length;
+    await race(() => typed("double-1", "Synthetic Customer"), () => typed("double-2", "Synthetic Customer"));
+    expect(conversation()?.state).toBe("ADDRESS");
+    expect(sends.length).toBe(sentBefore + 1);
+    expect(silentReason("double-2")).toEqual({ reason_code: "DUPLICATE_TEXT_MESSAGE" });
+  });
+
+  it("does not apply an older message after a newer one was saved", async () => {
+    await atFullName();
+    await race(() => typed("newer", "Synthetic Customer", nowSeconds()), () => typed("older", "123 Synthetic Street", nowSeconds() - 5));
+    expect(conversation()?.state).toBe("ADDRESS");
+    expect(silentReason("older")).toEqual({ reason_code: "SUPERSEDED_BY_NEWER_MESSAGE" });
   });
 });

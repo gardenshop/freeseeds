@@ -72,8 +72,9 @@ export function classifyOrderReconciliation(input: OrderReconciliationInput, now
   const reviewState = input.reviewState.toUpperCase();
   const codStatus = input.codStatus?.toUpperCase() ?? null;
   const isCod = codStatus !== null || paymentStatus === "COD_PENDING" || reviewState === "COD_PENDING";
+  // A verified advance payment stays verified as the order moves into fulfillment.
   const advancePaid = !isCod
-    && state === "PAID"
+    && (state === "PAID" || FULFILLMENT_STATES.has(state))
     && paymentStatus === "PAID"
     && reviewState === "APPROVED"
     && positiveInteger(input.totalPayable)
@@ -155,4 +156,33 @@ export function classifyOrderReconciliation(input: OrderReconciliationInput, now
   else dispatchDisposition = "BLOCKED_UNCONFIRMED";
 
   return { paymentClass, codConsent, sequenceDisposition, dispatchDisposition };
+}
+
+/**
+ * Disjoint historical A-G partition (HIST01-06). Precedence: conflicts first, then
+ * shipped, then evidence strength. D needs persisted per-contact free eligibility;
+ * without it an unconfirmed order is E and no sequence is authorized.
+ *
+ * A verified paid, B explicit COD, C evidence awaiting verification,
+ * D unconfirmed with verified free eligibility, E unconfirmed and excluded,
+ * F dispatched/delivered with valid payment or consent, G conflict.
+ */
+export type ReconciliationGroup = "A" | "B" | "C" | "D" | "E" | "F" | "G";
+
+const SHIPPED_STATES = new Set(["DISPATCHED", "DELIVERED", "COLLECTION_PENDING"]);
+
+export function reconciliationGroup(
+  classification: Pick<OrderReconciliation, "paymentClass">,
+  state: string,
+  verifiedFreeEligibility = false,
+): ReconciliationGroup {
+  const { paymentClass } = classification;
+  const upper = state.toUpperCase();
+  const settled = paymentClass === "PAID_RECORDED" || paymentClass === "CONFIRMED_COD";
+  if (paymentClass === "PAYMENT_STATE_CONFLICT" || (FULFILLMENT_STATES.has(upper) && !settled)) return "G";
+  if (SHIPPED_STATES.has(upper)) return "F";
+  if (paymentClass === "PAID_RECORDED") return "A";
+  if (paymentClass === "PAYMENT_REVIEW") return "C";
+  if (paymentClass === "CONFIRMED_COD") return "B";
+  return paymentClass === "UNRESOLVED" && verifiedFreeEligibility ? "D" : "E";
 }

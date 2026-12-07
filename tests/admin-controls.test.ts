@@ -42,6 +42,11 @@ class AdminMemoryDb {
       const row = this.conversations.get(String(args[0])) ?? this.conversations.get(String(args[1]));
       return row ? { wa_id: row.waId, state: row.state } : null;
     }
+    if (sql.startsWith("SELECT 1 AS done FROM orders")) {
+      const order = this.orders.get(String(args[0]));
+      const at = sql.includes("cancelled_at") ? order?.cancelledAt : order?.archivedAt;
+      return at === args[1] ? { done: 1 } : null;
+    }
     if (sql.includes("SELECT order_number FROM orders")) {
       const order = this.orders.get(String(args[0]));
       return order ? { order_number: order.orderNumber } : null;
