@@ -2398,6 +2398,13 @@ const RECONCILIATION_COUNT_COLUMNS = `${RECONCILIATION_GROUPS.map((group) => `,S
   SUM(CASE WHEN o.state IN ('PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND NOT ${PAID_RECORDED_SQL} AND NOT ${CONFIRMED_COD_SQL} THEN 1 ELSE 0 END) AS reconciliation_fulfillment_conflict_count,
   SUM(CASE WHEN o.state IN ('DISPATCHED','DELIVERED','COLLECTION_PENDING') THEN 1 ELSE 0 END) AS reconciliation_fulfillment_started_count`;
 
+/** Dispatch-grade eligibility for an internal VPL (confirmed COD) or RGL (verified advance) reference. */
+const TRACKABLE_ORDER_SQL = "o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND EXISTS(SELECT 1 FROM customers c WHERE c.id=o.customer_id AND trim(COALESCE(c.full_name,''))<>'' AND trim(COALESCE(c.delivery_address,''))<>'' AND trim(COALESCE(c.city,''))<>'')";
+export const TRACKING_ELIGIBILITY_SQL = {
+  VPL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('COD_PENDING','PACKING') AND o.payment_status='COD_PENDING' AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id AND cod.status<>'PAID' AND cod.test_hold=0 AND ${codConfirmationEvidenceSql("o", "cod")}) AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)`,
+  RGL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('PAID','PACKING') AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND ${advanceFulfillmentEvidenceSql("o", "p")})`,
+} as const;
+
 async function readOrderCounts(db: D1Database, plan: OrderFilterPlan): Promise<Record<string, unknown> | null> {
   const reconciliationColumns = plan.tab === "reconcile" ? RECONCILIATION_COUNT_COLUMNS : ",NULL AS reconciliation_paid_recorded_count,NULL AS reconciliation_confirmed_cod_count,NULL AS reconciliation_payment_review_count,NULL AS reconciliation_unresolved_count,NULL AS reconciliation_cod_confirmation_unknown_count,NULL AS reconciliation_payment_state_conflict_count,NULL AS reconciliation_expired_count,NULL AS reconciliation_cancelled_count,NULL AS reconciliation_unreachable_count,NULL AS reconciliation_fulfillment_conflict_count,NULL AS reconciliation_fulfillment_started_count";
   const joins = plan.tab === "reconcile" ? ORDER_RECONCILIATION_JOINS : ORDER_ADMIN_JOINS;

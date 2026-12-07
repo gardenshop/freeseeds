@@ -18,8 +18,8 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "extract:payment-qr": "node extract-payment-qr.mjs",
-    "dev:api": "wrangler dev --config apps/api/wrangler.jsonc",
-    "dev:admin": "wrangler dev --config apps/admin/wrangler.jsonc"
+    "dev:api": "wrangler dev --local --config apps/api/wrangler.v2-local.jsonc",
+    "dev:admin": "wrangler dev --local --config apps/admin/wrangler.v2-local.jsonc"
   },
   "dependencies": {
     "hono": "4.13.16",

@@ -1,0 +1,12 @@
+// GFS-NEXT-V2 local development only. Placeholder resources and mocked provider.
+{
+  "name": "gfs-next-v2-api-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "gfs-next-v2-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../../migrations" }],
+  "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "gfs-next-v2-local" }],
+  "queues": { "producers": [{ "binding": "EVENTS", "queue": "gfs-next-v2-local" }] },
+  "vars": { "DEPLOYMENT_STATE": "LOCAL", "WHATSAPP_PROVIDER": "mock", "META_PROVIDER_ENABLED": "false", "META_CAPI_ENABLED": "false", "WHATSAPP_TEST_RELAY_ENABLED": "false" }
+}
