@@ -482,7 +482,7 @@ describe("Task056 reply cost and per-chat ordering", () => {
     d1Log.length = 0;
     await inbound("123 Synthetic Street");
     expect(conversation()?.state).toBe("NEARBY");
-    expect(d1Log.length).toBeLessThanOrEqual(48);
+    expect(d1Log.length).toBeLessThanOrEqual(42);
   });
 
   it("makes a later message wait for an earlier one still being handled", async () => {

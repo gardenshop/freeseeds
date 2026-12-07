@@ -110,13 +110,12 @@ export async function selectPublishedWhatsAppContentMedia(db: D1Database, templa
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const existing = await validPersistedSelection(db, templateKey, sessionKey);
     if (existing) return mediaFromRow(existing);
-    await db.prepare("DELETE FROM whatsapp_content_media_selections WHERE session_key=? AND template_key=?").bind(sessionKey, templateKey).run();
-    const template = await db.prepare("SELECT published_version FROM whatsapp_content_templates WHERE template_key=?").bind(templateKey).first<{ published_version: number | null }>();
-    const version = Number(template?.published_version ?? 0);
-    if (!version) return undefined;
-    const result = await db.prepare("SELECT m.*,vm.active AS published_active,vm.sort_order AS published_sort_order FROM whatsapp_content_version_media vm JOIN whatsapp_content_media m ON m.id=vm.media_id WHERE vm.template_key=? AND vm.version=? AND m.enabled=1 ORDER BY vm.active DESC,vm.sort_order,m.created_at,m.id").bind(templateKey, version).all<Record<string, unknown>>();
+    // Most templates have no image, so the published version and its media are read in one query.
+    const result = await db.prepare("SELECT m.*,t.published_version AS template_version,vm.active AS published_active,vm.sort_order AS published_sort_order FROM whatsapp_content_templates t JOIN whatsapp_content_version_media vm ON vm.template_key=t.template_key AND vm.version=t.published_version JOIN whatsapp_content_media m ON m.id=vm.media_id WHERE t.template_key=? AND m.enabled=1 ORDER BY vm.active DESC,vm.sort_order,m.created_at,m.id").bind(templateKey).all<Record<string, unknown>>();
     const candidates = result.results ?? [];
     if (!candidates.length) return undefined;
+    const version = Number(candidates[0]!.template_version);
+    await db.prepare("DELETE FROM whatsapp_content_media_selections WHERE session_key=? AND template_key=?").bind(sessionKey, templateKey).run();
     const active = candidates.filter((row) => Number(row.published_active) === 1);
     const selected = (active.length ? active : candidates)[deterministicMediaIndex(sessionKey, templateKey, (active.length ? active : candidates).length)];
     const now = new Date().toISOString();

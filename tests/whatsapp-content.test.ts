@@ -90,7 +90,7 @@ describe("GFS-111 WhatsApp content", () => {
             if (sql.includes("published_version")) return { published_version: 2 };
             return null;
           },
-          all: async () => ({ results: rows.map((row) => ({ ...row, published_active: 0, published_sort_order: row.sort_order })) }),
+          all: async () => ({ results: rows.map((row) => ({ ...row, template_version: 2, published_active: 0, published_sort_order: row.sort_order })) }),
           run: async () => { if (sql.startsWith("DELETE")) selection = undefined; if (sql.startsWith("INSERT OR IGNORE")) selection = { id: String(args[6]), version: Number(args[5]) }; return { success: true }; }
         };
         return statement;
@@ -118,7 +118,7 @@ describe("GFS-111 WhatsApp content", () => {
             if (sql.includes("published_version")) return { published_version: 2 };
             return null;
           },
-          all: async () => ({ results: [{ ...media.current, published_active: 1, published_sort_order: 10 }] }),
+          all: async () => ({ results: [{ ...media.current, template_version: 2, published_active: 1, published_sort_order: 10 }] }),
           run: async () => {
             if (sql.startsWith("DELETE")) { selection = undefined; deletes += 1; }
             if (sql.startsWith("INSERT OR IGNORE")) selection = { id: String(args[6]), version: Number(args[5]) };
