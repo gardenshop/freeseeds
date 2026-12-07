@@ -1,3 +1,8 @@
+## Task052 (2026-12-07)
+
+- The tester window restricts only the configured recipient; this supersedes the Task051 flag prohibition once `30b4692` is deployed.
+- No performance change before the baseline root cause is addressed by an approved correction.
+
 ## Task051 Release Source and Test Flag (2026-12-07)
 
 - `.task049-rendering-release` is the only authoritative release source.

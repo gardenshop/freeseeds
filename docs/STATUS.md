@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task052 (2026-12-07)
+
+Baseline: median8.4s customer send to reply acceptance (7.1s in application;77-95 D1 round trips per message). Candidate `30b4692` (tester-only guard, accounting fix) passes610/1 and is not deployed. See the Task052 report.
+
 ## Task051 (2026-12-07)
 
 Test window not opened: the recipient budget flag would block all other customers' replies. Lead-accounting acceptance defect fixed in source (609/1), not deployed. See `GFS_ORDERFLOW_TASK051_OPERATIONAL_ACCEPTANCE.md`.

@@ -18,6 +18,12 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - Speed must not weaken security, financial controls or regression coverage.
 - Reuse a verified encrypted D1 snapshot regardless of age when SHA-256, decrypt/in-memory SQLite integrity, schema compatibility and financial aggregates match. Immediately before each production change, obtain a fresh D1 Time Travel point and verify it covers all transactions since that snapshot. Re-export only if integrity/compatibility fails, Time Travel coverage is unavailable, or the operation is destructive.
 
+## GFS-RESPONSE-PERFORMANCE-001
+
+- Measure before optimizing; record median, P95, maximum and sample count, and name missing evidence.
+- Customer reply continuity comes first: no test, budget or optimization control may block ordinary customers.
+- Monitor latency and suppression reasons; retest identically after a change. Target1-3s for ordinary text replies where practical.
+
 ## Identity and isolation
 
 - Cloudflare, GitHub and Get Free Seeds Admin use only the registered GFS owner account; Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`. Meta work uses the existing authenticated operator session and canonical assets in `docs/RESOURCE_REGISTRY.md`. Never cross-use identities.
