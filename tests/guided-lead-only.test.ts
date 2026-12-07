@@ -2236,3 +2236,53 @@ describe("Task051 lead accounting for follow-up replies", () => {
     expect(totals).toEqual({ attempted: totals.attempted, accepted: totals.attempted, stuck: 0 });
   });
 });
+
+describe("Task053 outdated and reused buttons at the payment stage", () => {
+  const promptId = async () => {
+    const wanted = conversation()?.data.currentPromptHash;
+    for (const row of sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL").all() as Array<{ provider_message_id: string }>) {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(row.provider_message_id));
+      if ([...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("") === wanted) return row.provider_message_id;
+    }
+    throw new Error("current prompt not found");
+  };
+  const press = (id: string, action: string, context: string, runtime: unknown) =>
+    callback([{ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: context }, interactive: tap(action) }], [], runtime as never);
+  const method = () => (sqlite.prepare("SELECT method FROM payments").get() as { method: string }).method;
+  const atPaymentChoice = async () => {
+    await enableSyntheticPaymentMethod("JAZZCASH");
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    await reachReview("en");
+    qrAvailable = true;
+    const runtime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_TEST_ORDER_ENABLED: "true", COD_TESTER_WA_ID: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 60_000).toISOString() };
+    await inbound(tap("CONFIRM_ORDER"), "task053-confirm", sender, runtime);
+    expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA"]);
+    return { runtime, prompt: await promptId() };
+  };
+
+  it("lets the order's own payment buttons change the method before payment", async () => {
+    const { prompt } = await atPaymentChoice();
+    const runtime = env();
+    await press("task053-jazz", "PAY_JAZZCASH", prompt, runtime);
+    expect(method()).toBe("JAZZCASH");
+    await press("task053-easy", "PAY_EASYPAISA", prompt, runtime);
+    expect(method()).toBe("EASYPAISA");
+    expect(sqlite.prepare("SELECT status FROM outbound_messages WHERE kind='WHATSAPP_PAYMENT_QR' AND instr(idempotency_key,'EASYPAISA')>0").get()).toEqual({ status: "SENT" });
+    const sentBefore = sends.length;
+    await press("task053-easy", "PAY_EASYPAISA", prompt, runtime);
+    expect(sends.length).toBe(sentBefore);
+  });
+
+  it("answers an outdated button once without changing the order", async () => {
+    const { runtime, prompt } = await atPaymentChoice();
+    await press("task053-jazz", "PAY_JAZZCASH", prompt, runtime);
+    const older = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE provider_message_id IS NOT NULL AND kind='CONVERSATION_REVIEW'").get() as { provider_message_id: string }).provider_message_id;
+    const sentBefore = sends.length;
+    await press("task053-old", "PAY_EASYPAISA", older, runtime);
+    await press("task053-old", "PAY_EASYPAISA", older, runtime);
+    expect(sends.length).toBe(sentBefore + 1);
+    expect(method()).toBe("JAZZCASH");
+    expect(conversation()?.state).toBe("PAYMENT_PENDING");
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
+  });
+});

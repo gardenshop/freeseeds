@@ -1424,12 +1424,25 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       && Array.isArray(currentActionIds) && currentActionIds.includes(interactionId));
     structuredContextValid = currentPromptMatches;
     const canRefreshStructuredPrompt = ["NEW", "LANGUAGE", "OFFER", "FERTILIZER", "PRODUCT", "PROVINCE", "FULL_NAME", "ADDRESS", "NEARBY", "CITY", "CONTACT", "REVIEW"].includes(state);
-    if (!structuredContextValid && !canRefreshStructuredPrompt) return true;
+    const repeatsConsumedPrompt = Boolean(currentPrompt && contextHash && contextHash === (data as ConversationData & { consumedPromptHash?: unknown }).consumedPromptHash);
+    // The order's own payment buttons stay usable to change the method before payment.
+    if (!currentPromptMatches && repeatsConsumedPrompt && state === "PAYMENT_PENDING" && paymentMethodFromAction(interactionId ?? "")) {
+      const switchClaim = await db.prepare("UPDATE whatsapp_events SET status='GUIDED_ACTION_CONSUMED' WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE')").bind(`message:${event.id}`).run();
+      if (Number(switchClaim.meta?.changes ?? 0) !== 1) return true;
+      structuredContextValid = true;
+    }
+    if (!structuredContextValid && !canRefreshStructuredPrompt) {
+      // An outdated button changes nothing, but the customer still gets an answer. A repeat of
+      // the just-used prompt stays silent so that one action can never produce two replies.
+      const order = !currentPrompt || contextHash === currentPromptHash || repeatsConsumedPrompt || !data.language ? null : await getLatestOrderForWaId(db, event.from, data.orderId);
+      if (order && data.language) await sendConversationReply(db, provider, event.from, event.id, formatCustomerOrderStatus(order, data.language), {}, `conversation_reply:${event.id}`, { kind: "CONVERSATION_REPLY", locale: data.language, reactiveBudget });
+      return true;
+    }
     if (!structuredContextValid) {
       structuredActionInvalid = true;
       normalized = "INVALID_CALLBACK";
     }
-    if (structuredContextValid) {
+    if (currentPromptMatches) {
     const consumedData = { ...data } as ConversationData & { currentPromptHash?: string; currentPromptActionIds?: string[]; currentPromptState?: string; currentPromptPresentedAt?: string; consumedPromptHash?: string };
     consumedData.consumedPromptHash = currentPromptHash;
     delete consumedData.currentPromptHash;
