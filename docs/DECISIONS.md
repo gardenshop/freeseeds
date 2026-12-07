@@ -1,3 +1,9 @@
+## Task055 (2026-12-08)
+
+- Production is frozen as GFS-STABLE-V1; replacement only as a complete, accepted release with explicit owner approval.
+- Acceptance percentages count evidence gates; the earlier stage-exit 20% figure is retired.
+- Historical group D needs stored free-eligibility evidence; without it an unconfirmed order is excluded (E).
+
 ## Task053 (2026-12-07)
 
 - The order's own payment buttons may change the method before payment; other outdated buttons are answered without changing state.
