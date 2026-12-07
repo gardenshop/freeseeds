@@ -35,3 +35,9 @@
 - The 12:56 PKT interval occurred after Image1 API deployment `f3d9a475-df72-4c04-aaed-43e44cfc0826`. Aggregate D1 rows include a read `PAYMENT_CHOICE` outbound row and one `COD_ORDER_CONFIRMED` audit with payment review `COD_PENDING`.
 - The screenshot showing COD-focused buttons is consistent with the required post-COD-consent branch, not evidence that the initial Image1 payment-choice renderer was bypassed. Raw action context is not emitted into the aggregate report; no code change or replay was made.
 - Image1 remains covered by focused/full source tests; device-level dynamic-button evidence is not claimed from this trace alone.
+
+## Final Live Rendering Trace (2026-12-07 13:06 PKT)
+
+- Active API at the event was `f3d9a475-df72-4c04-aaed-43e44cfc0826`, deployed before the event. D1 recorded a read `PAYMENT_CHOICE` outbound row in the interval.
+- The same interval recorded one `COD_ORDER_CONFIRMED` audit and payment review state `COD_PENDING`. The screenshot's `Confirm COD Order`/`Advance Payment` buttons are therefore the required post-COD-consent branch, not the initial Image1 payment-choice renderer.
+- No CMS override, feature flag or legacy handler defect was proven. No code change, replay, order creation or billing change was made for this trace.
