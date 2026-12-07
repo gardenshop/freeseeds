@@ -560,7 +560,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(defaultPaymentChoiceRecoveryCopy(15, "en")).toContain("{deliveryFee}");
   });
 
-  it("separates review confirmation from payment choice and advance methods", async () => {
+  it("shows dynamic Image1 before payment selection and preserves separate COD consent", async () => {
     await enableAuditedCodPolicy();
     await enableSyntheticPaymentMethod();
     codEnabled = true;
@@ -569,16 +569,41 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
     const before = Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count);
     await inbound(tap("CONFIRM_ORDER"));
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count)).toBe(before + 1);
+    expect(body()).toContain("💳 *Advance Payment: Rs.125*");
+    expect(body()).toContain("save Rs.125.");
+    expect(body()).toContain("🚚 *Cash on Delivery: Rs.250*");
+    expect(body()).toContain("Pay upon delivery, including Rs.125 COD fee.");
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    expect(buttonTitles()).toEqual(["Pay Advance Rs.125", "Pay COD Rs.250"]);
+    const order = sqlite.prepare("SELECT id,order_number FROM orders").get() as { id: string; order_number: string };
+    expect(conversation()?.data.orderId).toBe(order.id);
+    expect(conversation()?.data.orderNumber).toBe(order.order_number);
+    await inbound(tap("COD"));
     expect(conversation()?.state).toBe("COD_CONFIRM");
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
-    expect(Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count)).toBe(before);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='PAYMENT_CHOICE'").get()).toEqual({ count: 0 });
+    expect(buttons()).toContain("CONFIRM_COD_ORDER");
+    expect(body()).toContain("Confirm only if you agree to pay this full amount on delivery.");
     await inbound(tap("ADVANCE_PAYMENT"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(buttons()).not.toContain("ADVANCE_PAYMENT");
     expect(buttons()).not.toContain("COD");
     expect(buttons()).toContain("PAY_JAZZCASH");
     expect(body()).not.toContain("Choose payment method: Advance Payment or Cash on Delivery");
+  });
+
+  it("localizes Image1 and both dynamic payment buttons for Urdu conversations", async () => {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview("ur");
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(body()).toContain("💳 *پیشگی ادائیگی: Rs.125*");
+    expect(body()).toContain("Rs.125 بچائیں");
+    expect(body()).toContain("🚚 *کیش آن ڈیلیوری: Rs.250*");
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    expect(buttonTitles()).toEqual(["ایڈوانس Rs.125", "COD Rs.250"]);
   });
 
   it("cancels from review without creating an order or payment", async () => {
@@ -609,9 +634,13 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).not.toContain("COD total");
     expect(body()).not.toContain("Place Order");
     await inbound(tap("CONFIRM_ORDER"), "synthetic-public-confirm-order");
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    expect(body()).toContain("save Rs.125.");
+    expect(buttonTitles()).toEqual(["Pay Advance Rs.200", "Pay COD Rs.325"]);
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    await inbound(tap("COD"), "synthetic-public-cod-choice");
+    expect(buttons()).toContain("CONFIRM_COD_ORDER");
     expect(conversation()?.state).toBe("COD_CONFIRM");
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
     await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-public-cod-confirm");
     const order = sqlite.prepare("SELECT order_number,internal_sequence,internal_sequence_date FROM orders").get() as { order_number: string; internal_sequence: number; internal_sequence_date: string };
     expect(order.order_number).toMatch(/^FS-[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){2}$/);
@@ -657,7 +686,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     const nonTester = "923001234568";
     await reachReview("en", false, nonTester);
     await inbound(tap("PLACE_ORDER"), "synthetic-public-place-order", nonTester);
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    await inbound(tap("COD"), "synthetic-public-nontester-cod-choice", nonTester);
+    expect(conversation(nonTester)?.state).toBe("COD_CONFIRM");
+    expect(buttons()).toContain("CONFIRM_COD_ORDER");
   });
 
   it("normalizes the configured tester identity before admitting COD", async () => {
@@ -666,7 +698,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
-    expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
   });
 
   it("fails closed for non-allowlisted customers while preserving Advance checkout", async () => {
@@ -706,6 +738,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview(locale, true);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     const sendsBeforeConfirmation = sends.length;
     failNextSend = true;
     const confirmation = await inbound(tap("CONFIRM_COD_ORDER"), `synthetic-failed-cod-confirmation-${locale}-${intakeEnabled}`);
@@ -739,6 +772,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     await enableAuditedCodPolicy(); // Same fee; a new audited revision invalidates the displayed quote.
     await inbound(tap("CONFIRM_COD_ORDER"));
     const orderId = (conversation()?.data as { orderId: string }).orderId;
@@ -756,11 +790,12 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     sqlite.prepare("UPDATE province_delivery_rates SET enabled=0 WHERE province='Synthetic Province'").run();
     await inbound(tap("CONFIRM_COD_ORDER"));
-    expect(conversation()?.state).toBe("REVIEW");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
   });
 
   it.each(["policy revision", "province"])("rechecks %s inside the winning COD INSERT, after the pre-read", async (change) => {
@@ -768,6 +803,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     beforeBatch = async (sql) => {
       if (!sql[0]?.startsWith("INSERT OR IGNORE INTO cod_order_details")) return;
       beforeBatch = undefined;
@@ -806,6 +842,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     const quote = conversation()?.data.codQuote as Record<string, unknown>;
     expect(quote).toMatchObject({ baseAmountPkr: 125, feePkr: 125, totalPkr: 250 });
     const sentBefore = sends.length;
@@ -827,6 +864,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     beforeRun = async (sql) => {
       if (!sql.includes("WHERE whatsapp_conversations.state=?")) return;
       beforeRun = undefined;
@@ -844,6 +882,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     await inbound(tap("CONFIRM_COD_ORDER"));
     const orderId = String(conversation()?.data.orderId);
     await expect(selectPaymentMethod(db, orderId, "JAZZCASH", "en", sender, "SYNTHETIC-LOSING-ADVANCE")).rejects.toThrow("ORDER_NOT_ACCEPTING_ADVANCE_PAYMENT");
@@ -874,6 +913,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     await inbound(tap("CONFIRM_COD_ORDER"));
     codEnabled = false;
     await inbound(tap("CHECK_ORDER"));
@@ -893,6 +933,8 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en");
     await inbound(tap("PLACE_ORDER"));
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    await inbound(tap("COD"));
     expect(buttons()).toContain("CONFIRM_COD_ORDER");
     await inbound(tap("CONFIRM_COD_ORDER"));
     expect(conversation()?.state).toBe("COD_PENDING");
@@ -913,6 +955,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).not.toContain("COD total");
     const countBefore = Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     const orderData = conversation()?.data as { orderNumber?: string; amountPkr: number };
     expect(conversation()?.state).toBe("COD_CONFIRM");
     expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
@@ -997,7 +1040,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
-    expect(body()).toContain("Total Payable: PKR 325");
+    expect(body()).toContain("Cash on Delivery: Rs.325");
     await inbound(tap("ADVANCE_PAYMENT"));
     const orderId = (conversation()?.data as { orderId: string }).orderId;
     expect(sqlite.prepare("SELECT state,payment_status,total_payable FROM orders WHERE id=?").get(orderId)).toEqual({ state: "DETAILS_COMPLETED", payment_status: "PENDING", total_payable: 200 });
@@ -1009,12 +1052,13 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("ur", true);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     expect(conversation()?.state).toBe("COD_CONFIRM");
     expect(body()).toContain("PKR 200");
     expect(body()).toContain("PKR 125");
     expect(body()).toContain("PKR 325");
     expect(buttons()).toEqual(["CONFIRM_COD_ORDER", "ADVANCE_PAYMENT"]);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
   });
 
   it.skip("legacy: localizes the itemized Urdu COD quote and includes the base, fee, and total exactly once", async () => {
@@ -1041,6 +1085,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
     expect(body()).toContain("COD collection fee: PKR 125");
     await inbound(tap("CONFIRM_COD_ORDER"));
     const orderId = (conversation()?.data as { orderId: string }).orderId;
@@ -1798,41 +1843,41 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     await reachReview("en");
     failNextSend = true;
     await inbound(tap("PLACE_ORDER"), "synthetic-place-order-send-failure");
-    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(conversation()?.data.currentPromptHash).toBeUndefined();
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
     await inbound(tap("CONFIRM_COD_ORDER"), "synthetic-unpresented-cod-confirmation");
-    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(conversation()?.data.currentPromptHash).toBeUndefined();
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM leads").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM leads").get()).toEqual({ count: 1 });
   });
 
-  it("does not roll back or duplicate a payment choice when Meta accepts before the D1 acknowledgement write retries", async () => {
+  it("does not roll back or duplicate Image1 when Meta accepts before the D1 acknowledgement write retries", async () => {
     await enableAuditedCodPolicy();
     codEnabled = true;
     await reachReview("en");
     const sentBefore = sends.length;
     const confirmation = await inbound(tap("PLACE_ORDER"), "synthetic-provider-accepted-d1-ack-failure");
-    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sends).toHaveLength(sentBefore + 1);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='PAYMENT_CHOICE'").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='PAYMENT_CHOICE'").get()).toEqual({ count: 1 });
     await callback([confirmation]);
-    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sends).toHaveLength(sentBefore + 1);
   });
 
-  it("fails closed against duplicate sends when all payment-choice acknowledgement retries fail after provider acceptance", async () => {
+  it("fails closed against duplicate Image1 sends when all acknowledgement retries fail after provider acceptance", async () => {
     await enableAuditedCodPolicy();
     codEnabled = true;
     await reachReview("en");
     const sentBefore = sends.length;
     const confirmation = await inbound(tap("PLACE_ORDER"), "synthetic-provider-accepted-persistent-d1-ack-failure");
-    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sends).toHaveLength(sentBefore + 1);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='PAYMENT_CHOICE'").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='PAYMENT_CHOICE'").get()).toEqual({ count: 1 });
     await callback([confirmation]);
-    expect(conversation()?.state).toBe("COD_CONFIRM");
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(sends).toHaveLength(sentBefore + 1);
   });
 

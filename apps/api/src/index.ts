@@ -856,11 +856,10 @@ Order: ${orderNumber}
 *Choose how you want to pay for your order.*
 
 💳 *Advance Payment: Rs.${advanceTotal}*
-Pay now using available payment methods and *save Rs.${codFee}.*
+Pay now and save Rs.${codFee}.
 
 🚚 *Cash on Delivery: Rs.${codTotal}*
-Pay the rider/postman upon delivery.
-Includes Rs.${codFee} COD collection fee.`;
+Pay upon delivery, including Rs.${codFee} COD fee.`;
 }
 
 function paymentChoiceButtonTitles(locale: "en" | "ur", advanceTotal: number, codTotal: number): { advance: string; cod: string } {
@@ -1509,7 +1508,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let reply: string | null = null;
   const noPaymentRequest = () => data.language === "ur" ? "فی الحال کوئی تصدیق شدہ ادائیگی کا طریقہ دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "No verified payment method is currently available; no payment request was sent.";
   const ensureProvisionalOrder = async () => {
-    if (data.orderId) return { orderId: data.orderId, orderNumber: data.orderNumber ?? "", quote: await getPersistedOrderSummary(db, data.orderId) };
+    if (data.orderId) {
+      const quote = await getPersistedOrderSummary(db, data.orderId);
+      data.orderNumber = quote.orderNumber;
+      return { orderId: data.orderId, orderNumber: quote.orderNumber, quote };
+    }
     const submission = { fullName: data.fullName!, deliveryAddress: data.deliveryAddress!, nearbyPlace: data.nearbyPlace!, city: data.city!, contactNumber: data.contactNumber!, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province!, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };
     const key = `WHATSAPP:CHECKOUT:${data.checkoutId ?? event.from}`;
     try {
@@ -1798,16 +1801,24 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       nextState = "FULL_NAME"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence };
       reply = (await sessionContent("FIELD_FULL_NAME", "I need to restart safely. Please reply with your full name.")).text;
     } else if (codAvailable) {
+      const submission = { fullName: data.fullName, deliveryAddress: data.deliveryAddress, nearbyPlace: data.nearbyPlace, city: data.city, contactNumber: data.contactNumber, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };
       try {
-        const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false });
-        const feePkr = Number(codSettings!.fee_pkr);
-        const total = codQuote(quote.totalPayablePkr, feePkr);
-        data.codQuote = { baseAmountPkr: quote.totalPayablePkr, feePkr, totalPkr: total, policyRevision: codSettings!.revision, collectionPolicyHash: codSettings!.collection_policy_hash, remittancePolicyHash: codSettings!.remittance_policy_hash };
-        data.amountPkr = quote.totalPayablePkr;
-        nextState = "COD_CONFIRM";
-        reply = codConfirmationLines(quote.totalPayablePkr, feePkr, total, data.language ?? "en").join("\n");
-      } catch {
-        reply = (await sessionContent("VALIDATION", "The COD quote is unavailable. Please try again.")).text;
+        const result = await recoverPendingGuidedOrder(db, event.from, data) ?? await persistFlowSubmission(db, submission, undefined, `WHATSAPP:${event.id}`, event.from);
+        data.orderId = result.orderId;
+        data.orderNumber = result.orderNumber;
+        const summary = ("quote" in result ? result.quote : undefined) ?? await getPersistedOrderSummary(db, result.orderId);
+        data.amountPkr = summary.totalPayablePkr;
+        nextState = "PAYMENT_METHOD";
+        showPaymentChoice = true;
+        paymentChoiceAdvancePkr = Number(summary.totalPayablePkr);
+        paymentChoiceCodPkr = paymentChoiceAdvancePkr + Number(codSettings!.fee_pkr);
+        reply = paymentChoiceMessage(data.language ?? "en", result.orderNumber, paymentChoiceAdvancePkr, Number(codSettings!.fee_pkr));
+      } catch (error) {
+        if (!(error instanceof OrderCooldownError)) throw error;
+        nextState = "PAYMENT_PENDING";
+        data.orderNumber = error.orderNumber;
+        const nextDate = new Date(error.nextEligibleAt).toLocaleDateString(data.language === "ur" ? "ur-PK" : "en-PK", { timeZone: "Asia/Karachi" });
+        reply = data.language === "ur" ? `آپ کا آرڈر ${error.orderNumber} پہلے سے موجود ہے۔ نیا آرڈر ${nextDate} کو دے سکتے ہیں۔` : `You already have order ${error.orderNumber}. You can request another order on ${nextDate}.`;
       }
     } else {
       const submission = { fullName: data.fullName, deliveryAddress: data.deliveryAddress, nearbyPlace: data.nearbyPlace, city: data.city, contactNumber: data.contactNumber, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };

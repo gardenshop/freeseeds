@@ -1,5 +1,12 @@
 # GFS ORDERFLOW / Get Free Seeds Binding Rules
 
+## Task049 Image1 Rendering Contract (2026-12-07)
+
+- After a genuine Confirm Order action, create or recover the real order exactly once, then send the localized Image1 choice before any payment selection: canonical Advance and COD totals, “Pay now and save Rs.125.”, and delivery/COD-fee wording. English buttons are `Pay Advance Rs.{advance_total}` and `Pay COD Rs.{cod_total}`; Urdu copy and labels are localized and all provider button limits are enforced.
+- The outbound message may contain an order reference only after persistence returned the authoritative order. COD selection must lead to a separate explicit COD-consent prompt; selecting a choice alone is not COD consent. Preserve cancellation and all current financial/payment guards.
+- An old COD-confirmation screenshot or READ status is not evidence of the message immediately after Confirm Order. Require synthetic production-handler regression and actual, authorized device capture before claiming live acceptance.
+- Rendering-only deployment remains schema0052-compatible and must not include unfinished test-window/order-hold changes. Preserve the new-number WhatsApp lock, Hoja Seeds zero-connection rule, Label Printer and standalone MO Printing isolation.
+
 ## TASK037 Backup Acceptance Update (2026-12-05)
 
 - Encrypted fep-004 artifact `gfs-orderflow-20261204211411Z-fep-004.gfsenc` matches SHA-256 `7fc84ba78299c949164c90d6ccdd48d222799928f8bbda1dc021f858f93294b7`, 279498021 bytes; DPAPI in-memory inspection, quick check and FK checks passed. Exact export cutoff is not independently established. Preserve all prior backups; no repeat export is authorized merely because a check is stale.

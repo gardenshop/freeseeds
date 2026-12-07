@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task049 Rendering-Only Release (2026-12-07)
+
+The source defect was confirmed: COD-enabled Confirm Order bypassed Image1 and entered COD_CONFIRM. The schema0052 correction persists/recovers the order before sending canonical dynamic EN/UR amounts/buttons, then retains separate COD consent. Full suite597/1 skipped, guided123/1 skipped, build, lint, audit and dry-run pass; protected Label Printer923/923. API `a0149cc8-51ba-4e83-897e-e8be297b580c` is active at100%, previous `f3d9a475-df72-4c04-aaed-43e44cfc0826` is rollback. No migration0053, live customer message or order was made. Actual device acceptance is not verified. See the Task049 report.
+
 ## Task037 Backup Acceptance (2026-12-05)
 
 **BACKUP/TESTS PASS; RESTORE AND CUTOVER BLOCKED.** The new fep-004 backup's ciphertext hash/size and in-memory quick/FK checks pass. The backup's fixed 697 payloads and 31 later markers from one read-only D1 snapshot were independently GET/hash-verified with zero failures; later ingress and exact export cutoff remain open. The restore-helper pin has passed 17/17 focused and 22/22 combined tests. Existing-browser Chrome DevTools MCP is unavailable in this resumed session; account identity, health and target emptiness must be refreshed before any external mutation. No new token, restore, migration, normal Worker deployment or send occurred. See `docs/GFS_ORDERFLOW_EMERGENCY_MIGRATION_037.md`.
