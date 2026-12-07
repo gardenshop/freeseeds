@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Production Freeze (Task055, 2026-12-08)
+
+Production is frozen as **GFS-STABLE-V1** (GFS-PRODUCTION-FREEZE-001, manifest `docs/release/GFS-STABLE-V1.manifest.json`). Do not deploy or reconfigure it. Development happens on `codex/gfs-next-v2`. Acceptance: `docs/GFS_ORDERFLOW_ACCEPTANCE_REGISTER.md`.
+
 ## Current State (Task054, 2026-12-08)
 
 API `2af4c35e`, Admin `9ba1ae75`, schema 0053. COD is confirmed by one tap on the displayed COD total, in English and Urdu. Latest record: `docs/GFS_ORDERFLOW_TASK054_LANGUAGE_PARITY_DIRECT_COD.md`. Sections below are history.
