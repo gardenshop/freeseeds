@@ -1,5 +1,11 @@
 # Resource Registry
 
+## Task069 Release (2026-12-08)
+
+- Verified before actions: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, GitHub `gardenshop`; before reading billing, Meta business `568026370701542`, WhatsApp account `2616648355452496` ("Get Free Seeds", read only).
+- Live: API `128c4373-3b84-4071-8f54-d830b8434697`, Admin `785633c4-db69-4c9f-beda-813d79b2d58d`, schema 0060. Rollback: API `2af4c35e-839e-4102-98fe-97a6d374cf3e`, Admin `670d1150-999a-4bfb-b4e6-0d4f03362137`.
+- Release branch `codex/gfs-v2-release` (`8e008db`), worktree `.gfs-v2-release`.
+
 ## Task068 Verification (2026-12-08)
 
 - Before reading production and before pushing: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` (wrangler identity), GitHub `gardenshop`. Existing owner Chrome used only for a local walk-through; no Meta action.

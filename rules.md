@@ -12,8 +12,9 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - No experimental or test activity in production. No automatic restore or rollback. Only separately authorized emergency recovery overrides the freeze.
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
-- Live production is **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
-- Check drift read-only, from the release worktree: `node scripts/verify-gfs-stable-v1.mjs --manifest docs/release/GFS-STABLE-V1.1.manifest.json`.
+- Since 2026-12-08 live production is **GFS V2 stage 1** (Task069; `docs/release/GFS-V2-STAGE1-LIVE.manifest.json`). This freeze applies to it unchanged; the Task069 approval is used up. GFS-STABLE-V1.1 is the rollback target.
+- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-STAGE1-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
+- History: **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
 
 ## GFS-V2-ISOLATION-001
 

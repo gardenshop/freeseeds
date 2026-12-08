@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1.1 and the Task068 GFS-NEXT-V2 branch (candidate `d797e50`; gate counts unchanged). It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task069 stage 1 release of `d797e50` (S9 REL01 closed on live evidence). It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -17,9 +17,9 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 | S6 Labels and amounts | 1/3 | 33% | 67% | RUNTIME_PASS / PARTIAL | Amounts and net settlement pass. Remaining: physical print and live use; owner confirmation of the commission basis. |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
 | S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
-| S9 Release | 2/5 | 40% | 60% | PARTIAL | Source/build/live parity, staging visual acceptance, controlled tests; final owner approval. |
+| S9 Release | 3/5 | 60% | 40% | PARTIAL | Staging visual acceptance, controlled tests. |
 
-**Total: 31/44 gates = 70% (S9 rollback restored by the 0054–0060 rehearsal); 30% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
+**Total: 32/44 gates = 73%; 27% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
 ## Gate by gate (Task064)
 
@@ -49,12 +49,12 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S8 MSG01-07 | LOCAL_PASS (mock) | — (owner approved the short COD wording) |
 | S8 live updates | BLOCKED | Billing decision, approved templates, release |
 | S9 SEC01-06 | LOCAL_PASS | — |
-| S9 REL01 source/build/live parity | BLOCKED | V2 is not deployed |
+| S9 REL01 source/build/live parity | LIVE_PASS | — (served code equals the manifest, Task069) |
 | S9 REL02 approved staging visual acceptance | PARTIAL | Local browser only; no approved staging |
 | S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
 | S9 REL04 rollback and no failing-gate release | LOCAL_PASS (rehearsal on real data, owner run) | — |
 
-## The 13 open gates
+## The 12 open gates
 
 | Gate | Kind | Missing evidence |
 |---|---|---|
@@ -68,13 +68,12 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S4 live pricing | Release | Per-contact proof and delivery metrics after release |
 | S6 live label | Release (after physical) | A real parcel label printed from V2 |
 | S8 live updates | Release | Billing decision, notices switched on |
-| S9 REL01 | Release | Live bundles equal to the manifest |
 | S9 REL02 | Release | Owner-approved visual acceptance on a deployed screen |
 | S9 REL03 | Release | Owner-authorized controlled tests |
 
-**Full acceptance: 31/44 (70%), not met.** Ten gates can only be proven after a deployment.
+**Full acceptance: 32/44 (73%), not met.**
 
-**Core release candidate (stage 1): ready for the owner's decision**, with two items first: the physical label check and the owner's choice on payment-choice recovery. Deferring S5 and S7 (external), the 30-minute workflow and shipment notices needs the owner's explicit approval.
+**Stage 1 was released on 2026-12-08** with the owner's deferrals; live acceptance is open.
 
 **Not covered by the 44 gates and still unfinished:** owner items O03, O06, O07, O10, O12, O14, O15, O23 are marked partial and O16 blocked; unsupported message types go unanswered; there is no Admin queue for receipts sent after expiry; the published Urdu confirmation template still uses the old COD term (not sent); the Urdu QR caption needs a live test. The Task064 statement that no implementation was unfinished was wrong: Task065 found and fixed defects in notices, expiry restart, free-window proof and receipt replies.
 
@@ -136,4 +135,4 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 
 ## Final V2 release gates
 
-All mandatory gates PASS; no open critical or high defect; no known regression; full tests, build, type check, lint and audit; EN/UR integration acceptance; migration and recovery rehearsal; rollback compatibility; production data preserved; exact artifact and configuration verification; explicit final owner approval. No partial replacement. **None of this is met today.**
+All mandatory gates PASS; no open critical or high defect; no known regression; full tests, build, type check, lint and audit; EN/UR integration acceptance; migration and recovery rehearsal; rollback compatibility; production data preserved; exact artifact and configuration verification; explicit final owner approval. No partial replacement.

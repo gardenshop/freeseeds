@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task069 (2026-12-08)
+
+Stage 1 of `d797e50` released: API `128c4373`, Admin `785633c4`, schema 0060. Served code matches the approved hashes. Early live checks passed; 24-hour comparison, remaining live items, label print and the GFS-STABLE-V2.0 baseline are open. Acceptance 32/44 (73%). See `docs/GFS_ORDERFLOW_TASK069_PRODUCTION_RELEASE.md`.
+
 ## Task068 (2026-12-08)
 
 Final pre-release checks. Owner approved the reviewed screens (visual approval only). Added "Return to Admin" to the three new pages, giving new candidate `d797e50`; tests 794/794, runtime 92/92. Awaiting approval of that commit; label print check open; production unchanged. See `docs/GFS_ORDERFLOW_TASK068_CONTROLLED_RELEASE.md`.
