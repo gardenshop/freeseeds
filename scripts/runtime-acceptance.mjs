@@ -54,13 +54,13 @@ for (const method of ["JAZZCASH", "EASYPAISA"]) {
 db.close();
 const logs = [];
 const start = (app, port, vars) => {
-  const child = spawn(process.execPath, [bin, "dev", "--config", `apps/${app}/wrangler.${app === "api" ? "v2-runtime" : "v2-local"}.jsonc`, "--persist-to", persist, "--port", String(port), "--inspector-port", String(port + 1000), "--show-interactive-dev-session=false", ...vars.flatMap(([k, v]) => ["--var", `${k}:${v}`])], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [bin, "dev", "--config", `apps/${app}/wrangler.${app === "api" ? "v2-runtime" : "v2-local"}.jsonc`, "--persist-to", persist, "--port", String(port), "--inspector-port", String(port + 1000), "--show-interactive-dev-session=false", ...(app === "api" ? ["--test-scheduled"] : []), ...vars.flatMap(([k, v]) => ["--var", `${k}:${v}`])], { stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", (data) => logs.push(`${app} ${data}`));
   child.stderr.on("data", (data) => logs.push(`${app} ${data}`));
   return child;
 };
 const workers = [];
-const startApi = () => start("api", 8792, [["META_APP_SECRET", SECRET], ["META_ACCESS_TOKEN", "synthetic-runtime-token"], ["META_PHONE_NUMBER_ID", PHONE], ["WHATSAPP_CHECKOUT_MODE", "guided"], ["COD_V1_ENABLED", "true"], ["COD_ROLLOUT_MODE", "PUBLIC"], ["COD_REFERENCE_HMAC_KEY", "synthetic-runtime-hmac-key-0123456789abcdef"],
+const startApi = (extra = []) => start("api", 8792, [...extra, ["META_APP_SECRET", SECRET], ["META_ACCESS_TOKEN", "synthetic-runtime-token"], ["META_PHONE_NUMBER_ID", PHONE], ["WHATSAPP_CHECKOUT_MODE", "guided"], ["COD_V1_ENABLED", "true"], ["COD_ROLLOUT_MODE", "PUBLIC"], ["COD_REFERENCE_HMAC_KEY", "synthetic-runtime-hmac-key-0123456789abcdef"],
     ["WHATSAPP_REACTIVE_RESPONSE_ENABLED", "true"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID", "runtime"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS", "500"], ["WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS", "1"]]);
 const stop = () => { for (const child of workers) { try { execSync(process.platform === "win32" ? `taskkill /pid ${child.pid} /T /F` : `kill ${child.pid}`, { stdio: "ignore" }); } catch { /* already stopped */ } } };
 const waitFor = async (url) => { for (let i = 0; i < 180; i += 1) { try { return await fetch(url); } catch { await new Promise((resolve) => setTimeout(resolve, 1000)); } } throw new Error(`NOT_STARTED ${url}`); };
@@ -89,14 +89,16 @@ async function say(from, input, extra = {}) {
   return message;
 }
 const button = (id) => ({ type: "button_reply", button_reply: { id, title: id } });
-async function reachReview(from, language) {
+async function reachReview(from, language, beforeContact) {
   await say(from, "START");
   await say(from, button(language === "ur" ? "LANG_UR" : "LANG_EN"));
   await say(from, button("SEEDS_ONLY"));
   await say(from, { type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
   // Distinct details per customer, or the repeat-order protection refuses the second order.
   const tail = from.slice(-3);
-  for (const value of ["Synthetic Customer", `${tail} Synthetic Street`, `Synthetic Park ${tail}`, "Synthetic City", `0300${tail}4567`]) await say(from, value);
+  for (const value of ["Synthetic Customer", `${tail} Synthetic Street`, `Synthetic Park ${tail}`, "Synthetic City"]) await say(from, value);
+  beforeContact?.();
+  await say(from, `0300${tail}4567`);
 }
 const orderOf = (from) => get("SELECT o.* FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=? ORDER BY o.created_at DESC LIMIT 1", from);
 const sent = () => count("outbound_messages WHERE status='SENT'");
@@ -110,7 +112,7 @@ async function adminPost(path, body) {
 }
 
 try {
-  workers.push(start("admin", 8791, [["ADMIN_EMAIL", OWNER], ["LABEL_SENDER", "Garden Shop, C/o City Post Office, Sahiwal"]]));
+  workers.push(start("admin", 8791, [["ADMIN_EMAIL", OWNER], ["LABEL_SENDER", "Garden Shop, C/o City Post Office, Sahiwal"], ["COD_REFERENCE_HMAC_KEY", "synthetic-runtime-cod-reference-key-000000"]]));
   await waitFor(`${ADMIN}/health`);
   workers.push(startApi());
   await waitFor(`${API}/health`);
@@ -202,7 +204,7 @@ try {
   check("label message: a non-image is refused", (await media(new Uint8Array([1, 2, 3]))).status === 400);
   check("label message: stored privately with one event and no send", (await media(jpeg)).status === 200 && (await media(jpeg)).status === 200 && count("postal_events WHERE status='LABEL_PREPARED'") === 1 && count("outbound_messages WHERE kind LIKE '%SHIPMENT%'") === 0);
   const manifest = await (await adminGet("/api/dispatch-manifest")).text();
-  check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("VPL00000001").length === 2 && manifest.includes('"TARIFF NOT VERIFIED"'));
+  check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("VPL00000001").length === 2 && manifest.includes(`"75","${cod.quoted_total_pkr - 75}"`), manifest.slice(0, 600));
   check("fulfillment: dispatch", (await move("PACKING", "DISPATCHED")).status === 200);
   const pageText = ["Article Tracking No :	VPL00000001", "December 01, 2026", "10:30 AM", "Example GPO", "Sent out for delivery"].join(String.fromCharCode(10));
   const paste = async (text, mode) => { const response = await adminPost(`/api/postal/${order.id}/page`, { text, mode }); return { status: response.status, body: await response.json() }; };
@@ -231,6 +233,28 @@ try {
   const summary = await (await adminGet("/api/historical/summary")).json();
   check("historical: groups sum to the order count", Object.values(summary.groups).reduce((a, b) => a + b, 0) === count("orders") && summary.groups.HISTORICAL_OWNER_CONFIRMED === 1);
 
+  // Money order net of postal commission on a second COD parcel.
+  await reachReview("923000000210", "en");
+  await say("923000000210", button("CONFIRM_ORDER"));
+  await say("923000000210", button("COD"));
+  const parcel = orderOf("923000000210");
+  const advance10 = get("SELECT quoted_total_pkr AS gross FROM cod_order_details WHERE order_id=?", parcel.id).gross;
+  const step = (from, to) => adminPost(`/api/orders/${parcel.id}/transition`, { from, to, confirmation: parcel.order_number });
+  await step("COD_PENDING", "PACKING");
+  await adminPost(`/api/orders/${parcel.id}/tracking`, { trackingNumber: "VPL00000009", confirmation: parcel.order_number });
+  await step("PACKING", "DISPATCHED");
+  await step("DISPATCHED", "DELIVERED");
+  await step("DELIVERED", "COLLECTION_PENDING");
+  const remit = async (over = {}) => (await adminPost(`/api/orders/${parcel.id}/mark-payment-received`, { confirmation: parcel.order_number, confirmed: true, moNumber: "SYNTHETIC-MO-RUNTIME", amountPkr: advance10 - 75, collectedAmountPkr: advance10, commissionPkr: 75, trackingNumber: "VPL00000009", evidenceReference: "SYNTHETIC-SLIP-RUNTIME", ...over })).json();
+  const short = await remit({ amountPkr: advance10 - 100 });
+  check("settlement: an unexplained shortfall is refused", short.error === "COD_MO_UNEXPLAINED_SHORTFALL" && count("cod_mo_receipts") === 0, JSON.stringify(short));
+  const both = await Promise.all([remit(), remit({ moNumber: "SYNTHETIC-MO-RUNTIME-2" })]);
+  check("settlement: exact net amount is accepted once under concurrency", both.filter((result) => result.ok === true).length === 1 && count("cod_mo_settlements") === 1 && count("cod_mo_receipts") === 1, JSON.stringify(both));
+  const paid = get("SELECT o.state,p.approved_amount,s.commission_pkr,s.mo_amount_pkr,s.variance_pkr FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_mo_settlements s ON s.order_id=o.id WHERE o.id=?", parcel.id);
+  check("settlement: gross, commission and net are stored apart", paid?.state === "PAID" && paid.approved_amount === advance10 && paid.commission_pkr === 75 && paid.mo_amount_pkr === advance10 - 75 && paid.variance_pkr === 0, JSON.stringify(paid));
+  const detail = await (await adminGet(`/api/orders/${parcel.id}`)).json();
+  check("settlement: Admin detail shows the breakdown", detail.order?.codMoSettlement?.mo_amount_pkr === advance10 - 75);
+
   // The owner-confirmed test order: classified once, held, and gone from the working queues.
   await reachReview("923000000209", "en");
   await say("923000000209", button("CONFIRM_ORDER"));
@@ -255,6 +279,55 @@ try {
       run("UPDATE orders SET created_at='2026-09-01T00:00:00.000Z' WHERE id=?", orderOf(from).id);
     }
     run("UPDATE orders SET order_number='FS-261019-000001' WHERE id=?", orderOf("923000000206").id);
+  }
+
+  if (!serve) {
+    // The 30-minute workflow, with its automation switched on in this local runtime only.
+    const apiWorker = workers.find((child) => child.spawnargs.includes("8792"));
+    try { execSync(process.platform === "win32" ? `taskkill /pid ${apiWorker.pid} /T /F` : `kill ${apiWorker.pid}`, { stdio: "ignore" }); } catch { /* already stopped */ }
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    workers.push(startApi([["ORDER_INTENT_AUTOMATION_ENABLED", "true"]]));
+    await waitFor(`${API}/health`);
+    const intentOf = (from) => get("SELECT i.* FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=?", from);
+    const present = async (from) => {
+      // The workflow sends only with verified free-entry-point evidence; this contact gets synthetic evidence.
+      await reachReview(from, "en", () => {
+        const now = Date.now(), at = (minutes) => new Date(now + minutes * 60_000).toISOString();
+        const data = conversation(from).data;
+        data.freeMessagingEvidence = {
+          fep: { sourceType: "CTWA_AD", platform: "IOS", clickIdHash: "c".repeat(64), referralAt: at(-5), firstBusinessResponseAt: at(-4), expiryVerified: true, verifiedAt: at(-3), verifiedExpiresAt: at(6 * 24 * 60), expiryEvidenceRef: "synthetic-verified-expiry" },
+          pricing: { verified: true, billable: false, basis: "FEP", type: "free_entry_point", category: "REFERRAL_CONVERSION", messageCategory: "SERVICE", pricingModel: "PMP", evidenceRef: "synthetic-verified-pricing", observedAt: at(-4), verifiedAt: at(-3), validUntil: at(60), form: "FREEFORM" }
+        };
+        run("UPDATE whatsapp_conversations SET state_data=? WHERE wa_id=?", JSON.stringify(data), from);
+      });
+      const intent = intentOf(from);
+      const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: PHONE }, statuses: [{ id: intent?.presentation_message_id, status: "delivered", timestamp: String(Math.floor(Date.now() / 1000) + 1), recipient_id: from }] } }] }] });
+      await (await fetch(`${API}/webhooks/whatsapp`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}` }, body })).arrayBuffer();
+      return intentOf(from);
+    };
+    const tick = async (minutes) => {
+      const response = await fetch(`${API}/cdn-cgi/handler/scheduled?time=${Date.now() + minutes * 60_000}`);
+      await response.arrayBuffer();
+      return response.ok;
+    };
+    const repliesBefore = sent();
+    await reachReview("923000000214", "ur");
+    const lastReply = sent() > repliesBefore && conversation("923000000214").state === "REVIEW" && !conversation("923000000214").data.intentId;
+    await say("923000000214", button("CONFIRM_ORDER"));
+    await say("923000000214", button("COD"));
+    check("30 minutes: without free-window evidence the ordinary checkout still replies and completes", lastReply && orderOf("923000000214")?.state === "COD_PENDING" && !intentOf("923000000214"), `${conversation("923000000214").state} ${orderOf("923000000214")?.state}`);
+    const silent = await present("923000000212");
+    check("30 minutes: delivery of the options starts one 30-minute deadline", Boolean(silent?.presented_at) && Date.parse(silent.deadline_at) - Date.parse(silent.presented_at) === 30 * 60_000, JSON.stringify(silent));
+    const decided = await present("923000000213");
+    await say("923000000213", button("PAY_COD"));
+    check("30 minutes: one COD tap confirms inside the window", orderOf("923000000213").state === "COD_PENDING" && intentOf("923000000213").state === "CONFIRMED_COD", `${orderOf("923000000213").state} ${intentOf("923000000213")?.state} ${decided?.state}`);
+    const stages = () => db.prepare("SELECT stage_minutes AS m,status FROM order_confirmation_intent_stages WHERE intent_id=? ORDER BY stage_minutes").all(silent.intent_id);
+    check("30 minutes: 10-minute stage is taken once", await tick(11) && stages()[0].status !== "PENDING" && stages()[1].status === "PENDING", JSON.stringify(stages()));
+    await tick(31);
+    check("30 minutes: silence expires the order and never converts it to COD", intentOf("923000000212").state === "EXPIRED" && orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0, `${intentOf("923000000212").state} ${orderOf("923000000212").state}`);
+    check("30 minutes: the confirmed order is left alone", orderOf("923000000213").state === "COD_PENDING" && intentOf("923000000213").state === "CONFIRMED_COD");
+    await say("923000000212", button("PAY_COD"));
+    check("30 minutes: a late COD tap confirms nothing", orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0);
   }
 
   const sorted = [...latencies].sort((a, b) => a - b);

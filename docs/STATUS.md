@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task063 (2026-12-08)
+
+V1 Admin repair deployed as V1.1 (Admin `670d1150`). Money order settlement and the VP tariff built in V2; twelve shipment templates approved by Meta, sending off. Tests 767/767, runtime 84/84. Acceptance 30/44 gates (68%). V2 not released. See `GFS_ORDERFLOW_TASK063_APPROVALS_AND_SETTLEMENT.md`.
+
 ## Task062 (2026-12-08)
 
 V1 Admin repair pushed and verified, awaiting approval. Shipment notices built but disabled, templates prepared, postal history and a label print check added; not released. Acceptance 30/44 gates (68%). See `GFS_ORDERFLOW_TASK062_RELEASE_READINESS.md`.

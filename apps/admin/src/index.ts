@@ -15,7 +15,7 @@ import { renderShippingLabelSvg } from "./label-image";
 import { historicallyConfirmedSql, notHistoricallyConfirmedSql, registerHistoricalRoutes } from "./historical";
 import { registerPostalRoutes } from "./postal-admin";
 import { LABEL_PDF_SCRIPT } from "./label-pdf";
-import { moneyOrderAmounts, parsePostalTariff } from "../../../packages/core/src/postal-amounts";
+import { commissionFor, moneyOrderAmounts, parsePostalTariff } from "../../../packages/core/src/postal-amounts";
 import { HISTORICAL_PAGE } from "./historical-page";
 import { PAYMENT_VERIFY_PAGE } from "./payment-verify-page";
 
@@ -1006,15 +1006,19 @@ async function markCodPaymentReceived(c: AdminContext) {
   if (!c.env.DB) return c.json({ error: "COD_RECONCILIATION_UNAVAILABLE" }, 503);
   const hmacKey = c.env.COD_REFERENCE_HMAC_KEY?.trim();
   if (!hmacKey || hmacKey.length < 32) return c.json({ error: "COD_REFERENCE_HMAC_KEY_REQUIRED" }, 503);
-  let body: { confirmation?: unknown; amountPkr?: unknown; moNumber?: unknown; confirmed?: unknown };
+  let body: { confirmation?: unknown; amountPkr?: unknown; moNumber?: unknown; confirmed?: unknown; collectedAmountPkr?: unknown; commissionPkr?: unknown; otherDeductionsPkr?: unknown; otherDeductionsReason?: unknown; trackingNumber?: unknown; evidenceReference?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
   const orderId = c.req.param("id");
-  const current = await c.env.DB.prepare("SELECT o.order_number,o.state,o.payment_status,o.archived_at,o.total_payable,cod.base_amount_pkr,cod.status,cod.quoted_total_pkr,cod.test_hold,p.expected_amount,p.review_state,mo.mo_reference_hmac,mo.mo_amount_pkr,mo.received_at AS mo_received_at FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_order_details cod ON cod.order_id=o.id LEFT JOIN cod_mo_receipts mo ON mo.order_id=o.id WHERE o.id=?").bind(orderId).first<{ order_number: string; state: string; payment_status: string; archived_at: string | null; total_payable: number; base_amount_pkr: number; status: string; quoted_total_pkr: number; test_hold: number; expected_amount: number; review_state: string; mo_reference_hmac: string | null; mo_amount_pkr: number | null; mo_received_at: string | null }>();
+  const current = await c.env.DB.prepare("SELECT o.order_number,o.state,o.payment_status,o.archived_at,o.total_payable,cod.base_amount_pkr,cod.status,cod.quoted_total_pkr,cod.cod_fee_pkr,cod.test_hold,p.expected_amount,p.review_state,mo.mo_reference_hmac,mo.mo_amount_pkr,mo.received_at AS mo_received_at FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_order_details cod ON cod.order_id=o.id LEFT JOIN cod_mo_receipts mo ON mo.order_id=o.id WHERE o.id=?").bind(orderId).first<{ order_number: string; state: string; payment_status: string; archived_at: string | null; total_payable: number; base_amount_pkr: number; status: string; quoted_total_pkr: number; cod_fee_pkr: number; test_hold: number; expected_amount: number; review_state: string; mo_reference_hmac: string | null; mo_amount_pkr: number | null; mo_received_at: string | null }>();
   if (!current) return c.json({ error: "COD_ORDER_NOT_FOUND" }, 404);
   if (body.confirmation !== current.order_number) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
   const moNumber = normalizeCodEvidenceReference(body.moNumber);
   if (!moNumber) return c.json({ error: "COD_MO_NUMBER_REQUIRED" }, 400);
-  if (!Number.isSafeInteger(body.amountPkr) || Number(body.amountPkr) !== Number(current.quoted_total_pkr) || Number(current.total_payable) !== Number(current.base_amount_pkr) || Number(current.expected_amount) !== Number(current.base_amount_pkr)) return c.json({ error: "COD_MO_AMOUNT_MISMATCH" }, 409);
+  const gross = Number(current.quoted_total_pkr);
+  const received = Number(body.amountPkr);
+  // A smaller money order is accepted only with its full breakdown (GFS-VP-MONEY-ORDER-SETTLEMENT-001).
+  const net = received > 0 && received < gross && body.commissionPkr !== undefined;
+  if (!Number.isSafeInteger(body.amountPkr) || (received !== gross && !net) || Number(current.total_payable) !== Number(current.base_amount_pkr) || Number(current.expected_amount) !== Number(current.base_amount_pkr)) return c.json({ error: "COD_MO_AMOUNT_MISMATCH" }, 409);
   if (body.confirmed !== true) return c.json({ error: "COD_PAYMENT_CONFIRMATION_REQUIRED" }, 400);
   if (current.order_number === "FS-261019-000001") return c.json({ error: "FULFILLMENT_HOLD_INCIDENT_REVIEW_REQUIRED" }, 409);
   if (Number(current.test_hold) !== 0) return c.json({ error: "COD_TEST_HOLD_DO_NOT_SHIP" }, 409);
@@ -1034,22 +1038,46 @@ async function markCodPaymentReceived(c: AdminContext) {
       : c.json({ error: "COD_MO_ALREADY_RECORDED" }, 409);
     return c.json({ error: "COD_MO_ALREADY_USED" }, 409);
   }
+  let settlement: { commission: number; other: number; reason: string | null; tariffVersion: string; tracking: string; evidenceHmac: string } | null = null;
+  if (net) {
+    const tariff = parsePostalTariff(c.env.POSTAL_TARIFF);
+    if (!tariff) return c.json({ error: "COD_MO_TARIFF_REQUIRED" }, 409);
+    if (body.collectedAmountPkr !== gross) return c.json({ error: "COD_COLLECTED_AMOUNT_MISMATCH" }, 409);
+    const commission = Number(body.commissionPkr);
+    const other = body.otherDeductionsPkr === undefined ? 0 : Number(body.otherDeductionsPkr);
+    if (!Number.isSafeInteger(body.commissionPkr) || commission < 0 || !Number.isSafeInteger(other) || other < 0) return c.json({ error: "COD_DEDUCTION_INVALID" }, 400);
+    const reason = other > 0 ? requiredReason(body.otherDeductionsReason) ?? null : null;
+    if (other > 0 && (!reason || reason.length < 10 || reason.length > 300)) return c.json({ error: "COD_DEDUCTION_REASON_REQUIRED" }, 400);
+    const expectedNet = gross - commission - other;
+    if (received !== expectedNet) return c.json({ error: "COD_MO_UNEXPLAINED_SHORTFALL", message: `Nothing was recorded. The money order should be PKR ${expectedNet} for the deductions entered; it is PKR ${received}.`, expectedNetPkr: expectedNet, variancePkr: received - expectedNet }, 409);
+    const tariffCommission = commissionFor(received, gross, tariff);
+    if (tariffCommission === null) return c.json({ error: "COD_COMMISSION_BASIS_UNCONFIRMED", message: "Nothing was recorded. The commission basis for this amount is not confirmed; ask the owner." }, 409);
+    if (tariffCommission !== commission) return c.json({ error: "COD_COMMISSION_NOT_TARIFF", message: `Nothing was recorded. The tariff commission for this money order is PKR ${tariffCommission}.`, tariffCommissionPkr: tariffCommission }, 409);
+    const tracking = await assignedTrackingNumber(c.env.DB, orderId ?? "");
+    const stated = typeof body.trackingNumber === "string" ? body.trackingNumber.trim().toUpperCase() : "";
+    if (!tracking || stated !== tracking.trim().toUpperCase()) return c.json({ error: "COD_TRACKING_MISMATCH", message: "Nothing was recorded. The tracking number does not match this order." }, 409);
+    const evidence = settlementEvidenceReference(body.evidenceReference);
+    if (!evidence) return c.json({ error: "COD_EVIDENCE_REFERENCE_INVALID" }, 400);
+    settlement = { commission, other, reason, tariffVersion: tariff.version, tracking: tracking.trim(), evidenceHmac: await codReferenceHmac(evidence, hmacKey) };
+  }
   let customer: { customer_id: string; ctwa_clid: string | null } | null = null;
   const eventEnabled = RELEASE_CAPI_TRANSMISSION_ENABLED && c.env.META_CAPI_ENABLED === "true";
   if (eventEnabled) {
     try { customer = await c.env.DB.prepare("SELECT c.id AS customer_id,ma.ctwa_clid FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN meta_attribution ma ON ma.order_id=o.id WHERE o.id=?").bind(orderId).first<{ customer_id: string; ctwa_clid: string | null }>(); } catch { return c.json({ error: "COD_CAPI_SOURCE_UNAVAILABLE" }, 503); }
     if (!customer) return c.json({ error: "COD_CAPI_SOURCE_UNAVAILABLE" }, 503);
   }
-  const amount = Number(current.quoted_total_pkr);
+  const amount = gross;
+  const settledBy = (quoted: string) => settlement ? "EXISTS(SELECT 1 FROM cod_mo_settlements s WHERE s.order_id=mo.order_id AND s.mo_amount_pkr=mo.mo_amount_pkr)" : `mo.mo_amount_pkr=${quoted}`;
   const now = new Date().toISOString();
   const event = eventEnabled ? createPurchaseEvent(current.order_number, approvedPurchaseValue(amount, amount), customer?.ctwa_clid ? { ctwaClid: customer.ctwa_clid } : undefined) : undefined;
   const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare("INSERT INTO cod_mo_receipts(order_id,mo_reference_hmac,mo_amount_pkr,operator_id,received_at) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM cod_mo_receipts WHERE mo_reference_hmac=?) AND EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_order_details cod ON cod.order_id=o.id WHERE o.id=? AND o.state='COLLECTION_PENDING' AND o.payment_status='COD_PENDING' AND o.archived_at IS NULL AND o.total_payable=cod.base_amount_pkr AND cod.status='COLLECTION_PENDING' AND cod.test_hold=0 AND cod.quoted_total_pkr=? AND p.review_state='COD_PENDING' AND p.approved_amount IS NULL AND p.expected_amount=cod.base_amount_pkr)").bind(orderId, moReferenceHmac, amount, c.env.ADMIN_EMAIL, now, moReferenceHmac, orderId, current.quoted_total_pkr),
-    c.env.DB.prepare("UPDATE cod_order_details SET status='PAID',updated_at=? WHERE order_id=? AND changes()=1 AND status='COLLECTION_PENDING' AND test_hold=0 AND EXISTS(SELECT 1 FROM cod_mo_receipts mo WHERE mo.order_id=cod_order_details.order_id AND mo.mo_amount_pkr=quoted_total_pkr)").bind(now, orderId),
+    c.env.DB.prepare("INSERT INTO cod_mo_receipts(order_id,mo_reference_hmac,mo_amount_pkr,operator_id,received_at) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM cod_mo_receipts WHERE mo_reference_hmac=?) AND EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_order_details cod ON cod.order_id=o.id WHERE o.id=? AND o.state='COLLECTION_PENDING' AND o.payment_status='COD_PENDING' AND o.archived_at IS NULL AND o.total_payable=cod.base_amount_pkr AND cod.status='COLLECTION_PENDING' AND cod.test_hold=0 AND cod.quoted_total_pkr=? AND p.review_state='COD_PENDING' AND p.approved_amount IS NULL AND p.expected_amount=cod.base_amount_pkr)").bind(orderId, moReferenceHmac, received, c.env.ADMIN_EMAIL, now, moReferenceHmac, orderId, current.quoted_total_pkr),
+    c.env.DB.prepare(`UPDATE cod_order_details SET status='PAID',updated_at=? WHERE order_id=? AND changes()=1 AND status='COLLECTION_PENDING' AND test_hold=0 AND EXISTS(SELECT 1 FROM cod_mo_receipts mo WHERE mo.order_id=cod_order_details.order_id AND ${settledBy("cod_order_details.quoted_total_pkr")})`).bind(now, orderId),
     c.env.DB.prepare("UPDATE payments SET review_state='COD_PAID',approved_amount=?,approved_by=?,approved_at=?,updated_at=? WHERE order_id=? AND changes()=1 AND review_state='COD_PENDING' AND approved_amount IS NULL AND expected_amount=? AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=payments.order_id AND cod.status='PAID' AND cod.quoted_total_pkr=?)").bind(amount, c.env.ADMIN_EMAIL, now, now, orderId, current.base_amount_pkr, amount),
-    c.env.DB.prepare("UPDATE orders SET state='PAID',payment_status='PAID',updated_at=? WHERE id=? AND changes()=1 AND state='COLLECTION_PENDING' AND payment_status='COD_PENDING' AND total_payable=? AND EXISTS(SELECT 1 FROM payments p JOIN cod_order_details cod ON cod.order_id=p.order_id JOIN cod_mo_receipts mo ON mo.order_id=cod.order_id WHERE p.order_id=orders.id AND p.review_state='COD_PAID' AND p.approved_amount=cod.quoted_total_pkr AND cod.status='PAID' AND mo.mo_amount_pkr=cod.quoted_total_pkr)").bind(now, orderId, current.base_amount_pkr),
-    c.env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,json_object('orderId',o.id,'amountPkr',cod.quoted_total_pkr,'settlementMode','PAKISTAN_POST_MO','moReferenceHmac',mo.mo_reference_hmac,'receivedAt',mo.received_at),? FROM orders o JOIN cod_order_details cod ON cod.order_id=o.id JOIN cod_mo_receipts mo ON mo.order_id=cod.order_id WHERE o.id=? AND changes()=1 AND o.state='PAID' AND o.payment_status='PAID' AND cod.status='PAID' AND mo.mo_amount_pkr=cod.quoted_total_pkr").bind(`cod_mo_paid_${orderId}`, "COD_MO_RECEIVED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), now, orderId)
+    c.env.DB.prepare(`UPDATE orders SET state='PAID',payment_status='PAID',updated_at=? WHERE id=? AND changes()=1 AND state='COLLECTION_PENDING' AND payment_status='COD_PENDING' AND total_payable=? AND EXISTS(SELECT 1 FROM payments p JOIN cod_order_details cod ON cod.order_id=p.order_id JOIN cod_mo_receipts mo ON mo.order_id=cod.order_id WHERE p.order_id=orders.id AND p.review_state='COD_PAID' AND p.approved_amount=cod.quoted_total_pkr AND cod.status='PAID' AND ${settledBy("cod.quoted_total_pkr")})`).bind(now, orderId, current.base_amount_pkr),
+    c.env.DB.prepare(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,json_object('orderId',o.id,'amountPkr',cod.quoted_total_pkr,'moAmountPkr',mo.mo_amount_pkr,'settlementMode','PAKISTAN_POST_MO','moReferenceHmac',mo.mo_reference_hmac,'receivedAt',mo.received_at),? FROM orders o JOIN cod_order_details cod ON cod.order_id=o.id JOIN cod_mo_receipts mo ON mo.order_id=cod.order_id WHERE o.id=? AND changes()=1 AND o.state='PAID' AND o.payment_status='PAID' AND cod.status='PAID' AND ${settledBy("cod.quoted_total_pkr")}`).bind(`cod_mo_paid_${orderId}`, "COD_MO_RECEIVED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), now, orderId)
   ];
+  if (settlement) statements.splice(1, 0, c.env.DB.prepare("INSERT INTO cod_mo_settlements(order_id,advance_amount_pkr,cod_fee_pkr,gross_payable_pkr,collected_amount_pkr,commission_pkr,other_deductions_pkr,other_deductions_reason,expected_net_pkr,mo_amount_pkr,variance_pkr,tariff_version,tracking_number,evidence_reference_hmac,operator_id,recorded_at) SELECT ?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,? WHERE changes()=1").bind(orderId, current.base_amount_pkr, current.cod_fee_pkr, gross, gross, settlement.commission, settlement.other, settlement.reason, received, received, settlement.tariffVersion, settlement.tracking, settlement.evidenceHmac, c.env.ADMIN_EMAIL, now));
   if (event && customer) {
     statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) SELECT ?,?,?,?,?,?,?,? FROM orders o WHERE o.id=? AND changes()=1 AND o.state='PAID'").bind(crypto.randomUUID(), event.eventId, event.eventName, orderId, customer.customer_id, "PENDING", now, now, orderId));
     statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders o WHERE o.id=? AND changes()=1 AND o.state='PAID'").bind(crypto.randomUUID(), event.eventId, "CAPI_PURCHASE", orderId, JSON.stringify(event), "PENDING", now, now, now, orderId));
@@ -1058,6 +1086,7 @@ async function markCodPaymentReceived(c: AdminContext) {
   try { result = await c.env.DB.batch(statements); } catch (error) {
     if (error instanceof Error && /COD_MO_ALREADY_USED|cod_mo_reference_claims\.mo_reference_hmac/i.test(error.message)) return c.json({ error: "COD_MO_ALREADY_USED" }, 409);
     if (error instanceof Error && /cod_mo_receipts\.order_id/i.test(error.message)) return c.json({ error: "COD_MO_ALREADY_RECORDED" }, 409);
+    if (error instanceof Error && /no such table: cod_mo_settlements/i.test(error.message)) return c.json({ error: "COD_MIGRATION_REQUIRED" }, 503);
     return c.json({ error: "COD_PAYMENT_CONFIRMATION_FAILED" }, 409);
   }
   if (Number(result[0].meta?.changes ?? 0) < 1) {
@@ -1069,7 +1098,7 @@ async function markCodPaymentReceived(c: AdminContext) {
     if (claimed) return c.json({ error: "COD_MO_ALREADY_USED" }, 409);
     return c.json({ error: "COD_MO_CONFIRMATION_STALE" }, 409);
   }
-  if (result.slice(1, 5).some((item) => Number(item.meta?.changes ?? 0) < 1)) return c.json({ error: "COD_MO_CONFIRMATION_STALE" }, 409);
+  if (result.slice(1, settlement ? 6 : 5).some((item) => Number(item.meta?.changes ?? 0) < 1)) return c.json({ error: "COD_MO_CONFIRMATION_STALE" }, 409);
   let queued = false;
   try { if (event && c.env.EVENTS) { await c.env.EVENTS.send({ kind: "CAPI_PURCHASE", idempotencyKey: event.eventId, entityId: orderId, schemaVersion: 1 }); queued = true; } } catch { /* Durable outbox remains authoritative. */ }
   return c.json({ ok: true, paymentStatus: "PAID", moReceivedAt: now, capiQueue: event ? queued ? "QUEUED" : "DEFERRED" : "DISABLED" });
@@ -1191,13 +1220,15 @@ const addCodMoInfo=(order,actionRoot)=>{
   if(!actionRoot||!order.codOrder)return;
   const eligible=order.state==='COLLECTION_PENDING'&&order.codStatus==='COLLECTION_PENDING'&&!order.codMoReceivedAt&&!order.fulfillmentHold&&!order.archivedAt;
   const status=order.codMoReceivedAt?'PAID / MO received':String(order.codStatus||order.state||'UNAVAILABLE');
-  const explanation=eligible?'Eligible: enter the Pakistan Post MO number and exact original COD amount, then confirm receipt.':order.fulfillmentHold?'Read-only: fulfillment hold blocks MO settlement.':order.archivedAt||order.state==='CANCELLED'?'Read-only: cancelled or archived orders cannot be settled.':'Read-only: MO settlement unlocks after delivery reaches COLLECTION_PENDING; no payment submission is available in this state.';
+  const explanation=eligible?'Eligible: enter the Pakistan Post MO exactly as received. A smaller amount needs the postal commission and tracking number.':order.fulfillmentHold?'Read-only: fulfillment hold blocks MO settlement.':order.archivedAt||order.state==='CANCELLED'?'Read-only: cancelled or archived orders cannot be settled.':'Read-only: MO settlement unlocks after delivery reaches COLLECTION_PENDING; no payment submission is available in this state.';
   const panel=document.createElement('div');panel.className='cod-mo-info';panel.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px;flex:1 1 100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--wash)';
   const title=document.createElement('strong');title.textContent='MO Received';panel.append(title);
   const amount=document.createElement('p');amount.textContent='COD amount: '+money(order.codQuotedTotalPkr);panel.append(amount);
   const state=document.createElement('p');state.textContent='MO settlement status: '+status;panel.append(state);
   const reason=document.createElement('p');reason.textContent=explanation;panel.append(reason);
-  const button=actionButton('MO Received',eligible?async()=>{const moNumber=prompt('Pakistan Post MO number');if(!moNumber)return;const amountPkr=Number(order.codQuotedTotalPkr);if(confirm('Record Pakistan Post MO for '+order.orderNumber+'? Original COD amount: PKR '+amountPkr+'. Confirm the MO was received and the amount matches exactly.'))await run('/api/orders/'+encodeURIComponent(order.id)+'/mark-payment-received',{confirmation:order.orderNumber,amountPkr,moNumber,confirmed:true})}:()=>{alert(explanation+' Current COD amount: '+money(order.codQuotedTotalPkr))},eligible?'primary':'');
+  if(order.codMoSettlement){const s=order.codMoSettlement;const line=document.createElement('p');line.textContent='Collected '+money(s.gross_payable_pkr)+', postal commission '+money(s.commission_pkr)+', other deductions '+money(s.other_deductions_pkr)+', money order '+money(s.mo_amount_pkr)+', variance '+money(s.variance_pkr);panel.append(line)}
+  const openForm=()=>{if(panel.querySelector('[data-cod-mo-form]'))return;panel.insertAdjacentHTML('beforeend','<form data-cod-mo-form style="display:grid;gap:6px;flex:1 1 100%"><label>Pakistan Post MO number <input name="moNumber" required maxlength="128" autocomplete="off"></label><label>Money order amount received (PKR) <input name="amountPkr" type="number" min="1" step="1" required></label><p class="muted">Fill the lines below only when the money order is less than the COD amount.</p><label>Amount collected from customer (PKR) <input name="collectedAmountPkr" type="number" min="1" step="1"></label><label>Postal commission shown (PKR) <input name="commissionPkr" type="number" min="0" step="1"></label><label>Other deductions (PKR) <input name="otherDeductionsPkr" type="number" min="0" step="1"></label><label>Reason for other deductions <input name="otherDeductionsReason" maxlength="300"></label><label>Tracking number on the parcel <input name="trackingNumber" maxlength="64" autocomplete="off"></label><label>Private evidence reference <input name="evidenceReference" maxlength="128" autocomplete="off"></label><button type="submit" class="primary">Confirm money order</button></form>');const form=panel.querySelector('[data-cod-mo-form]');form.addEventListener('submit',async(event)=>{event.preventDefault();const data=new FormData(form);const amountPkr=Number(data.get('amountPkr'));const body={confirmation:order.orderNumber,amountPkr,moNumber:data.get('moNumber'),confirmed:true};if(amountPkr<Number(order.codQuotedTotalPkr)){body.collectedAmountPkr=Number(data.get('collectedAmountPkr'));body.commissionPkr=data.get('commissionPkr')===''?undefined:Number(data.get('commissionPkr'));body.otherDeductionsPkr=Number(data.get('otherDeductionsPkr')||0);body.otherDeductionsReason=data.get('otherDeductionsReason');body.trackingNumber=data.get('trackingNumber');body.evidenceReference=data.get('evidenceReference')}if(!confirm('Record Pakistan Post MO for '+order.orderNumber+'? Original COD amount: PKR '+order.codQuotedTotalPkr+', money order PKR '+amountPkr+'. Confirm the MO was received.'))return;const submit=form.querySelector('button[type="submit"]');submit.disabled=true;try{await run('/api/orders/'+encodeURIComponent(order.id)+'/mark-payment-received',body)}catch(error){showActionError(error);submit.disabled=false}})};
+  const button=actionButton('MO Received',eligible?openForm:()=>{alert(explanation+' Current COD amount: '+money(order.codQuotedTotalPkr))},eligible?'primary':'');
   button.dataset.codMoReceived='true';if(!eligible)button.title='Read-only MO information; payment submission is disabled until the order is eligible.';panel.append(button);actionRoot.append(panel);
 };
 addActions=(order)=>{
@@ -2691,7 +2722,11 @@ app.get("/api/orders/:id", async (c) => {
     const order = orderView({ ...row, intent_state: intent?.state ?? null, intent_presented_at: intent?.presented_at ?? null, intent_deadline_at: intent?.deadline_at ?? null, intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0 }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
     order.trackingNumber = await assignedTrackingNumber(c.env.DB, c.req.param("id")) ?? order.trackingNumber;
     const classifiedTest = (audit.results ?? []).some((entry) => (entry as { action?: string }).action === "ORDER_CLASSIFIED_TEST");
-    return c.json({ order: { ...order, classifiedTest }, items: order.items, receipts: order.receipts, audit: audit.results });
+    let codMoSettlement: Record<string, unknown> | null = null;
+    if (order.codMoReceivedAt) {
+      try { codMoSettlement = await c.env.DB.prepare("SELECT gross_payable_pkr,commission_pkr,other_deductions_pkr,expected_net_pkr,mo_amount_pkr,variance_pkr,tariff_version FROM cod_mo_settlements WHERE order_id=?").bind(c.req.param("id")).first<Record<string, unknown>>(); } catch { codMoSettlement = null; }
+    }
+    return c.json({ order: { ...order, classifiedTest, codMoSettlement }, items: order.items, receipts: order.receipts, audit: audit.results });
   } catch (error) {
     if (isD1QuotaError(error)) return d1QuotaResponse(c, "ORDER_DETAIL_UNAVAILABLE");
     throw error;
@@ -3126,10 +3161,18 @@ app.get("/api/dispatch-manifest", async (c) => {
     FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
     WHERE o.state='PACKING' AND o.archived_at IS NULL AND ${notHistoricallyConfirmedSql("o")} AND ${fulfillmentEvidenceSql("o")} ORDER BY o.created_at,o.id LIMIT 500`).all<{ order_number: string; city: string | null; province: string | null; quoted_total_pkr: number | null; cod_fee_pkr: number | null; tracking: string | null }>();
   const ready = (rows.results ?? []).filter((row) => row.tracking);
-  // The COD fee is shown apart from the goods amount. Money-order commission needs a verified tariff and is not computed.
-  const lines = [["Sr", "Order", "Tracking", "City", "Province", "Collect Rs.", "COD fee Rs.", "Amount before COD fee Rs.", "Money order commission"], ...ready.map((row, index) => {
+  // The COD fee is shown apart from the goods amount. Money-order figures appear only from the configured, sourced tariff.
+  const tariff = parsePostalTariff(c.env.POSTAL_TARIFF);
+  const moneyOrder = (total: number, tracking: string): Array<string | number> => {
+    if (!total) return ["", ""];
+    if (!tariff) return ["TARIFF NOT VERIFIED", ""];
+    if (!/^s*VP[LP]/i.test(tracking)) return ["", ""];
+    const amounts = moneyOrderAmounts(total, tariff);
+    return amounts.ok ? [amounts.commission, amounts.principal] : [amounts.reason, ""];
+  };
+  const lines = [["Sr", "Order", "Tracking", "City", "Province", "Collect Rs.", "COD fee Rs.", "Amount before COD fee Rs.", "Money order commission", "Money order Rs."], ...ready.map((row, index) => {
     const total = Number(row.quoted_total_pkr ?? 0), fee = total ? Number(row.cod_fee_pkr ?? 0) : 0;
-    return [index + 1, row.order_number, row.tracking, row.city, row.province, total, fee, total - fee, total ? "TARIFF NOT VERIFIED" : ""];
+    return [index + 1, row.order_number, row.tracking, row.city, row.province, total, fee, total - fee, ...moneyOrder(total, String(row.tracking))];
   })];
   return new Response(`\uFEFF${lines.map((line) => line.map(exportCsvCell).join(",")).join("\r\n")}\r\n`, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": 'attachment; filename="dispatch-manifest.csv"' } });
 });

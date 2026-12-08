@@ -1,0 +1,11 @@
+{
+  "version": "pakpost-vpmo-2023-09-17",
+  "source": "https://www.pakpost.gov.pk/2023-09-17-ordinery-money-order-rate.pdf and https://www.pakpost.gov.pk/moneyorder.php",
+  "effectiveFrom": null,
+  "ownerVerifiedOn": "2026-12-08",
+  "basis": "UNCONFIRMED",
+  "bands": [
+    { "from": 1, "to": 10000, "commission": 75 },
+    { "from": 10001, "to": 20000, "commission": 100 }
+  ]
+}

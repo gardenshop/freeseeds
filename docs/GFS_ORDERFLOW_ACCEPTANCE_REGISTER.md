@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task062 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1.1 and the Task063 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -14,14 +14,14 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 | S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
 | S4 Free-only messaging | 4/5 | 80% | 20% | Local, guard live | Per-contact pricing evidence and metrics. |
 | S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
-| S6 Labels and amounts | 0/3 | 0% | 100% | PARTIAL / BLOCKED | Sender, one-page 4×6 PDF and barcode decode verified locally. Remaining: physical print; VPL principal/commission needs a verified tariff and the FIN-MO-002 settlement correction. |
+| S6 Labels and amounts | 1/3 | 33% | 67% | RUNTIME_PASS / PARTIAL | Amounts and net settlement pass. Remaining: physical print and live use; owner confirmation of the commission basis. |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
 | S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
-| S9 Release | 2/5 | 40% | 60% | PARTIAL | Source/build/live parity, staging visual acceptance, controlled tests; final owner approval. |
+| S9 Release | 1/5 | 20% | 80% | PARTIAL | Real-data rehearsal including 0060 (owner run), source/build/live parity, staging visual acceptance, controlled tests; final owner approval. |
 
-**Total: 30/44 gates = 68%; 32% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
+**Total: 30/44 gates = 68% (S6 gains one, S9 loses one until 0060 is rehearsed on real data); 32% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
-## Gate by gate (Task062; S8 MSG01-07 passed)
+## Gate by gate (Task063)
 
 States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Workers runtime), LOCAL_PASS (tests), PARTIAL, BLOCKED. Local or mock evidence is never live acceptance.
 
@@ -41,7 +41,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S4 live pricing evidence and metrics | BLOCKED | Meta pricing data per contact |
 | S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
 | S5 Pakistan Post registration and release | BLOCKED | External registration; migration 0054 |
-| S6 AMT01-08 money-order amounts | BLOCKED | Verified tariff |
+| S6 AMT01-08 money-order amounts | RUNTIME_PASS | Commission basis unconfirmed: payables 10,001–10,100 are refused |
 | S6 LABEL01-06 | PARTIAL | Physical print and hardware scan (digital 300 dpi check passes) |
 | S6 live label use | BLOCKED | Physical print; release |
 | S7 POST01-07 | LOCAL_PASS (mock) | — |
@@ -52,7 +52,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S9 REL01 source/build/live parity | BLOCKED | V2 is not deployed |
 | S9 REL02 approved staging visual acceptance | PARTIAL | Local browser only; no approved staging |
 | S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
-| S9 REL04 rollback and no failing-gate release | LOCAL_PASS (rehearsal on real data) | — |
+| S9 REL04 rollback and no failing-gate release | PARTIAL | 0054–0059 rehearsed on real data; 0054–0060 only on synthetic data |
 
 ## Added gates (not part of the 44)
 
@@ -65,14 +65,14 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | N05 Production reply median 1–3 s | Open; V1 median 5.8 s, P95 8.6 s (n=1,259). V2 synthetic time to send 1356 → 1030 ms; not measured live |
 | N06 Exact Admin artifact provenance | Pass (live read-only): commit `67555a8`, byte-identical |
 | N07 One-step confirmation of received payments | Pass (local) |
-| N08 Code rollback compatible with 0054–0059 | Pass (synthetic) |
+| N08 Code rollback compatible with 0054–0060 | Pass (synthetic): V1.1 tests 615 pass; the 2 failures are test fixtures |
 | N09 Owner-attested historical reconciliation | Pass (local); unreleased |
 | N10 Both V2 Workers start in the local runtime | Pass (local); Admin failed from Task056 until Task058 |
 | N11 Non-local configs refuse to build | Pass (local) |
-| N12 Automated runtime acceptance (73 checks) | Pass (runtime) |
+| N12 Automated runtime acceptance (84 checks) | Pass (runtime) |
 | N13 Browser walk-through without console errors | Pass (runtime) |
 | N14 V1 code starts and takes checkout on schema 0059 | Pass (runtime), with the pre-existing V1 Packing error |
-| N15 Minimal V1 Admin repair on schema 0053 | Pass (runtime and browser); not deployed |
+| N15 Minimal V1 Admin repair on schema 0053 | Deployed as V1.1; success of Mark Packing awaits a genuine owner action |
 
 ## Live A–G partition (read-only, 2026-12-07 22:15 UTC, aggregate only, re-validated with the V2 query)
 
@@ -89,8 +89,7 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 | Done and live | O01, O02, O11, O17, O18, O21, O22 |
 | Code live, live acceptance open | O19 (simpler V2 screen built), O20 |
 | Built locally or in V2, not enabled | O04, O05, O08, O09, O13 |
-| Partial | O03, O06, O07, O10, O12, O23 |
-| Not built | O14, O15 |
+| Partial | O03, O06, O07, O10, O12, O14, O15, O23 (O14/O15: send path built and off, no customer tracking link) |
 | Blocked externally | O16 |
 
 ## V2 backlog

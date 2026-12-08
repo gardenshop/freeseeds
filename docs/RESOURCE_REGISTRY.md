@@ -3426,3 +3426,10 @@ No secrets are stored in this registry.
 - GitHub user `gardenshop` verified; pushed branches `codex/gfs-v1-admin-packing-repair` (`365003c`) and `codex/gfs-next-v2`.
 - No Cloudflare, Meta or business resource created or changed. No template submitted, no message sent.
 - New setting names (no values here): `SHIPMENT_NOTIFICATIONS_ENABLED`, `ADMIN_EMAIL` as runtime secret.
+
+## Task063 Verification (2026-12-08)
+
+- Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified; one Admin-only deployment: `670d1150-999a-4bfb-b4e6-0d4f03362137` active, rollback `9ba1ae75`. API `2af4c35e` unchanged.
+- Meta business `568026370701542`, WABA `2616648355452496` verified; 12 Utility template versions submitted (six `gfs_shipment_*` names, English and Urdu), later shown Active. No message sent.
+- GitHub user `gardenshop` verified before the V2 push. One earlier push of this task (V1.1 manifest, `889bf58`) was made before that browser check.
+- New setting name: `POSTAL_TARIFF` (Admin).

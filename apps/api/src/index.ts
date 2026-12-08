@@ -1797,23 +1797,16 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       data.checkoutId ??= crypto.randomUUID();
       nextState = "REVIEW";
       const locale = data.language ?? "en";
-      if (orderIntentAutomationEnabled && checkoutMode === "guided" && row?.id) {
+      // The 30-minute workflow starts only where its messages are allowed. Everyone else keeps the ordinary
+      // review and confirmation, so no customer is left without a reply.
+      const intentAllowed = orderIntentAutomationEnabled && checkoutMode === "guided" && Boolean(row?.id) && (await evaluateConversationFreeMessage(db, event.from, locale)).eligible;
+      if (intentAllowed) {
         completePaymentMethods = await completeEnabledPaymentMethods(db, locale);
         if (completePaymentMethods.length === 0 && !codAvailable) {
           data.paymentUnavailable = true;
           reply = noPaymentRequest();
           feedbackOptions = { buttons: [{ id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] };
         } else {
-          const freeDecision = await evaluateConversationFreeMessage(db, event.from, locale);
-          if (!freeDecision.eligible) {
-            const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
-            const now = new Date().toISOString();
-            await db.batch([
-              db.prepare("INSERT OR IGNORE INTO outbound_messages(id,idempotency_key,kind,status,attempt_count,last_error,created_at,updated_at) VALUES(?,?,?,'PERMANENT_FAILURE',0,?,?,?)").bind(crypto.randomUUID(),`conversation_reply:${event.id}`,"ORDER_INTENT_OPTIONS",reason,now,now),
-              db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"WHATSAPP_FREE_MESSAGE_SUPPRESSED","SYSTEM","CONVERSATION",row.id,event.id,JSON.stringify({reason,kind:"ORDER_INTENT_OPTIONS"}),now)
-            ]);
-            return true;
-          }
           const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
           data.checkoutId ??= crypto.randomUUID();
           data.intentId = data.checkoutId;

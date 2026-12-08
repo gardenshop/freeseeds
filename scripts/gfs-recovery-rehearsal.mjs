@@ -45,6 +45,18 @@ function uniqueOrderNumberEnforced(db) {
   }
 }
 
+// 0060 has to replace these six settlement guards: an aborting trigger cannot be relaxed by adding another one.
+const WIDENED_GUARDS = new Set(["cod_order_payment_status_guard", "cod_payment_approval_guard", "cod_status_transition_guard", "cod_paid_status_guard", "cod_order_transition_guard", "cod_order_paid_guard"]);
+const flat = (sql) => String(sql).replace(/\s+/g, " ").trim();
+
+/** True when an object is unchanged, or is a listed guard whose only change is the evidenced net money-order case. */
+export function sameDefinition(name, before, after) {
+  if (before === after) return true;
+  if (!WIDENED_GUARDS.has(name)) return false;
+  const withoutNetCase = flat(after).replace(/\((mo\.mo_amount_pkr=\w+\.quoted_total_pkr) OR EXISTS\(SELECT 1 FROM cod_mo_settlements s WHERE [^()]*\)\)/gi, "$1");
+  return withoutNetCase !== flat(after) && withoutNetCase === flat(before);
+}
+
 /** Loads a SQL export, applies every migration after the production schema and reports aggregates only. */
 export function rehearseRecovery(sql, migrationsDir = MIGRATIONS) {
   const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
@@ -60,7 +72,7 @@ export function rehearseRecovery(sql, migrationsDir = MIGRATIONS) {
       before,
       after,
       migrationsApplied: additions.map((name) => name.slice(0, 4)),
-      existingObjectsUnchanged: existing.every((object) => upgraded.get(`${object.type}:${object.name}`) === object.sql),
+      existingObjectsUnchanged: existing.every((object) => sameDefinition(object.name, object.sql, upgraded.get(`${object.type}:${object.name}`))),
       totalsUnchanged: JSON.stringify(before.totals) === JSON.stringify(after.totals)
     };
     result.pass = before.integrity === "ok" && after.integrity === "ok"

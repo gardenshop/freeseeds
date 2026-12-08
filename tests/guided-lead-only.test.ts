@@ -255,6 +255,28 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     confirmedOnce(deadline);
   });
 
+  it.each(["en", "ur"] as const)("keeps the ordinary review reply when no free window is verified (%s)", async (locale) => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    intentEnabled = true;
+    injectSyntheticFreeEvidence = false;
+    const runtime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_REACTIVE_RESPONSE_ENABLED: "true", WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID: "GFS-REACTIVE-RESPONSE-001", WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS: "500", WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS: "2" };
+    const say = (input: string | Record<string, unknown>) => inbound(input, undefined, sender, runtime);
+    await say("START");
+    await say(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
+    await say(tap("SEEDS_ONLY"));
+    await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
+    expect(conversation()?.state).toBe("REVIEW");
+    expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
+    expect(count("order_confirmation_intents")).toBe(0);
+    await say(tap("CONFIRM_ORDER"));
+    await say(tap("COD"));
+    expect(count("cod_order_details")).toBe(1);
+    expect(count("order_confirmation_intents")).toBe(0);
+  });
+
   it("never confirms from typed text or a button from another message", async () => {
     await reachOptions("en");
     await inbound("PAY_COD");

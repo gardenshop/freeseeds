@@ -136,3 +136,18 @@ Historical MO confirmation requires genuine delivered status with assigned track
 The health/analytics Credential Manager wrapper is not a Worker deployment bridge. Do not pass deployment credentials through it, the browser, MCP output or a guessed Wrangler command. Require the approved host-side `bi\\nazim` deployment runner to inject the scoped Admin credential process-only and return sanitized version/deployment readback before any isolated MO preview.
 
 The Cloudflare dashboard `Edit code` control is not accepted as a zero-traffic upload path unless the supported operation and exact routing effect are independently read back. If MCP safety blocks the control, stop; do not use DOM/CDP/API workarounds.
+
+## Money order net of postal commission (GFS-VP-MONEY-ORDER-SETTLEMENT-001, Task063)
+
+Built in GFS-NEXT-V2; not released. Needs migration 0060, the Admin candidate and the configured tariff.
+
+Example: Advance order amount 500 + COD fee 125 = customer pays 625. Postal commission 75. Money order 550. The COD fee is part of the 625 and is not deducted again.
+
+1. Open the exact order. It must be delivered and waiting for collection, not held, cancelled or archived.
+2. Have the money order and the postal evidence in hand. Type every figure from them; never from the tariff or the label.
+3. Press MO Received. Enter the money order number and its amount.
+4. If the amount is less than the COD amount, also enter: amount collected, commission shown, any other deduction with its reason, the parcel's tracking number and your private evidence reference.
+5. The order is marked PAID only when collected minus commission minus other deductions equals the money order exactly, and the commission matches the tariff. Anything else is refused and nothing is saved.
+6. Stop and ask the owner when: the amount is short without a documented reason; the commission differs from the tariff; the payable is between Rs.10,001 and Rs.10,100 or above Rs.20,000 (commission basis or rate not confirmed); the evidence is unclear. Never type a deduction just to make the figures match.
+
+The stored breakdown (`cod_mo_settlements`) cannot be edited or deleted.

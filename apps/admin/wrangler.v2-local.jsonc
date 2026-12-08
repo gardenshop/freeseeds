@@ -8,5 +8,5 @@
   "d1_databases": [{ "binding": "DB", "database_name": "gfs-next-v2-local", "database_id": "00000000-0000-0000-0000-000000000000" }],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "gfs-next-v2-local" }],
   "queues": { "producers": [{ "binding": "EVENTS", "queue": "gfs-next-v2-local" }] },
-  "vars": { "DEPLOYMENT_STATE": "LOCAL", "META_PROVIDER_ENABLED": "false", "META_CAPI_ENABLED": "false", "WHATSAPP_TEST_RELAY_ENABLED": "false" }
+  "vars": { "POSTAL_TARIFF": "{\"version\":\"pakpost-vpmo-2023-09-17\",\"source\":\"https://www.pakpost.gov.pk/2023-09-17-ordinery-money-order-rate.pdf and https://www.pakpost.gov.pk/moneyorder.php\",\"effectiveFrom\":null,\"ownerVerifiedOn\":\"2026-12-08\",\"basis\":\"UNCONFIRMED\",\"bands\":[{\"from\":1,\"to\":10000,\"commission\":75},{\"from\":10001,\"to\":20000,\"commission\":100}]}", "DEPLOYMENT_STATE": "LOCAL", "META_PROVIDER_ENABLED": "false", "META_CAPI_ENABLED": "false", "WHATSAPP_TEST_RELAY_ENABLED": "false" }
 }

@@ -1,3 +1,12 @@
+## Task063 (2026-12-08)
+
+- Owner approved one Admin-only deployment of the verified Packing repair. Used; every other freeze restriction stays.
+- Owner approved submitting the six EN/UR shipment Utility templates. No send, campaign or paid message is authorized.
+- Owner: do not deploy incomplete V2; no V2 release without separate final approval.
+- Owner verified VP money order commission 75 (to 10,000) and 100 (to 20,000). The assessment basis and any later circular are not confirmed.
+- Migration 0060 replaces six settlement guard triggers, because an aborting trigger cannot be relaxed by adding one. Rehearsals allow only that exact change.
+- With the 30-minute automation on, contacts without verified free evidence keep the ordinary checkout instead of getting no reply.
+
 ## Task062 (2026-12-08)
 
 - Owner: keep the short COD confirmation; it is the current U01 wording.

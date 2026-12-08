@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { normalizeArticleId } from "../packages/core/src/postal";
-import { moneyOrderAmounts, parsePostalTariff } from "../packages/core/src/postal-amounts";
+import { commissionFor, moneyOrderAmounts, parsePostalTariff } from "../packages/core/src/postal-amounts";
 
 // Synthetic tariff for exercising the arithmetic. It is not a Pakistan Post tariff.
 const synthetic = parsePostalTariff(JSON.stringify({ version: "synthetic-1", source: "test fixture", effectiveFrom: "2026-01-01", bands: [{ from: 1, to: 999, commission: 75 }, { from: 1000, to: 1999, commission: 100 }] }));
@@ -29,25 +29,28 @@ describe("money-order amounts (AMT01, AMT03, AMT04)", () => {
   });
 });
 
-describe("candidate tariff rule (unverified)", () => {
-  const file = JSON.parse(readFileSync("docs/release/postal-tariff.candidate.json", "utf8"));
+describe("verified VP money order tariff", () => {
+  const file = readFileSync("docs/release/postal-tariff.json", "utf8");
+  const tariff = parsePostalTariff(file)!;
+  const onPrincipal = parsePostalTariff(JSON.stringify({ ...JSON.parse(file), basis: "MO_PRINCIPAL" }))!;
 
-  it("cannot activate: no source or effective date", () => {
-    expect(parsePostalTariff(JSON.stringify(file))).toBeNull();
+  it("loads with its source, owner verification date and unconfirmed basis", () => {
+    expect(tariff).toMatchObject({ version: "pakpost-vpmo-2023-09-17", effectiveFrom: null, ownerVerifiedOn: "2026-12-08", basis: "UNCONFIRMED" });
+    expect(parsePostalTariff(JSON.stringify({ ...JSON.parse(file), ownerVerifiedOn: undefined }))).toBeNull();
   });
 
-  const tariff = parsePostalTariff(JSON.stringify({ ...file, source: "test only", effectiveFrom: "2026-01-01" }));
-  const commission = (principal: number) => tariff!.bands.find((band) => principal >= band.from && principal <= band.to)?.commission;
-
-  it("charges each boundary and a zero remainder as the Label Printer rule does", () => {
-    const cases: Array<[number, number | undefined]> = [[0, undefined], [1, 75], [9999, 75], [10000, 100], [19999, 100], [20000, 100], [20001, 175], [30000, 200], [40000, 200], [80001, 475], [90000, 500], [100000, 500], [100001, undefined]];
-    for (const [principal, expected] of cases) expect(commission(principal), String(principal)).toBe(expected);
+  it("charges 75 up to and including 10,000, 100 up to 20,000 and nothing beyond", () => {
+    const cases: Array<[number, number | null]> = [[0, null], [1, 75], [9999, 75], [10000, 75], [10001, 100], [20000, 100], [20001, null]];
+    for (const [principal, expected] of cases) expect(commissionFor(principal, principal, onPrincipal), String(principal)).toBe(expected);
+    expect(onPrincipal.bands).toHaveLength(2);
   });
 
-  it("blocks a gross that no principal reconciles", () => {
+  it("computes only where both readings of the basis agree", () => {
     expect(moneyOrderAmounts(625, tariff)).toMatchObject({ principal: 550, commission: 75 });
-    expect(moneyOrderAmounts(10074, tariff)).toMatchObject({ principal: 9999 });
-    for (const gross of [75, 10075, 10099]) expect(moneyOrderAmounts(gross, tariff)).toEqual({ ok: false, reason: "NO_PRINCIPAL" });
-    expect(moneyOrderAmounts(10100, tariff)).toMatchObject({ principal: 10000, commission: 100 });
+    expect(moneyOrderAmounts(10000, tariff)).toMatchObject({ principal: 9925, commission: 75 });
+    for (const gross of [10001, 10075, 10076, 10100]) expect(moneyOrderAmounts(gross, tariff), String(gross)).toEqual({ ok: false, reason: "COMMISSION_BASIS_UNCONFIRMED" });
+    expect(moneyOrderAmounts(10101, tariff)).toMatchObject({ principal: 10001, commission: 100 });
+    expect(moneyOrderAmounts(20000, tariff)).toMatchObject({ principal: 19900, commission: 100 });
+    for (const gross of [75, 20001, 20101]) expect(moneyOrderAmounts(gross, tariff), String(gross)).toEqual({ ok: false, reason: "NO_PRINCIPAL" });
   });
 });

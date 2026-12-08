@@ -120,6 +120,7 @@ beforeEach(() => {
   sqlite.exec(readFileSync("migrations/0047_cod_pakistan_post_mo.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0048_historical_cod_mo.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0049_cod_mo_global_reference_claims.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0060_cod_mo_net_settlement.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0029_normalize_legacy_payment_references.sql", "utf8"));
   db = new D1Adapter(sqlite);
 });
@@ -1164,5 +1165,93 @@ describe("COD Admin configuration and reconciliation", () => {
     const audit = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action LIKE 'COD_%'").all() as { metadata_json: string }[];
     expect(JSON.stringify(audit)).not.toContain("SYNTHETIC-COLLECTION-REF");
     expect(JSON.stringify(audit)).not.toContain("SYNTHETIC-REMITTANCE-REF");
+  });
+});
+
+// GFS-VP-MONEY-ORDER-SETTLEMENT-001: Advance 500 + COD fee 125 = 625 collected; commission 75; money order 550.
+describe("money order net of postal commission", () => {
+  const tariff = readFileSync("docs/release/postal-tariff.json", "utf8");
+  const withTariff = () => Object.assign({}, env(), { POSTAL_TARIFF: tariff });
+  const settle = async (over: Record<string, unknown> = {}, runtime: ReturnType<typeof env> = withTariff()) => post("/api/orders/order-1/mark-payment-received", {
+    confirmation: "SIM-NET-MO", confirmed: true, moNumber: "SYNTHETIC-MO-NET-1", amountPkr: 550, collectedAmountPkr: 625, commissionPkr: 75,
+    trackingNumber: "VPL00000001", evidenceReference: "SYNTHETIC-POSTAL-SLIP-1", ...over
+  }, undefined, runtime);
+  function seed(base = 500) {
+    const now = "2026-01-01T00:00:00.000Z";
+    sqlite.prepare("INSERT INTO orders(id,order_number,state,payment_status,total_payable,updated_at) VALUES('order-1','SIM-NET-MO','COLLECTION_PENDING','COD_PENDING',?,?)").run(base, now);
+    sqlite.prepare("INSERT INTO payments(id,order_id,method,expected_amount,review_state,updated_at) VALUES('payment-1','order-1',NULL,?,'COD_PENDING',?)").run(base, now);
+    sqlite.prepare("INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,status,test_hold,created_at,updated_at) VALUES('order-1',?,125,?,'COLLECTION_PENDING',0,?,?)").run(base, base + 125, now, now);
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,metadata_json,created_at) VALUES('net-tracking','ORDER_TRACKING_ASSIGNED','ADMIN','synthetic','ORDER','order-1',?,?)").run(JSON.stringify({ trackingNumber: "VPL00000001" }), now);
+  }
+  const count = (table: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number }).count);
+  const unpaid = () => {
+    expect(count("cod_mo_receipts")).toBe(0);
+    expect(count("cod_mo_settlements")).toBe(0);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COLLECTION_PENDING", payment_status: "COD_PENDING" });
+  };
+
+  it("accepts the exact net amount and stores every figure once", async () => {
+    seed();
+    const response = await settle();
+    expect(response.status).toBe(200);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
+    expect(sqlite.prepare("SELECT review_state,approved_amount FROM payments").get()).toEqual({ review_state: "COD_PAID", approved_amount: 625 });
+    expect(sqlite.prepare("SELECT advance_amount_pkr,cod_fee_pkr,gross_payable_pkr,collected_amount_pkr,commission_pkr,other_deductions_pkr,expected_net_pkr,mo_amount_pkr,variance_pkr,tariff_version FROM cod_mo_settlements").get())
+      .toEqual({ advance_amount_pkr: 500, cod_fee_pkr: 125, gross_payable_pkr: 625, collected_amount_pkr: 625, commission_pkr: 75, other_deductions_pkr: 0, expected_net_pkr: 550, mo_amount_pkr: 550, variance_pkr: 0, tariff_version: "pakpost-vpmo-2023-09-17" });
+    expect(() => sqlite.exec("UPDATE cod_mo_settlements SET commission_pkr=0")).toThrow(/COD_MO_SETTLEMENT_IMMUTABLE/);
+    expect(() => sqlite.exec("DELETE FROM cod_mo_settlements")).toThrow(/COD_MO_SETTLEMENT_IMMUTABLE/);
+    expect(await (await settle()).json()).toMatchObject({ alreadyPaid: true });
+    expect(count("cod_mo_settlements")).toBe(1);
+  });
+
+  it("refuses partial, over, undocumented and mismatched remittances without any write", async () => {
+    seed();
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ amountPkr: 500 }, "COD_MO_UNEXPLAINED_SHORTFALL"],
+      [{ amountPkr: 551 }, "COD_MO_UNEXPLAINED_SHORTFALL"],
+      [{ amountPkr: 425, commissionPkr: 75 }, "COD_MO_UNEXPLAINED_SHORTFALL"],
+      [{ commissionPkr: undefined }, "COD_MO_AMOUNT_MISMATCH"],
+      [{ amountPkr: 525, commissionPkr: 100 }, "COD_COMMISSION_NOT_TARIFF"],
+      [{ collectedAmountPkr: 600 }, "COD_COLLECTED_AMOUNT_MISMATCH"],
+      [{ amountPkr: 500, otherDeductionsPkr: 50 }, "COD_DEDUCTION_REASON_REQUIRED"],
+      [{ trackingNumber: "VPL00000002" }, "COD_TRACKING_MISMATCH"],
+      [{ evidenceReference: "" }, "COD_EVIDENCE_REFERENCE_INVALID"],
+      [{ confirmation: "SIM-OTHER" }, "CONFIRMATION_REQUIRED"]
+    ];
+    for (const [over, error] of cases) expect(await (await settle(over)).json()).toMatchObject({ error });
+    expect(await (await settle({}, env())).json()).toEqual({ error: "COD_MO_TARIFF_REQUIRED" });
+    unpaid();
+  });
+
+  it("accepts another deduction only when it is stated with a reason", async () => {
+    seed();
+    expect((await settle({ amountPkr: 530, otherDeductionsPkr: 20, otherDeductionsReason: "Synthetic documented postal deduction" })).status).toBe(200);
+    expect(sqlite.prepare("SELECT other_deductions_pkr,expected_net_pkr,variance_pkr FROM cod_mo_settlements").get()).toEqual({ other_deductions_pkr: 20, expected_net_pkr: 530, variance_pkr: 0 });
+  });
+
+  it("blocks a shortfall and an altered breakdown in the database itself", () => {
+    seed();
+    sqlite.exec("INSERT INTO cod_mo_receipts(order_id,mo_reference_hmac,mo_amount_pkr,operator_id,received_at) VALUES('order-1','synthetic',550,'synthetic','2026-01-01')");
+    expect(() => sqlite.exec("UPDATE cod_order_details SET status='PAID' WHERE order_id='order-1'")).toThrow();
+    expect(() => sqlite.exec("INSERT INTO cod_mo_settlements VALUES('order-1',500,125,625,625,50,0,NULL,575,550,0,'s','VPL00000001','h','o','t')")).toThrow(/CHECK/);
+    expect(() => sqlite.exec("INSERT INTO cod_mo_settlements VALUES('order-1',400,125,525,525,0,0,NULL,525,525,0,'s','VPL00000001','h','o','t')")).toThrow(/ORDER_MISMATCH/);
+  });
+
+  it("settles once when two approvals arrive together", async () => {
+    seed();
+    const results = await Promise.all([settle(), settle({ moNumber: "SYNTHETIC-MO-NET-2" })]);
+    expect(results.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(count("cod_mo_receipts")).toBe(1);
+    expect(count("cod_mo_settlements")).toBe(1);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_MO_RECEIVED'").get()).toEqual({ count: 1 });
+  });
+
+  it("refuses a money order number already used by another settlement", async () => {
+    seed();
+    expect((await settle()).status).toBe(200);
+    sqlite.exec("INSERT INTO orders(id,order_number,state,payment_status,total_payable,updated_at) VALUES('order-2','SIM-NET-2','COLLECTION_PENDING','COD_PENDING',500,'t'); INSERT INTO payments(id,order_id,method,expected_amount,review_state,updated_at) VALUES('payment-2','order-2',NULL,500,'COD_PENDING','t'); INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,status,test_hold,created_at,updated_at) VALUES('order-2',500,125,625,'COLLECTION_PENDING',0,'t','t')");
+    const reused = await post("/api/orders/order-2/mark-payment-received", { confirmation: "SIM-NET-2", confirmed: true, moNumber: "SYNTHETIC-MO-NET-1", amountPkr: 550, collectedAmountPkr: 625, commissionPkr: 75, trackingNumber: "VPL00000001", evidenceReference: "SYNTHETIC-POSTAL-SLIP-2" }, undefined, withTariff());
+    expect(await reused.json()).toEqual({ error: "COD_MO_ALREADY_USED" });
+    expect(count("cod_mo_settlements")).toBe(1);
   });
 });

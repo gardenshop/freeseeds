@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task063, 2026-12-08)
+
+Not released. Adds money order settlement net of postal commission (migration 0060) and the owner-verified VP tariff (`POSTAL_TARIFF`). Live production is V1.1 (Admin repair only). See `docs/GFS_ORDERFLOW_TASK063_APPROVALS_AND_SETTLEMENT.md`.
+
 ## GFS-NEXT-V2 (Task062, 2026-12-08)
 
 Not released. Shipment notices exist but are off (`SHIPMENT_NOTIFICATIONS_ENABLED`). Set `ADMIN_EMAIL` as a runtime secret. Release plan: `docs/release/GFS-NEXT-V2-release-plan.md`.

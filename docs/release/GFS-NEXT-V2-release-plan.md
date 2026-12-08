@@ -7,9 +7,9 @@ Nothing here may be run without the owner's explicit approval of the final candi
 | Item | Value |
 |---|---|
 | Branch | `codex/gfs-next-v2` (candidate: the commit that adds this file, or a later one with identical bundle hashes) |
-| API bundle SHA-256 (isolated build) | `5288b9346edf472e8d5b53480f0ec5be4d3fc990a379eeb3546a56478d6e51c7` |
-| Admin bundle SHA-256 (isolated build) | `212947d443255cdc37090d87c253ed53b92d13ddb8666d7625b0a90fece6f48f` |
-| Migrations | 0054–0059, additive and re-runnable; unchanged since the real-data rehearsal |
+| API bundle SHA-256 (isolated build) | `2aacb71a4999a6f3ab3f645eaca34c6e8afdec26d0ce1271ecf9088dd0663aae` |
+| Admin bundle SHA-256 (isolated build) | `143dff89ed8b8571f1a3105b2452a3e841c78549abcde1ff5d2bc39f2b79dc8f` |
+| Migrations | 0054–0060, re-runnable. 0054–0059 add only; 0060 also replaces six settlement guards. 0060 is not yet rehearsed on real data |
 
 | Migration | SHA-256 (first 16) |
 |---|---|
@@ -19,22 +19,24 @@ Nothing here may be run without the owner's explicit approval of the final candi
 | 0057 unique tracking numbers | `3caa57582db447a4` |
 | 0058 postal tracking | `7e64fa67687685b5` |
 | 0059 historical owner confirmations | `ab3bdd7b6401e272` |
+| 0060 money order net settlement | `df03af9ef0cf23b4` |
 
 ## Switches that stay off at release
 
-`SHIPMENT_NOTIFICATIONS_ENABLED`, `ORDER_INTENT_AUTOMATION_ENABLED`, `PAYMENT_AUTOMATION_V2_ENABLED`, `PAYMENT_REMINDERS_V2_ENABLED`, `META_CAPI_ENABLED`: `false`. `POSTAL_TARIFF`: not set, so no money-order amount prints. Pakistan Post is never contacted. Bank Transfer stays disabled.
+`SHIPMENT_NOTIFICATIONS_ENABLED`, `ORDER_INTENT_AUTOMATION_ENABLED`, `PAYMENT_AUTOMATION_V2_ENABLED`, `PAYMENT_REMINDERS_V2_ENABLED`, `META_CAPI_ENABLED`: `false`. `POSTAL_TARIFF`: the owner-verified VP tariff; without it no money-order amount prints. Pakistan Post is never contacted. Bank Transfer stays disabled.
 
 ## Preconditions
 
+0. The owner runs the recovery rehearsal on the verified snapshot with 0054–0060.
 1. Every mandatory gate passes, or the owner records a scope decision naming what ships disabled.
-2. `node scripts/verify-gfs-stable-v1.mjs` reports `NO_DRIFT`.
+2. `node scripts/verify-gfs-stable-v1.mjs --manifest docs/release/GFS-STABLE-V1.1.manifest.json` reports `NO_DRIFT`.
 3. A release commit removes the build block from the two production configs; the release worktree is clean and equals the remote branch.
 4. Verify the Cloudflare account and record it.
 
 ## Sequence
 
 1. Record the live API and Admin version ids. Take a D1 Time Travel bookmark and confirm it covers everything since the verified snapshot.
-2. Apply 0054 to 0059 one file at a time (do not replay the Wrangler ledger). After each, confirm its row in `cod_schema_migrations`. V1 code keeps working on this schema.
+2. Apply 0054 to 0060 one file at a time (do not replay the Wrangler ledger). After each, confirm its row in `cod_schema_migrations`. V1 code keeps working on this schema.
 3. Deploy the API, then the Admin, each with `--keep-vars --strict`.
 4. `ADMIN_EMAIL` is no longer in the config. `--keep-vars` keeps the value already on the live Worker. On any new Worker set it as a secret; without it Admin refuses everyone.
 5. Check both health endpoints, sign in to Admin, open Orders, Postal tracking and Historical orders. Change nothing in these checks.
@@ -43,7 +45,8 @@ Nothing here may be run without the owner's explicit approval of the final candi
 ## Rollback
 
 - Redeploy the recorded API and Admin versions. Never reverse D1; the new tables and triggers are ignored by V1.
-- V1 Admin on schema 0059 still shows its known Packing error, so roll Admin back to the repaired V1.1 version if that has been deployed.
+- Roll Admin back to V1.1 (`670d1150`), not to `9ba1ae75`.
+- A money order settled net of commission stays recorded; V1.1 shows it as paid but cannot create new net settlements.
 - Append-only and unique-tracking triggers remain after a code rollback. This is intended.
 
 ## Recovery

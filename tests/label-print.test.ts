@@ -1,8 +1,10 @@
 // Digital print check: the label rendered at 300 dpi on 4x6 inch stock, with the barcode read back from pixels.
+import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { CODE128_PATTERNS } from "../apps/admin/src/code128";
 import { renderShippingLabelSvg } from "../apps/admin/src/label-image";
+import { moneyOrderAmounts, parsePostalTariff } from "../packages/core/src/postal-amounts";
 
 const WIDTH = 1200, HEIGHT = 1800;
 
@@ -61,5 +63,16 @@ describe("4x6 inch label print check", () => {
     expect(barcodeLine(label.dark)).toBe("VPL00000001");
     // A taller label is shrunk to fit the stock; beyond this the print gets too small to read comfortably.
     expect(label.viewHeight).toBeLessThanOrEqual(720);
+  });
+});
+
+describe("synthetic test label content", () => {
+  it("carries the approved heading and sender, the full amount to collect and the verified money order split", () => {
+    const amounts = moneyOrderAmounts(order.codQuotedTotalPkr, parsePostalTariff(readFileSync("docs/release/postal-tariff.json", "utf8")));
+    if (!amounts.ok) throw new Error(amounts.reason);
+    const svg = renderShippingLabelSvg(order, { ...extra, moneyOrder: `VPL ${amounts.principal}+${amounts.commission}` });
+    // Long lines wrap inside the label, so the sender is checked by its parts.
+    for (const text of ["Get Free Seeds", "From: Garden Shop", "Sahiwal", "Collect Rs.625 (includes COD fee)", "VPL 550+75", "VPL00000001"]) expect(svg).toContain(text);
+    for (const file of ["apps/admin/wrangler.jsonc", "apps/admin/wrangler.production.jsonc"]) expect(readFileSync(file, "utf8")).toContain('"LABEL_SENDER": "Garden Shop, C/o City Post Office, Sahiwal"');
   });
 });

@@ -12,7 +12,8 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - No experimental or test activity in production. No automatic restore or rollback. Only separately authorized emergency recovery overrides the freeze.
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
-- Check drift read-only with `node scripts/verify-gfs-stable-v1.mjs`.
+- Live production is **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
+- Check drift read-only, from the release worktree: `node scripts/verify-gfs-stable-v1.mjs --manifest docs/release/GFS-STABLE-V1.1.manifest.json`.
 
 ## GFS-V2-ISOLATION-001
 
@@ -50,7 +51,16 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 ## GFS-SHIPMENT-NOTICE-001
 
 - Shipment notices stay disabled until the owner approves them; free-only, once, never for held, cancelled, archived or owner-attested historical orders. No template is submitted without explicit approval.
+- Owner approved submitting the six shipment Utility templates (EN and UR) on 2026-12-08; Meta approved them. This authorizes no send, campaign or paid message. Sending needs separate activation approval.
+- No V2 release without a separate final owner approval; incomplete V2 is not deployed.
 - Keep the short COD confirmation wording.
+
+## GFS-VP-MONEY-ORDER-SETTLEMENT-001
+
+- Owner-verified VP money order commission: Rs.75 up to and including Rs.10,000; Rs.100 above Rs.10,000 up to Rs.20,000. Assume no cap, splitting rule or rate above Rs.20,000.
+- The commission basis is not confirmed. Where the two possible bases give different results, refuse and ask the owner.
+- A money order below the COD payable is accepted only when amount collected minus commission minus reasoned deductions equals it exactly, with the order's own tracking number and an evidence reference. The commission must match the tariff. The COD fee is never deducted twice.
+- Never record money as received from a tariff estimate. The settlement breakdown is immutable. Details: `docs/COD_SETTLEMENT_SOP.md`.
 
 ## GFS-TEST-ORDER-001
 
@@ -129,7 +139,8 @@ No production test runs during the freeze. Before any future authorized producti
 - Account for every inbound event exactly once with an exact outcome. Free-only and billing guards fail closed; no paid fallback, fabricated expiry or inferred eligibility.
 - Never replay unknown acceptance, retry an accepted send, bulk replay/redrive, or message historical customers. `RECOVERY_RESUME_AUTOMATION_ENABLED=false`.
 - Customer copy follows the pinned English or Urdu choice; Urdu is RTL with Latin tokens isolated; no HTML/CSS in payloads. No stock or scarcity claims.
-- CAPI, relay, reminder and order-intent automation stay OFF unless separately authorized.
+- CAPI, relay, reminder and order-intent automation stay OFF unless separately authorized. Automated postal tracking and paid notifications stay OFF.
+- The 30-minute workflow starts only where its messages are verified free; everyone else keeps the ordinary review and gets a reply.
 
 ## Live testing
 
