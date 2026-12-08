@@ -18,7 +18,18 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 
 - The V2 worktree keeps the invalid Cloudflare credential from `node scripts/install-v2-isolation.mjs`; never remove it or run remote commands from V2.
 - Task056 regression contracts (`docs/GFS_ORDERFLOW_TASK056_V2_CORE_COMPLETION.md`) must keep passing.
-- Task057 contracts: no payment becomes PAID without the single-payment guards; evidence attachment creates no approval or message; one tracking number per order; an older typed message is never applied; postal sync needs recorded authorization and sends nothing by itself.
+- Task057 contracts: no payment becomes PAID without the single-payment guards; evidence attachment creates no approval or message; one tracking number per order; an older typed message is never applied (the customer is told); postal sync needs recorded authorization and sends nothing by itself.
+- Task058: Worker entry files export only functions and handlers; non-local Wrangler configs keep the build block until an approved release; a successful dry-run is not proof that a Worker starts.
+
+## GFS-HISTORICAL-RECONCILIATION-001
+
+Owner decision (2026-12-08): relevant historical payments were received and the orders dispatched or delivered. Missing TIDs or receipts must not block recording this.
+
+- Applies only to orders created before 2026-12-08 00:00 UTC, selected and confirmed by the authorized owner. Never blanket-mark; never confirm never-confirmed, closed, held, archived or incident orders.
+- Store it as owner-attested, apart from independently verified payment. Rewrite no order, payment or amount. Invent no TID, tracking number, bank evidence or date.
+- Create no message, reminder, dispatch instruction, label or CAPI event. The record is immutable and the order closed to workflow changes.
+- This does not authorize Bank Transfer for new payments or change any future payment safeguard.
+- Built in V2 only; production use needs release approval.
 
 ## GFS-FAST-EXECUTION-001
 

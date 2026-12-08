@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task058, 2026-12-08)
+
+Not released. Adds `/payments/historical` (migration 0059) and label image export. Production configs here refuse to build. See `docs/GFS_ORDERFLOW_TASK058_V2_HISTORICAL_RECONCILIATION.md`.
+
 ## GFS-NEXT-V2 (Task057, 2026-12-08)
 
 Not released. Adds `/payments/verify`, label barcodes, dispatch manifest and a mock postal core. See `docs/GFS_ORDERFLOW_TASK057_V2_FULFILLMENT_AND_RELIABILITY.md`.

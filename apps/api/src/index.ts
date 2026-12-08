@@ -1,3 +1,4 @@
+import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
@@ -897,6 +898,11 @@ async function hashSourceEvidence(value:string):Promise<string>{
   return [...digest].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
 }
 
+const LATE_INPUT_NOTICE = "LATE_INPUT_NOTICE";
+const lateInputNoticeText = (locale: "en" | "ur") => locale === "ur"
+  ? "آپ کا ایک پہلے بھیجا گیا پیغام دیر سے پہنچا، اس لیے اسے محفوظ نہیں کیا گیا۔ براہ کرم موجودہ سوال کا جواب دیں، اور تصدیق سے پہلے آرڈر کی تفصیل ضرور چیک کریں۔"
+  : "A message you sent earlier arrived late, so it was not saved. Please answer the current question, and check your order details before confirming.";
+
 async function sendConversationReply(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, body: string, options: ConversationReplyOptions = {}, idempotencyKey = `conversation_reply:${inboundId}`, association: ConversationOutboundAssociation = {}, conversationKey = to, recipientWaId = to): Promise<{ sent: boolean; messageId?: string }> {
   const key = idempotencyKey;
   const isInitialLeadResponse = association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY";
@@ -929,7 +935,8 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     await db.prepare("UPDATE outbox_jobs SET status='PROCESSING',updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status IN ('PENDING','RETRY','QUEUED')").bind(now,key).run();
   }
   const inboundContext=await db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>();
-  const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId?inboundContext.last_inbound_at:null;
+  // A late-input notice answers an older message by definition; the window is still the chat's own latest inbound.
+  const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE?inboundContext?.last_inbound_at??null:null;
   if (!serviceWindowInboundAt||!isInsideWhatsAppServiceWindow(serviceWindowInboundAt)) {
     await db.batch([
       db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE",now, outboundId),
@@ -1391,10 +1398,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const text = (typeof message.text?.body === "string" ? message.text.body.trim() : String(interactionId ?? interaction?.title ?? message.button?.text ?? (message.interactive?.nfm_reply ? "FLOW_SUBMIT" : "")).trim()) || (message.interactive || message.button ? "INVALID_CALLBACK" : "");
   if (!text) return false;
   // Deduplicate before interpreting a replay against a later conversation state.
-  const delivered = await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(`conversation_reply:${event.id}`).first<{ provider_message_id: string | null }>();
-  if (delivered?.provider_message_id) return true;
-  const priorFreeBlock = await db.prepare("SELECT last_error FROM outbound_messages WHERE idempotency_key=? AND status='PERMANENT_FAILURE'").bind(`conversation_reply:${event.id}`).first<{ last_error:string|null }>();
-  if (priorFreeBlock?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") || priorFreeBlock?.last_error === "WHATSAPP_SERVICE_WINDOW_CLOSED") return true;
+  const prior = await db.prepare("SELECT provider_message_id,status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`conversation_reply:${event.id}`).first<{ provider_message_id: string | null; status: string; last_error: string | null }>();
+  if (prior?.provider_message_id) return true;
+  if (prior?.status === "PERMANENT_FAILURE" && (prior.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") || prior.last_error === "WHATSAPP_SERVICE_WINDOW_CLOSED")) return true;
   const recordedCancellationInput = await db.prepare(`SELECT provider_event_id FROM checkout_cancellation_events WHERE provider_event_id=?
     UNION ALL SELECT provider_event_id FROM checkout_cancellation_feedback_events WHERE provider_event_id=? LIMIT 1`).bind(`message:${event.id}`, `message:${event.id}`).first<{ provider_event_id: string }>();
   if (recordedCancellationInput) return true;
@@ -1421,8 +1427,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const appliedSentAt = Number((data as ConversationData & { lastTypedInput?: { sentAt?: number } }).lastTypedInput?.sentAt ?? 0);
   const sentAt = Number((message as { timestamp?: unknown }).timestamp) || 0;
   if (typeof message.text?.body === "string" && sentAt > 0 && sentAt < appliedSentAt && !/^(START|STATUS|CHECK_ORDER|HELP|SUPPORT|CANCEL|CANCEL_ORDER)$/.test(normalized)) {
-    // The newer message already carried the current question, so this one is only recorded.
-    await recordSilentInbound(db, event.id, "LATE_OLDER_MESSAGE_NOT_APPLIED");
+    // It is never applied. The customer is told so, without changing the step.
+    if (data.language) await sendConversationReply(db, provider, event.from, event.id, lateInputNoticeText(data.language), {}, `conversation_reply:${event.id}`, { kind: LATE_INPUT_NOTICE, locale: data.language, reactiveBudget });
+    else await recordSilentInbound(db, event.id, "LATE_OLDER_MESSAGE_NOT_APPLIED");
     return true;
   }
   const structuredAction = Boolean(message.interactive?.button_reply || message.interactive?.list_reply || message.button?.payload);
@@ -2109,6 +2116,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const reason = !winner ? "SUPERSEDED_BY_CONCURRENT_MESSAGE"
       : winner.hash === typedInput!.hash ? "DUPLICATE_TEXT_MESSAGE"
         : Number(winner.sentAt ?? 0) > typedInput!.sentAt ? "SUPERSEDED_BY_NEWER_MESSAGE" : null;
+    // A typed answer that was not used is explained; repeats and double taps are only recorded.
+    if (reason && typedInput && reason !== "DUPLICATE_TEXT_MESSAGE" && data.language) {
+      await sendConversationReply(db, provider, event.from, event.id, lateInputNoticeText(data.language), {}, `conversation_reply:${event.id}`, { kind: LATE_INPUT_NOTICE, locale: data.language, reactiveBudget });
+      return true;
+    }
     if (reason) { await recordSilentInbound(db, event.id, reason); return true; }
     return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
   }
@@ -2179,12 +2191,12 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   const senderNumbers=[senderDigits,`+${senderDigits}`,senderDigits,`+${senderDigits}`,senderDigits,`+${senderDigits}`];
   const senderMatch="(c.wa_id IN (?,?) OR (c.wa_id IS NULL AND (c.normalized_whatsapp_number IN (?,?) OR c.whatsapp_number IN (?,?))))";
   let record=message.context?.id?await db.prepare(`${select} JOIN outbound_messages m ON m.order_id=o.id WHERE ${senderMatch} AND m.provider_message_id=?
-    AND m.kind IN ('WHATSAPP_PAYMENT_TEXT','WHATSAPP_PAYMENT_QR') AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW')
+    AND m.kind IN ('WHATSAPP_PAYMENT_TEXT','WHATSAPP_PAYMENT_QR') AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND ${notHistoricallyConfirmedSql("o")}
     AND p.review_state IN ('PENDING','REJECTED','REVIEW') LIMIT 1`).bind(...senderNumbers,message.context.id)
     .first<{id:string;order_number:string;state:string;payment_id:string;method:string|null;review_state:string;customer_transaction_reference:string|null}>():null;
   const paymentReplyMatched = Boolean(record);
   if(!record){
-    const candidates=await db.prepare(`${select} WHERE ${senderMatch} AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND p.review_state IN ('PENDING','REJECTED','REVIEW') ORDER BY o.created_at DESC,o.id DESC LIMIT 2`).bind(...senderNumbers).all<{id:string}>();
+    const candidates=await db.prepare(`${select} WHERE ${senderMatch} AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND p.review_state IN ('PENDING','REJECTED','REVIEW') AND ${notHistoricallyConfirmedSql("o")} ORDER BY o.created_at DESC,o.id DESC LIMIT 2`).bind(...senderNumbers).all<{id:string}>();
     if(candidates.results?.length!==1){await recordReceiptMediaDiagnostic(db,event.id,mediaId,candidates.results?.length?"MULTIPLE_ELIGIBLE_PAYMENT_ORDERS":"NO_ELIGIBLE_PAYMENT_ORDER","ORDER_ASSOCIATION",candidates.results?.length??0);return false}
     if(data.orderId&&candidates.results[0].id!==data.orderId){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ACTIVE_CONVERSATION_ORDER_MISMATCH","ORDER_ASSOCIATION",1);return false}
     record=await db.prepare(`${select} WHERE o.id=? AND ${senderMatch}`).bind(data.orderId??candidates.results[0].id,...senderNumbers)

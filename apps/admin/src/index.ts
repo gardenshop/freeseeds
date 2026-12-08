@@ -11,6 +11,9 @@ import { allocateTrackingReference } from "./tracking-allocator";
 
   type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; LABEL_SENDER?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
 import { code128Svg } from "./code128";
+import { renderShippingLabelSvg } from "./label-image";
+import { historicallyConfirmedSql, notHistoricallyConfirmedSql, registerHistoricalRoutes } from "./historical";
+import { HISTORICAL_PAGE } from "./historical-page";
 import { PAYMENT_VERIFY_PAGE } from "./payment-verify-page";
 
 const app = new Hono<Env>();
@@ -187,7 +190,7 @@ export function renderShippingLabelHtml(order: Record<string, unknown>, format: 
   const tracking = trackingNumber(assignedTrackingNumber ?? order.trackingNumber);
   const size = format === "A6" ? "105mm 148mm" : "4in 6in";
   const value = (key: string) => escapeHtml(order[key]);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12pt/1.3 Arial,sans-serif}.label{width:100%;min-height:100%;padding:8mm;display:flex;flex-direction:column;gap:5mm}.brand{font-size:18pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:20pt;font-weight:800}.caption{font-size:8pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:16pt;font-weight:700;line-height:1.35;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr;gap:3mm 6mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:3mm;font-size:13pt;font-weight:800}.barcode{width:100%;height:14mm}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal reference: ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12pt/1.3 Arial,sans-serif}.label{width:100%;min-height:100%;padding:8mm;display:flex;flex-direction:column;gap:5mm}.brand{font-size:18pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:20pt;font-weight:800}.caption{font-size:8pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:16pt;font-weight:700;line-height:1.35;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr;gap:3mm 6mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:3mm;font-size:13pt;font-weight:800}.barcode{width:100%;height:14mm}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><a class="print" href="label-image">Save image</a><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal reference: ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main></body></html>`;
 }
 
 async function internalTrackingReference(db: D1Database, orderId: string): Promise<string | undefined> {
@@ -823,7 +826,7 @@ form.onsubmit=(event)=>{event.preventDefault();load()};const setRange=(daysBack)
 function adminHomePageHtml(): string {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Home | Get Free Seeds</title><style>
 :root{color-scheme:light;--ink:#17231c;--muted:#657269;--line:#dbe3dc;--paper:#fff;--wash:#edf2ed;--green:#174d31;--green-2:#dcecdf;--amber:#8a5b00;--shadow:0 12px 32px rgba(23,35,28,.08)}*{box-sizing:border-box}body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:1320px;margin:auto;padding:clamp(18px,4vw,42px)}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin-bottom:28px}.eyebrow{color:var(--green);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.top h1{font:700 clamp(32px,5vw,54px)/1 Georgia,serif;margin:7px 0 10px}.top p{max-width:650px;color:var(--muted);margin:0}.status{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:14px 16px;min-width:220px;box-shadow:var(--shadow)}.status strong{display:block;color:var(--green)}.status span{display:block;color:var(--muted);font-size:13px;margin-top:3px}.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:16px;margin-bottom:30px}.hero-card,.notice,.module{border:1px solid var(--line);border-radius:16px;background:var(--paper);box-shadow:var(--shadow)}.hero-card{padding:clamp(22px,4vw,38px);background:linear-gradient(135deg,#174d31,#286a48);color:#fff}.hero-card h2{font:700 clamp(25px,3vw,38px)/1.1 Georgia,serif;margin:0 0 12px}.hero-card p{max-width:620px;color:#e7f2e9;margin:0 0 22px}.button{display:inline-block;border-radius:9px;padding:10px 15px;background:#fff;color:var(--green);font-weight:800;text-decoration:none}.notice{padding:22px}.notice h2{font-size:18px;margin:0 0 8px}.notice p{color:var(--muted);margin:0}.section-title{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 12px}.section-title h2{font:700 25px Georgia,serif;margin:0}.section-title span{color:var(--muted);font-size:13px}.modules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.module{display:block;padding:18px;text-decoration:none;color:inherit;transition:transform .15s ease,box-shadow .15s ease}.module:hover,.module:focus-visible{transform:translateY(-2px);box-shadow:0 16px 36px rgba(23,35,28,.12);outline:2px solid var(--green);outline-offset:2px}.module strong{display:block;color:var(--green);font-size:16px}.module span{display:block;color:var(--muted);font-size:13px;margin-top:5px}.footer{margin-top:28px;color:var(--muted);font-size:12px}@media(max-width:950px){.modules{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:1fr}}@media(max-width:560px){.shell{padding:16px}.top{display:block}.status{margin-top:18px;min-width:0}.modules{grid-template-columns:1fr}.hero-card,.notice,.module{border-radius:12px}.section-title{display:block}.section-title span{display:block;margin-top:4px}}
-</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">Protected operations console</div><h1>Get Free Seeds Admin</h1><p>Payment review, fulfillment, WhatsApp operations and read-only performance insights in one protected workspace.</p></div><div class="status"><strong>Admin workspace</strong><span>Access-controlled · changes require confirmation</span></div></header><section class="hero"><article class="hero-card"><h2>Keep every order moving.</h2><p>Start with Orders for payment review and fulfillment. Use Analytics and Conversations for privacy-safe operational context.</p><a class="button" href="/orders">Open Orders &amp; Fulfillment</a></article><aside class="notice"><h2>Protected workspace</h2><p>Customer data is available only inside authorized modules. This home page performs no data reads and exposes no private records.</p></aside></section><section aria-labelledby="operations-title"><div class="section-title"><h2 id="operations-title">Operations</h2><span>Authorized modules</span></div><div class="modules"><a class="module" href="/orders"><strong>Orders &amp; Fulfillment</strong><span>Review payments, COD and dispatch queues.</span></a><a class="module" href="/payments/verify"><strong>Confirm Received Payments</strong><span>Tick the payments on your statement and mark them paid.</span></a><a class="module" href="/analytics"><strong>Inbound Analytics</strong><span>Read-only funnel and recovery aggregates.</span></a><a class="module" href="/conversations"><strong>Conversations</strong><span>Privacy-safe WhatsApp conversation viewer.</span></a><a class="module" href="/payment-settings"><strong>Payment Settings</strong><span>Review configured payment methods.</span></a><a class="module" href="/cod-settings"><strong>COD Settings</strong><span>Review controlled COD policy state.</span></a><a class="module" href="/payment-beneficiary-review"><strong>Payment Verification</strong><span>Review beneficiary and payment controls.</span></a><a class="module" href="/whatsapp-content"><strong>WhatsApp Content</strong><span>Manage approved EN/UR content workflows.</span></a><a class="module" href="/payment-reminders"><strong>Payment Reminders</strong><span>Review recovery templates and delivery state.</span></a><a class="module" href="/catalog"><strong>Catalog &amp; Delivery</strong><span>Review products and province rates.</span></a><a class="module" href="/tariff"><strong>Tariff Management</strong><span>Review authoritative quote inputs.</span></a><a class="module" href="/meta-activation"><strong>Meta Activation</strong><span>Status and controlled activation tools.</span></a><a class="module" href="/test-controls"><strong>Test Controls</strong><span>Authorized operational diagnostics.</span></a></div></section><p class="footer">Get Free Seeds · Protected operations console · No public customer actions are available here.</p></main></body></html>`;
+</style></head><body><main class="shell"><header class="top"><div><div class="eyebrow">Protected operations console</div><h1>Get Free Seeds Admin</h1><p>Payment review, fulfillment, WhatsApp operations and read-only performance insights in one protected workspace.</p></div><div class="status"><strong>Admin workspace</strong><span>Access-controlled · changes require confirmation</span></div></header><section class="hero"><article class="hero-card"><h2>Keep every order moving.</h2><p>Start with Orders for payment review and fulfillment. Use Analytics and Conversations for privacy-safe operational context.</p><a class="button" href="/orders">Open Orders &amp; Fulfillment</a></article><aside class="notice"><h2>Protected workspace</h2><p>Customer data is available only inside authorized modules. This home page performs no data reads and exposes no private records.</p></aside></section><section aria-labelledby="operations-title"><div class="section-title"><h2 id="operations-title">Operations</h2><span>Authorized modules</span></div><div class="modules"><a class="module" href="/orders"><strong>Orders &amp; Fulfillment</strong><span>Review payments, COD and dispatch queues.</span></a><a class="module" href="/payments/verify"><strong>Confirm Received Payments</strong><span>Tick the payments on your statement and mark them paid.</span></a><a class="module" href="/payments/historical"><strong>Historical Orders</strong><span>Owner confirmation of past payment, dispatch and delivery.</span></a><a class="module" href="/analytics"><strong>Inbound Analytics</strong><span>Read-only funnel and recovery aggregates.</span></a><a class="module" href="/conversations"><strong>Conversations</strong><span>Privacy-safe WhatsApp conversation viewer.</span></a><a class="module" href="/payment-settings"><strong>Payment Settings</strong><span>Review configured payment methods.</span></a><a class="module" href="/cod-settings"><strong>COD Settings</strong><span>Review controlled COD policy state.</span></a><a class="module" href="/payment-beneficiary-review"><strong>Payment Verification</strong><span>Review beneficiary and payment controls.</span></a><a class="module" href="/whatsapp-content"><strong>WhatsApp Content</strong><span>Manage approved EN/UR content workflows.</span></a><a class="module" href="/payment-reminders"><strong>Payment Reminders</strong><span>Review recovery templates and delivery state.</span></a><a class="module" href="/catalog"><strong>Catalog &amp; Delivery</strong><span>Review products and province rates.</span></a><a class="module" href="/tariff"><strong>Tariff Management</strong><span>Review authoritative quote inputs.</span></a><a class="module" href="/meta-activation"><strong>Meta Activation</strong><span>Status and controlled activation tools.</span></a><a class="module" href="/test-controls"><strong>Test Controls</strong><span>Authorized operational diagnostics.</span></a></div></section><p class="footer">Get Free Seeds · Protected operations console · No public customer actions are available here.</p></main></body></html>`;
   return html.replace('<a class="module" href="/payment-settings">', '<a class="module" href="/cancellations"><strong>Cancellation Analytics</strong><span>Offer/order stages, reasons and optional feedback.</span></a><a class="module" href="/payment-settings">');
 }
 
@@ -2251,9 +2254,9 @@ const ORDER_ADMIN_EXPORT_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_
 
 const ORDER_TAB_SQL: Record<string, string> = {
   all: "1=1",
-  verify: "o.state='PAYMENT_REVIEW' AND p.review_state='REVIEW'",
+  verify: `o.state='PAYMENT_REVIEW' AND p.review_state='REVIEW' AND ${notHistoricallyConfirmedSql("o")}`,
   confirmed: "(p.review_state='APPROVED' OR o.payment_status='PAID') AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id)",
-  fulfillment: "o.state IN ('COD_PENDING','PAID','PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING')",
+  fulfillment: `o.state IN ('COD_PENDING','PAID','PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND ${notHistoricallyConfirmedSql("o")}`,
   reconcile: "1=1"
 };
 
@@ -2391,7 +2394,7 @@ const CONFIRMED_COD_SQL = `(cod.order_id IS NOT NULL AND cod.status<>'PAID' AND 
 /** SQL form of reconciliationGroup(); no persisted free-eligibility evidence exists, so D is never counted. */
 const PAID_FOR_GROUP_SQL = `COALESCE(${PAID_RECORDED_SQL},0)`;
 const REVIEW_FOR_GROUP_SQL = `(o.state='PAYMENT_REVIEW' OR COALESCE(p.review_state,'')='REVIEW' OR EXISTS(SELECT 1 FROM payment_receipts group_receipt WHERE group_receipt.order_id=o.id) OR trim(COALESCE(p.customer_transaction_reference,''))<>'')`;
-export const RECONCILIATION_GROUP_SQL = `CASE
+const RECONCILIATION_GROUP_SQL = `CASE
   WHEN ((o.state='PAID' OR o.payment_status='PAID') AND NOT ${PAID_FOR_GROUP_SQL})
     OR (o.state IN ('PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND NOT ${PAID_FOR_GROUP_SQL} AND (NOT COALESCE(${CONFIRMED_COD_SQL},0) OR ${REVIEW_FOR_GROUP_SQL})) THEN 'G'
   WHEN o.state IN ('DISPATCHED','DELIVERED','COLLECTION_PENDING') THEN 'F'
@@ -2399,7 +2402,6 @@ export const RECONCILIATION_GROUP_SQL = `CASE
   WHEN ${REVIEW_FOR_GROUP_SQL} THEN 'C'
   WHEN ${CONFIRMED_COD_SQL} THEN 'B'
   ELSE 'E' END`;
-export const RECONCILIATION_GROUP_JOINS = ORDER_RECONCILIATION_JOINS;
 const RECONCILIATION_GROUPS = ["A", "B", "C", "E", "F", "G"] as const;
 const RECONCILIATION_COUNT_COLUMNS = `${RECONCILIATION_GROUPS.map((group) => `,SUM(CASE WHEN (${RECONCILIATION_GROUP_SQL})='${group}' THEN 1 ELSE 0 END) AS reconciliation_group_${group.toLowerCase()}_count`).join("")},SUM(CASE WHEN ${PAID_RECORDED_SQL} THEN 1 ELSE 0 END) AS reconciliation_paid_recorded_count,
   SUM(CASE WHEN ${CONFIRMED_COD_SQL} THEN 1 ELSE 0 END) AS reconciliation_confirmed_cod_count,
@@ -2415,10 +2417,15 @@ const RECONCILIATION_COUNT_COLUMNS = `${RECONCILIATION_GROUPS.map((group) => `,S
 
 /** Dispatch-grade eligibility for an internal VPL (confirmed COD) or RGL (verified advance) reference. */
 const TRACKABLE_ORDER_SQL = "o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND EXISTS(SELECT 1 FROM customers c WHERE c.id=o.customer_id AND trim(COALESCE(c.full_name,''))<>'' AND trim(COALESCE(c.delivery_address,''))<>'' AND trim(COALESCE(c.city,''))<>'')";
-export const TRACKING_ELIGIBILITY_SQL = {
+const TRACKING_ELIGIBILITY_SQL = {
   VPL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('COD_PENDING','PACKING') AND o.payment_status='COD_PENDING' AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id AND cod.status<>'PAID' AND cod.test_hold=0 AND ${codConfirmationEvidenceSql("o", "cod")}) AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)`,
   RGL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('PAID','PACKING') AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND ${advanceFulfillmentEvidenceSql("o", "p")})`,
 } as const;
+
+// The Workers runtime refuses to start an entry module that exports plain values, so tests read these through a function.
+export function adminSqlContracts() {
+  return { groupSql: RECONCILIATION_GROUP_SQL, joins: ORDER_RECONCILIATION_JOINS, trackingEligibility: TRACKING_ELIGIBILITY_SQL };
+}
 
 async function readOrderCounts(db: D1Database, plan: OrderFilterPlan): Promise<Record<string, unknown> | null> {
   const reconciliationColumns = plan.tab === "reconcile" ? RECONCILIATION_COUNT_COLUMNS : ",NULL AS reconciliation_paid_recorded_count,NULL AS reconciliation_confirmed_cod_count,NULL AS reconciliation_payment_review_count,NULL AS reconciliation_unresolved_count,NULL AS reconciliation_cod_confirmation_unknown_count,NULL AS reconciliation_payment_state_conflict_count,NULL AS reconciliation_expired_count,NULL AS reconciliation_cancelled_count,NULL AS reconciliation_unreachable_count,NULL AS reconciliation_fulfillment_conflict_count,NULL AS reconciliation_fulfillment_started_count";
@@ -2958,6 +2965,7 @@ app.post("/api/orders/:id/tracking", async (c) => {
   if (current.archived_at != null) return c.json({ error: "ORDER_ARCHIVED" }, 409);
   if (!["PAID", "PACKING", "DISPATCHED", "DELIVERED", "COD_PENDING"].includes(current.state)) return c.json({ error: "TRACKING_NOT_READY" }, 409);
   if (Number(current.fulfillment_evidence_verified) !== 1) return c.json({ error: "FULFILLMENT_EVIDENCE_REQUIRED" }, 409);
+  if (await c.env.DB.prepare(`SELECT 1 WHERE ${historicallyConfirmedSql("?")}`).bind(c.req.param("id")).first()) return c.json({ error: "HISTORICAL_OWNER_CONFIRMED_ORDER_LOCKED" }, 409);
   const now = new Date().toISOString();
   let result: D1Result[];
   try {
@@ -2971,11 +2979,12 @@ app.post("/api/orders/:id/tracking", async (c) => {
   return result[0].meta.changes === 1 ? c.json({ ok: true, trackingNumber: value }) : c.json({ error: "FULFILLMENT_EVIDENCE_REQUIRED" }, 409);
 });
 
-async function shippingLabelResponse(c: AdminContext) {
+async function shippingLabelResponse(c: AdminContext, kind: "print" | "image" = "print") {
   if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return c.json({ error: "RECOVERY_MODE_FULFILLMENT_PAUSED" }, 503);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
   const hold = await c.env.DB.prepare("SELECT test_hold FROM cod_order_details WHERE order_id=?").bind(c.req.param("id")).first<{ test_hold: number }>();
   if (hold && Number(hold.test_hold) !== 0) return c.json({ error: "COD_TEST_HOLD_DO_NOT_SHIP" }, 409);
+  if (await c.env.DB.prepare(`SELECT 1 WHERE ${historicallyConfirmedSql("?")}`).bind(c.req.param("id")).first()) return c.json({ error: "HISTORICAL_OWNER_CONFIRMED_ORDER_LOCKED" }, 409);
   const format = parseShippingLabelFormat(c.req.query("format") ?? c.req.query("size") ?? "4x6");
   if (!format) return c.json({ error: "SHIPPING_LABEL_FORMAT_INVALID" }, 400);
   const row = await c.env.DB.prepare(`${ORDER_ADMIN_SELECT} WHERE o.id=?`).bind(c.req.param("id")).first<Record<string, unknown>>();
@@ -2984,7 +2993,16 @@ async function shippingLabelResponse(c: AdminContext) {
   if (!order.canPrintShippingLabel) return c.json({ error: "SHIPPING_LABEL_NOT_READY" }, 409);
   const tracking = await assignedTrackingNumber(c.env.DB, c.req.param("id") ?? "");
   if (order.paymentMethod === "COD" && !(Number(order.codQuotedTotalPkr) > 0)) return c.json({ error: "SHIPPING_LABEL_AMOUNT_UNAVAILABLE" }, 409);
-  const prints = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action='ORDER_LABEL_PRINTED'").bind(c.req.param("id")).first<{ count: number }>();
+  const prints = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action IN ('ORDER_LABEL_PRINTED','ORDER_LABEL_IMAGE_STORED')").bind(c.req.param("id")).first<{ count: number }>();
+  if (kind === "image") {
+    // Private copy first: no image leaves without a stored digest and an audit row for this order.
+    if (!c.env.RECEIPTS) return c.json({ error: "PRIVATE_STORAGE_UNAVAILABLE" }, 503);
+    const svg = renderShippingLabelSvg(order, { sender: c.env.LABEL_SENDER, tracking, internalReference: await internalTrackingReference(c.env.DB, c.req.param("id") ?? ""), priorPrints: Number(prints?.count ?? 0) });
+    const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    await c.env.RECEIPTS.put(`labels/${c.req.param("id")}/${sha256}.svg`, svg, { httpMetadata: { contentType: "image/svg+xml" } });
+    await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "ORDER_LABEL_IMAGE_STORED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ sha256 }), new Date().toISOString()).run();
+    return new Response(svg, { headers: { "Content-Type": "image/svg+xml; charset=UTF-8", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="${order.orderNumber}-label.svg"` } });
+  }
   const html = renderShippingLabelHtml(order, format, tracking, await internalTrackingReference(c.env.DB, c.req.param("id") ?? ""), { sender: c.env.LABEL_SENDER, priorPrints: Number(prints?.count ?? 0) });
   await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "ORDER_LABEL_PRINTED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ format }), new Date().toISOString()).run();
   return new Response(html, { headers: { "Content-Type": "text/html; charset=UTF-8", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none';", "X-Content-Type-Options": "nosniff", "Content-Disposition": `inline; filename="${order.orderNumber}-${format}.html"` } });
@@ -3005,7 +3023,7 @@ app.post("/api/tracking-references", async (c) => {
   for (const orderId of orderIds) {
     const cod = await c.env.DB.prepare("SELECT 1 FROM cod_order_details WHERE order_id=?").bind(orderId).first();
     const prefix = cod ? "VPL" : "RGL";
-    const allocation = await allocateTrackingReference(c.env.DB, { orderId, prefix, actor: String(c.env.ADMIN_EMAIL), eligibilitySql: `o.order_number<>'FS-261019-000001' AND ${TRACKING_ELIGIBILITY_SQL[prefix]}` });
+    const allocation = await allocateTrackingReference(c.env.DB, { orderId, prefix, actor: String(c.env.ADMIN_EMAIL), eligibilitySql: `o.order_number<>'FS-261019-000001' AND ${notHistoricallyConfirmedSql("o")} AND ${TRACKING_ELIGIBILITY_SQL[prefix]}` });
     results.push({ orderId, ...allocation });
   }
   return c.json({ ok: true, postalBooking: false, results });
@@ -3015,17 +3033,22 @@ app.post("/api/tracking-references", async (c) => {
 app.get("/api/dispatch-manifest", async (c) => {
   if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return c.json({ error: "RECOVERY_MODE_FULFILLMENT_PAUSED" }, 503);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
-  const rows = await c.env.DB.prepare(`SELECT o.order_number,c.city,o.province,cod.quoted_total_pkr,
+  const rows = await c.env.DB.prepare(`SELECT o.order_number,c.city,o.province,cod.quoted_total_pkr,cod.cod_fee_pkr,
     (SELECT json_extract(t.metadata_json,'$.trackingNumber') FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action='ORDER_TRACKING_ASSIGNED' ORDER BY t.created_at DESC LIMIT 1) AS tracking
     FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
-    WHERE o.state='PACKING' AND o.archived_at IS NULL AND ${fulfillmentEvidenceSql("o")} ORDER BY o.created_at,o.id LIMIT 500`).all<{ order_number: string; city: string | null; province: string | null; quoted_total_pkr: number | null; tracking: string | null }>();
+    WHERE o.state='PACKING' AND o.archived_at IS NULL AND ${notHistoricallyConfirmedSql("o")} AND ${fulfillmentEvidenceSql("o")} ORDER BY o.created_at,o.id LIMIT 500`).all<{ order_number: string; city: string | null; province: string | null; quoted_total_pkr: number | null; cod_fee_pkr: number | null; tracking: string | null }>();
   const ready = (rows.results ?? []).filter((row) => row.tracking);
-  const lines = [["Sr", "Order", "Tracking", "City", "Province", "Collect Rs."], ...ready.map((row, index) => [index + 1, row.order_number, row.tracking, row.city, row.province, row.quoted_total_pkr ?? 0])];
+  // The COD fee is shown apart from the goods amount. Money-order commission needs a verified tariff and is not computed.
+  const lines = [["Sr", "Order", "Tracking", "City", "Province", "Collect Rs.", "COD fee Rs.", "Amount before COD fee Rs.", "Money order commission"], ...ready.map((row, index) => {
+    const total = Number(row.quoted_total_pkr ?? 0), fee = total ? Number(row.cod_fee_pkr ?? 0) : 0;
+    return [index + 1, row.order_number, row.tracking, row.city, row.province, total, fee, total - fee, total ? "TARIFF NOT VERIFIED" : ""];
+  })];
   return new Response(`\uFEFF${lines.map((line) => line.map(exportCsvCell).join(",")).join("\r\n")}\r\n`, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": 'attachment; filename="dispatch-manifest.csv"' } });
 });
 
-app.get("/api/orders/:id/shipping-label", shippingLabelResponse);
-app.get("/api/orders/:id/label", shippingLabelResponse);
+app.get("/api/orders/:id/shipping-label", (c) => shippingLabelResponse(c));
+app.get("/api/orders/:id/label", (c) => shippingLabelResponse(c));
+app.get("/api/orders/:id/label-image", (c) => shippingLabelResponse(c, "image"));
 
 app.post("/api/payments/:id/transaction-reference", async (c) => {
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED", message: "Reload Admin and try again." }, 403);
@@ -3193,16 +3216,17 @@ app.post("/api/payments/:id/attach-evidence", async (c) => {
     EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' AND r.sha256<>'') AS has_receipt,
     EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS cod_order,
     ${VERIFIED_RECEIVING_METHOD_SQL("p.method")} AS method_verified,
+    ${historicallyConfirmedSql("o.id", "'PAYMENT_HISTORICAL_OWNER_CONFIRMED'")} AS owner_attested,
     ${paymentApprovalEvidenceSql("o", "p")} AS has_evidence
-    FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND o.id=?`).bind(paymentId, body.orderId).first<{ method: string | null; review_state: string; approved_amount: number | null; expected_amount: number; approved_at: string | null; customer_transaction_reference: string | null; order_id: string; order_number: string; state: string; payment_status: string; total_payable: number; archived_at: string | null; has_receipt: number; cod_order: number; method_verified: number; has_evidence: number }>();
+    FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND o.id=?`).bind(paymentId, body.orderId).first<{ method: string | null; review_state: string; approved_amount: number | null; expected_amount: number; approved_at: string | null; customer_transaction_reference: string | null; order_id: string; order_number: string; state: string; payment_status: string; total_payable: number; archived_at: string | null; has_receipt: number; cod_order: number; method_verified: number; has_evidence: number; owner_attested: number }>();
   if (!current) return c.json({ error: "PAYMENT_NOT_FOUND" }, 404);
   if (body.confirmation !== current.order_number) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
   if (Number(current.has_evidence)) return c.json({ ok: true, alreadyAttached: true });
-  if (current.order_number === "FS-261019-000001" || current.archived_at || current.state === "CANCELLED" || Number(current.cod_order) || current.review_state !== "APPROVED" || current.payment_status !== "PAID" || !current.approved_at) return c.json({ error: "PAYMENT_NOT_APPROVED", message: "Evidence can be attached only to an active approved advance payment." }, 409);
+  if (current.order_number === "FS-261019-000001" || current.archived_at || current.state === "CANCELLED" || Number(current.cod_order) || (!Number(current.owner_attested) && (current.review_state !== "APPROVED" || current.payment_status !== "PAID" || !current.approved_at))) return c.json({ error: "PAYMENT_NOT_APPROVED", message: "Evidence can be attached only to an active approved advance payment." }, 409);
   if (!Number(current.has_receipt)) return c.json({ error: "PAYMENT_RECEIPT_REQUIRED", message: "No receipt is bound to this payment." }, 409);
   if (!current.method || !Number(current.method_verified)) return c.json({ error: "PAYMENT_METHOD_NOT_VERIFIED", message: "The receiving account for this method is not independently verified." }, 409);
   const amount = Number(current.total_payable);
-  if (Number(body.amountPkr) !== amount || Number(current.approved_amount) !== amount || Number(current.expected_amount) !== amount) return c.json({ error: "PAYMENT_AMOUNT_MISMATCH", message: "The received amount must equal the order total." }, 409);
+  if (Number(body.amountPkr) !== amount || (!Number(current.owner_attested) && Number(current.approved_amount) !== amount) || Number(current.expected_amount) !== amount) return c.json({ error: "PAYMENT_AMOUNT_MISMATCH", message: "The received amount must equal the order total." }, 409);
   const reference = normalizeCustomerTransactionReference(body.reference, current.order_number);
   if (!reference) return c.json({ error: "TRANSACTION_REFERENCE_INVALID", message: "Enter the transaction ID from the receipt." }, 400);
   const normalized = reference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase();
@@ -3217,7 +3241,7 @@ app.post("/api/payments/:id/attach-evidence", async (c) => {
   }
   const now = new Date().toISOString();
   const results = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE payments SET customer_transaction_reference=COALESCE(NULLIF(trim(customer_transaction_reference),''),?),updated_at=? WHERE id=? AND review_state='APPROVED' AND approved_amount=? AND NOT EXISTS(SELECT 1 FROM payments other WHERE other.id<>payments.id AND ${NORMALIZED_REFERENCE_SQL("other.customer_transaction_reference")}=?)`).bind(reference, now, paymentId, amount, normalized),
+    c.env.DB.prepare(`UPDATE payments SET customer_transaction_reference=COALESCE(NULLIF(trim(customer_transaction_reference),''),?),updated_at=? WHERE id=? AND expected_amount=? AND (review_state='APPROVED' OR ${historicallyConfirmedSql("payments.order_id", "'PAYMENT_HISTORICAL_OWNER_CONFIRMED'")}) AND NOT EXISTS(SELECT 1 FROM payments other WHERE other.id<>payments.id AND ${NORMALIZED_REFERENCE_SQL("other.customer_transaction_reference")}=?)`).bind(reference, now, paymentId, amount, normalized),
     c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), "PAYMENT_EVIDENCE_ATTACHED", "ADMIN", c.env.ADMIN_EMAIL, "PAYMENT", paymentId, crypto.randomUUID(), JSON.stringify({ orderId: current.order_id, method: current.method, amountPkr: amount, transactionReferenceHash: await customerTransactionReferenceHash(reference), settlementEvidenceRef }), now)
   ]);
   if (results.some((result) => Number(result.meta?.changes ?? 0) !== 1)) return c.json({ error: "PAYMENT_EVIDENCE_STALE", message: "The payment changed. Reload and verify again." }, 409);
@@ -3233,7 +3257,7 @@ app.get("/api/payments/verify-queue", async (c) => {
     (SELECT r.id FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' ORDER BY r.created_at DESC LIMIT 1) AS receiptId,
     CASE WHEN p.review_state='REVIEW' THEN 'REVIEW' ELSE 'EVIDENCE_MISSING' END AS kind,${VERIFIED_RECEIVING_METHOD_SQL("p.method")} AS methodVerified
     FROM payments p JOIN orders o ON o.id=p.order_id
-    WHERE o.archived_at IS NULL AND o.order_number<>'FS-261019-000001' AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id)
+    WHERE o.archived_at IS NULL AND o.order_number<>'FS-261019-000001' AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AND ${notHistoricallyConfirmedSql("o")}
       AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' AND r.sha256<>'')
       AND ((p.review_state='REVIEW' AND o.state='PAYMENT_REVIEW') OR (p.review_state='APPROVED' AND o.payment_status='PAID' AND o.state<>'CANCELLED' AND NOT ${paymentApprovalEvidenceSql("o", "p")}))
     ORDER BY o.created_at,o.id LIMIT 200`).all<Record<string, unknown>>();
@@ -3369,5 +3393,9 @@ app.get("/api/payment-instructions/:method", async (c) => {
 
 app.get("/tariff", (c) => c.html(tariffPageHtml()));
 
+registerHistoricalRoutes(app, { verifiedPaidSql: PAID_RECORDED_SQL, joins: ORDER_RECONCILIATION_JOINS, groupSql: RECONCILIATION_GROUP_SQL, validCsrf });
+app.get("/payments/historical", (c) => c.html(HISTORICAL_PAGE));
+
 app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
+
 export default app;

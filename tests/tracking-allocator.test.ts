@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { TRACKING_ELIGIBILITY_SQL } from "../apps/admin/src/index";
+import { adminSqlContracts } from "../apps/admin/src/index";
+
+const TRACKING_ELIGIBILITY_SQL = adminSqlContracts().trackingEligibility;
 import { allocateTrackingReference, type TrackingPrefix } from "../apps/admin/src/tracking-allocator";
 
 let sqlite: DatabaseSync;

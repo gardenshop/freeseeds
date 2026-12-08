@@ -1,3 +1,9 @@
+## Task058 (2026-12-08)
+
+- Historical payment, dispatch and delivery are recorded as owner attestation (GFS-HISTORICAL-RECONCILIATION-001), never as verified payment.
+- A typed message that is not applied is answered with a notice.
+- V2 non-local configs refuse to build.
+
 ## Task057 (2026-12-08)
 
 - Pending orders are not bulk-marked paid; PAID needs verified funds, confirmed per payment against a named statement.

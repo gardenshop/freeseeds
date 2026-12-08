@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { nextCheckDelayMs, planShipmentNotification, syncDuePostalShipments, type PostalProvider } from "../apps/api/src/postal-sync";
+import { dispatchShipmentNotifications, nextCheckDelayMs, planShipmentNotification, syncDuePostalShipments, type PostalProvider } from "../apps/api/src/postal-sync";
 
 let sqlite: DatabaseSync;
 const statement = (sql: string, values: unknown[] = []) => ({
@@ -82,5 +82,35 @@ describe("shipment notification eligibility", () => {
     expect(planShipmentNotification({ ...base, freeSendEligible: false })).toMatchObject({ reason: "FREE_ELIGIBILITY_NOT_VERIFIED" });
     expect(planShipmentNotification({ ...base, currentStatus: "DELIVERED" })).toMatchObject({ reason: "NO_SENDABLE_CURRENT_STATE" });
     expect(planShipmentNotification({ ...base, currentStatus: "RETURN_INITIATED", events: [{ dedupeKey: "r", status: "RETURN_INITIATED", notified: false }] })).toMatchObject({ reason: "NO_SENDABLE_CURRENT_STATE" });
+  });
+});
+
+describe("shipment notification dispatch (mock sender)", () => {
+  const recipient = { orderNumber: "SYNTHETIC-ORDER", locale: "ur" as const, codTotalPkr: 375, freeSendEligible: true, optedOut: false };
+  const run = (overrides: Partial<typeof recipient> = {}, send: (orderId: string, text: string) => Promise<void> = async () => undefined) =>
+    dispatchShipmentNotifications(db, { recipient: async () => ({ ...recipient, ...overrides }), send }, { now: start });
+
+  it("coalesces events into one notice and never repeats it", async () => {
+    await syncDuePostalShipments(db, provider([event("booked", -3), event("moving", -2), event("with postman", -1)]), { now: start });
+    const texts: string[] = [];
+    const send = async (_orderId: string, text: string) => { texts.push(text); };
+    const [first, second] = await Promise.all([run({}, send), run({}, send)]);
+    expect(first.sent + second.sent).toBe(1);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("Rs.375");
+    expect((await run({}, send)).sent).toBe(0);
+  });
+
+  it("reserves nothing when the recipient is opted out or not free-eligible", async () => {
+    await syncDuePostalShipments(db, provider([event("booked", -1)]), { now: start });
+    expect((await run({ optedOut: true })).suppressed).toEqual({ RECIPIENT_OPTED_OUT: 1 });
+    expect((await run({ freeSendEligible: false })).suppressed).toEqual({ FREE_ELIGIBILITY_NOT_VERIFIED: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM postal_events WHERE notified_at IS NULL").get()).toEqual({ count: 1 });
+  });
+
+  it("does not retry a send with an unknown result", async () => {
+    await syncDuePostalShipments(db, provider([event("booked", -1)]), { now: start });
+    expect((await run({}, async () => { throw new Error("SYNTHETIC_TIMEOUT"); })).unknown).toBe(1);
+    expect((await run()).sent).toBe(0);
   });
 });

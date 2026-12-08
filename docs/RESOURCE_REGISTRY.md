@@ -3396,3 +3396,8 @@ No secrets are stored in this registry.
 - Owner-provided full UUID: `bd242216-e3fe-4adf-89a2-dd613aba2ea2`; visible Cloudflare candidate prefix `bd242216` matches. The page snapshot does not expose the full UUID directly.
 - Active Admin weights: `3e4b7c26`100% / `ce023b54`0%. Candidate not present in active deployment rows.
 - Exact candidate creation timestamp and independent source/config or byte-digest match remain UNVERIFIED; relative age is `7d ago` and annotation is insufficient for integrity.
+
+## Task058 (2026-12-08)
+
+- No Cloudflare, Meta or business resource created or changed. Local-only D1 `gfs-next-v2-local`.
+- Production D1 read with aggregate SELECTs only (rows written 0).

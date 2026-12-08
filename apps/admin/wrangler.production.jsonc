@@ -3,6 +3,7 @@
   "name": "getfreeseeds-admin-staging",
   "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
   "main": "src/index.ts",
+  "build": { "command": "node -e \"console.error('GFS-NEXT-V2: build and deployment from this config are blocked until the owner approves a release');process.exit(1)\"" },
   "compatibility_date": "2026-09-27",
   "workers_dev": true,
   "preview_urls": false,

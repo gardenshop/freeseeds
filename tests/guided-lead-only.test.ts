@@ -8,6 +8,7 @@ import { anonymizeTestWebhookPayload, codReferenceHmac, createSignedTestRelayReq
 import { queueDueOrderIntentReminders } from "../apps/api/src/order-intent";
 import { defaultPaymentChoiceRecoveryCopy, enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "../apps/api/src/payment-choice-recovery";
 
+import { evaluateHistorical } from "../apps/admin/src/historical";
 // Synthetic fixtures only. SQLite executes the real migrations and journey SQL.
 const sender = "923001234567";
 const phoneId = "1323932417479627";
@@ -386,6 +387,16 @@ describe("Task056 Admin groups, internal references and labels", () => {
     const manifest = await (await adminGet("/api/dispatch-manifest")).text();
     expect(manifest).toContain(`"1","${orderNumber}","SYNTHETIC-TRACK-001"`);
     expect(manifest).toContain('"325"');
+    expect(manifest).toContain('"125","200","TARIFF NOT VERIFIED"');
+    const stored: string[] = [];
+    const image = await admin.fetch(new Request(`https://admin.example.test/api/orders/${orderId}/label-image`, { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", RECEIPTS: { put: async (key: string) => { stored.push(key); } } } as never);
+    expect(image.headers.get("cache-control")).toContain("no-store");
+    const svg = await image.text();
+    expect(svg).toContain("Collect Rs.325 (includes COD fee)");
+    expect(svg).toContain("Tracking: SYNTHETIC-TRACK-001");
+    expect(stored).toEqual([expect.stringMatching(new RegExp(`^labels/${orderId}/[0-9a-f]{64}\.svg$`))]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='ORDER_LABEL_IMAGE_STORED'").get()).toEqual({ count: 1 });
+    expect((await adminGet(`/api/orders/${orderId}/label-image`)).status).toBe(503);
     expect(() => sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('dup','ORDER_TRACKING_ASSIGNED','ADMIN','ORDER','another-order','x','{\"trackingNumber\":\"synthetic-track-001\"}','2026-01-01')").run()).toThrow("TRACKING_NUMBER_DUPLICATE");
     expect(sqlite.prepare("SELECT base_amount_pkr FROM cod_order_details").get()).toEqual({ base_amount_pkr: 200 });
     expect(() => sqlite.prepare("DELETE FROM audit_log WHERE action='COD_ORDER_CONFIRMED'").run()).toThrow("FINANCIAL_AUDIT_IMMUTABLE");
@@ -416,8 +427,10 @@ describe("Task057 late-arriving typed answers", () => {
     await typed("synthetic-older", "123 Synthetic Street", now - 20);
     await typed("synthetic-older", "123 Synthetic Street", now - 20);
     expect(conversation()).toEqual(before);
-    expect(sends).toHaveLength(sentBefore);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE reason_code='LATE_OLDER_MESSAGE_NOT_APPLIED'").get()).toEqual({ count: 1 });
+    // One localized notice, even when the webhook is delivered twice.
+    expect(sends).toHaveLength(sentBefore + 1);
+    expect(JSON.stringify(sends.at(-1))).toContain(locale === "ur" ? "دیر سے پہنچا" : "arrived late");
+    expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM outbound_messages WHERE kind='LATE_INPUT_NOTICE'").get()).toEqual({ status: "SENT", count: 1 });
     await typed("synthetic-same-second", "456 Synthetic Avenue", now);
     expect(conversation()?.data).toMatchObject({ deliveryAddress: "456 Synthetic Avenue" });
   });
@@ -482,7 +495,7 @@ describe("Task056 reply cost and per-chat ordering", () => {
     d1Log.length = 0;
     await inbound("123 Synthetic Street");
     expect(conversation()?.state).toBe("NEARBY");
-    expect(d1Log.length).toBeLessThanOrEqual(42);
+    expect(d1Log.length).toBeLessThanOrEqual(39);
   });
 
   it("makes a later message wait for an earlier one still being handled", async () => {
@@ -2676,6 +2689,135 @@ describe("Task055 rapid consecutive typed answers", () => {
     await atFullName();
     await race(() => typed("newer", "Synthetic Customer", nowSeconds()), () => typed("older", "123 Synthetic Street", nowSeconds() - 5));
     expect(conversation()?.state).toBe("ADDRESS");
-    expect(silentReason("older")).toEqual({ reason_code: "SUPERSEDED_BY_NEWER_MESSAGE" });
+    expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM outbound_messages WHERE kind='LATE_INPUT_NOTICE'").get()).toEqual({ status: "SENT", count: 1 });
+  });
+});
+
+describe("Task058 historical owner confirmation", () => {
+  const reason = "Synthetic: historical receipt reference was not recorded.";
+  const all = ["PAYMENT", "DISPATCH", "DELIVERY"];
+  const count = (sql: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get() as { count: number }).count);
+  const adminGet = (path: string) => admin.fetch(new Request(`https://admin.example.test${path}`, { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never);
+  const snapshot = (orderId: string) => ({ order: sqlite.prepare("SELECT state,payment_status,total_payable FROM orders WHERE id=?").get(orderId), payment: sqlite.prepare("SELECT review_state,approved_amount,customer_transaction_reference,expected_amount FROM payments WHERE order_id=?").get(orderId) });
+
+  async function historicalOrder(waId: string, key: string) {
+    const made = await createSyntheticPaymentReviewOrder(waId, key);
+    sqlite.prepare("UPDATE orders SET created_at='2026-10-01T00:00:00.000Z' WHERE id=?").run(made.order.orderId);
+    return made;
+  }
+  async function previewOf(orderIds: string[], dimensions = all) {
+    const check = await adminPost("/api/historical/preview", { orderIds, dimensions });
+    if (check.status !== 200) throw new Error(`PREVIEW ${check.status} ${await check.text()}`);
+    return await (await adminPost("/api/historical/preview", { orderIds, dimensions })).json() as { eligibleCount: number; totalPkr: number; confirmation: string; orders: Array<{ eligible: boolean; reason?: string }> };
+  }
+
+  it("confirms a selected batch once, changes no order or amount and sends nothing", async () => {
+    await enableSyntheticPaymentMethod();
+    const first = await historicalOrder("923000000101", "hist-1");
+    const second = await historicalOrder("923000000102", "hist-2");
+    const ids = [first.order.orderId, second.order.orderId];
+    const before = ids.map(snapshot);
+    const jobs = count("outbox_jobs"), sent = sends.length, approvals = count("audit_log WHERE action IN ('PAYMENT_APPROVED','ORDER_PAID')");
+    const plan = await previewOf(ids);
+    expect(plan.eligibleCount).toBe(2);
+    expect(plan.totalPkr).toBe(first.amount + second.amount);
+    expect(count("historical_owner_confirmations")).toBe(0);
+
+    const wrong = await adminPost("/api/historical/confirm", { orderIds: ids, dimensions: all, reason, confirmation: "OWNER CONFIRMS 9 ORDERS RS 1" });
+    expect(wrong.status).toBe(409);
+    expect((await adminPost("/api/historical/confirm", { orderIds: ids, dimensions: all, reason: "short", confirmation: plan.confirmation })).status).toBe(400);
+    expect(count("historical_owner_confirmations")).toBe(0);
+
+    const done = await adminPost("/api/historical/confirm", { orderIds: ids, dimensions: all, reason, confirmation: plan.confirmation });
+    expect(await done.json()).toMatchObject({ ok: true, confirmedOrders: 2, records: 6, skipped: [] });
+    expect(ids.map(snapshot)).toEqual(before);
+    expect(count("audit_log WHERE action='PAYMENT_HISTORICAL_OWNER_CONFIRMED'")).toBe(2);
+    expect(count("audit_log WHERE action='ORDER_HISTORICAL_OWNER_CONFIRMED'")).toBe(4);
+    expect(count("audit_log WHERE action IN ('PAYMENT_APPROVED','ORDER_PAID')")).toBe(approvals);
+    expect(count("outbox_jobs")).toBe(jobs);
+    expect(sends.length).toBe(sent);
+
+    expect((await previewOf(ids)).orders.map((order) => order.reason)).toEqual(["NOTHING_NEW", "NOTHING_NEW"]);
+    expect((await adminPost("/api/historical/confirm", { orderIds: ids, dimensions: all, reason, confirmation: plan.confirmation })).status).toBe(409);
+    expect(count("historical_owner_confirmations")).toBe(6);
+  });
+
+  it("locks the confirmed record and keeps it out of the working queues", async () => {
+    await enableSyntheticPaymentMethod();
+    const made = await historicalOrder("923000000103", "hist-3");
+    const id = made.order.orderId;
+    const plan = await previewOf([id]);
+    await adminPost("/api/historical/confirm", { orderIds: [id], dimensions: all, reason, confirmation: plan.confirmation });
+    expect(() => sqlite.prepare("UPDATE orders SET state='PACKING' WHERE id=?").run(id)).toThrow("HISTORICAL_OWNER_CONFIRMED_ORDER_LOCKED");
+    expect(() => sqlite.prepare("UPDATE payments SET review_state='APPROVED' WHERE order_id=?").run(id)).toThrow("HISTORICAL_OWNER_CONFIRMED_ORDER_LOCKED");
+    expect(() => sqlite.prepare("UPDATE historical_owner_confirmations SET amount_pkr=1").run()).toThrow("HISTORICAL_CONFIRMATION_IMMUTABLE");
+    expect(() => sqlite.prepare("DELETE FROM historical_owner_confirmations").run()).toThrow("HISTORICAL_CONFIRMATION_IMMUTABLE");
+    expect((await adminGet(`/api/orders/${id}/label`)).status).toBe(409);
+    const queue = await (await adminGet("/api/orders?tab=verify")).json() as { orders: Array<{ id: string }> };
+    expect(queue.orders.map((order) => order.id)).not.toContain(id);
+
+    const summary = await (await adminGet("/api/historical/summary")).json() as { total: number; groups: Record<string, number>; ownerAttested: Array<{ dimension: string; amountPkr: number }>; rates: Record<string, unknown> };
+    expect(summary.groups.HISTORICAL_OWNER_CONFIRMED).toBe(1);
+    expect(Object.values(summary.groups).reduce((sum, value) => sum + value, 0)).toBe(count("orders"));
+    expect(summary.ownerAttested.find((row) => row.dimension === "PAYMENT")?.amountPkr).toBe(made.amount);
+    expect(summary.rates).toMatchObject({ denominatorOrderRequests: count("orders"), verifiedConfirmation: 0, returnToOrigin: "UNKNOWN" });
+  });
+
+  it("accepts the transaction reference later without changing the attested record", async () => {
+    await enableSyntheticPaymentMethod();
+    const made = await historicalOrder("923000000104", "hist-4");
+    const plan = await previewOf([made.order.orderId]);
+    await adminPost("/api/historical/confirm", { orderIds: [made.order.orderId], dimensions: all, reason, confirmation: plan.confirmation });
+    const before = snapshot(made.order.orderId);
+    const attached = await adminPost(`/api/payments/${made.paymentId}/attach-evidence`, { orderId: made.order.orderId, confirmation: made.order.orderNumber, reference: "SYNTHETIC-LATE-TID-0001", amountPkr: made.amount, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0001" });
+    expect(await attached.json()).toMatchObject({ ok: true });
+    expect(snapshot(made.order.orderId)).toMatchObject({ order: before.order });
+    expect(count("audit_log WHERE action IN ('PAYMENT_APPROVED','ORDER_PAID')")).toBe(0);
+  });
+
+  it("keeps a later receipt and chat message off the confirmed order without failing", async () => {
+    await enableSyntheticPaymentMethod();
+    const made = await historicalOrder(sender, "hist-8");
+    sqlite.prepare("UPDATE orders SET state='PAYMENT_PENDING' WHERE id=?").run(made.order.orderId);
+    sqlite.prepare("UPDATE payments SET review_state='PENDING' WHERE id=?").run(made.paymentId);
+    const plan = await previewOf([made.order.orderId]);
+    expect((await adminPost("/api/historical/confirm", { orderIds: [made.order.orderId], dimensions: all, reason, confirmation: plan.confirmation })).status).toBe(200);
+    expect(conversation()).toMatchObject({ state: "NEW", data: { language: "en" } });
+    expect(conversation()?.data).not.toHaveProperty("orderId");
+    const receipts = count("payment_receipts"), sendFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes("synthetic-hist-media")) return Response.json({ url: "https://synthetic-media.test/hist.png", mime_type: "image/png", file_size: 3 });
+      if (url === "https://synthetic-media.test/hist.png") return new Response(new Uint8Array([7, 8, 9]), { headers: { "content-type": "image/png" } });
+      return sendFetch(input, init);
+    }));
+    const now = String(Math.floor(Date.now() / 1000));
+    expect((await callback([{ from: sender, id: "synthetic-hist-image", timestamp: now, type: "image", image: { id: "synthetic-hist-media", mime_type: "image/png" } }])).status).toBe(200);
+    expect((await callback([{ from: sender, id: "synthetic-hist-cancel", timestamp: now, type: "text", text: { body: "CANCEL" } }])).status).toBe(200);
+    expect(count("payment_receipts")).toBe(receipts);
+    expect(sqlite.prepare("SELECT state FROM orders WHERE id=?").get(made.order.orderId)).toEqual({ state: "PAYMENT_PENDING" });
+  });
+
+  it("refuses recent, closed and unconfirmed orders", async () => {
+    await enableSyntheticPaymentMethod();
+    const recent = await createSyntheticPaymentReviewOrder("923000000105", "hist-5");
+    sqlite.prepare("UPDATE orders SET created_at='2026-12-09T00:00:00.000Z' WHERE id=?").run(recent.order.orderId);
+    const closed = await historicalOrder("923000000106", "hist-6");
+    sqlite.prepare("UPDATE orders SET state='CANCELLED' WHERE id=?").run(closed.order.orderId);
+    const bare = await historicalOrder("923000000107", "hist-7");
+    sqlite.prepare("UPDATE payments SET method=NULL,review_state='PENDING' WHERE order_id=?").run(bare.order.orderId);
+    const plan = await previewOf([recent.order.orderId, closed.order.orderId, bare.order.orderId]);
+    expect(plan.eligibleCount).toBe(0);
+    expect(plan.orders.map((order) => order.reason).sort()).toEqual(["CLOSED", "NEVER_CONFIRMED", "NOT_HISTORICAL"]);
+  });
+
+  it("does not treat a confirmed COD order as paid unless it was delivered", () => {
+    const row = { id: "c", order_number: "SYNTHETIC-COD", state: "COD_PENDING", created_at: "2026-10-01T00:00:00.000Z", total_payable: 250, archived_at: null, test_order: 0, method: "COD", review_state: null, cod_order: 1, cod_total: 375, test_hold: 0, has_receipt: 0, verified_paid: 0, attested: null };
+    expect(evaluateHistorical(row, ["PAYMENT"], 1).reason).toBe("COD_PAYMENT_REQUIRES_DELIVERY");
+    expect(evaluateHistorical(row, ["DELIVERY"], 1).reason).toBe("DELIVERY_REQUIRES_DISPATCH");
+    expect(evaluateHistorical(row, ["DISPATCH"], 40)).toMatchObject({ eligible: true, amountPkr: 375, apply: ["DISPATCH"], ownerAttestsPayment: false });
+    expect(evaluateHistorical(row, ["PAYMENT", "DISPATCH", "DELIVERY"], 40)).toMatchObject({ eligible: true, ownerAttestsPayment: true });
+    expect(evaluateHistorical({ ...row, cod_order: 0, review_state: "PENDING" }, ["PAYMENT", "DISPATCH", "DELIVERY"], 2).reason).toBe("SINGLE_ORDER_ALL_THREE_REQUIRED");
+    expect(evaluateHistorical({ ...row, test_hold: 1 }, ["DISPATCH"], 1).reason).toBe("HELD_OR_ARCHIVED");
   });
 });

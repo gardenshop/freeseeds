@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { RECONCILIATION_GROUP_JOINS, RECONCILIATION_GROUP_SQL } from "../apps/admin/src/index";
+import { adminSqlContracts } from "../apps/admin/src/index";
+
+const { groupSql: RECONCILIATION_GROUP_SQL, joins: RECONCILIATION_GROUP_JOINS } = adminSqlContracts();
 import { classifyOrderReconciliation, reconciliationGroup } from "../apps/admin/src/order-reconciliation";
 
 type Fixture = {

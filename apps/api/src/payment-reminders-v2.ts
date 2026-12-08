@@ -1,3 +1,4 @@
+import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { isInsideWhatsAppServiceWindow } from "@gfs/core";
 
 type ReminderStageMinutes = 15 | 30 | 60 | 210 | 240;
@@ -96,7 +97,7 @@ export async function enqueueDuePaymentV2Stages(db: D1Database, now: Date, enabl
       EXISTS(SELECT 1 FROM cod_order_details cd WHERE cd.order_id=o.id) AS is_cod
     FROM payment_reminder_v2_schedules s JOIN orders o ON o.id=s.order_id JOIN payments p ON p.id=s.payment_id JOIN customers c ON c.id=o.customer_id
       JOIN whatsapp_conversations wc ON wc.wa_id=c.wa_id
-    WHERE s.status='ACTIVE' ORDER BY s.created_at,s.id`).all<{
+    WHERE s.status='ACTIVE' AND ${notHistoricallyConfirmedSql("o")} ORDER BY s.created_at,s.id`).all<{
       id: string; order_id: string; payment_id: string; held_at: string | null; customer_id: string; wa_id: string; last_inbound_message_id: string | null; last_inbound_at: string | null;
       order_state: string; payment_status: string; review_state: string; method: string | null; has_receipt: number; opted_out: number; is_cod: number;
     }>();

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task058 (2026-12-08)
+
+Owner-attested historical reconciliation, late-message notice and label image export pass locally (705/705); not released. Fixed a defect that stopped the V2 Admin Worker from starting. Production unchanged (NO_DRIFT). Acceptance 27/44 gates (61%). See `GFS_ORDERFLOW_TASK058_V2_HISTORICAL_RECONCILIATION.md`.
+
 ## Task057 (2026-12-08)
 
 Payment confirmation screen, labels, late-input fix and mock postal core pass locally (686/686); not released. Production unchanged (NO_DRIFT). Admin provenance resolved (`67555a8`). Acceptance 27/44 gates (61%). See `GFS_ORDERFLOW_TASK057_V2_FULFILLMENT_AND_RELIABILITY.md`.

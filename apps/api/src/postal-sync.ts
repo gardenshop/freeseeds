@@ -105,3 +105,34 @@ export function planShipmentNotification(input: {
   const track = input.currentStatus === "LABEL_PREPARED" ? "" : `\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${POSTAL_MANUAL_TRACKING_URL}`;
   return { send: true, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
 }
+
+type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; freeSendEligible: boolean; optedOut: boolean };
+
+/**
+ * Sends at most one notice per shipment for its unsent events. Events are reserved before sending, so a
+ * second run cannot repeat the notice and a send with an unknown result is never retried. Not scheduled:
+ * the caller supplies the sender and the recipient's current eligibility.
+ */
+export async function dispatchShipmentNotifications(db: D1Database, deps: {
+  recipient(orderId: string): Promise<ShipmentRecipient | null>;
+  send(orderId: string, text: string): Promise<void>;
+}, options: { now?: Date; limit?: number } = {}) {
+  const now = (options.now ?? new Date()).toISOString();
+  const pending = await db.prepare("SELECT s.order_id,s.status FROM postal_shipments s WHERE s.needs_review=0 AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL) ORDER BY s.order_id LIMIT ?")
+    .bind(Math.min(Math.max(options.limit ?? 20, 1), 50)).all<{ order_id: string; status: PostalStatus }>();
+  const summary = { sent: 0, unknown: 0, suppressed: {} as Record<string, number> };
+  const suppress = (reason: string) => { summary.suppressed[reason] = (summary.suppressed[reason] ?? 0) + 1; };
+  for (const shipment of pending.results ?? []) {
+    const recipient = await deps.recipient(shipment.order_id);
+    if (!recipient) { suppress("RECIPIENT_UNKNOWN"); continue; }
+    const events = await db.prepare("SELECT dedupe_key,status FROM postal_events WHERE order_id=? AND notified_at IS NULL").bind(shipment.order_id).all<{ dedupe_key: string; status: PostalStatus }>();
+    const plan = planShipmentNotification({ ...recipient, currentStatus: shipment.status, events: (events.results ?? []).map((event) => ({ dedupeKey: event.dedupe_key, status: event.status, notified: false })) });
+    if (!plan.send) { suppress(plan.reason); continue; }
+    const claimed = await db.prepare("UPDATE postal_events SET notified_at=? WHERE order_id=? AND notified_at IS NULL AND dedupe_key IN (SELECT value FROM json_each(?))")
+      .bind(now, shipment.order_id, JSON.stringify(plan.coveredKeys)).run();
+    if (!Number(claimed.meta?.changes ?? 0)) continue;
+    try { await deps.send(shipment.order_id, plan.text); summary.sent += 1; }
+    catch { summary.unknown += 1; }
+  }
+  return summary;
+}
