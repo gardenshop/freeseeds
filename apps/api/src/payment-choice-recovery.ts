@@ -50,8 +50,9 @@ export async function paymentChoiceRecoveryCopy(
     // Migration 0042 is intentionally optional until the release gate passes.
   }
   const safeTemplate = stage === 210 && values.codFee === undefined ? NO_COD_FINAL_COPY[locale] : body || DEFAULT_COPY[stage][locale];
+  // The seeded rows hold line breaks as the two typed characters, which customers would otherwise see.
   // Published Urdu rows predate the owner's COD wording.
-  return { text: renderRecoveryCopy(safeTemplate, values).replaceAll("کیش آن ڈیلیوری", "ڈلیوری پر ادائیگی"), version: safeTemplate === NO_COD_FINAL_COPY[locale] ? null : version };
+  return { text: renderRecoveryCopy(safeTemplate, values).replaceAll("\\n", "\n").replaceAll("کیش آن ڈیلیوری", "ڈلیوری پر ادائیگی"), version: safeTemplate === NO_COD_FINAL_COPY[locale] ? null : version };
 }
 
 export function defaultPaymentChoiceRecoveryCopy(stage: PaymentChoiceRecoveryStageMinutes, locale: "en" | "ur"): string {

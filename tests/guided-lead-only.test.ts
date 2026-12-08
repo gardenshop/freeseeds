@@ -1563,12 +1563,12 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(conversation()?.state).toBe("COD_PENDING");
   });
 
-  async function dueRecovery() {
+  async function dueRecovery(locale: "en" | "ur" = "en") {
     await enableAuditedCodPolicy();
     codEnabled = true;
     codRolloutMode = "PUBLIC";
     recoveryEnabled = true;
-    await reachReview("en");
+    await reachReview(locale);
     await inbound(tap("PLACE_ORDER"));
     const orderId = String(conversation()?.data.orderId);
     sqlite.prepare("UPDATE orders SET created_at=? WHERE id=?").run(new Date(Date.now() - 16 * 60_000).toISOString(), orderId);
@@ -1578,6 +1578,15 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     const stage = () => sqlite.prepare("SELECT status,last_error FROM payment_choice_recovery_stages WHERE order_id=? AND stage_minutes=15").get(orderId) as { status: string; last_error: string | null };
     return { orderId, message, deliver, stage };
   }
+
+  it.each(["en", "ur"] as const)("sends the reminder with real line breaks, not the typed characters in the stored wording (%s)", async (locale) => {
+    const { deliver, stage } = await dueRecovery(locale);
+    await deliver();
+    expect(stage().status).toBe("SENT");
+    const text = String((sends.at(-1) as { interactive: { body: { text: string } } }).interactive.body.text);
+    expect(text.split("\n").length).toBeGreaterThan(5);
+    expect(text).not.toContain("\\");
+  });
 
   it("closes a reminder that is not free, without crashing the queue or relabelling the customer's answered message", async () => {
     const { message, deliver, stage } = await dueRecovery();
