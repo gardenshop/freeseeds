@@ -238,7 +238,12 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
 export async function expireDueOrderIntents(db: D1Database, now = new Date()): Promise<number> {
   const due = await db.prepare(`SELECT intent_id FROM order_confirmation_intents WHERE workflow_version=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND presented_at IS NOT NULL AND deadline_at IS NOT NULL AND deadline_at<=? ORDER BY deadline_at LIMIT 100`).bind(ORDER_INTENT_VERSION,now.toISOString()).all<{intent_id:string}>();
   let expired=0;
-  for(const row of due.results??[]) if(await expireOrderIntent(db,row.intent_id,now)==="EXPIRED") expired+=1;
+  // One request that cannot be expired must not stop the others, or anything the minute job does after this.
+  for(const row of due.results??[]) {
+    try { if(await expireOrderIntent(db,row.intent_id,now)==="EXPIRED") expired+=1; }
+    // eslint-disable-next-line no-console -- a failed expiry must be visible; no customer data
+    catch { console.error("ORDER_INTENT_EXPIRY_FAILED"); }
+  }
   return expired;
 }
 

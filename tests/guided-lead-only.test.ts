@@ -455,6 +455,10 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(count("audit_log WHERE action='RECEIPT_INGESTION_BLOCKED' AND json_extract(metadata_json,'$.reason')='REQUEST_EXPIRED'")).toBe(1);
     await callback([image]);
     expect(sends).toHaveLength(sentBefore + 1);
+    // The operator can see which order a late payment may belong to. Nothing is attached or approved.
+    const listed = await (await admin.fetch(new Request("https://admin.example.test/api/payments/verify-queue", { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never)).json() as { payments: unknown[]; lateReceipts: Array<{ orderNumber: string }> };
+    expect(listed.payments).toEqual([]);
+    expect(listed.lateReceipts).toEqual([expect.objectContaining({ orderNumber: (sqlite.prepare("SELECT order_number FROM orders").get() as { order_number: string }).order_number })]);
   });
 
   it("does not confirm after the customer cancels", async () => {
@@ -3073,5 +3077,115 @@ describe("Task058 historical owner confirmation", () => {
     expect(evaluateHistorical(row, ["PAYMENT", "DISPATCH", "DELIVERY"], 40)).toMatchObject({ eligible: true, ownerAttestsPayment: true });
     expect(evaluateHistorical({ ...row, cod_order: 0, review_state: "PENDING" }, ["PAYMENT", "DISPATCH", "DELIVERY"], 2).reason).toBe("SINGLE_ORDER_ALL_THREE_REQUIRED");
     expect(evaluateHistorical({ ...row, test_hold: 1 }, ["DISPATCH"], 1).reason).toBe("HELD_OR_ARCHIVED");
+  });
+});
+
+describe("Task073 voice, video, sticker, location and contact messages", () => {
+  const other = (type: string, id = `synthetic-${type}-${++sequence}`, waId = sender) => ({ from: waId, id, timestamp: String(Math.floor(Date.now() / 1000)), type, [type]: { id: `synthetic-${type}-media` } });
+  const accounting = (id: string) => sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${id}`) as { status: string };
+  const post = async (...messages: Record<string, unknown>[]) => expect((await callback(messages)).status).toBe(200);
+
+  it.each([["en", "type your answer"], ["ur", "لکھ کر"]] as const)("guides in the chat's language without moving the step (%s)", async (locale, expected) => {
+    await inbound("START");
+    await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
+    for (const type of ["audio", "video", "sticker", "location", "contacts"]) {
+      sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.unsupportedGuidanceAt')").run();
+      const before = sends.length;
+      const message = other(type);
+      await post(message);
+      expect(sends).toHaveLength(before + 1);
+      expect(body()).toContain(expected);
+      expect(accounting(message.id).status).toBe("RESPONSE_ACCEPTED");
+      expect(conversation()?.state).toBe("FERTILIZER");
+    }
+    // The question asked before still accepts its button.
+    sends.length = 0;
+    await post({ from: sender, id: "synthetic-prompt-probe", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", interactive: tap("SEEDS_ONLY"), context: { id: String((sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE kind<>'UNSUPPORTED_INPUT_GUIDANCE' AND provider_message_id IS NOT NULL ORDER BY rowid DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id) } });
+    expect(conversation()?.state).toBe("PROVINCE");
+  });
+
+  it("offers the language choice when a new customer starts with a voice message", async () => {
+    await post(other("audio"));
+    expect(sends).toHaveLength(1);
+    expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
+    await inbound(tap("LANG_EN"));
+    expect(conversation()?.state).toBe("FERTILIZER");
+  });
+
+  it("answers a burst once and records why the rest were not answered", async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    const before = sends.length;
+    const second = other("sticker");
+    await post(other("sticker"));
+    await post(second);
+    expect(sends).toHaveLength(before + 1);
+    expect(accounting(second.id).status).toBe("UNRESOLVED_UNSUPPORTED_MESSAGE");
+  });
+
+  it("does not answer a reaction", async () => {
+    await inbound("START");
+    const before = sends.length;
+    const reaction = other("reaction");
+    await post(reaction);
+    expect(sends).toHaveLength(before);
+    expect(accounting(reaction.id).status).toBe("UNRESOLVED_UNSUPPORTED_MESSAGE");
+  });
+
+  it("asks for a photo or PDF while payment proof is expected and changes no payment", async () => {
+    const fixture = await pendingPaymentFixture("JAZZCASH", "en");
+    sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(new Date(Date.now() - 60_000).toISOString(), sender);
+    await post(other("video"));
+    expect(body()).toContain("PDF");
+    expect(sqlite.prepare("SELECT o.state,p.review_state FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=?").get(fixture.order.orderId)).toEqual({ state: "PAYMENT_PENDING", review_state: "PENDING" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts").get()).toEqual({ count: 0 });
+  });
+
+  it("does not cost an earlier typed answer its reply when a sticker follows it", async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    await inbound(tap("SEEDS_ONLY"));
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    const text = { from: sender, id: "synthetic-typed-name", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Synthetic Customer" } };
+    const sticker = other("sticker");
+    await Promise.all([post(text), post(sticker)]);
+    expect(accounting(text.id).status).toBe("RESPONSE_ACCEPTED");
+    expect(conversation()?.state).toBe("ADDRESS");
+  });
+});
+
+describe("Task073 held test orders and the 30-minute workflow", () => {
+  afterEach(() => { intentEnabled = false; vi.useRealTimers(); });
+
+  it("keeps a held test order out of the workflow instead of failing at Confirm Order", async () => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true; intentEnabled = true;
+    const runtime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_TEST_ORDER_ENABLED: "true", COD_TESTER_WA_ID: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 60_000).toISOString() };
+    const say = (input: string | Record<string, unknown>) => inbound(input, undefined, sender, runtime);
+    await say("START"); await say(tap("LANG_EN")); await say(tap("SEEDS_ONLY"));
+    await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
+    await say(tap("CONFIRM_ORDER"));
+    expect(sqlite.prepare("SELECT test_order,financial_fulfillment_hold FROM orders").get()).toEqual({ test_order: 1, financial_fulfillment_hold: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_confirmation_intents").get()).toEqual({ count: 0 });
+  });
+
+  it("expires other requests when one cannot be expired", async () => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true; intentEnabled = true;
+    const second = "923001234599";
+    for (const waId of [sender, second]) sqlite.prepare("INSERT OR IGNORE INTO cooldown_exemptions(wa_id,reason,created_by,created_at) VALUES(?,?,?,?)").run(waId, "SYNTHETIC_TEST_ONLY", "TEST_FIXTURE", new Date().toISOString());
+    for (const waId of [sender, second]) {
+      await reachReview("en", false, waId);
+      await inbound(tap("PLACE_ORDER"), undefined, waId);
+    }
+    const intents = sqlite.prepare("SELECT intent_id,order_id,presentation_message_id FROM order_confirmation_intents ORDER BY rowid").all() as Array<{ intent_id: string; order_id: string }>;
+    expect(intents).toHaveLength(2);
+    const at = new Date(Date.now() - 31 * 60_000).toISOString(), due = new Date(Date.parse(at) + 30 * 60_000).toISOString();
+    sqlite.prepare("UPDATE order_confirmation_intents SET presented_at=?,deadline_at=?,state='AWAITING_DECISION'").run(at, due);
+    beforeBatch = (sql) => { if (sql.some((statement) => statement.includes("SET state='EXPIRED',payment_status='EXPIRED'"))) { beforeBatch = undefined; throw new Error("SYNTHETIC_EXPIRY_REFUSED"); } };
+    expect(await expireDueOrderIntents(db, new Date())).toBe(1);
   });
 });

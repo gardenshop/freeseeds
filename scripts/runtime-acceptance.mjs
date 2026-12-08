@@ -165,6 +165,11 @@ try {
   await Promise.all([say(third, "123 Synthetic Street"), say(third, "Synthetic Park")]);
   check("reliability: two rapid answers are both handled", conversation(third).state !== before.state, conversation(third).state);
 
+  const stepBefore = conversation(third).state;
+  await say(third, "", { type: "audio", text: undefined, audio: { id: "rt-voice" } });
+  check("reliability: a voice message gets guidance and keeps the step", conversation(third).state === stepBefore && count("outbound_messages WHERE kind='UNSUPPORTED_INPUT_GUIDANCE' AND status='SENT'") === 1, conversation(third).state);
+  await say("923000000204", "", { type: "sticker", text: undefined, sticker: { id: "rt-sticker" } });
+  check("reliability: a new customer starting with a sticker gets the language choice", conversation("923000000204")?.state === "LANGUAGE", conversation("923000000204")?.state);
   // Admin pages and their scripts.
   check("page: favicon request does not fail", (await adminGet("/favicon.ico")).status === 204);
   for (const path of ["/", "/orders", "/payments/verify", "/payments/historical", "/conversations", "/analytics", "/tariff", "/cancellations", "/catalog", "/cod-settings", "/meta-activation", "/payment-amount", "/payment-beneficiary-review", "/payment-reminders", "/payment-settings", "/test-controls", "/whatsapp-content", "/postal"]) {

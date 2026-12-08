@@ -19,6 +19,10 @@ type WebhookStatus = {
 type WebhookValue = { messages?: WebhookMessage[]; statuses?: WebhookStatus[] };
 type WebhookPayload = { entry?: Array<{ changes?: Array<{ value?: WebhookValue }> }> };
 
+// Message types a person sends that the order flow cannot read. They are answered with guidance;
+// anything else unreadable (a reaction, a provider system notice) only records why it got no reply.
+export const GUIDED_UNREADABLE_MESSAGE_TYPES: ReadonlySet<string> = new Set(["audio", "video", "sticker", "location", "contacts"]);
+
 export function parseWebhookRecords(payload: unknown): WebhookRecord[] {
   const root = payload && typeof payload === "object" ? payload as WebhookPayload : {};
   const records: WebhookRecord[] = [];
@@ -26,7 +30,7 @@ export function parseWebhookRecords(payload: unknown): WebhookRecord[] {
     for (const message of change.value?.messages ?? []) {
       if (!message.id || !message.from) continue;
       const eventType = message.image || message.document || message.type === "image" || message.type === "document" ? "MEDIA" : message.type === "interactive" ? "INTERACTIVE" : message.type === "text" || (!message.type && message.text) ? "MESSAGE" : "UNSUPPORTED";
-      records.push({ providerEventId: `message:${message.id}`, eventType, status: eventType === "UNSUPPORTED" ? "UNRESOLVED_UNSUPPORTED_MESSAGE" : "RECEIVED", recipientId: message.from });
+      records.push({ providerEventId: `message:${message.id}`, eventType, status: eventType === "UNSUPPORTED" && !GUIDED_UNREADABLE_MESSAGE_TYPES.has(message.type ?? "") ? "UNRESOLVED_UNSUPPORTED_MESSAGE" : "RECEIVED", recipientId: message.from });
     }
     for (const status of change.value?.statuses ?? []) {
       if (!status.id) continue;

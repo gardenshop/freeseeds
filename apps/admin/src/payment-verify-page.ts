@@ -5,6 +5,7 @@ export const PAYMENT_VERIFY_PAGE = `<!doctype html><html lang="en"><head><meta c
 <p>Open your account statement. Tick only the payments you can see there, check the transaction ID against the receipt, then mark them paid.</p>
 <div id="bar"><label>Statement checked<br><input type="text" id="statement" placeholder="JazzCash-statement-2026-12-08"></label><button id="submit">Mark selected paid</button><span id="status" role="status"></span></div>
 <table><thead><tr><th></th><th>Order</th><th>Method</th><th>Amount (Rs.)</th><th>Receipt</th><th>Transaction ID</th><th>Result</th></tr></thead><tbody id="rows"></tbody></table>
+<section id="late" hidden><h2>Receipts sent after the request expired</h2><p>These pictures were not saved. Check your account statement and the customer's WhatsApp chat. Nothing here can be marked paid.</p><ul id="latelist"></ul></section>
 <script>
 const $=id=>document.getElementById(id);let items=[],csrf='';
 const cell=(row,value)=>{const td=row.insertCell();if(value instanceof Node)td.appendChild(value);else td.textContent=value;return td};
@@ -14,6 +15,7 @@ cell(row,item.orderNumber+(item.kind==='EVIDENCE_MISSING'?' (already paid, evide
 const link=document.createElement('a');link.textContent='Open';link.target='_blank';link.href='/api/orders/'+encodeURIComponent(item.orderId)+'/receipts/'+encodeURIComponent(item.receiptId)+'/preview';cell(row,link);
 const reference=document.createElement('input');reference.type='text';reference.value=item.reference||'';reference.readOnly=!!item.reference;item.input=reference;cell(row,reference);
 item.result=cell(row,item.methodVerified?'':'Receiving account not verified');}
+const late=data.lateReceipts||[];$('late').hidden=!late.length;const list=$('latelist');list.textContent='';for(const entry of late){const line=document.createElement('li');line.textContent=entry.orderNumber+' · Rs.'+entry.amountPkr+' · '+String(entry.sentAt).slice(0,16).replace('T',' ')+' UTC';list.appendChild(line)}
 $('status').textContent=items.length+' payments waiting'}
 $('submit').onclick=async()=>{const chosen=items.filter(item=>item.tick.checked);if(!chosen.length||chosen.length>50){$('status').textContent='Tick 1 to 50 payments.';return}
 const total=chosen.reduce((sum,item)=>sum+item.amountPkr,0);if(!confirm('Mark '+chosen.length+' payments (Rs.'+total+') as received?'))return;$('submit').disabled=true;

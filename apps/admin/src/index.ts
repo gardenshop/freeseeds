@@ -3437,7 +3437,10 @@ app.get("/api/payments/verify-queue", async (c) => {
       AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id AND r.r2_object_key<>'' AND r.sha256<>'')
       AND ((p.review_state='REVIEW' AND o.state='PAYMENT_REVIEW') OR (p.review_state='APPROVED' AND o.payment_status='PAID' AND o.state<>'CANCELLED' AND NOT ${paymentApprovalEvidenceSql("o", "p")}))
     ORDER BY o.created_at,o.id LIMIT 200`).all<Record<string, unknown>>();
-  return c.json({ payments: (rows.results ?? []).map((row) => ({ ...row, amountPkr: Number(row.amountPkr), methodVerified: Boolean(Number(row.methodVerified)) })) });
+  // A receipt sent after the request expired is not stored or attached; the operator checks these by hand.
+  const late = await c.env.DB.prepare(`SELECT o.order_number AS orderNumber,o.total_payable AS amountPkr,MAX(m.created_at) AS sentAt FROM outbound_messages m JOIN orders o ON o.id=m.order_id
+    WHERE m.kind='PAYMENT_RECEIPT_AFTER_EXPIRY' AND o.archived_at IS NULL AND COALESCE(o.test_order,0)=0 AND o.payment_status<>'PAID' GROUP BY o.id ORDER BY sentAt DESC LIMIT 50`).all<Record<string, unknown>>();
+  return c.json({ payments: (rows.results ?? []).map((row) => ({ ...row, amountPkr: Number(row.amountPkr), methodVerified: Boolean(Number(row.methodVerified)) })), lateReceipts: late.results ?? [] });
 });
 
 // Each row goes through the same routes, and so the same guards, as a single manual approval.

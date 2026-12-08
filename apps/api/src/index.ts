@@ -2,7 +2,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
@@ -904,6 +904,33 @@ async function hashSourceEvidence(value:string):Promise<string>{
   return [...digest].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
 }
 
+const UNSUPPORTED_GUIDANCE = "UNSUPPORTED_INPUT_GUIDANCE";
+// Several stickers or clips in a row get one answer.
+const UNSUPPORTED_GUIDANCE_QUIET_MS = 10 * 60 * 1000;
+const unsupportedGuidanceText = (locale: "en" | "ur", paymentExpected: boolean) => locale === "ur"
+  ? `معذرت، ہم یہاں وائس میسج، ویڈیو، اسٹیکر، لوکیشن یا کانٹیکٹ نہیں پڑھ سکتے۔ براہ کرم اپنا جواب لکھ کر بھیجیں، یا اوپر والے پیغام کا بٹن دبائیں۔${paymentExpected ? "\nادائیگی کا ثبوت تصویر (JPG یا PNG) یا PDF کی صورت میں بھیجیں۔" : ""}`
+  : `Sorry, we cannot read voice messages, videos, stickers, locations or contacts here. Please type your answer, or tap a button in the message above.${paymentExpected ? "\nSend proof of payment as a photo or screenshot (JPG or PNG), or a PDF." : ""}`;
+
+// Answers a message the order flow cannot read. It never changes the step, the order or the payment.
+async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: InboundEvent, reactiveBudget: ReactiveResponseBudgetSettings, openChat: () => Promise<boolean>): Promise<boolean> {
+  // Recorded only now, inside the chat's turn, so it cannot make an earlier message's reply look outdated.
+  await persistInboundConversationActivity(db, [event]);
+  const row = await db.prepare("SELECT state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string; state_data: string }>();
+  let data: ConversationData & { unsupportedGuidanceAt?: string } = {};
+  try { data = JSON.parse(row?.state_data ?? "{}") as typeof data; } catch { data = {}; }
+  // A customer who has not chosen a language yet gets the same opening as with any first message.
+  if (!data.language && ["NEW", "LANGUAGE"].includes(row?.state ?? "NEW")) return openChat();
+  const locale = data.language === "ur" ? "ur" : "en";
+  if (Date.now() - Date.parse(data.unsupportedGuidanceAt ?? "") < UNSUPPORTED_GUIDANCE_QUIET_MS) {
+    await recordInboundLeadOutcome(db, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_GUIDANCE_RECENTLY_SENT");
+    return false;
+  }
+  const paymentExpected = ["PAYMENT_PENDING", "PAYMENT_REFERENCE"].includes(row!.state);
+  const { sent } = await sendConversationReply(db, provider, event.from, event.id, unsupportedGuidanceText(locale, paymentExpected), {}, `conversation_reply:${event.id}`, { kind: UNSUPPORTED_GUIDANCE, locale, reactiveBudget });
+  if (sent) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.unsupportedGuidanceAt',?) WHERE wa_id=? AND json_valid(state_data)").bind(new Date().toISOString(), event.from).run();
+  return sent;
+}
+
 const LATE_INPUT_NOTICE = "LATE_INPUT_NOTICE";
 const lateInputNoticeText = (locale: "en" | "ur") => locale === "ur"
   ? "آپ کا ایک پہلے بھیجا گیا پیغام دیر سے پہنچا، اس لیے اسے محفوظ نہیں کیا گیا۔ براہ کرم موجودہ سوال کا جواب دیں، اور تصدیق سے پہلے آرڈر کی تفصیل ضرور چیک کریں۔"
@@ -1402,6 +1429,8 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
 }
 
 async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0): Promise<boolean> {
+  // A held test order refuses the workflow's own writes, so it never enters the 30-minute workflow.
+  if (recipientScopedTestOrder) orderIntentAutomationEnabled = false;
   const sessionContent = (key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}) => contentFor(db, key, fallback, values, `CHAT:${event.from}`, data.language ?? "en");
   const message = event.payload && typeof event.payload === "object" ? event.payload as { text?: { body?: string }; interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }; button?: { payload?: string; text?: string }; context?: { id?: string } } : {};
   const interaction = message.interactive?.button_reply ?? message.interactive?.list_reply;
@@ -2430,7 +2459,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     c.header("Retry-After","60");
     return c.json({error:"WHATSAPP_SENDER_RATE_LIMITED",retryAfterSeconds:60},429);
   }
-  await persistInboundConversationActivity(c.env.DB, activeInbound);
+  await persistInboundConversationActivity(c.env.DB, testMode ? activeInbound : activeInbound.filter((event) => event.kind !== "unsupported"));
   if (c.env.DB) {
     for (const receipt of parseWhatsAppDeliveryReceipts(payload)) {
       const intents = await c.env.DB.prepare(`SELECT intent_id FROM order_confirmation_intents
@@ -2471,7 +2500,17 @@ app.post("/webhooks/whatsapp", async (c) => {
   }
   const reactiveBudget = parseReactiveResponseBudgetSettings(c.env as unknown as Record<string, string | undefined>);
   for (const event of activeInbound) {
-    if (event.kind === "unsupported") { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE"); handledEvents += 1; continue; }
+    const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
+    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
+    if (event.kind === "unsupported") {
+      const type = (event.payload as { type?: string } | undefined)?.type ?? "";
+      if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type)) {
+        const sentAt = Number((event.payload as { timestamp?: unknown }).timestamp) || 0;
+        if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } })))) autoReplies += 1;
+      } else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE");
+      handledEvents += 1;
+      continue;
+    }
     if (event.kind === "media") {
       const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event, false, reactiveBudget);
       // The reply path already recorded the outcome; the audit row keeps the late receipt countable.
@@ -2480,8 +2519,6 @@ app.post("/webhooks/whatsapp", async (c) => {
       else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
       continue;
     }
-    const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
-    const guided = () => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, event, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
     const sentAt = Number((event.payload as { timestamp?: unknown } | undefined)?.timestamp) || 0;
     if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, guided)) { handledEvents += 1; continue; }
     const activeConversation = c.env.DB ? await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>() : null;
