@@ -1,7 +1,7 @@
 // One screen for "I saw this money in my account". The server applies every payment guard per row.
 export const PAYMENT_VERIFY_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm received payments</title>
 <style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccd8cf;padding:6px;text-align:left}input[type=text]{width:100%;box-sizing:border-box;padding:6px}button{padding:10px 16px;font-weight:600}#bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:12px 0}.bad{color:#9b1c1c}.good{color:#14632f}</style></head><body>
-<h1>Confirm received payments</h1>
+<nav><a href="/">Return to Admin</a></nav><h1>Confirm received payments</h1>
 <p>Open your account statement. Tick only the payments you can see there, check the transaction ID against the receipt, then mark them paid.</p>
 <div id="bar"><label>Statement checked<br><input type="text" id="statement" placeholder="JazzCash-statement-2026-12-08"></label><button id="submit">Mark selected paid</button><span id="status" role="status"></span></div>
 <table><thead><tr><th></th><th>Order</th><th>Method</th><th>Amount (Rs.)</th><th>Receipt</th><th>Transaction ID</th><th>Result</th></tr></thead><tbody id="rows"></tbody></table>

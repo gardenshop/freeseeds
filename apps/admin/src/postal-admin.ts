@@ -95,7 +95,7 @@ export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { 
 
 export const POSTAL_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Postal tracking</title>
 <style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}section{border:1px solid #ccd8cf;padding:10px;margin:10px 0}textarea{width:100%;min-height:90px}button{padding:8px 12px;font-weight:600;margin-right:8px}input,select{padding:6px;margin-right:8px}</style></head><body>
-<h1>Postal tracking</h1>
+<nav><a href="/">Return to Admin</a></nav><h1>Postal tracking</h1>
 <p>GFS internal record. It is not a Pakistan Post service and does not contact Pakistan Post. Open the tracking page yourself, copy the whole result and paste it here.</p>
 <section><strong>Add postal article numbers</strong><p>One parcel per line: order number, article number. Use only numbers Pakistan Post issued to you.</p><textarea id="import" aria-label="Order number and article number per line"></textarea><button id="check">Check</button><button id="apply" disabled>Record</button><p id="imported" role="status"></p></section>
 <label><input type="checkbox" id="closed"> Show delivered and returned parcels</label><p id="status" role="status"></p><div id="list"></div>

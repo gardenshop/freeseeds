@@ -1,6 +1,6 @@
 export const HISTORICAL_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Historical orders</title>
 <style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccd8cf;padding:5px;text-align:left}.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:10px 0}button{padding:9px 14px;font-weight:600}input,select{padding:6px}#groups span{display:inline-block;border:1px solid #ccd8cf;padding:4px 8px;margin:2px}#reason{min-width:min(480px,90vw)}</style></head><body>
-<h1>Historical orders: owner confirmation</h1>
+<nav><a href="/">Return to Admin</a></nav><h1>Historical orders: owner confirmation</h1>
 <p>Confirm only what you know happened. This records your statement. It adds no transaction ID, tracking number or date, sends nothing, and cannot be undone.</p>
 <div id="groups"></div>
 <div class="bar"><label>Orders<br><select id="type"><option value="cod">Confirmed COD</option><option value="receipt">Advance with receipt</option><option value="approved">Approved, evidence missing</option><option value="single">Advance without receipt (one at a time)</option></select></label>
