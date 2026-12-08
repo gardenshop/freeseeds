@@ -224,6 +224,42 @@ describe("a payment receipt is always acknowledged", () => {
   });
 });
 
+describe("receipt files", () => {
+  function stubMedia(files: Record<string, string>) {
+    const send = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      const id = Object.keys(files).find((key) => url.includes(key));
+      if (!id) return send(input, init);
+      return url.startsWith("https://synthetic-media.test/") ? new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": files[id] } }) : Response.json({ url: `https://synthetic-media.test/${id}`, mime_type: files[id], file_size: 3 });
+    }));
+  }
+  const media = (id: string, kind: "image" | "document", mime: string, ageSeconds = 0) => ({ from: sender, id: `wamid-${id}`, timestamp: String(Math.floor(Date.now() / 1000) - ageSeconds), type: kind, [kind]: { id, mime_type: mime } });
+  const order = (id: string) => sqlite.prepare("SELECT o.state,p.review_state,o.payment_status FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=?").get(id);
+  const receipts = () => Number((sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts").get() as { count: number }).count);
+
+  it.each([["en", "JPG"], ["ur", "تصویر"]] as const)("asks for a photo or PDF when the file cannot be read, without failing the webhook (%s)", async (locale, expected) => {
+    const fixture = await pendingPaymentFixture("JAZZCASH", locale);
+    stubMedia({ "synthetic-word-file": "application/msword" });
+    const before = sends.length;
+    expect((await callback([media("synthetic-word-file", "document", "application/msword")])).status).toBe(200);
+    expect(receipts()).toBe(0);
+    expect(order(fixture.order.orderId)).toEqual({ state: "PAYMENT_PENDING", review_state: "PENDING", payment_status: "PENDING" });
+    expect(sends).toHaveLength(before + 1);
+    expect(JSON.stringify(sends.at(-1))).toContain(expected);
+  });
+
+  it("keeps repeated and late receipts in review, answering each once and approving none", async () => {
+    const fixture = await pendingPaymentFixture("JAZZCASH", "en");
+    stubMedia({ "synthetic-first": "image/png", "synthetic-second": "image/png" });
+    const first = media("synthetic-first", "image", "image/png", 6 * 3600);
+    for (const message of [first, media("synthetic-second", "image", "image/png"), first]) expect((await callback([message])).status).toBe(200);
+    expect(receipts()).toBe(2);
+    expect(order(fixture.order.orderId)).toEqual({ state: "PAYMENT_REVIEW", review_state: "REVIEW", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='PAYMENT_RECEIPT_ACKNOWLEDGEMENT'").get()).toEqual({ count: 2 });
+  });
+});
+
 describe("Task056 one-tap COD inside the 30-minute workflow", () => {
   afterEach(() => { intentEnabled = false; vi.useRealTimers(); });
 
@@ -1525,6 +1561,52 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
     await inbound(tap("COD"));
     expect(conversation()?.state).toBe("COD_PENDING");
+  });
+
+  async function dueRecovery() {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    recoveryEnabled = true;
+    await reachReview("en");
+    await inbound(tap("PLACE_ORDER"));
+    const orderId = String(conversation()?.data.orderId);
+    sqlite.prepare("UPDATE orders SET created_at=? WHERE id=?").run(new Date(Date.now() - 16 * 60_000).toISOString(), orderId);
+    await enqueueDuePaymentChoiceRecoveryStages(db, new Date(), true, new Date(Date.now() - 60 * 60_000).toISOString());
+    const message = { body: { kind: "WHATSAPP_PAYMENT_CHOICE_RECOVERY", idempotencyKey: `payment-choice-recovery:${orderId}:15`, entityId: orderId, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+    const deliver = () => api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
+    const stage = () => sqlite.prepare("SELECT status,last_error FROM payment_choice_recovery_stages WHERE order_id=? AND stage_minutes=15").get(orderId) as { status: string; last_error: string | null };
+    return { orderId, message, deliver, stage };
+  }
+
+  it("closes a reminder that is not free, without crashing the queue or relabelling the customer's answered message", async () => {
+    const { message, deliver, stage } = await dueRecovery();
+    injectSyntheticFreeEvidence = false;
+    sqlite.exec("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.freeMessagingEvidence')");
+    const accounting = () => sqlite.prepare("SELECT inbound_event_hash,outcome,reason_code FROM whatsapp_lead_accounting ORDER BY inbound_event_hash").all();
+    const answered = accounting();
+    const before = sends.length;
+    try {
+      await deliver();
+    } finally { injectSyntheticFreeEvidence = true; }
+    expect(sends).toHaveLength(before);
+    expect(message.ack).toHaveBeenCalled();
+    expect(stage()).toEqual({ status: "FAILED", last_error: "FREE_MESSAGE_BLOCKED:FREE_BILLING_UNKNOWN_OR_MISMATCHED" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_CHOICE_RECOVERY_SUPPRESSED'").get()).toEqual({ count: 1 });
+    expect(accounting()).toEqual(answered);
+  });
+
+  it.each([
+    ["the chat has moved to another order", (orderId: string) => sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.orderId',?)").run(`newer-than-${orderId}`)],
+    ["the owner confirmed it as a historical order", (orderId: string) => sqlite.prepare("INSERT INTO historical_owner_confirmations(order_id,dimension,amount_pkr,reason,attested_by,attested_at,batch_id) VALUES(?,'PAYMENT',125,'Synthetic owner confirmation','admin@example.test',?,'synthetic-batch')").run(orderId, new Date().toISOString())]
+  ])("sends no reminder when %s", async (_name, change) => {
+    const { orderId, message, deliver, stage } = await dueRecovery();
+    change(orderId);
+    const before = sends.length;
+    await deliver();
+    expect(sends).toHaveLength(before);
+    expect(message.ack).toHaveBeenCalled();
+    expect(stage()).toEqual({ status: "SKIPPED", last_error: "PAYMENT_CHOICE_RECOVERY_NO_LONGER_ELIGIBLE" });
   });
 
   it("accepts COD_PENDING with fixed PKR 125 and no collection HMAC secret", async () => {

@@ -2,7 +2,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
@@ -2170,7 +2170,7 @@ async function recordReceiptMediaDiagnostic(db:D1Database,eventId:string,mediaId
     .bind(crypto.randomUUID(),"RECEIPT_INGESTION_BLOCKED","SYSTEM","WHATSAPP_RECEIPT_EVENT",messageIdHash,messageIdHash,JSON.stringify({messageIdHash,mediaIdHash,reason,stage,candidateCount}),now).run();
 }
 
-async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false, reactiveBudget?: ConversationOutboundAssociation["reactiveBudget"]): Promise<boolean | "REQUEST_EXPIRED"> {
+async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false, reactiveBudget?: ConversationOutboundAssociation["reactiveBudget"]): Promise<boolean | "REQUEST_EXPIRED" | "FILE_NOT_ACCEPTED"> {
   const message = event.payload && typeof event.payload === "object" ? event.payload as { image?: { id?: string }; document?: { id?: string }; context?: { id?: string } } : {};
   const mediaId = message.image?.id ?? message.document?.id;
   if (!mediaId) return false;
@@ -2217,6 +2217,15 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
    if(!existing){
     let media:Awaited<ReturnType<typeof provider.downloadMedia>>,stored:{objectKey:string;sha256:string};
     try{media=await provider.downloadMedia(mediaId)}catch{await recordReceiptMediaDiagnostic(db,event.id,mediaId,"META_MEDIA_DOWNLOAD_FAILED","MEDIA_DOWNLOAD");throw new Error("RECEIPT_MEDIA_DOWNLOAD_FAILED")}
+    // A file that can never be a receipt is answered, not failed: a failed webhook is only redelivered.
+    try{validateReceipt(media.mimeType,media.size)}catch{
+      await recordReceiptMediaDiagnostic(db,event.id,mediaId,"RECEIPT_FILE_NOT_ALLOWED","MEDIA_DOWNLOAD");
+      if(suppressReply)return false;
+      await db.prepare("UPDATE whatsapp_conversations SET last_inbound_message_id=?,updated_at=? WHERE wa_id=?").bind(event.id,new Date().toISOString(),event.from).run();
+      const retryText=data.language==="ur"?"یہ فائل رسید کے طور پر قبول نہیں ہو سکتی۔ براہ کرم ادائیگی کی تصویر (JPG یا PNG) یا PDF بھیجیں۔":"We could not accept this file as a receipt. Please send a photo or screenshot of your payment (JPG or PNG), or a PDF.";
+      await sendConversationReply(db,provider,event.from,event.id,retryText,{},`conversation_reply:${event.id}`,{orderId:record.id,kind:"PAYMENT_RECEIPT_FILE_NOT_ACCEPTED",locale:data.language,reactiveBudget});
+      return "FILE_NOT_ACCEPTED";
+    }
     try{stored=await storeReceipt(bucket,record.order_number,media)}catch{await recordReceiptMediaDiagnostic(db,event.id,mediaId,"PRIVATE_R2_WRITE_FAILED","R2_WRITE");throw new Error("RECEIPT_R2_WRITE_FAILED")}
     const now=new Date().toISOString(),messageIdHash=await customerTransactionReferenceHash(event.id),mediaIdHash=await customerTransactionReferenceHash(mediaId);
     const updatedData=JSON.stringify({...data,orderId:record.id,orderNumber:record.order_number,language:data.language??"en"});
@@ -2466,7 +2475,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     if (event.kind === "media") {
       const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event, false, reactiveBudget);
       // The reply path already recorded the outcome; the audit row keeps the late receipt countable.
-      if (receiptHandled === "REQUEST_EXPIRED") handledEvents += 1;
+      if (receiptHandled === "REQUEST_EXPIRED" || receiptHandled === "FILE_NOT_ACCEPTED") handledEvents += 1;
       else if (receiptHandled) { await recordInboundLeadOutcome(c.env.DB, event.id, "PROCESSED_RECEIPT_INPUT", "RECEIPT_WORKFLOW_RECONCILED"); handledEvents += 1; }
       else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
       continue;
@@ -2814,7 +2823,7 @@ async function handlePaymentConfirmedMessage(message: Message<{kind:string;idemp
     const text=paymentReceivedText(Number(current.approved_amount),current.order_number,payload.locale);
     const buttons=[{id:"CHECK_ORDER",title:payload.locale==="ur"?"آرڈر دیکھیں":"View Order"}];
      const provider=whatsappProvider(env,"meta");
-    const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,{buttons},message.body.idempotencyKey,{orderId:current.order_id,customerId:current.customer_id,kind:"PAYMENT_RECEIVED",locale:payload.locale});
+    const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,{buttons},message.body.idempotencyKey,{orderId:current.order_id,customerId:current.customer_id,kind:"PAYMENT_RECEIVED",locale:payload.locale,proactive:true});
     if(sent.sent){await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(attempt,new Date().toISOString(),message.body.idempotencyKey).run();message.ack();return;}
     const outbound=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
      if(!outbound||isTerminalOutboxStatus(outbound.status)||["SKIPPED","PERMANENT_FAILURE"].includes(outbound.status)||outbound.last_error==="WHATSAPP_SERVICE_WINDOW_CLOSED"||outbound.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")){await suppress(outbound?.last_error??"PAYMENT_CONFIRMATION_SUPPRESSED");return;}
@@ -3191,9 +3200,11 @@ export default {
           let recoveryStageMinutes: number | undefined;
           const failRecovery = async (reason: string, status: "FAILED" | "BLOCKED_WINDOW" | "SKIPPED" | "UNKNOWN_ACCEPTANCE" | "QUARANTINED" = "FAILED") => {
             const failedAt = new Date().toISOString();
+            // The reminder tables have no unknown or quarantined status; the outbox job keeps that detail.
+            const stageStatus = status === "UNKNOWN_ACCEPTANCE" || status === "QUARANTINED" ? "FAILED" : status;
             const recoveryStatus = recoveryStageMinutes === 15 || recoveryStageMinutes === 210
-              ? env.DB.prepare("UPDATE payment_choice_recovery_stages SET status=?,last_error=?,updated_at=? WHERE order_id=? AND stage_minutes=? AND status IN ('PENDING','CLAIMED','QUEUED','SENDING','FAILED')").bind(status, reason, failedAt, message.body.entityId, recoveryStageMinutes)
-              : env.DB.prepare("UPDATE payment_choice_recoveries SET status=?,last_error=?,updated_at=? WHERE order_id=? AND status IN ('PENDING','SENDING','FAILED')").bind(status, reason, failedAt, message.body.entityId);
+              ? env.DB.prepare("UPDATE payment_choice_recovery_stages SET status=?,last_error=?,updated_at=? WHERE order_id=? AND stage_minutes=? AND status IN ('PENDING','CLAIMED','QUEUED','SENDING','FAILED')").bind(stageStatus, reason, failedAt, message.body.entityId, recoveryStageMinutes)
+              : env.DB.prepare("UPDATE payment_choice_recoveries SET status=?,last_error=?,updated_at=? WHERE order_id=? AND status IN ('PENDING','SENDING','FAILED')").bind(stageStatus, reason, failedAt, message.body.entityId);
             await env.DB.batch([
               env.DB.prepare("UPDATE outbox_jobs SET status=?,attempts=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER')").bind(status === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : status === "QUARANTINED" ? "QUARANTINED_PAYMENT_CHOICE_RECOVERY" : "PERMANENT_FAILURE",nextAttempt, reason, failedAt, message.body.idempotencyKey),
               recoveryStatus,
@@ -3213,13 +3224,16 @@ export default {
                 p.id AS payment_id,p.method,p.review_state,c.id AS customer_id,c.wa_id,wc.state AS conversation_state,wc.state_data,wc.last_inbound_message_id,wc.last_inbound_at,
                 EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
                 EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS is_cod,
-                EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id) AS opted_out
+                EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id) AS opted_out,
+                (o.test_order=1 OR o.financial_fulfillment_hold<>0 OR EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)) AS is_closed
               FROM orders o JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id
               LEFT JOIN whatsapp_conversations wc ON wc.wa_id=c.wa_id
-              WHERE o.id=?`).bind(payload.orderId).first<{ order_id:string;order_number:string;state:string;payment_status:string;archived_at:string|null;total_payable:number;delivery_fee:number;payment_id:string;method:string|null;review_state:string;customer_id:string;wa_id:string|null;conversation_state:string|null;state_data:string|null;last_inbound_message_id:string|null;last_inbound_at:string|null;has_receipt:number;is_cod:number;opted_out:number }>();
+              WHERE o.id=?`).bind(payload.orderId).first<{ order_id:string;order_number:string;state:string;payment_status:string;archived_at:string|null;total_payable:number;delivery_fee:number;payment_id:string;method:string|null;review_state:string;customer_id:string;wa_id:string|null;conversation_state:string|null;state_data:string|null;last_inbound_message_id:string|null;last_inbound_at:string|null;has_receipt:number;is_cod:number;opted_out:number;is_closed:number }>();
             const recipient = current?.wa_id ? normalizeWhatsAppWaId(current.wa_id) : "";
             if (!current || current.archived_at || !recipient || !current.last_inbound_message_id || !isInsideWhatsAppServiceWindow(current.last_inbound_at)) { await failRecovery("WHATSAPP_SERVICE_WINDOW_CLOSED", "BLOCKED_WINDOW"); continue; }
-            const ineligible = !["DETAILS_COMPLETED", "PAYMENT_PENDING"].includes(current.state) || !["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(current.conversation_state ?? "") || current.payment_status !== "PENDING" || current.method != null || current.review_state !== "PENDING" || Number(current.has_receipt) === 1 || Number(current.is_cod) === 1 || Number(current.opted_out) === 1;
+            let chat: Record<string, unknown> = {};
+            try { chat = JSON.parse(current.state_data ?? "{}") as Record<string, unknown>; } catch { /* unreadable chat data names no order */ }
+            const ineligible = Number(current.is_closed) === 1 || (typeof chat.orderId === "string" && chat.orderId !== current.order_id) || !["DETAILS_COMPLETED", "PAYMENT_PENDING"].includes(current.state) || !["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(current.conversation_state ?? "") || current.payment_status !== "PENDING" || current.method != null || current.review_state !== "PENDING" || Number(current.has_receipt) === 1 || Number(current.is_cod) === 1 || Number(current.opted_out) === 1;
             if (ineligible) { await failRecovery("PAYMENT_CHOICE_RECOVERY_NO_LONGER_ELIGIBLE", "SKIPPED"); continue; }
             const existingRecovery = await env.DB.prepare("SELECT status FROM outbound_messages WHERE order_id=? AND kind='PAYMENT_CHOICE_RECOVERY' AND status IN ('SENT','DELIVERED','READ','SENDING') LIMIT 1").bind(current.order_id).first<{ status:string }>();
             if (existingRecovery && !recoveryStageMinutes) { await failRecovery("PAYMENT_CHOICE_RECOVERY_ALREADY_SENT", "SKIPPED"); continue; }
@@ -3236,7 +3250,7 @@ export default {
             if (Number(status.meta?.changes ?? 0) < 1) { message.ack(); continue; }
             const buttons: InteractiveButton[] = [{ id: "ADVANCE_PAYMENT", title: locale === "ur" ? "پیشگی ادائیگی" : "Advance Payment" }];
             if (codSettings) buttons.push({ id: "COD", title: locale === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" });
-            const sent = await sendConversationReply(env.DB, provider, recipient, current.last_inbound_message_id, payment.text, { buttons }, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "PAYMENT_CHOICE_RECOVERY" });
+            const sent = await sendConversationReply(env.DB, provider, recipient, current.last_inbound_message_id, payment.text, { buttons }, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "PAYMENT_CHOICE_RECOVERY", proactive: true });
             if (sent.sent) {
               const sentAt = new Date().toISOString();
               // Register the recovery buttons as the live prompt, otherwise every tap on them is outdated.
@@ -3369,7 +3383,7 @@ export default {
              const provider=whatsappProvider(env,"meta");
             const receipt=await contentFor(env.DB,"RECEIPT","Receipt received for order {orderNumber}. Reply with the transaction/reference ID from your payment app.",{orderNumber:payload.orderNumber},`CHAT:${payload.waId}`,payload.locale);
             const status=await contentFor(env.DB,"ORDER_STATUS","Use Check Order to see your current order and payment status.",{},`CHAT:${payload.waId}`,payload.locale);
-            const sent=await sendConversationReply(env.DB,provider,payload.waId,current.last_inbound_message_id!,receipt.text,{buttons:[{id:"CHECK_ORDER",title:whatsAppActionLabel(status,"CHECK_ORDER")}]},message.body.idempotencyKey,{orderId:payload.orderId,kind:"TRANSACTION_REFERENCE_REQUEST"});
+            const sent=await sendConversationReply(env.DB,provider,payload.waId,current.last_inbound_message_id!,receipt.text,{buttons:[{id:"CHECK_ORDER",title:whatsAppActionLabel(status,"CHECK_ORDER")}]},message.body.idempotencyKey,{orderId:payload.orderId,kind:"TRANSACTION_REFERENCE_REQUEST",proactive:true});
             if(sent.sent){await env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,new Date().toISOString(),message.body.idempotencyKey).run();message.ack();continue;}
             const failureRow=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
             if(failureRow?.last_error==="WHATSAPP_SERVICE_WINDOW_CLOSED"){await env.DB.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',attempts=?,last_error=?,updated_at=? WHERE idempotency_key=?").bind(nextAttempt,failureRow.last_error,new Date().toISOString(),message.body.idempotencyKey).run();message.ack();continue;}
@@ -3418,7 +3432,7 @@ export default {
             try { locale = JSON.parse(conversation.state_data).language === "ur" ? "ur" : "en"; } catch { /* default to English */ }
              const provider = whatsappProvider(env, "meta");
             const reasonCode = payload.reasonCode as ClearerReceiptReasonCode;
-            const sent = await sendConversationReply(env.DB, provider, recipient, conversation.last_inbound_message_id, clearerReceiptText(current.order_number, locale, reasonCode), {}, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "CLEARER_RECEIPT_REQUEST" });
+            const sent = await sendConversationReply(env.DB, provider, recipient, conversation.last_inbound_message_id, clearerReceiptText(current.order_number, locale, reasonCode), {}, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "CLEARER_RECEIPT_REQUEST", proactive: true });
             if (sent.sent) {
               const sentAt = new Date().toISOString();
               await env.DB.batch([
