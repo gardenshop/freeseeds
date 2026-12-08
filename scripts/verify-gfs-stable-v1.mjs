@@ -14,9 +14,10 @@ const wranglerPackage = require.resolve("wrangler/package.json", { paths: [proce
 const wrangler = join(dirname(wranglerPackage), "bin", "wrangler.js");
 const apiConfig = "apps/api/wrangler.production.jsonc";
 const adminConfig = "apps/admin/wrangler.jsonc";
-const manifestPath = "docs/release/GFS-STABLE-V1.manifest.json";
+
 const args = process.argv.slice(2);
 const record = args.includes("--record");
+const manifestPath = args.includes("--manifest") ? args[args.indexOf("--manifest") + 1] : "docs/release/GFS-STABLE-V1.manifest.json";
 const privatePath = args.includes("--private") ? args[args.indexOf("--private") + 1] : undefined;
 
 function run(params) {
