@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task074 (2026-12-08)
+
+34/44 unchanged. One candidate `449b506` (tester-only 30-minute rollout, 12 shipment templates built and off, earlier language kept after restart): tests 847/847, runtime 98/98, protected 923/923; not deployed. Live thresholds hold (send start median 2.46 s, P95 5.71 s, 176 of 500). Approvals A, B, C in `release/GFS-V2-activation-packages.md`. Report: `GFS_ORDERFLOW_TASK074_FINAL_RELEASE.md`.
+
 ## Task073 (2026-12-08)
 
 34/44 (S4 closed on live evidence). Candidate `ab79fa9` (unreadable message types answered, 30-minute test-order and expiry-loop fixes, late-receipt list): tests 821/821, runtime 97/97, not deployed; browser walk-through passed. `ac361b5` unchanged. Production unchanged: NO_DRIFT at 20:31:54 and 20:46:49 UTC. See `GFS_ORDERFLOW_TASK073_COMPLETION.md`.

@@ -1,7 +1,7 @@
 {
-  "status": "APPROVED. Submitted 2026-12-08 with owner approval; Meta shows all 12 Active (quality pending). Do not resubmit. Sending stays disabled and is not authorized.",
+  "status": "APPROVED. Submitted 2026-12-08 with owner approval; Meta shows all 12 Active (quality pending). Do not resubmit. Sending stays disabled (SHIPMENT_TEMPLATES_ENABLED=false) and is not authorized.",
   "category": "UTILITY",
-  "note": "Utility templates are billed since 2026-10-01 except inside a free entry point window. Shipment notices use free-form text, not these templates. Using them with a tracking link would need a revised template.",
+  "note": "Utility templates are billed since 2026-10-01 except inside a free entry point window. Inside the 24-hour window notices use free-form text; these templates are used only after it, when switched on. Using them with a tracking link would need a revised template.",
   "templates": [
     {
       "name": "gfs_shipment_label",

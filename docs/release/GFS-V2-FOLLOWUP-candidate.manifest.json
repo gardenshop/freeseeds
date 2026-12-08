@@ -1,14 +1,14 @@
 {
   "candidate": "GFS-NEXT-V2",
   "status": "NOT APPROVED - no deployment without the owner's approval of this commit and scope",
-  "commit": "ab79fa9ef5287fdab87e48c15e4e9b982db3d6cd",
-  "tree": "584d8c68655e6d4b206d94ad0ca5aa656eef91ce",
+  "commit": "449b5066617ab3402205d67cc02073757b32f0dd",
+  "tree": "5c2d8e277ffd1886d88bf8186c9c47cf40207982",
   "bundles": {
-    "api": "f413aa27548f0d7e5406df8f2875455d0d7eca6104242edc476904739d51089d",
-    "admin": "4e4d63d28b960add9ae323ff9a151e3a14e6745f627a84d2649b5f76c6cde296"
+    "api": "4d9ef43de5d6dd7009941243d1305e68f2a9ace2334d539faca8d6df8167757a",
+    "admin": "9a3b6522090655ee4a53b5c41cc7b13b16c884b25086449475b3ec9e2615c6eb"
   },
   "releaseConfigSha256": {
-    "api": "b77292bdcbc2d2f95222fa16e7fa9dfd39640ac8710610e3b3285313ea5f2291",
+    "api": "dcd8ef763ab0f18c7a0a437405b2830daf65ba775109ff6e017b87f5de84cf3a",
     "admin": "23f024f4fa7c2ec64771cc9a19f51127f35c3caad176b7d2bb1683fef51e7e13"
   },
   "migrations": {

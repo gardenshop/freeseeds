@@ -3635,3 +3635,10 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 
 - Owner: the COD amount button confirms COD; the intermediate screen is removed. Urdu term "ڈلیوری پر ادائیگی". Owner approved deploying `66c2662`, `51673ae` and `3bc514b`, and one live test window.
 - Replies to a chat on a held test order are sent unlinked; hold triggers stay as they are.
+
+## Task074 (2026-12-08)
+
+- Owner: develop the approved shipment Utility templates, verified-free only; no paid proactive message; the 24-hour restriction stays unless separately approved. This supersedes the Task073 line that templates were not to be built.
+- Templates sit behind `SHIPMENT_TEMPLATES_ENABLED` (off), used only when free-form is refused because the window is closed.
+- The 30-minute workflow is rolled out tester-only first; held-order safeguards are unchanged.
+- One candidate replaces `ac361b5` and `ab79fa9`.

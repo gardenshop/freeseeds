@@ -1,59 +1,84 @@
-# Release and activation approvals (prepared, nothing enabled)
+# Release and activation approval package (prepared, nothing enabled)
 
-Written for: you, as owner. Each scope is approved on its own. Updated by Task073; it replaces the Task072 version, whose 30-minute switches were wrong.
+Written for: you, as owner. Three actions, A then B then C. Each needs its own approval. Updated by Task074; it replaces the Task073 version.
 
-## Common prerequisite
+## Before any of them
 
-Stage 1 acceptance: after 2026-12-09 16:03 UTC with 500 comparable replies and no rollback threshold crossed. Only then is GFS-STABLE-V2.0 tagged and any scope below used.
+Stage 1 acceptance: after 2026-12-09 16:03 UTC (21:03 Pakistan), with at least 500 comparable replies and no rollback threshold crossed. Only then is GFS-STABLE-V2.0 tagged.
 
-Rollback for either release: API `128c4373-3b84-4071-8f54-d830b8434697`, Admin `785633c4-db69-4c9f-beda-813d79b2d58d`. No migration is involved; the database stays at 0060.
+Rollback thresholds (approved, Task066): send start median over 4.5 s or P95 over 7 s; Meta acceptance median over 6.5 s; unresolved or suppressed inputs over 6%; any order or payment inconsistency. Nothing rolls back automatically.
 
-## Scope 1: release (choose one)
-
-| | 1A: label only | 1B: label and Task073 fixes |
-|---|---|---|
-| Commit | `ac361b5` | `ab79fa9` |
-| Manifest | `GFS-V2-LABEL-candidate.manifest.json` | `GFS-V2-FOLLOWUP-candidate.manifest.json` |
-| Contains | Corrected customer label | 1A, replies to voice, video, sticker, location and contact messages, late-receipt list, 30-minute test-order fixes |
-| Evidence | Tests 812/812, runtime 95/95 | Tests 821/821, runtime 97/97, build, type check, lint |
-| Browser check | Not needed again | "Confirm received payments" checked, no console error |
-| Notices and automation | Off | Off |
-| Approval words | "Approve release of ac361b5, notices off" | "Approve release of ab79fa9, notices off" |
-
-Recommended: 1B. Scope 2 requires it.
-
-## Scope 2: 30-minute payment workflow
+## A: combined code release, everything new OFF
 
 | Item | Value |
 |---|---|
-| Change | API `ORDER_INTENT_AUTOMATION_ENABLED` from `false` to `true`. Nothing else |
-| Do not change | `PAYMENT_AUTOMATION_V2_ENABLED` and `PAYMENT_REMINDERS_V2_ENABLED` stay `false`: they start the old five-stage advance reminders, which never expire an order |
-| Needs first | Release 1B |
-| Test limit | A held test order cannot run this workflow: its safeguards forbid COD and expiry. No held-order production test exists |
-| Instead: observed activation | Switch on while you are available; check the first 5 genuine new orders for one options message, a deadline starting at delivery, +10 and +25 only where free (otherwise a recorded reason), expiry at +30, no automatic COD, no duplicate order |
-| Stop at once if | An order gets no options; a duplicate order; a message to a confirmed or paid order; `ORDER_INTENT_EXPIRY_FAILED` in the log; any paid delivery in Meta |
-| Off | Set it back to `false`. Open requests still expire at their deadline; their reminders stop |
-| Not satisfied by this | Gate S9 REL03 (authorized controlled tests) |
-| Approval words | "Approve observed activation of the 30-minute workflow" |
+| Commit | `449b506` (contains `ac361b5` and `ab79fa9`; no other candidate is needed) |
+| Manifest | `GFS-V2-FOLLOWUP-candidate.manifest.json`, verified before deploying |
+| Database | No migration; stays at 0060 |
+| API settings | `ORDER_INTENT_AUTOMATION_ENABLED=false`, `ORDER_INTENT_ROLLOUT_MODE=TESTER_ONLY`, `SHIPMENT_NOTIFICATIONS_ENABLED=false`, `SHIPMENT_TEMPLATES_ENABLED=false`. `ORDER_INTENT_ROLLOUT_MODE` and `SHIPMENT_TEMPLATES_ENABLED` are new |
+| Customers see | Correct customer label; guidance for voice, video, sticker, location and contact messages; a restarted chat keeps the earlier order's language |
+| Operator sees | "Receipts sent after the request expired" on "Confirm received payments" |
+| Accept when | Health passes, served code equals the manifest, 0 migrations pending, thresholds hold, no paid delivery |
+| Rollback | API `128c4373-3b84-4071-8f54-d830b8434697`, Admin `785633c4-db69-4c9f-beda-813d79b2d58d` |
+| Approval words | "Approve release of 449b506, everything off" |
 
-## Scope 3: shipment notices
+## B: controlled 30-minute workflow (needs A)
+
+Switch only these. `PAYMENT_AUTOMATION_V2_ENABLED` and `PAYMENT_REMINDERS_V2_ENABLED` stay `false`: they are the old five-stage reminders, which never expire an order.
+
+### B1: your phone only
 
 | Item | Value |
 |---|---|
-| Change | API `SHIPMENT_NOTIFICATIONS_ENABLED` from `false` to `true` |
-| Needs first | Release 1A or 1B; the operator saves the customer image per parcel |
-| Reach | Plain messages only, so only customers who messaged in the last 24 hours and are verified free. Most dispatch and delivery notices will be skipped, each with a recorded reason. The 12 approved templates are not used |
-| First parcel | Test and held orders are never messaged, so the test is one genuine parcel. For the first 24 hours record postal events for that parcel only |
-| Check | One notice or one skip reason per event; no repeat; no internal label; 0 paid messages |
-| Off | Set back to `false` |
+| Change | `ORDER_INTENT_AUTOMATION_ENABLED=true`; `ORDER_INTENT_ROLLOUT_MODE` stays `TESTER_ONLY`. Every other customer is unaffected |
+| First confirm | The configured tester number is your phone. If none is configured, nobody enters the workflow |
+| Test | Start from your click-to-WhatsApp advertisement (without that, +10 and +25 are not free and are skipped). Reach the payment options, then do nothing |
+| Pass | Options once; deadline 30 minutes from delivery; one reminder at +10 and at +25; expired at +30; no COD, no payment, no second order. Then tap the old COD button: nothing is confirmed |
+| Exception you must accept | This is a real, **unheld** order without the 10-message test budget, because a held test order cannot run reminders or expiry. It departs from the test-safety rule. It is never paid, confirmed or dispatched |
+| Rollback | `ORDER_INTENT_AUTOMATION_ENABLED=false`. An open request still expires |
+| Approval words | "Approve tester-only activation of the 30-minute workflow, with one unheld test order from my phone" |
+
+### B2: all customers (needs B1 passed)
+
+| Item | Value |
+|---|---|
+| Change | `ORDER_INTENT_ROLLOUT_MODE=PUBLIC` |
+| Watch | The first 5 genuine orders. This is rollout evidence, not a replacement for B1 |
+| Stop at once if | An order gets no options; a duplicate order; automatic COD; a reminder to a confirmed or paid order; `ORDER_INTENT_EXPIRY_FAILED` in the log; any paid delivery |
+| Rollback | Back to `TESTER_ONLY`, or the first switch to `false` |
+| Approval words | "Approve public activation of the 30-minute workflow" |
+
+## C: shipment notices (needs A; independent of B)
+
+Test and held orders are never messaged, so acceptance uses one genuine parcel. Before switching on, confirm no older unsent postal event exists; for the first 24 hours record events for that parcel only. The operator saves the customer image per parcel.
+
+### C1: inside the 24-hour window only
+
+| Item | Value |
+|---|---|
+| Change | `SHIPMENT_NOTIFICATIONS_ENABLED=true` |
+| Reach | Only customers who messaged in the last 24 hours and are verified free. Most dispatch and delivery notices are skipped, each with a recorded reason |
+| Pass | One notice or one skip reason per event; no repeat; right customer and language; no internal label; no paid delivery |
+| Rollback | Set to `false` |
 | Approval words | "Approve activation of shipment notices, first parcel observed" |
+
+### C2: approved templates after 24 hours (needs C1; changes a standing rule)
+
+| Item | Value |
+|---|---|
+| Change | `SHIPMENT_TEMPLATES_ENABLED=true` |
+| Effect | Outside the 24-hour window, one of the 12 approved templates is sent **only** where Meta's free entry window (up to 7 days from the advertisement) is proven. Otherwise nothing is sent |
+| Covers | Label (with the customer image), dispatched, out for delivery (COD or prepaid), delivered, returned. Other updates have no template and are skipped |
+| Limit | Templates carry the tracking number but no link. Sending stops on 2027-03-08 until their approval status is checked again |
+| Not yet proven | Meta has never billed or delivered one of these here. Check the first delivery shows free; a billed one triggers the existing billing pause |
+| Rollback | Set to `false` |
+| Approval words | "Approve shipment templates after 24 hours, free entry window only" |
 
 ## Your other decisions
 
 | Decision | Effect |
 |---|---|
-| Allow approved templates outside the 24-hour window, only inside a proven free entry window | Lets notices reach more customers free. It changes a standing messaging rule; I would then build it, switched off |
-| Confirm that the two 30-minute reminders replace the old notifications "2 and 5" | Closes O07 |
+| Confirm the two 30-minute reminders replace the old notifications "2 and 5" | Closes O07 |
 | Confirm historical orders on the reconciliation screen | Closes the S2 live gate |
 | Say whether the deployed Admin screens are accepted | Closes S9 REL02 |
 

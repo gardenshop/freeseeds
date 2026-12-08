@@ -120,6 +120,8 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 
 **Task073:** O03 live; O23 updated; O06 and O07 need owner confirmation; O10, O14, O15 built and off; O12 commission basis open; O16 external.
 
+**Task074:** no gate changed (34/44). Template routing for S8 is built and off; S1 and S8 live gates need approvals B and C.
+
 ## V2 backlog
 
 | Item | State |

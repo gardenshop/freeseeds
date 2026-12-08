@@ -58,6 +58,7 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - A skipped notice records its reason and is looked at again only after a change. A notice is retried only if it never reached the provider; an unknown result is never retried.
 - A direct tracking link is built only from a postal article number, never from an internal `GFS-` reference.
 - Keep the short COD confirmation wording.
+- `SHIPMENT_TEMPLATES_ENABLED` stays `false` until separately approved: it lifts the 24-hour restriction for the 12 approved templates only, and only inside a verified free entry point window. Template use stops at the review date in the code until their status is checked again.
 
 ## GFS-VP-MONEY-ORDER-SETTLEMENT-001
 
@@ -73,7 +74,7 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 
 ## GFS-RELEASE-CANDIDATE-001
 
-- The only releasable code is the commit in `docs/release/GFS-NEXT-V2-candidate.manifest.json`. `node scripts/gfs-v2-candidate-manifest.mjs --verify` must pass first. Any code, migration or configuration change needs a new manifest and a new owner approval.
+- The only releasable code is the commit in `docs/release/GFS-V2-FOLLOWUP-candidate.manifest.json` (stage 1 was released from `GFS-NEXT-V2-candidate.manifest.json`). `GFS_MANIFEST=GFS-V2-FOLLOWUP-candidate.manifest.json node scripts/gfs-v2-candidate-manifest.mjs --verify` must pass first. Any code, migration or configuration change needs a new manifest and a new owner approval.
 - The owner approves the exact commit and the named stage. No gate is waived; deferring an external feature needs the owner's explicit approval.
 
 ## GFS-REMINDER-SAFETY-001
@@ -101,7 +102,8 @@ Owner decision (2026-12-08). The label image sent on WhatsApp is only the custom
 ## GFS-ORDER-INTENT-ACTIVATION-001
 
 - The 30-minute workflow is `ORDER_INTENT_AUTOMATION_ENABLED` alone; `PAYMENT_AUTOMATION_V2_ENABLED` and `PAYMENT_REMINDERS_V2_ENABLED` are the old five-stage reminders and stay `false`.
-- A held test order never enters the workflow. Activation needs a release containing `ab79fa9`.
+- A held test order never enters the workflow. Activation needs a release containing `449b506`.
+- `ORDER_INTENT_ROLLOUT_MODE` is `TESTER_ONLY` first (the configured tester number only), then `PUBLIC` by separate approval. An unheld tester order needs the owner's explicit exception to GFS-TEST-SAFETY-001.
 - A message type the flow cannot read is answered with guidance (voice, video, sticker, location, contacts) or records why not; it never changes a step, order or payment.
 
 ## GFS-TEST-ORDER-001

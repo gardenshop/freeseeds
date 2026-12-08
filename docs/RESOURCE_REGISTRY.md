@@ -1,5 +1,9 @@
 # Resource Registry
 
+## Task074 Verification (2026-12-08)
+
+Read only: Meta business `568026370701542`, WhatsApp account `2616648355452496` (12 shipment templates active); Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` for aggregate reads; GitHub `gardenshop` in Chrome before push. No resource changed.
+
 ## Task073 Verification (2026-12-08)
 
 Read-only: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` (Wrangler), GitHub account `gardenshop`. Meta and the browser were not used (DevTools connection refused). No resource changed.

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current state (Task074, 2026-12-08)
+
+Live stage 1 unchanged. One candidate `449b506` ready, not deployed. Acceptance 34/44. See `docs/GFS_ORDERFLOW_TASK074_FINAL_RELEASE.md` and `docs/release/GFS-V2-activation-packages.md`.
+
 ## Current state (Task073, 2026-12-08)
 
 Live stage 1 unchanged. Candidates `ac361b5` (label) and `ab79fa9` (label and fixes) ready, not deployed. Acceptance 34/44. See `docs/GFS_ORDERFLOW_TASK073_COMPLETION.md` and `docs/release/GFS-V2-activation-packages.md`.
