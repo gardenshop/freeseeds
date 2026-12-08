@@ -56,6 +56,15 @@ const SHIPMENT_COPY: Partial<Record<PostalStatus, { id: string } & Copy>> = {
   RETURNED: { id: "U11", en: (o) => `Order ${o} is marked returned by the postal provider.`, ur: (o) => `پوسٹل ادارے کے مطابق آرڈر ${o} واپس آ گیا ہے۔` }
 };
 
+// The 12 Meta-approved Utility templates (docs/release/meta-shipment-templates.json). The review date fails closed:
+// after it, no template is sent until their status has been checked again and this record updated.
+export const SHIPMENT_TEMPLATE_APPROVAL = { id: "gfs_shipment_utility_set", verifiedAt: "2026-12-08T00:00:00.000Z", validUntil: "2027-03-08T00:00:00.000Z" } as const;
+const SHIPMENT_TEMPLATES: Partial<Record<PostalStatus, string>> = {
+  LABEL_PREPARED: "gfs_shipment_label", DISPATCHED: "gfs_shipment_dispatched", OUT_FOR_DELIVERY: "gfs_shipment_out_for_delivery_paid",
+  DELIVERED: "gfs_shipment_delivered", RETURNED: "gfs_shipment_returned"
+};
+export type ShipmentTemplate = { name: string; language: Locale; parameters: string[] };
+
 // A direct link only for a postal article number. An internal GFS- reference never becomes one.
 function trackingLink(trackingNumber: string | undefined): string {
   const article = /^\s*GFS-/i.test(trackingNumber ?? "") ? null : normalizeArticleId(trackingNumber);
@@ -70,12 +79,14 @@ export function planShipmentNotification(input: {
   orderNumber: string; locale: Locale; currentStatus: PostalStatus; codTotalPkr?: number;
   events: Array<{ dedupeKey: string; status: PostalStatus; notified: boolean }>;
   freeSendEligible: boolean; optedOut: boolean; trackingNumber?: string;
-}): { send: false; reason: string } | { send: true; templateId: string; text: string; coveredKeys: string[] } {
+  /** The 24-hour window is closed, but an approved template is verified free. */
+  templateEligible?: boolean;
+}): { send: false; reason: string } | { send: true; templateId: string; text: string; coveredKeys: string[]; template?: ShipmentTemplate } {
   // An event ahead of the shipment status is still being written; leave it for the next run.
   const unsent = input.events.filter((event) => !event.notified && (event.status === input.currentStatus || POSTAL_RANK[event.status] < POSTAL_RANK[input.currentStatus]));
   if (!unsent.length) return { send: false, reason: "NO_NEW_EVENT" };
   if (input.optedOut) return { send: false, reason: "RECIPIENT_OPTED_OUT" };
-  if (!input.freeSendEligible) return { send: false, reason: "FREE_ELIGIBILITY_NOT_VERIFIED" };
+  if (!input.freeSendEligible && !input.templateEligible) return { send: false, reason: "FREE_ELIGIBILITY_NOT_VERIFIED" };
   const copy = SHIPMENT_COPY[input.currentStatus];
   // A stale event must not announce a state the parcel has already left.
   if (!copy || !unsent.some((event) => event.status === input.currentStatus)) return { send: false, reason: "NO_SENDABLE_CURRENT_STATE" };
@@ -83,7 +94,15 @@ export function planShipmentNotification(input: {
     ? (input.locale === "ur" ? ` وصولی پر Rs.${input.codTotalPkr} ادا کریں۔` : ` Pay Rs.${input.codTotalPkr} on receipt.`) : "";
   const reference = input.trackingNumber ? `\n${input.locale === "ur" ? "ٹریکنگ نمبر" : "Tracking number"}: ${input.trackingNumber}` : "";
   const track = input.currentStatus === "LABEL_PREPARED" ? reference : `${reference}\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${trackingLink(input.trackingNumber)}`;
-  return { send: true, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
+  const result = { send: true as const, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
+  if (input.freeSendEligible) return result;
+  const codDue = input.currentStatus === "OUT_FOR_DELIVERY" && Boolean(input.codTotalPkr);
+  const name = codDue ? "gfs_shipment_out_for_delivery_cod" : SHIPMENT_TEMPLATES[input.currentStatus];
+  if (!name) return { send: false, reason: "NO_APPROVED_TEMPLATE" };
+  // Every template states a tracking number, so it needs the postal article number and never an internal reference.
+  const tracking = input.trackingNumber?.trim();
+  if (!tracking || /^GFS-/i.test(tracking)) return { send: false, reason: "TRACKING_NUMBER_UNAVAILABLE" };
+  return { ...result, template: { name, language: input.locale, parameters: [input.orderNumber, tracking, ...(codDue ? [String(input.codTotalPkr)] : [])] } };
 }
 
 export type LabelMedia = { bytes: Uint8Array; mimeType: "image/jpeg"; sha256: string };
@@ -102,7 +121,7 @@ export async function readLabelMedia(db: D1Database, bucket: R2Bucket, orderId: 
   return digest === row.sha256 ? { bytes, mimeType: "image/jpeg", sha256: digest } : null;
 }
 
-type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; freeSendEligible: boolean; optedOut: boolean };
+type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; freeSendEligible: boolean; optedOut: boolean; templateEligible?: boolean };
 
 /** Thrown by a sender that failed before contacting the provider, so the notice may safely be tried again. */
 export class NoticeNotSent extends Error {}
@@ -124,7 +143,7 @@ const PENDING_NOTICES = `SELECT s.order_id,s.status,s.tracking_number FROM posta
  */
 export async function dispatchShipmentNotifications(db: D1Database, deps: {
   recipient(orderId: string): Promise<ShipmentRecipient | null>;
-  send(orderId: string, text: string, media?: LabelMedia): Promise<void>;
+  send(orderId: string, text: string, media?: LabelMedia, template?: ShipmentTemplate): Promise<void>;
   labelMedia?(orderId: string): Promise<LabelMedia | null>;
 }, options: { now?: Date; limit?: number } = {}) {
   const now = (options.now ?? new Date()).toISOString();
@@ -148,7 +167,8 @@ export async function dispatchShipmentNotifications(db: D1Database, deps: {
     const claimed = await db.prepare("UPDATE postal_events SET notified_at=? WHERE order_id=? AND notified_at IS NULL AND dedupe_key IN (SELECT value FROM json_each(?))")
       .bind(now, shipment.order_id, JSON.stringify(plan.coveredKeys)).run();
     if (!Number(claimed.meta?.changes ?? 0)) continue;
-    try { await deps.send(shipment.order_id, plan.text, ...(media ? [media] as const : [])); summary.sent += 1; }
+    const extra: [LabelMedia?, ShipmentTemplate?] = plan.template ? [media ?? undefined, plan.template] : media ? [media] : [];
+    try { await deps.send(shipment.order_id, plan.text, ...extra); summary.sent += 1; }
     catch (error) {
       if (!(error instanceof NoticeNotSent)) { summary.unknown += 1; continue; }
       summary.failedBeforeSend += 1;

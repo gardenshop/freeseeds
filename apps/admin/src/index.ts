@@ -3210,7 +3210,7 @@ async function customerLabel(c: AdminContext, orderId: string): Promise<{ svg: s
   if (!tracking) return { error: "POSTAL_TRACKING_NOT_VERIFIED", status: 409 };
   const sender = c.env.LABEL_SENDER?.trim();
   if (!sender) return { error: "LABEL_SENDER_UNAVAILABLE", status: 409 };
-  const chat = await c.env.DB.prepare("SELECT json_extract(w.state_data,'$.language') AS language FROM orders o JOIN customers c ON c.id=o.customer_id JOIN whatsapp_conversations w ON w.wa_id=" + orderChatWaIdSql("c") + " WHERE o.id=?").bind(orderId).first<{ language: string | null }>();
+  const chat = await c.env.DB.prepare("SELECT COALESCE(json_extract(w.state_data,'$.language'),json_extract(w.state_data,'$.previousLanguage')) AS language FROM orders o JOIN customers c ON c.id=o.customer_id JOIN whatsapp_conversations w ON w.wa_id=" + orderChatWaIdSql("c") + " WHERE o.id=?").bind(orderId).first<{ language: string | null }>();
   const field = (key: string) => String((order as Record<string, unknown>)[key] ?? "").trim();
   const svg = renderCustomerLabelSvg({
     locale: chat?.language === "ur" ? "ur" : "en", orderNumber: field("orderNumber"), receiverName: field("customerName"), address: field("deliveryAddress"),

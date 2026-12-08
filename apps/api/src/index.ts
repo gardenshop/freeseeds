@@ -64,7 +64,9 @@ type Env = {
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID?: string;
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
     ORDER_INTENT_AUTOMATION_ENABLED?: string;
+    ORDER_INTENT_ROLLOUT_MODE?: string;
     SHIPMENT_NOTIFICATIONS_ENABLED?: string;
+    SHIPMENT_TEMPLATES_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS?: string;
@@ -929,6 +931,16 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   const { sent } = await sendConversationReply(db, provider, event.from, event.id, unsupportedGuidanceText(locale, paymentExpected), {}, `conversation_reply:${event.id}`, { kind: UNSUPPORTED_GUIDANCE, locale, reactiveBudget });
   if (sent) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.unsupportedGuidanceAt',?) WHERE wa_id=? AND json_valid(state_data)").bind(new Date().toISOString(), event.from).run();
   return sent;
+}
+
+function keepEarlierLanguage(data: ConversationData, originalStateData: string): void {
+  const target = data as ConversationData & { previousLanguage?: string };
+  if (target.language) { delete target.previousLanguage; return; }
+  try {
+    const before = JSON.parse(originalStateData) as { language?: string; previousLanguage?: string };
+    const earlier = before.language ?? before.previousLanguage;
+    if (earlier) target.previousLanguage = earlier;
+  } catch { /* unreadable earlier data keeps nothing */ }
 }
 
 const LATE_INPUT_NOTICE = "LATE_INPUT_NOTICE";
@@ -2117,6 +2129,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     : undefined;
   // Recorded only when the step advances: that is when another message can lose the save.
   if (typedInput && nextState !== state) (data as ConversationData & { lastTypedInput?: typeof typedInput }).lastTypedInput = typedInput;
+  keepEarlierLanguage(data, originalStateData);
   const conversationStatement = db.prepare(`INSERT INTO whatsapp_conversations (id,wa_id,state,state_data,last_inbound_message_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,state_data=excluded.state_data,last_inbound_message_id=excluded.last_inbound_message_id,updated_at=excluded.updated_at
     WHERE whatsapp_conversations.state=? AND whatsapp_conversations.state_data=?
@@ -2501,7 +2514,8 @@ app.post("/webhooks/whatsapp", async (c) => {
   const reactiveBudget = parseReactiveResponseBudgetSettings(c.env as unknown as Record<string, string | undefined>);
   for (const event of activeInbound) {
     const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
-    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", orderIntentAutomationEnabled, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
+    const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
+    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
       if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type)) {
@@ -2910,7 +2924,7 @@ export default {
        await quarantinePendingCapiOutbox(env.DB,now);
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
          try{
-           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow);
+           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true"});
            // eslint-disable-next-line no-console -- an unsent or uncertain notice must be visible; counts only
            if(notices.unknown||notices.failedBeforeSend)console.error("SHIPMENT_NOTICE_NOT_CONFIRMED",notices.unknown,notices.failedBeforeSend);
          }

@@ -129,7 +129,7 @@ export function evaluateFreeWhatsAppOutbound(input: {
   return { eligible: true, reason: "VERIFIED_FREE", basis: "FEP", expiresAt: new Date(Math.min(windowEndsAt, pricingExpiresAt, input.form === "FREEFORM" ? serviceWindowExpiresAt : Number.POSITIVE_INFINITY)).toISOString(), evidenceRef: `${fep.expiryEvidenceRef}:${pricing.evidenceRef}`, locale: input.locale };
 }
 
-export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string} = {}, recipientWaId = waId): Promise<FreeMessagingDecision> {
+export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string;template?:{id:string;verifiedAt:string;validUntil:string}} = {}, recipientWaId = waId): Promise<FreeMessagingDecision> {
   let recipientHash: string;
   try {
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(recipientWaId.replace(/^\+/, ""))));
@@ -153,5 +153,8 @@ export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: s
   const optedOut = Number(optOutRead.value?.opted_out) === 1;
   const locale = localeHint ?? state.language;
   if (locale !== "en" && locale !== "ur") return { eligible: false, reason: "CUSTOMER_LOCALE_UNKNOWN" };
+  // An approved Utility template is billed unless a verified free entry point covers it.
+  const template = options.template;
+  if (template) return evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "TEMPLATE", category: "UTILITY", locale, templateId: template.id, evidence: { ...(state.freeMessagingEvidence && typeof state.freeMessagingEvidence === "object" ? state.freeMessagingEvidence : {}), template: { approved: true, id: template.id, locale, category: "UTILITY", verifiedAt: template.verifiedAt, validUntil: template.validUntil } } });
   return evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash });
 }

@@ -88,7 +88,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -3187,5 +3187,33 @@ describe("Task073 held test orders and the 30-minute workflow", () => {
     sqlite.prepare("UPDATE order_confirmation_intents SET presented_at=?,deadline_at=?,state='AWAITING_DECISION'").run(at, due);
     beforeBatch = (sql) => { if (sql.some((statement) => statement.includes("SET state='EXPIRED',payment_status='EXPIRED'"))) { beforeBatch = undefined; throw new Error("SYNTHETIC_EXPIRY_REFUSED"); } };
     expect(await expireDueOrderIntents(db, new Date())).toBe(1);
+  });
+});
+
+describe("Task074 tester-only rollout and the language of earlier orders", () => {
+  afterEach(() => { intentEnabled = false; });
+
+  it.each([["TESTER_ONLY", sender, 1], ["TESTER_ONLY", "923009999999", 0], [undefined, "923009999999", 0], ["PUBLIC", "923009999999", 1]] as const)("rollout %s with tester %s creates %i request for the customer", async (mode, tester, expected) => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true; intentEnabled = true;
+    const runtime = { ...(env() as unknown as Record<string, unknown>), ORDER_INTENT_ROLLOUT_MODE: mode, COD_TESTER_WA_ID: tester };
+    const say = (input: string | Record<string, unknown>) => inbound(input, undefined, sender, runtime);
+    await say("START"); await say(tap("LANG_EN")); await say(tap("SEEDS_ONLY"));
+    await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_confirmation_intents").get()).toEqual({ count: expected });
+  });
+
+  it("keeps the earlier language while a restarted chat has not chosen one", async () => {
+    await inbound("START"); await inbound(tap("LANG_UR"));
+    await inbound("CANCEL");
+    expect(conversation()?.state).toBe("CANCELLED");
+    await inbound("START");
+    expect(conversation()).toMatchObject({ state: "LANGUAGE", data: { previousLanguage: "ur" } });
+    expect(conversation()?.data.language).toBeUndefined();
+    await inbound(tap("LANG_EN"));
+    expect(conversation()?.data).toMatchObject({ language: "en" });
+    expect(conversation()?.data.previousLanguage).toBeUndefined();
   });
 });

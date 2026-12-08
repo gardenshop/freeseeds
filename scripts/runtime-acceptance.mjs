@@ -311,7 +311,7 @@ try {
     const apiWorker = workers.find((child) => child.spawnargs.includes("8792"));
     try { execSync(process.platform === "win32" ? `taskkill /pid ${apiWorker.pid} /T /F` : `kill ${apiWorker.pid}`, { stdio: "ignore" }); } catch { /* already stopped */ }
     await new Promise((resolve) => setTimeout(resolve, 3000));
-    workers.push(startApi([["ORDER_INTENT_AUTOMATION_ENABLED", "true"], ["SHIPMENT_NOTIFICATIONS_ENABLED", "true"]]));
+    workers.push(startApi([["ORDER_INTENT_AUTOMATION_ENABLED", "true"], ["ORDER_INTENT_ROLLOUT_MODE", "PUBLIC"], ["SHIPMENT_NOTIFICATIONS_ENABLED", "true"], ["SHIPMENT_TEMPLATES_ENABLED", "true"]]));
     await waitFor(`${API}/health`);
     const intentOf = (from) => get("SELECT i.* FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=?", from);
     // Reminders send only with verified free-entry-point evidence; `free` contacts get synthetic evidence.
@@ -366,10 +366,20 @@ try {
     check("shipment: the stored label image is sent once", notices(shipped.id) === 1, String(notices(shipped.id)));
     const today = new Date().toISOString().slice(0, 10);
     for (const [status, expected] of [["DISPATCHED", 2], ["DELIVERED", 3]]) {
+      // Before the delivery notice the 24-hour window closes while the verified free entry point stays open.
+      if (status === "DELIVERED") {
+        const old = (days) => new Date(Date.now() - days * 24 * 60 * 60_000).toISOString();
+        const data = conversation("923000000213").data, proof = data.freeMessagingEvidence;
+        Object.assign(proof.fep, { referralAt: old(2.002), firstBusinessResponseAt: old(2.001), verifiedAt: old(2), verifiedExpiresAt: old(-4) });
+        Object.assign(proof.pricing, { observedAt: old(2), verifiedAt: old(2), validUntil: old(-4) });
+        run("UPDATE whatsapp_conversations SET state_data=?,last_inbound_at=? WHERE wa_id=?", JSON.stringify(data), old(2), "923000000213");
+      }
       const recorded = (await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today })).status;
       const ticks = [await tick(0), await tick(0)];
       check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} record=${recorded} ticks=${ticks} rows=${JSON.stringify(db.prepare("SELECT status FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").all())} log=${logs.filter((line) => /SHIPMENT_|SQLITE|BUSY/.test(line)).join(" | ").slice(0, 400)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
     }
+    const templates = db.prepare("SELECT provider_message_id AS id FROM outbound_messages WHERE provider_message_id LIKE 'wamid.synthetic.template.%'").all().map((row) => row.id.split(".").slice(3, 5).join(" "));
+    check("shipment: outside the 24-hour window the approved template is used", templates.join() === "gfs_shipment_delivered en", `found=${templates.join()}`);
     check("shipment: a parcel without verified free delivery gets no notice", count("outbound_messages WHERE kind='SHIPMENT_NOTICE'") === 3);
   }
 
