@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task072 (2026-12-08)
+
+Advertising diagnosed: conversations match our chats; lead loss follows manual pauses, a budget cut to Rs1,000 and early spending on 8 December. Meta shows a past-due balance that can stop the ads (owner action). Speed tail is a change of mix. WhatsApp charges 0. 24-hour comparison and GFS-STABLE-V2.0 open; label candidate `ac361b5` unchanged. See `docs/GFS_ORDERFLOW_TASK072_STABILIZATION.md`.
+
 ## Task071 (2026-12-08)
 
 Lead reduction traced to before the application (Pakistani afternoon and evening, starting before the release); advertising cause not established because the browser tool failed. A06 closed on live evidence, 33/44 (75%). Returning-customer label defect fixed; `4ff83fa` superseded by the candidate in `docs/release/GFS-V2-LABEL-candidate.manifest.json`, not deployed. 24-hour comparison and GFS-STABLE-V2.0 open until after 2026-12-09 16:03 UTC. See `docs/GFS_ORDERFLOW_TASK071_LIVE_ACCEPTANCE.md`.

@@ -102,6 +102,16 @@ Owner decision (2026-12-08). The label image sent on WhatsApp is only the custom
 
 - Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.
 
+## GFS-PULSE-001
+
+- During long work, report at least every 60 seconds where the tool allows: `[TIME] [STAGE] [STATUS] [TEST] [PASS/TOTAL] [NEXT]`.
+- TIME is one the system clock has already printed; never a later or guessed time.
+- Keep foreground commands short and run long ones in the background. A report can only be written between tool calls: record that limit and any gap, do not hide it.
+
+## GFS-ADVERTISING-READONLY-001
+
+- Agents read advertising and billing only. No campaign, budget, schedule, draft, spending-limit or payment action without explicit approval. Record no card or payment detail.
+
 ## GFS-FAST-EXECUTION-001
 
 - Execute immediately; avoid unnecessary planning.

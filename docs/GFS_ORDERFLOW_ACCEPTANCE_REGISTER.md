@@ -117,6 +117,8 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 
 **Task070:** the physical 4×6 print gate is deferred by the owner's customer-label scope decision; it remains open and is not passed. Counts unchanged at 32/44.
 
+**Task072:** no gate changed (33/44). Live items await genuine activity; the 24-hour comparison ends 2026-12-09 16:03 UTC.
+
 ## V2 backlog
 
 | Item | State |

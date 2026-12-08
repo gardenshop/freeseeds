@@ -588,6 +588,7 @@ describe("Task070 customer shipment picture", () => {
     expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "SYNTHETIC-TRACK-070", confirmation: orderNumber })).status).toBe(200);
     expect(await error(await get(orderId))).toEqual([409, "POSTAL_TRACKING_NOT_VERIFIED"]);
     expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "VPL00000070", confirmation: orderNumber })).status).toBe(200);
+    expect(await (await get(orderId)).text()).toContain(locale === "ur" ? "وصول کنندہ" : "Receiver");
     // As for a returning customer: the order's record carries the number, an earlier record the chat identity.
     const own = sqlite.prepare("SELECT c.id,c.wa_id FROM customers c JOIN orders o ON o.customer_id=c.id WHERE o.id=?").get(orderId) as { id: string; wa_id: string };
     sqlite.prepare("UPDATE customers SET wa_id=NULL,whatsapp_number=?,normalized_whatsapp_number=? WHERE id=?").run(own.wa_id, own.wa_id, own.id);
@@ -603,17 +604,25 @@ describe("Task070 customer shipment picture", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").get()).toEqual({ count: 0 });
   });
 
-  it("prepaid: refused until the payment is verified, then shows nothing to collect", async () => {
+  it.each([["en", "new"], ["en", "returning"], ["ur", "new"], ["ur", "returning"]] as const)("%s prepaid, %s customer: refused until verified, then nothing to collect", async (locale, kind) => {
     await enableSyntheticPaymentMethod();
-    const fixture = await createSyntheticPaymentReviewOrder("923001110070", "task070-a");
+    const waId = "923001110070";
+    const fixture = await createSyntheticPaymentReviewOrder(waId, "task070-a");
     const orderId = fixture.order.orderId;
     expect(await error(await get(orderId))).toEqual([409, "SHIPMENT_NOT_ELIGIBLE"]);
     const paid = await (await adminPost("/api/payments/verify-received", { statementRef: "JazzCash-statement-070", confirmation: "RECEIVED 1", items: [{ paymentId: fixture.paymentId, orderId, reference: "000070070070", amountPkr: fixture.amount }] })).json() as { results: Array<{ ok: boolean }> };
     expect(paid.results[0]!.ok).toBe(true);
     sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('t070','ORDER_TRACKING_ASSIGNED','ADMIN','ORDER',?,'t070','{\"trackingNumber\":\"RGL00000070\"}',?)").run(orderId, new Date().toISOString());
+    const own = sqlite.prepare("SELECT c.id,c.wa_id FROM customers c JOIN orders o ON o.customer_id=c.id WHERE o.id=?").get(orderId) as { id: string; wa_id: string };
+    sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_at,created_at,updated_at) VALUES('t070-chat',?,'COMPLETE',?,?,?,?) ON CONFLICT(wa_id) DO UPDATE SET state_data=excluded.state_data").run(own.wa_id, JSON.stringify({ language: locale }), new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
+    if (kind === "returning") {
+      sqlite.prepare("UPDATE customers SET wa_id=NULL,whatsapp_number=?,normalized_whatsapp_number=? WHERE id=?").run(own.wa_id, own.wa_id, own.id);
+      sqlite.prepare("INSERT INTO customers(id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,wa_id,created_at,updated_at) VALUES('earlier-record','Synthetic','1 S','Park','City','0','earlier','earlier',?,'2026-11-01','2026-11-01')").run(own.wa_id);
+    }
     const svg = await (await get(orderId)).text();
-    expect(svg).toContain("Nothing to collect.");
-    expect(svg).not.toContain("Rs.");
+    expect(svg).toContain(locale === "ur" ? "کچھ وصول نہیں کرنا۔" : "Nothing to collect.");
+    expect(svg).toContain("RGL00000070");
+    expect(svg).not.toMatch(/Rs.|GFS-|commission/i);
   });
 });
 

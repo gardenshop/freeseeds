@@ -1,5 +1,11 @@
 # Resource Registry
 
+## Task072 Verification (2026-12-08)
+
+- Chrome DevTools MCP reconnected to the existing owner profile; `list_pages` first.
+- Meta business `568026370701542`, ad account `1198439777611633` and WhatsApp account `2616648355452496` verified; read only. No advertising, billing or WhatsApp setting touched.
+- Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` for read-only database reads; GitHub `gardenshop` before push.
+
 ## Task071 Verification (2026-12-08)
 
 - Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified before read-only database and queue reads.

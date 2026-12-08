@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current state (Task072, 2026-12-08)
+
+Live stage 1 unchanged. Label candidate `ac361b5` ready, not deployed. Acceptance 33/44. See `docs/GFS_ORDERFLOW_TASK072_STABILIZATION.md`.
+
 ## Current state (Task071, 2026-12-08)
 
 Live stage 1 unchanged. The label candidate was repaired and replaces `4ff83fa`; it is not deployed. See `docs/GFS_ORDERFLOW_TASK071_LIVE_ACCEPTANCE.md`.

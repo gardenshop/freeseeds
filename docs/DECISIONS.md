@@ -1,3 +1,8 @@
+## Task072 (2026-12-08)
+
+- A rise in overall P95 is checked by reply type before any production change.
+- Activation order: label release, then one switch at a time (`docs/release/GFS-V2-activation-packages.md`).
+
 ## Task071 (2026-12-08)
 
 - A returning customer is found by the number on the order, only where WhatsApp has already verified that identity. A number typed by someone is never enough.
