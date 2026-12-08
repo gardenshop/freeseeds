@@ -212,6 +212,9 @@ try {
   check("postal: recorded once", (await paste(pageText, "record")).body.added === 1 && (await paste(pageText, "record")).body.added === 0 && count("postal_events WHERE source<>'GFS_LABEL'") === 1);
   const returned = await (await adminPost(`/api/postal/${order.id}/manual`, { status: "RETURNED", date: "2026-12-02" })).json();
   check("postal: manual return stops the parcel", returned.status === "RETURNED" && count("postal_shipments WHERE stopped=1") === 1);
+  const closed = await (await adminGet("/api/postal/shipments?closed=1")).json();
+  const history = await (await adminGet(`/api/postal/${order.id}/events`)).json();
+  check("postal: returned parcel stays visible with its history", closed.shipments?.some((item) => item.orderId === order.id) && history.events?.some((event) => event.status === "RETURNED"));
 
   // Historical reconciliation on the advance order, treated as historical.
   run("UPDATE orders SET created_at='2026-10-01T00:00:00.000Z' WHERE id=?", advance.id);

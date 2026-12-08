@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task061 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task062 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -16,12 +16,12 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 | S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
 | S6 Labels and amounts | 0/3 | 0% | 100% | PARTIAL / BLOCKED | Sender, one-page 4×6 PDF and barcode decode verified locally. Remaining: physical print; VPL principal/commission needs a verified tariff and the FIN-MO-002 settlement correction. |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
-| S8 Customer shipment updates | 0/2 | 0% | 100% | PARTIAL | EN/UR copy, eligibility, own-label media and reserved mock sending built. Remaining: owner choice of U01 wording, approved templates, a real sender and live acceptance. |
+| S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
 | S9 Release | 2/5 | 40% | 60% | PARTIAL | Source/build/live parity, staging visual acceptance, controlled tests; final owner approval. |
 
-**Total: 29/44 gates = 66%; 34% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7 evidence. LIVE_PASS: S0 and the read-only part of S2. S9 REL04 passed on the owner-run real-data rehearsal.
+**Total: 30/44 gates = 68%; 32% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
-## Gate by gate (Task061; S9 REL04 passed)
+## Gate by gate (Task062; S8 MSG01-07 passed)
 
 States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Workers runtime), LOCAL_PASS (tests), PARTIAL, BLOCKED. Local or mock evidence is never live acceptance.
 
@@ -42,12 +42,12 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
 | S5 Pakistan Post registration and release | BLOCKED | External registration; migration 0054 |
 | S6 AMT01-08 money-order amounts | BLOCKED | Verified tariff |
-| S6 LABEL01-06 | PARTIAL | Physical print and hardware scan |
+| S6 LABEL01-06 | PARTIAL | Physical print and hardware scan (digital 300 dpi check passes) |
 | S6 live label use | BLOCKED | Physical print; release |
 | S7 POST01-07 | LOCAL_PASS (mock) | — |
 | S7 live tracking | BLOCKED | Written permission; no official API (owner) |
-| S8 MSG01-07 | PARTIAL | COD confirmation differs from the U01 contract wording (owner choice) |
-| S8 live updates | BLOCKED | Approved templates and sending authorization |
+| S8 MSG01-07 | LOCAL_PASS (mock) | — (owner approved the short COD wording) |
+| S8 live updates | BLOCKED | Billing decision, approved templates, release |
 | S9 SEC01-06 | LOCAL_PASS | — |
 | S9 REL01 source/build/live parity | BLOCKED | V2 is not deployed |
 | S9 REL02 approved staging visual acceptance | PARTIAL | Local browser only; no approved staging |
@@ -62,14 +62,14 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | N02 Messages handled in order | Pass (local); a late older message is not applied and gets an EN/UR notice |
 | N03 Financial audit append-only | Pass (local); migration 0055 unreleased |
 | N04 Late receipt answered without state change | Pass (local) |
-| N05 Production reply median 1–3 s | Open; V1 median 5.8 s, P95 8.6 s (n=1,259). V2 saves about 15% in a synthetic benchmark; not measured live |
+| N05 Production reply median 1–3 s | Open; V1 median 5.8 s, P95 8.6 s (n=1,259). V2 synthetic time to send 1356 → 1030 ms; not measured live |
 | N06 Exact Admin artifact provenance | Pass (live read-only): commit `67555a8`, byte-identical |
 | N07 One-step confirmation of received payments | Pass (local) |
 | N08 Code rollback compatible with 0054–0059 | Pass (synthetic) |
 | N09 Owner-attested historical reconciliation | Pass (local); unreleased |
 | N10 Both V2 Workers start in the local runtime | Pass (local); Admin failed from Task056 until Task058 |
 | N11 Non-local configs refuse to build | Pass (local) |
-| N12 Automated runtime acceptance (72 checks) | Pass (runtime) |
+| N12 Automated runtime acceptance (73 checks) | Pass (runtime) |
 | N13 Browser walk-through without console errors | Pass (runtime) |
 | N14 V1 code starts and takes checkout on schema 0059 | Pass (runtime), with the pre-existing V1 Packing error |
 | N15 Minimal V1 Admin repair on schema 0053 | Pass (runtime and browser); not deployed |
@@ -101,7 +101,7 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 | Rapid typed answers lost on concurrent save | Fixed in V2 |
 | Verified advance shown as conflict after packing | Fixed in V2 |
 | One-tap COD inside the 30-minute workflow | Fixed in V2 |
-| 77–95 D1 calls per message | Reduced in V2 (85 → 37 synthetic, independent reads parallel); production time open |
+| 77–95 D1 calls per message | Reduced in V2 (85 → 36 synthetic, independent reads parallel); production time open |
 | Older message arriving after a newer one applied to the wrong field | Fixed in V2 (customer is told) |
 | Remaining unanswered messages (unsupported types, unknown free eligibility) | Open |
 | No Admin queue for receipts sent after expiry | Open |

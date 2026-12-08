@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task062 (2026-12-08)
+
+V1 Admin repair pushed and verified, awaiting approval. Shipment notices built but disabled, templates prepared, postal history and a label print check added; not released. Acceptance 30/44 gates (68%). See `GFS_ORDERFLOW_TASK062_RELEASE_READINESS.md`.
+
 ## Task061 (2026-12-08)
 
 Owner-run real-data recovery rehearsal passed. Tracking numbers separated from internal references, test-order button defect fixed, reply path about 15% faster in a synthetic benchmark; not released. Acceptance 29/44 gates (66%). See `GFS_ORDERFLOW_TASK061_RECOVERY_ACCEPTANCE.md`.

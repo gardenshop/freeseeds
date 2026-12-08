@@ -14,6 +14,7 @@ import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
+import { runShipmentNotifications } from "./shipment-notifications";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
 type Env = {
@@ -63,6 +64,7 @@ type Env = {
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_ID?: string;
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
     ORDER_INTENT_AUTOMATION_ENABLED?: string;
+    SHIPMENT_NOTIFICATIONS_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS?: string;
@@ -142,10 +144,16 @@ async function recordSilentInbound(db: D1Database, inboundId: string, reason: st
   if (stored && ["RECEIVED", "GUIDED_ACTION_CONSUMED"].includes(stored.status)) await recordInboundLeadOutcome(db, inboundId, "UNRESOLVED_NO_RESPONSE", reason);
 }
 
+// Migrations are forward-only, so once these tables exist they stay. Only a positive answer is remembered.
+const accountingSchemaPresent = new WeakSet<D1Database>();
+
 async function recoveryAccountingAvailable(db: D1Database): Promise<boolean> {
+  if (accountingSchemaPresent.has(db)) return true;
   const result = await db.prepare(`SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN
     ('whatsapp_lead_accounting','whatsapp_lead_responses','whatsapp_billing_incidents','whatsapp_send_blocks','whatsapp_system_send_pauses')`).first<{ count: number }>();
-  return Number(result?.count ?? 0) === 5;
+  const available = Number(result?.count ?? 0) === 5;
+  if (available) accountingSchemaPresent.add(db);
+  return available;
 }
 
 const RECOVERY_PAYLOAD_REPLAY_LIMIT = 100;
@@ -2860,6 +2868,11 @@ export default {
       const intentNow=new Date(controller.scheduledTime);
        await expireDueOrderIntents(env.DB,intentNow);
        await quarantinePendingCapiOutbox(env.DB,now);
+       if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
+         try{await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow);}
+         // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+         catch{console.error("SHIPMENT_NOTIFICATION_RUN_FAILED");}
+       }
         if (env.RECEIPTS) {
           await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
           await replayRecoveryPayloads(env.DB,env.RECEIPTS);

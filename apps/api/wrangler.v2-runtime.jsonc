@@ -8,5 +8,5 @@
   "d1_databases": [{ "binding": "DB", "database_name": "gfs-next-v2-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../../migrations" }],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "gfs-next-v2-local" }],
   "queues": { "producers": [{ "binding": "EVENTS", "queue": "gfs-next-v2-local" }] },
-  "vars": { "DEPLOYMENT_STATE": "LOCAL", "WHATSAPP_PROVIDER": "meta", "META_PROVIDER_ENABLED": "true", "META_CAPI_ENABLED": "false", "WHATSAPP_TEST_RELAY_ENABLED": "false" }
+  "vars": { "SHIPMENT_NOTIFICATIONS_ENABLED": "false", "DEPLOYMENT_STATE": "LOCAL", "WHATSAPP_PROVIDER": "meta", "META_PROVIDER_ENABLED": "true", "META_CAPI_ENABLED": "false", "WHATSAPP_TEST_RELAY_ENABLED": "false" }
 }

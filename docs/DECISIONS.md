@@ -1,3 +1,10 @@
+## Task062 (2026-12-08)
+
+- Owner: keep the short COD confirmation; it is the current U01 wording.
+- Shipment notices ship disabled and free-only. Billed templates need a separate owner decision.
+- A tariff without a source and effective date never loads.
+- The owner address is not kept in V2 configuration; it is a runtime setting.
+
 ## Task061 (2026-12-08)
 
 - Official tracking is only the article number Pakistan Post issues. Internal shipment references use the `GFS-` form and are refused as tracking.

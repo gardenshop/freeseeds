@@ -47,6 +47,11 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - Only an article number issued by Pakistan Post and supplied by the owner is official tracking. Never generate one or present an internal `GFS-` reference as tracking.
 - Print no money-order principal or commission without a verified, sourced tariff.
 
+## GFS-SHIPMENT-NOTICE-001
+
+- Shipment notices stay disabled until the owner approves them; free-only, once, never for held, cancelled, archived or owner-attested historical orders. No template is submitted without explicit approval.
+- Keep the short COD confirmation wording.
+
 ## GFS-TEST-ORDER-001
 
 - Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.

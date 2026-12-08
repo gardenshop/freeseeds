@@ -3420,3 +3420,9 @@ No secrets are stored in this registry.
 - Meta templates read only: the two payment reminder templates are the only active ones.
 - Recovery evidence: private `.audit-local/task061-recovery/`.
 - Garden Shop Label Printer read only (sender line, tracking source).
+
+## Task062 (2026-12-08)
+
+- GitHub user `gardenshop` verified; pushed branches `codex/gfs-v1-admin-packing-repair` (`365003c`) and `codex/gfs-next-v2`.
+- No Cloudflare, Meta or business resource created or changed. No template submitted, no message sent.
+- New setting names (no values here): `SHIPMENT_NOTIFICATIONS_ENABLED`, `ADMIN_EMAIL` as runtime secret.

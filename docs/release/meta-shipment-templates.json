@@ -1,0 +1,25 @@
+{
+  "status": "PREPARED - not submitted to Meta; submission needs explicit owner approval",
+  "category": "UTILITY",
+  "note": "Business-initiated template sends can be billed by Meta. The current free-only policy does not allow using them for proactive messages.",
+  "templates": [
+    { "name": "gfs_shipment_label", "event": "LABEL_PREPARED", "header": "IMAGE", "params": ["orderNumber", "trackingNumber"], "example": ["FS-EXAMPLE-0001", "VPL00000000"],
+      "en": "The shipping label for order {{1}} is prepared. Tracking number: {{2}}. This is not confirmation of postal booking or dispatch.",
+      "ur": "آرڈر {{1}} کا شپنگ لیبل تیار ہے۔ ٹریکنگ نمبر: {{2}}۔ یہ پوسٹل بکنگ یا روانگی کی تصدیق نہیں ہے۔" },
+    { "name": "gfs_shipment_dispatched", "event": "DISPATCHED", "params": ["orderNumber", "trackingNumber"], "example": ["FS-EXAMPLE-0001", "VPL00000000"],
+      "en": "Order {{1}} is dispatched. Tracking number: {{2}}. You can check it on the Pakistan Post tracking page.",
+      "ur": "آرڈر {{1}} کی روانگی کی تصدیق ہو گئی ہے۔ ٹریکنگ نمبر: {{2}}۔ آپ اسے پاکستان پوسٹ کے ٹریکنگ صفحے پر دیکھ سکتے ہیں۔" },
+    { "name": "gfs_shipment_out_for_delivery_cod", "event": "OUT_FOR_DELIVERY", "params": ["orderNumber", "trackingNumber", "codTotalPkr"], "example": ["FS-EXAMPLE-0001", "VPL00000000", "625"],
+      "en": "Order {{1}} is out for delivery. Tracking number: {{2}}. Pay Rs.{{3}} on receipt.",
+      "ur": "آرڈر {{1}} کی ترسیل کے لیے ڈاکیا یا رائیڈر روانہ ہو چکا ہے۔ ٹریکنگ نمبر: {{2}}۔ وصولی پر Rs.{{3}} ادا کریں۔" },
+    { "name": "gfs_shipment_out_for_delivery_paid", "event": "OUT_FOR_DELIVERY", "params": ["orderNumber", "trackingNumber"], "example": ["FS-EXAMPLE-0001", "VPL00000000"],
+      "en": "Order {{1}} is out for delivery. Tracking number: {{2}}. Please keep your phone available.",
+      "ur": "آرڈر {{1}} کی ترسیل کے لیے ڈاکیا یا رائیڈر روانہ ہو چکا ہے۔ ٹریکنگ نمبر: {{2}}۔ براہ کرم اپنا فون دستیاب رکھیں۔" },
+    { "name": "gfs_shipment_delivered", "event": "DELIVERED", "params": ["orderNumber", "trackingNumber"], "example": ["FS-EXAMPLE-0001", "VPL00000000"],
+      "en": "Order {{1}} is marked delivered by the postal provider. Tracking number: {{2}}. Reply here if you did not receive it.",
+      "ur": "پوسٹل ادارے کے مطابق آرڈر {{1}} پہنچا دیا گیا ہے۔ ٹریکنگ نمبر: {{2}}۔ اگر آپ کو نہیں ملا تو یہاں جواب دیں۔" },
+    { "name": "gfs_shipment_returned", "event": "RETURNED", "params": ["orderNumber", "trackingNumber"], "example": ["FS-EXAMPLE-0001", "VPL00000000"],
+      "en": "Order {{1}} is marked returned by the postal provider. Tracking number: {{2}}. Reply here if you need help.",
+      "ur": "پوسٹل ادارے کے مطابق آرڈر {{1}} واپس آ گیا ہے۔ ٹریکنگ نمبر: {{2}}۔ مدد کے لیے یہاں جواب دیں۔" }
+  ]
+}

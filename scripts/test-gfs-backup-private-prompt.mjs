@@ -24,7 +24,7 @@ test("isolated candidates use Access-gated workers.dev with previews/routes and 
     assert.equal(config.d1_databases.length, 1);
     assert.equal(config.d1_databases[0].database_name, "getfreeseeds-v2-restore-fep-002");
     assert.equal(config.d1_databases[0].database_id, "ad9523b1-4cd3-42ca-833a-2c8d462c366e");
-    assert.equal(config.vars.ADMIN_EMAIL, app === "admin" ? "gisupp@gmail.com" : undefined);
+    assert.equal(config.vars.ADMIN_EMAIL, undefined);
     for (const binding of ["routes", "route", "queues", "r2_buckets", "triggers"]) assert.equal(config[binding], undefined);
     for (const flag of ["WHATSAPP_TEST_MODE", "META_PROVIDER_ENABLED", "META_CAPI_ENABLED", "PAYMENT_AUTOMATION_V2_ENABLED", "PAYMENT_REMINDERS_V2_ENABLED", "PAYMENT_CHOICE_RECOVERY_ENABLED", "ORDER_INTENT_AUTOMATION_ENABLED"]) assert.equal(config.vars[flag], "false");
   }

@@ -795,7 +795,9 @@ describe("frozen V1 receipt hotfix", () => {
     const audit = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='RECEIPT_SUBMITTED' AND entity_id=(SELECT id FROM payments WHERE order_id=?)").get(order.orderId) as { metadata_json: string };
     expect(audit.metadata_json).toContain('"associationEvidence":"UNMATCHED_REPLY_UNIQUE_SENDER_PAYMENT"');
     const sendsAfterReceipt = sends.length;
-    expect((await callback([{ ...document, id: "synthetic-document-duplicate-event" }])).status).toBe(200);
+    // Whether a repeat is older than the chat depends on its provider timestamp. State it, so the clock second cannot.
+    const repeat = { ...document, id: "synthetic-document-duplicate-event", timestamp: String(Number(document.timestamp) - 60) };
+    expect((await callback([repeat])).status).toBe(200);
     expect(sends).toHaveLength(sendsAfterReceipt);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(order.orderId)).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id=?").get(order.orderId)).toEqual({ state: "PAYMENT_REVIEW", payment_status: "PENDING" });

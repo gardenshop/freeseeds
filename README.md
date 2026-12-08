@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task062, 2026-12-08)
+
+Not released. Shipment notices exist but are off (`SHIPMENT_NOTIFICATIONS_ENABLED`). Set `ADMIN_EMAIL` as a runtime secret. Release plan: `docs/release/GFS-NEXT-V2-release-plan.md`.
+
 ## GFS-NEXT-V2 (Task061, 2026-12-08)
 
 Not released. Adds article number import on `/postal`, a stored label image for customer messages and a real-data recovery record. See `docs/GFS_ORDERFLOW_TASK061_RECOVERY_ACCEPTANCE.md`.

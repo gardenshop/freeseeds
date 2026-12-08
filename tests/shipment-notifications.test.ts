@@ -1,0 +1,104 @@
+// Shipment notices against the real schema: free-only, English and Urdu, once, and never for held orders.
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+import { planShipmentNotification } from "../apps/api/src/postal-sync";
+import { runShipmentNotifications } from "../apps/api/src/shipment-notifications";
+import { d1Changes } from "./helpers/d1-changes";
+
+const NOW = new Date("2026-12-08T10:00:00.000Z");
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+const evidence = {
+  fep: { sourceType: "CTWA_AD", clickIdHash: "a".repeat(64), referralAt: ago(15), firstBusinessResponseAt: ago(14), expiryVerified: true, verifiedAt: ago(1), verifiedExpiresAt: ago(-6 * 24 * 60), expiryEvidenceRef: "synthetic" },
+  pricing: { verified: true, billable: false, basis: "FEP", type: "free_entry_point", category: "REFERRAL_CONVERSION", messageCategory: "SERVICE", pricingModel: "PMP", evidenceRef: "synthetic", observedAt: ago(1), verifiedAt: ago(1), validUntil: ago(-10), form: "FREEFORM" }
+};
+
+type Statement = { bind: (...args: unknown[]) => Statement; first: () => Promise<unknown>; all: () => Promise<{ results: unknown[] }>; run: () => Promise<{ meta: { changes: number } }> };
+
+function setup(language: "en" | "ur", state: Record<string, unknown> = { freeMessagingEvidence: evidence }) {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const name of readdirSync("migrations").filter((file) => /^\d{4}_.*\.sql$/.test(file)).sort()) sqlite.exec(readFileSync(`migrations/${name}`, "utf8"));
+  sqlite.exec("PRAGMA foreign_keys=OFF");
+  const statement = (sql: string, args: unknown[] = []): Statement => ({
+    bind: (...next) => statement(sql, next),
+    first: async () => sqlite.prepare(sql).get(...(args as never[])) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...(args as never[])) }),
+    run: async () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...(args as never[]))) } })
+  });
+  sqlite.exec("INSERT INTO customers(id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,wa_id,created_at,updated_at) VALUES('c','Synthetic','1 S','Park','City','0','0','h','920000000000','2026-12-01','2026-12-01')");
+  sqlite.exec("INSERT INTO orders(id,order_number,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,total_payable,state,payment_status,created_at,updated_at) VALUES('o','FS-SYNTHETIC-1','c','X',1,0,250,250,'DISPATCHED','PENDING','2026-12-01','2026-12-01')");
+  sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_at,created_at,updated_at) VALUES('w','920000000000','COMPLETE',?,?,?,?)").run(JSON.stringify({ language, ...state }), ago(5), ago(60), ago(5));
+  sqlite.prepare("INSERT INTO postal_shipments(order_id,tracking_number,status,next_check_at) VALUES('o','VPL00000001','DELIVERED',?)").run(ago(3));
+  sqlite.prepare("INSERT INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES('k','o','DELIVERED','Delivered',?,?,'MANUAL')").run(ago(3), ago(3));
+  const sent: string[] = [];
+  const provider = {
+    sendText: async (_to: string, body: string) => { sent.push(body); return { providerMessageId: `mock-${sent.length}` }; },
+    sendImage: async () => { throw new Error("NOT_EXPECTED"); }
+  };
+  const run = () => runShipmentNotifications({ prepare: (sql: string) => statement(sql) } as unknown as D1Database, {} as R2Bucket, provider, NOW);
+  return { sqlite, sent, run, provider };
+}
+
+describe("shipment notices", () => {
+  it.each(["en", "ur"] as const)("sends one %s delivery notice with the article number and records it", async (language) => {
+    const { sqlite, sent, run } = setup(language);
+    expect((await run()).sent).toBe(1);
+    expect((await run()).sent).toBe(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(language === "ur" ? "ٹریکنگ نمبر: VPL00000001" : "Tracking number: VPL00000001");
+    expect(sqlite.prepare("SELECT kind,status FROM outbound_messages").all()).toEqual([{ kind: "SHIPMENT_NOTICE", status: "SENT" }]);
+  });
+
+  it("sends nothing without verified free eligibility", async () => {
+    const { sent, run } = setup("en", {});
+    expect((await run()).suppressed).toEqual({ FREE_ELIGIBILITY_NOT_VERIFIED: 1 });
+    expect(sent).toEqual([]);
+  });
+
+  it("never messages a held test order", async () => {
+    const { sqlite, sent, run } = setup("en");
+    sqlite.exec("UPDATE orders SET test_order=1,financial_fulfillment_hold=1,financial_fulfillment_hold_reason='RECIPIENT_SCOPED_TEST_ORDER' WHERE id='o'");
+    expect((await run()).suppressed).toEqual({ RECIPIENT_UNKNOWN: 1 });
+    expect(sent).toEqual([]);
+  });
+
+  it("does not repeat a send whose result is unknown", async () => {
+    const { sqlite, run, provider } = setup("en");
+    provider.sendText = async () => { throw new Error("TIMEOUT"); };
+    expect((await run()).unknown).toBe(1);
+    expect((await run()).sent).toBe(0);
+    expect(sqlite.prepare("SELECT status FROM outbound_messages").all()).toEqual([{ status: "UNKNOWN_ACCEPTANCE" }]);
+  });
+});
+
+describe("prepared Meta templates (not submitted)", () => {
+  const file = JSON.parse(readFileSync("docs/release/meta-shipment-templates.json", "utf8")) as { category: string; templates: Array<{ name: string; params: string[]; example: string[]; en: string; ur: string }> };
+
+  it("are Utility templates with matching English and Urdu parameters", () => {
+    expect(file.category).toBe("UTILITY");
+    for (const template of file.templates) {
+      const expected = template.params.map((_, index) => `{{${index + 1}}}`);
+      for (const body of [template.en, template.ur]) {
+        expect(body.match(/\{\{\d+\}\}/g), template.name).toEqual(expected);
+        expect(body, template.name).not.toMatch(/^\{\{|\}\}$/);
+        expect(body.length).toBeLessThanOrEqual(1024);
+      }
+      expect(template.example).toHaveLength(template.params.length);
+      expect(template.name).toMatch(/^[a-z0-9_]+$/);
+    }
+  });
+});
+
+describe("shipment message variants U03-U11", () => {
+  const statuses = { LABEL_PREPARED: "U03", BOOKED: "U04", DISPATCHED: "U04", IN_TRANSIT: "U05", AT_DESTINATION: "U06", OUT_FOR_DELIVERY: "U07", DELIVERY_ATTEMPTED: "U08", AVAILABLE_FOR_COLLECTION: "U09", DELIVERED: "U10", RETURNED: "U11" } as const;
+
+  it.each(Object.entries(statuses))("%s has English and Urdu text with the order and article number", (status, id) => {
+    const plan = (locale: "en" | "ur") => planShipmentNotification({ orderNumber: "FS-SYNTHETIC-1", locale, currentStatus: status as keyof typeof statuses, trackingNumber: "VPL00000001", freeSendEligible: true, optedOut: false, events: [{ dedupeKey: "k", status: status as keyof typeof statuses, notified: false }] });
+    const [en, ur] = [plan("en"), plan("ur")];
+    if (!en.send || !ur.send) throw new Error("NOT_PLANNED");
+    expect([en.templateId, ur.templateId]).toEqual([id, id]);
+    for (const text of [en.text, ur.text]) { expect(text).toContain("FS-SYNTHETIC-1"); expect(text).toContain("VPL00000001"); expect(text).not.toContain("Rs."); }
+    expect(ur.text).toMatch(/[؀-ۿ]/);
+    expect(en.text).not.toMatch(/[؀-ۿ]/);
+  });
+});
