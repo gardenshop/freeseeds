@@ -1,5 +1,10 @@
 # Resource Registry
 
+## Task068 Verification (2026-12-08)
+
+- Before reading production and before pushing: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` (wrangler identity), GitHub `gardenshop`. Existing owner Chrome used only for a local walk-through; no Meta action.
+- Production D1: SELECT and read-only PRAGMA only, 0 rows written. Live API `2af4c35e`, Admin `670d1150`, NO_DRIFT.
+
 ## Task057 Verification (2026-12-08)
 
 - Existing owner Chrome: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` read-only (Admin deployments, versions, served bundle); GitHub `gardenshop` before pushing. Meta unchanged since the Task056 check.

@@ -1,3 +1,10 @@
+## Task068 (2026-12-08)
+
+- Owner approved all reviewed Admin screens, label and messages; the designs are frozen. Not a deployment approval.
+- The three new Admin pages gained a "Return to Admin" link. Candidate `9ec6dd4d` is superseded by `d797e50`; its earlier release approval does not carry over.
+- Rs.175 + Rs.75 for Rs.250 collected confirmed against the settlement rule.
+- Until the physical label scan passes, new Admin labels are not put on parcels.
+
 ## Task067 (2026-12-08)
 
 - Typed line breaks in stored reminder wording are converted when the message is built; no data or migration change.

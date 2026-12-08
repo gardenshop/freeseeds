@@ -84,6 +84,8 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 ## GFS-VISUAL-ACCEPTANCE-001
 
 - Before asking to release a changed screen or message, show the owner live and candidate side by side from isolated synthetic runs, labelled by evidence type. Screenshots stay in `.audit-local/`, never in Git.
+- Screens approved by the owner on 2026-12-08 are frozen: no cosmetic redesign. Visual approval is not release approval.
+- Until the owner reports a passing 4×6 print and scan, no new Admin label goes on a parcel.
 
 ## GFS-TEST-ORDER-001
 

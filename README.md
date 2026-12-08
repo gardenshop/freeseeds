@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task068, 2026-12-08)
+
+Final pre-release checks. Owner approved the reviewed screens (visual approval only). Added "Return to Admin" to the three new pages, giving new candidate `d797e50`; tests 794/794, runtime 92/92. Awaiting approval of that commit; label print check open; production unchanged. See `docs/GFS_ORDERFLOW_TASK068_CONTROLLED_RELEASE.md`.
+
 ## GFS-NEXT-V2 (Task067, 2026-12-08)
 
 Before/after comparison of live and candidate built for the owner. It found one more live defect (reminders showing typed `
