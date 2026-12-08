@@ -25,12 +25,20 @@ async function labelJpeg(){
   return Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.95).split(',')[1]),char=>char.charCodeAt(0));
 }
 async function labelPdfBytes(){return labelPdf(await labelJpeg(),1200,1800)}
+async function customerJpeg(){
+  const response=await fetch('customer-label');if(!response.ok)throw new Error((await response.json()).error);
+  const svg=await response.text(),image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await image.decode();
+  const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=Math.round(1080*image.naturalHeight/image.naturalWidth);const context=canvas.getContext('2d');
+  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
+  return {digest:response.headers.get('x-customer-label-sha256'),bytes:Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.92).split(',')[1]),char=>char.charCodeAt(0))};
+}
 async function storeLabelMedia(button){
   button.disabled=true;
   try{const token=(await (await fetch('/api/csrf')).json()).csrfToken;
-    const response=await fetch('/api/postal/'+location.pathname.split('/')[3]+'/label-media',{method:'POST',headers:{'content-type':'image/jpeg','x-csrf-token':token},body:await labelJpeg()});
-    button.textContent=response.ok?'Label image saved (not sent)':(await response.json()).error}
-  catch(error){button.textContent='Save failed';button.disabled=false}
+    const picture=await customerJpeg();
+    const response=await fetch('/api/postal/'+location.pathname.split('/')[3]+'/label-media',{method:'POST',headers:{'content-type':'image/jpeg','x-csrf-token':token,'x-customer-label-sha256':picture.digest},body:picture.bytes});
+    button.textContent=response.ok?'Customer image saved (not sent)':(await response.json()).error}
+  catch(error){button.textContent=error.message||'Save failed';button.disabled=false}
 }
 async function saveLabelPdf(button,name){
   button.disabled=true;

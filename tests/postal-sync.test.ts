@@ -150,10 +150,15 @@ describe("label image message (mock sender)", () => {
 
   it("returns the private image only when it matches its recorded digest", async () => {
     const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    const audit = { prepare: () => ({ bind: () => ({ first: async () => ({ sha256: digest }) }) }) } as unknown as D1Database;
+    const row = { sha256: digest, design: "GFS-CUSTOMER-LABEL-001", tracking: "VPL00000001", assigned: "VPL00000001" };
+    const stored = (value: object) => ({ prepare: () => ({ bind: () => ({ first: async () => value }) }) }) as unknown as D1Database;
+    const audit = stored(row);
     const bucket = (body: Uint8Array) => ({ get: async (key: string) => key === `labels/o1/${digest}.jpg` ? { arrayBuffer: async () => body.slice().buffer } : null }) as unknown as R2Bucket;
     expect((await readLabelMedia(audit, bucket(bytes), "o1"))?.sha256).toBe(digest);
     expect(await readLabelMedia(audit, bucket(new Uint8Array([1])), "o1")).toBeNull();
     expect(await readLabelMedia(audit, bucket(bytes), "another")).toBeNull();
+    // An image stored before the customer design, or for an earlier tracking number, is never sent.
+    expect(await readLabelMedia(stored({ ...row, design: null }), bucket(bytes), "o1")).toBeNull();
+    expect(await readLabelMedia(stored({ ...row, assigned: "VPL00000002" }), bucket(bytes), "o1")).toBeNull();
   });
 });

@@ -570,6 +570,49 @@ describe("Task057 late-arriving typed answers", () => {
   });
 });
 
+describe("Task070 customer shipment picture", () => {
+  const get = (orderId: string) => admin.fetch(new Request(`https://admin.example.test/api/orders/${orderId}/customer-label`, { headers: { "cf-access-authenticated-user-email": "admin@example.test" } }),
+    { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", LABEL_SENDER: "Garden Shop, C/o City Post Office, Sahiwal" } as never);
+  const error = async (response: Response) => [response.status, ((await response.json()) as { error: string }).error];
+
+  it.each(["en", "ur"] as const)("%s cash on delivery: only with a postal tracking number, with the quoted total and no internal figures", async (locale) => {
+    await enableAuditedCodPolicy();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview(locale, true);
+    await inbound(tap("PLACE_ORDER"));
+    await inbound(tap("COD"));
+    const orderId = String(conversation()?.data.orderId), orderNumber = String(conversation()?.data.orderNumber);
+    expect(await error(await get(orderId))).toEqual([409, "SHIPMENT_NOT_ELIGIBLE"]);
+    expect((await adminPost(`/api/orders/${orderId}/transition`, { from: "COD_PENDING", to: "PACKING", confirmation: orderNumber })).status).toBe(200);
+    expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "SYNTHETIC-TRACK-070", confirmation: orderNumber })).status).toBe(200);
+    expect(await error(await get(orderId))).toEqual([409, "POSTAL_TRACKING_NOT_VERIFIED"]);
+    expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "VPL00000070", confirmation: orderNumber })).status).toBe(200);
+    const response = await get(orderId);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-customer-label-sha256")).toMatch(/^[0-9a-f]{64}$/);
+    const svg = await response.text();
+    expect(svg).toContain("Rs.325");
+    expect(svg).toContain(locale === "ur" ? "وصول کنندہ" : "Receiver");
+    expect(svg).toContain("VPL00000070");
+    expect(svg).not.toMatch(/GFS-|SYNTHETIC-TRACK|\+75|commission/i);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").get()).toEqual({ count: 0 });
+  });
+
+  it("prepaid: refused until the payment is verified, then shows nothing to collect", async () => {
+    await enableSyntheticPaymentMethod();
+    const fixture = await createSyntheticPaymentReviewOrder("923001110070", "task070-a");
+    const orderId = fixture.order.orderId;
+    expect(await error(await get(orderId))).toEqual([409, "SHIPMENT_NOT_ELIGIBLE"]);
+    const paid = await (await adminPost("/api/payments/verify-received", { statementRef: "JazzCash-statement-070", confirmation: "RECEIVED 1", items: [{ paymentId: fixture.paymentId, orderId, reference: "000070070070", amountPkr: fixture.amount }] })).json() as { results: Array<{ ok: boolean }> };
+    expect(paid.results[0]!.ok).toBe(true);
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('t070','ORDER_TRACKING_ASSIGNED','ADMIN','ORDER',?,'t070','{\"trackingNumber\":\"RGL00000070\"}',?)").run(orderId, new Date().toISOString());
+    const svg = await (await get(orderId)).text();
+    expect(svg).toContain("Nothing to collect.");
+    expect(svg).not.toContain("Rs.");
+  });
+});
+
 describe("Task057 confirm received payments", () => {
   const identity = { "cf-access-authenticated-user-email": "admin@example.test" };
   const queue = async () => (await (await admin.fetch(new Request("https://admin.example.test/api/payments/verify-queue", { headers: identity }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never)).json()) as { payments: Array<{ paymentId: string; orderId: string; kind: string; methodVerified: boolean }> };

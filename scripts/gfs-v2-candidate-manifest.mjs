@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
-const target = join(repository, "docs", "release", "GFS-NEXT-V2-candidate.manifest.json");
+// GFS_MANIFEST names a later candidate that replaces the released stage 1; the default records stage 1 itself.
+const later = process.env.GFS_MANIFEST;
+const target = join(repository, "docs", "release", later ?? "GFS-NEXT-V2-candidate.manifest.json");
 const verify = process.argv[2] === "--verify";
 const recorded = verify ? JSON.parse(readFileSync(target, "utf8")) : undefined;
 const ref = verify ? recorded.commit : process.argv[2];
@@ -47,7 +49,9 @@ try {
     releaseConfigSha256: { api: releaseConfig("api"), admin: releaseConfig("admin") },
     migrations,
     packageLockSha256: textHash(read("package-lock.json")),
-    replaces: { release: "GFS-STABLE-V1.1", api: "2af4c35e-839e-4102-98fe-97a6d374cf3e", admin: "670d1150-999a-4bfb-b4e6-0d4f03362137", schema: "0053" }
+    replaces: later
+      ? { release: "GFS-V2-STAGE1", api: "128c4373-3b84-4071-8f54-d830b8434697", admin: "785633c4-db69-4c9f-beda-813d79b2d58d", schema: "0060" }
+      : { release: "GFS-STABLE-V1.1", api: "2af4c35e-839e-4102-98fe-97a6d374cf3e", admin: "670d1150-999a-4bfb-b4e6-0d4f03362137", schema: "0053" }
   };
   if (!verify) {
     writeFileSync(target, `${JSON.stringify(manifest, null, 2)}\n`);

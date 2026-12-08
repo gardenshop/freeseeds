@@ -199,9 +199,15 @@ try {
   const svg = await image.text();
   check("label: image has 4x6 inch dimensions and the barcode", svg.includes('width="4in" height="6in"') && svg.includes("<rect x="));
   check("label: image download stored privately", image.status === 200 && count("audit_log WHERE action='ORDER_LABEL_IMAGE_STORED'") === 1, String(image.status));
-  const media = (body) => fetch(`${ADMIN}/api/postal/${order.id}/label-media`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "image/jpeg" }, body });
+  const picture = await adminGet(`/api/orders/${order.id}/customer-label`);
+  const digest = picture.headers.get("x-customer-label-sha256");
+  const pictureSvg = await picture.text();
+  check("customer picture: quoted total, tracking and barcode", picture.status === 200 && pictureSvg.includes(`Rs.${cod.quoted_total_pkr}`) && pictureSvg.includes("VPL00000001") && pictureSvg.includes("<rect x="), String(picture.status));
+  check("customer picture: no money-order split or internal reference", !/GFS-|\+75|commission|Internal/i.test(pictureSvg));
+  const media = (body, sha = digest) => fetch(`${ADMIN}/api/postal/${order.id}/label-media`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "image/jpeg", "x-customer-label-sha256": sha }, body });
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3, 0xff, 0xd9]);
   check("label message: a non-image is refused", (await media(new Uint8Array([1, 2, 3]))).status === 400);
+  check("label message: a picture that is not the current customer picture is refused", (await media(jpeg, "0".repeat(64))).status === 409 && count("audit_log WHERE action='ORDER_LABEL_MEDIA_STORED'") === 0);
   check("label message: stored privately with one event and no send", (await media(jpeg)).status === 200 && (await media(jpeg)).status === 200 && count("postal_events WHERE status='LABEL_PREPARED'") === 1 && count("outbound_messages WHERE kind LIKE '%SHIPMENT%'") === 0);
   const manifest = await (await adminGet("/api/dispatch-manifest")).text();
   check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("VPL00000001").length === 2 && manifest.includes(`"75","${cod.quoted_total_pkr - 75}"`), manifest.slice(0, 600));
@@ -349,7 +355,8 @@ try {
     const notices = (id) => count(`outbound_messages WHERE kind='SHIPMENT_NOTICE' AND status='SENT' AND order_id='${id}'`);
     await adminPost(`/api/orders/${shipped.id}/transition`, { from: "COD_PENDING", to: "PACKING", confirmation: shipped.order_number });
     await adminPost(`/api/orders/${shipped.id}/tracking`, { trackingNumber: "VPL00000003", confirmation: shipped.order_number });
-    await fetch(`${ADMIN}/api/postal/${shipped.id}/label-media`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "image/jpeg" }, body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 0xff, 0xd9]) });
+    const shippedDigest = (await adminGet(`/api/orders/${shipped.id}/customer-label`)).headers.get("x-customer-label-sha256");
+    await fetch(`${ADMIN}/api/postal/${shipped.id}/label-media`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "image/jpeg", "x-customer-label-sha256": shippedDigest }, body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 0xff, 0xd9]) });
     await tick(0);
     check("shipment: the stored label image is sent once", notices(shipped.id) === 1, String(notices(shipped.id)));
     const today = new Date().toISOString().slice(0, 10);

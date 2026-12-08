@@ -89,8 +89,11 @@ export type LabelMedia = { bytes: Uint8Array; mimeType: "image/jpeg"; sha256: st
 
 /** The order's own stored label image, only if the private object still matches its recorded digest. */
 export async function readLabelMedia(db: D1Database, bucket: R2Bucket, orderId: string): Promise<LabelMedia | null> {
-  const row = await db.prepare("SELECT json_extract(metadata_json,'$.sha256') AS sha256 FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action='ORDER_LABEL_MEDIA_STORED' ORDER BY created_at DESC,id DESC LIMIT 1").bind(orderId).first<{ sha256: string }>();
-  if (!row?.sha256) return null;
+  const row = await db.prepare(`SELECT json_extract(a.metadata_json,'$.sha256') AS sha256,json_extract(a.metadata_json,'$.design') AS design,json_extract(a.metadata_json,'$.trackingNumber') AS tracking,
+    (SELECT json_extract(t.metadata_json,'$.trackingNumber') FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=a.entity_id AND t.action='ORDER_TRACKING_ASSIGNED' ORDER BY t.created_at DESC,t.id DESC LIMIT 1) AS assigned
+    FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=? AND a.action='ORDER_LABEL_MEDIA_STORED' ORDER BY a.created_at DESC,a.id DESC LIMIT 1`).bind(orderId).first<{ sha256: string | null; design: string | null; tracking: string | null; assigned: string | null }>();
+  // Only a customer picture made for the current tracking number is ever sent; an internal label never is.
+  if (!row?.sha256 || row.design !== "GFS-CUSTOMER-LABEL-001" || !row.tracking || row.tracking !== row.assigned) return null;
   const object = await bucket.get(`labels/${orderId}/${row.sha256}.jpg`);
   if (!object) return null;
   const bytes = new Uint8Array(await object.arrayBuffer());

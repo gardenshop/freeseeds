@@ -12,10 +12,12 @@ import { allocateTrackingReference } from "./tracking-allocator";
   type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; LABEL_SENDER?: string; POSTAL_TARIFF?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
 import { code128Svg } from "./code128";
 import { renderShippingLabelSvg } from "./label-image";
+import { renderCustomerLabelSvg } from "./customer-label";
 import { historicallyConfirmedSql, notHistoricallyConfirmedSql, registerHistoricalRoutes } from "./historical";
 import { registerPostalRoutes } from "./postal-admin";
 import { LABEL_PDF_SCRIPT } from "./label-pdf";
 import { commissionFor, moneyOrderAmounts, parsePostalTariff } from "../../../packages/core/src/postal-amounts";
+import { normalizeArticleId } from "../../../packages/core/src/postal";
 import { HISTORICAL_PAGE } from "./historical-page";
 import { PAYMENT_VERIFY_PAGE } from "./payment-verify-page";
 
@@ -193,7 +195,7 @@ export function renderShippingLabelHtml(order: Record<string, unknown>, format: 
   const tracking = trackingNumber(assignedTrackingNumber ?? order.trackingNumber);
   const size = format === "A6" ? "105mm 148mm" : "4in 6in";
   const value = (key: string) => escapeHtml(order[key]);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:9pt/1.2 Arial,sans-serif}.label{width:100%;padding:4mm;display:flex;flex-direction:column;gap:1.6mm}.brand{font-size:12pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:13pt;font-weight:800}.caption{font-size:6.5pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:11.5pt;font-weight:700;line-height:1.2;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1mm 3mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:1.2mm 2mm;font-size:10.5pt;font-weight:800}.barcode{width:100%;height:13mm;flex:none}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}.print{padding:1.5mm 3mm;font-size:9pt}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><a class="print" href="label-image">Save image</a><button class="print" type="button" data-order="${value("orderNumber")}" onclick="saveLabelPdf(this,this.dataset.order)">Save PDF</button><button class="print" type="button" onclick="storeLabelMedia(this)">Save label for customer message</button><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>${extra.moneyOrder ? `<div class="tracking">${escapeHtml(extra.moneyOrder)}</div>` : ""}` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal shipment ref (not postal): ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main><script>${LABEL_PDF_SCRIPT}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:9pt/1.2 Arial,sans-serif}.label{width:100%;padding:4mm;display:flex;flex-direction:column;gap:1.6mm}.brand{font-size:12pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:13pt;font-weight:800}.caption{font-size:6.5pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:11.5pt;font-weight:700;line-height:1.2;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1mm 3mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:1.2mm 2mm;font-size:10.5pt;font-weight:800}.barcode{width:100%;height:13mm;flex:none}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}.print{padding:1.5mm 3mm;font-size:9pt}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><a class="print" href="label-image">Save image</a><button class="print" type="button" data-order="${value("orderNumber")}" onclick="saveLabelPdf(this,this.dataset.order)">Save PDF</button><a class="print" href="customer-label" target="_blank" rel="noopener">Preview customer image</a><button class="print" type="button" onclick="storeLabelMedia(this)">Save label for customer message</button><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>${extra.moneyOrder ? `<div class="tracking">${escapeHtml(extra.moneyOrder)}</div>` : ""}` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal shipment ref (not postal): ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main><script>${LABEL_PDF_SCRIPT}</script></body></html>`;
 }
 
 async function internalTrackingReference(db: D1Database, orderId: string): Promise<string | undefined> {
@@ -3189,6 +3191,41 @@ app.get("/api/orders/:id/shipping-label", (c) => shippingLabelResponse(c));
 app.get("/api/orders/:id/label", (c) => shippingLabelResponse(c));
 app.get("/api/orders/:id/label-image", (c) => shippingLabelResponse(c, "image"));
 
+// GFS-CUSTOMER-LABEL-001: the customer's picture. It shares no input with the parcel label or settlement.
+async function customerLabel(c: AdminContext, orderId: string): Promise<{ svg: string; sha256: string; tracking: string } | { error: string; status: 404 | 409 | 503 }> {
+  if (c.env.RECOVERY_MODE !== undefined && c.env.RECOVERY_MODE !== "false") return { error: "RECOVERY_MODE_FULFILLMENT_PAUSED", status: 503 };
+  if (!c.env.DB) return { error: "ORDER_ADMIN_UNAVAILABLE", status: 503 };
+  const hold = await c.env.DB.prepare("SELECT test_hold FROM cod_order_details WHERE order_id=?").bind(orderId).first<{ test_hold: number }>();
+  if (hold && Number(hold.test_hold) !== 0) return { error: "COD_TEST_HOLD_DO_NOT_SHIP", status: 409 };
+  if (await c.env.DB.prepare(`SELECT 1 WHERE ${historicallyConfirmedSql("?")}`).bind(orderId).first()) return { error: "HISTORICAL_OWNER_CONFIRMED_ORDER_LOCKED", status: 409 };
+  const row = await c.env.DB.prepare(`${ORDER_ADMIN_SELECT} WHERE o.id=?`).bind(orderId).first<Record<string, unknown>>();
+  if (!row) return { error: "ORDER_NOT_FOUND", status: 404 };
+  const order = orderView(row);
+  if (!order.canPrintShippingLabel || order.state === "DELIVERED" || order.state === "CANCELLED") return { error: "SHIPMENT_NOT_ELIGIBLE", status: 409 };
+  if (!order.codOrder && order.paymentStatus !== "PAID") return { error: "PAYMENT_NOT_VERIFIED", status: 409 };
+  const collectPkr = order.codOrder ? Number(order.codQuotedTotalPkr) : null;
+  if (collectPkr !== null && !(collectPkr > 0)) return { error: "SHIPPING_LABEL_AMOUNT_UNAVAILABLE", status: 409 };
+  const assigned = await assignedTrackingNumber(c.env.DB, orderId);
+  const tracking = /^\s*GFS-/i.test(assigned ?? "") ? null : normalizeArticleId(assigned);
+  if (!tracking) return { error: "POSTAL_TRACKING_NOT_VERIFIED", status: 409 };
+  const sender = c.env.LABEL_SENDER?.trim();
+  if (!sender) return { error: "LABEL_SENDER_UNAVAILABLE", status: 409 };
+  const chat = await c.env.DB.prepare("SELECT json_extract(w.state_data,'$.language') AS language FROM orders o JOIN customers c ON c.id=o.customer_id JOIN whatsapp_conversations w ON w.wa_id=c.wa_id WHERE o.id=?").bind(orderId).first<{ language: string | null }>();
+  const field = (key: string) => String((order as Record<string, unknown>)[key] ?? "").trim();
+  const svg = renderCustomerLabelSvg({
+    locale: chat?.language === "ur" ? "ur" : "en", orderNumber: field("orderNumber"), receiverName: field("customerName"), address: field("deliveryAddress"),
+    landmark: field("landmark") || undefined, city: field("city"), province: field("province"), contact: field("contactNumber"), collectPkr, tracking, sender
+  });
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { svg, sha256, tracking };
+}
+
+app.get("/api/orders/:id/customer-label", async (c) => {
+  const label = await customerLabel(c, c.req.param("id"));
+  if ("error" in label) return c.json({ error: label.error }, label.status);
+  return new Response(label.svg, { headers: { "Content-Type": "image/svg+xml; charset=UTF-8", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "x-customer-label-sha256": label.sha256 } });
+});
+
 app.post("/api/payments/:id/transaction-reference", async (c) => {
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED", message: "Reload Admin and try again." }, 403);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE", message: "Payment records are unavailable." }, 503);
@@ -3532,7 +3569,7 @@ app.get("/api/payment-instructions/:method", async (c) => {
 
 app.get("/tariff", (c) => c.html(tariffPageHtml()));
 
-registerPostalRoutes(app, { validCsrf });
+registerPostalRoutes(app, { validCsrf, customerLabel: (c, orderId) => customerLabel(c as unknown as AdminContext, orderId) });
 registerHistoricalRoutes(app, { verifiedPaidSql: PAID_RECORDED_SQL, joins: ORDER_RECONCILIATION_JOINS, groupSql: RECONCILIATION_GROUP_SQL, validCsrf });
 app.get("/payments/historical", (c) => c.html(HISTORICAL_PAGE));
 

@@ -11,7 +11,7 @@ const ASSIGNED = `FROM orders o JOIN audit_log a ON a.entity_type='ORDER' AND a.
   AND a.id=(SELECT x.id FROM audit_log x WHERE x.entity_type='ORDER' AND x.entity_id=o.id AND x.action='ORDER_TRACKING_ASSIGNED' ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
   LEFT JOIN postal_shipments s ON s.order_id=o.id WHERE o.archived_at IS NULL AND COALESCE(o.test_order,0)=0`;
 
-export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { validCsrf: (c: Context<E>) => boolean }): void {
+export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { validCsrf: (c: Context<E>) => boolean; customerLabel: (c: Context<E>, orderId: string) => Promise<{ sha256: string } | { error: string; status: 404 | 409 | 503 }> }): void {
   const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0058'").first());
   const assigned = (db: D1Database, orderId: string) => db.prepare(`SELECT o.id AS orderId,json_extract(a.metadata_json,'$.trackingNumber') AS trackingNumber,COALESCE(s.status,'LABEL_PREPARED') AS status ${ASSIGNED} AND o.id=?`)
     .bind(orderId).first<{ orderId: string; trackingNumber: string; status: PostalStatus }>();
@@ -54,10 +54,14 @@ export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { 
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     if (bytes.length > 5_000_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return c.json({ error: "JPEG_UP_TO_5MB_REQUIRED" }, 400);
     const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    // Only the current customer picture is accepted: an older page, amount or tracking number is refused.
+    const label = await deps.customerLabel(c, shipment.orderId);
+    if ("error" in label) return c.json({ error: label.error }, label.status);
+    if (c.req.header("x-customer-label-sha256") !== label.sha256) return c.json({ error: "CUSTOMER_LABEL_OUT_OF_DATE" }, 409);
     await c.env.RECEIPTS.put(`labels/${shipment.orderId}/${sha256}.jpg`, bytes, { httpMetadata: { contentType: "image/jpeg" } });
     const now = new Date().toISOString();
     await db.batch([
-      db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'ORDER_LABEL_MEDIA_STORED','ADMIN',?,'ORDER',?,?,?,?)").bind(crypto.randomUUID(), String(c.env.ADMIN_EMAIL), shipment.orderId, crypto.randomUUID(), JSON.stringify({ sha256 }), now),
+      db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'ORDER_LABEL_MEDIA_STORED','ADMIN',?,'ORDER',?,?,?,?)").bind(crypto.randomUUID(), String(c.env.ADMIN_EMAIL), shipment.orderId, crypto.randomUUID(), JSON.stringify({ sha256, design: "GFS-CUSTOMER-LABEL-001", trackingNumber: shipment.trackingNumber }), now),
       db.prepare("INSERT INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING").bind(shipment.orderId, shipment.trackingNumber, now),
       // One label event per order, so a reprint never repeats the notice.
       db.prepare("INSERT INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES(?,?,'LABEL_PREPARED','LABEL_MEDIA_STORED',?,?,'GFS_LABEL') ON CONFLICT(dedupe_key) DO NOTHING").bind(`label:${shipment.orderId}`, shipment.orderId, now, now)
