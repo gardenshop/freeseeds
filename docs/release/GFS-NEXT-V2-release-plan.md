@@ -33,7 +33,8 @@ Bindings (D1, R2, queue, version metadata) are identical and no existing value c
 
 - Free-window proof starts being accepted. Replies to ad customers are then recorded as free instead of using the reply budget.
 - A payment receipt is always acknowledged inside the service window.
-- **Owner decision:** payment-choice recovery is already on in production but is mostly blocked for lack of proof (50 blocked in the last 24 hours). With proof working, these reminders will begin to reach customers, free of charge. Keep it on, or set `PAYMENT_CHOICE_RECOVERY_ENABLED=false` for stage 1 (that is a configuration change and needs a new manifest).
+- Existing payment-choice recovery stays on in stage 1. Blocked reminders close cleanly; there is no backlog replay. Volume and open items: `../GFS_ORDERFLOW_TASK066_CONTROLLED_RELEASE.md`.
+- A receipt file that cannot be accepted is answered with a request for a photo or PDF.
 
 ## Preconditions
 
@@ -56,7 +57,7 @@ Bindings (D1, R2, queue, version metadata) are identical and no existing value c
 
 Each stage needs its own owner approval and passes before the next. Stages waive no requirement.
 
-1. Core: migrations and both Workers with every switch off. Check ordering, one-tap COD in English and Urdu, QR delivery, Admin queues, on genuine traffic only.
+1. Core: migrations and both Workers with every new switch off; the existing payment-choice recovery stays on. Check ordering, one-tap COD in English and Urdu, QR delivery, Admin queues, on genuine traffic only.
 2. Owner operations: historical reconciliation and money order settlement on real records the owner chooses.
 3. 30-minute workflow switched on.
 4. Shipment notices switched on, after the billing decision.

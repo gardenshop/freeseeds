@@ -75,6 +75,12 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - The only releasable code is the commit in `docs/release/GFS-NEXT-V2-candidate.manifest.json`. `node scripts/gfs-v2-candidate-manifest.mjs --verify` must pass first. Any code, migration or configuration change needs a new manifest and a new owner approval.
 - The owner approves the exact commit and the named stage. No gate is waived; deferring an external feature needs the owner's explicit approval.
 
+## GFS-REMINDER-SAFETY-001
+
+- Immediately before sending, a reminder is skipped if the order is paid, cancelled, archived, held, a test, owner-attested, or no longer the chat's order. A failed or unknown reminder is closed, recorded and never replayed.
+- A message that answers no customer input never rewrites that input's reply accounting.
+- A receipt file that cannot be accepted is answered, not failed.
+
 ## GFS-TEST-ORDER-001
 
 - Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.

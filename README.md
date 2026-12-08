@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task066, 2026-12-08)
+
+Pre-release check found and fixed four defects present in V1.1 and in candidate `871deb59` (blocked reminders never closing, reply accounting relabelled, reminders to superseded or closed orders, unreadable receipt files failing the webhook). New candidate `a4df1db7`; tests 790/790, runtime 92/92. Acceptance 31/44 (70%). Awaiting approval; production unchanged.
+
 ## GFS-NEXT-V2 (Task065, 2026-12-08)
 
 Release candidate prepared, not approved: `docs/release/GFS-NEXT-V2-candidate.manifest.json`. See `docs/GFS_ORDERFLOW_TASK065_RELEASE_CANDIDATE.md`.

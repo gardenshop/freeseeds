@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task066 (2026-12-08)
+
+Pre-release check found and fixed four defects present in V1.1 and in candidate `871deb59` (blocked reminders never closing, reply accounting relabelled, reminders to superseded or closed orders, unreadable receipt files failing the webhook). New candidate `a4df1db7`; tests 790/790, runtime 92/92. Acceptance 31/44 (70%). Awaiting approval; production unchanged. See `GFS_ORDERFLOW_TASK066_CONTROLLED_RELEASE.md`.
+
 ## Task065 (2026-12-08)
 
 Release candidate prepared. Fixed in V2: free-window proof rejection, unanswered payment receipts, missing language buttons after expiry, three shipment-notice defects. Acceptance 31/44 (70%). Production unchanged. See `GFS_ORDERFLOW_TASK065_RELEASE_CANDIDATE.md`.

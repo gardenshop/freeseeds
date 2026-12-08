@@ -1,3 +1,10 @@
+## Task066 (2026-12-08)
+
+- Reminder stages record an unknown or quarantined result as failed; the outbox job keeps the exact status. No migration.
+- No reminder goes to a test, held or owner-attested order, or to an order the chat has left.
+- A file that cannot be a receipt is answered once instead of failing the webhook.
+- Candidate `871deb59` is superseded by `a4df1db7`.
+
 ## Task065 (2026-12-08)
 
 - Free-window proof accepts Meta's minute rounding (two minutes at most); the send limit stays seven days.
