@@ -24,6 +24,7 @@ The picture saved for the customer message was the internal label, including the
 | Barcode | Decoded from four browser-rendered images and from tests | PASS (digital) |
 | Resolution and size | 1080 × 1825–2144 JPEG, 212–220 KB (WhatsApp limit 5 MB) | PASS |
 | One notice per order; no history sending | Existing single event per order; nothing created for past orders | PASS (tests) |
+| Admin label page: preview and save in the local app | Image saved, nothing sent, no console error | PASS (local) |
 | Delivery on a real phone through WhatsApp | Needs release and activation | BLOCKED |
 
 Examples (synthetic data, rendered in Chrome with the Admin page's own code): `.audit-local/task070-visual/overview.jpg` and `en-cod.jpg`, `ur-cod.jpg`, `en-prepaid.jpg`, `ur-prepaid.jpg`.
@@ -97,6 +98,6 @@ These are not yet a result. Queue: 2 producers, 1 consumer; no dead-letter consu
 | 7 GFS-STABLE-V2.0 | BLOCKED |
 | 8 Zero regression | PASS |
 | 9 Records and push | PASS |
-| 9 Genuine-clock pulse | See the final message for missed intervals |
+| 9 Genuine-clock pulse | FAIL: at least two gaps over 60 seconds, and one pulse stamped 16:37 was written at 16:36 |
 
 Task069 items still open are the pending rows above, the 24-hour comparison and the V2.0 baseline. Its label print check is replaced by your scope change.
