@@ -2,7 +2,7 @@
 
 ## Task073 (2026-12-08)
 
-34/44 (S4 closed on live evidence). Candidate `ab79fa9` (unreadable message types answered, 30-minute test-order and expiry-loop fixes, late-receipt list): tests 821/821, runtime 97/97, not deployed; browser walk-through open. `ac361b5` unchanged. Production unchanged: NO_DRIFT at 20:31:54 and 20:46:49 UTC. See `GFS_ORDERFLOW_TASK073_COMPLETION.md`.
+34/44 (S4 closed on live evidence). Candidate `ab79fa9` (unreadable message types answered, 30-minute test-order and expiry-loop fixes, late-receipt list): tests 821/821, runtime 97/97, not deployed; browser walk-through passed. `ac361b5` unchanged. Production unchanged: NO_DRIFT at 20:31:54 and 20:46:49 UTC. See `GFS_ORDERFLOW_TASK073_COMPLETION.md`.
 
 ## Task072 (2026-12-08)
 

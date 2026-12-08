@@ -16,7 +16,7 @@ Rollback for either release: API `128c4373-3b84-4071-8f54-d830b8434697`, Admin `
 | Manifest | `GFS-V2-LABEL-candidate.manifest.json` | `GFS-V2-FOLLOWUP-candidate.manifest.json` |
 | Contains | Corrected customer label | 1A, replies to voice, video, sticker, location and contact messages, late-receipt list, 30-minute test-order fixes |
 | Evidence | Tests 812/812, runtime 95/95 | Tests 821/821, runtime 97/97, build, type check, lint |
-| Still open | Nothing new | Browser look at "Confirm received payments" |
+| Browser check | Not needed again | "Confirm received payments" checked, no console error |
 | Notices and automation | Off | Off |
 | Approval words | "Approve release of ac361b5, notices off" | "Approve release of ab79fa9, notices off" |
 

@@ -72,7 +72,7 @@ Stage numbers follow the acceptance register, which differs from the short label
 | Protected files | 923/923 |
 | Production drift | NO_DRIFT at start; end result recorded in `STATUS.md` |
 | Identities | Cloudflare account `cb5066a6…` and GitHub `gardenshop` verified |
-| Browser walk-through | NOT DONE: Chrome refused the DevTools connection twice. Meta was not opened |
+| Browser walk-through | PASS after the owner reconnected Chrome: "Confirm received payments" with a synthetic late receipt, local Workers, desktop width, no console error or warning. Screenshot kept in `.audit-local/`. Meta was not opened |
 | Rollback-on-schema check | Not repeated: no migration and V1.1 unchanged |
 
 ## Requirements
@@ -88,7 +88,7 @@ Stage numbers follow the acceptance register, which differs from the short label
 | 7 Shipment notices | PARTIAL: free-only path ready and off; templates unused |
 | 8 Deferred requirements | O03 live (return rate unknown until postal results are recorded); O06, O07 need you; O10, O14, O15 built and off; O12 built, commission basis open; O16 external; O23 updated |
 | 9 Stable V2.0 | BLOCKED on acceptance |
-| 10 Zero regression | PASS except the browser walk-through |
+| 10 Zero regression | PASS |
 | 11 Records, push | PASS |
 | 11 One-minute pulse | FAIL: several reports were more than 60 seconds apart |
 
