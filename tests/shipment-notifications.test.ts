@@ -49,6 +49,26 @@ describe("shipment notices", () => {
     expect(sqlite.prepare("SELECT kind,status FROM outbound_messages").all()).toEqual([{ kind: "SHIPMENT_NOTICE", status: "SENT" }]);
   });
 
+  // A returning customer's order holds its own details; the chat identity stays on the first record.
+  const returning = (sqlite: DatabaseSync, verified: boolean) => {
+    sqlite.exec("UPDATE customers SET wa_id=NULL,whatsapp_number='920000000000',normalized_whatsapp_number='920000000000' WHERE id='c'");
+    if (verified) sqlite.exec("INSERT INTO customers(id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,wa_id,created_at,updated_at) VALUES('first','Synthetic','1 S','Park','City','0','1','h1','920000000000','2026-11-01','2026-11-01')");
+  };
+
+  it("reaches a returning customer in their own language", async () => {
+    const { sqlite, sent, run } = setup("ur");
+    returning(sqlite, true);
+    expect((await run()).sent).toBe(1);
+    expect(sent[0]).toContain("ٹریکنگ نمبر: VPL00000001");
+  });
+
+  it("never messages a number that no verified chat identity holds", async () => {
+    const { sqlite, sent, run } = setup("en");
+    returning(sqlite, false);
+    expect((await run()).suppressed).toEqual({ RECIPIENT_UNKNOWN: 1 });
+    expect(sent).toEqual([]);
+  });
+
   it("sends nothing without verified free eligibility", async () => {
     const { sent, run } = setup("en", {});
     expect((await run()).suppressed).toEqual({ FREE_ELIGIBILITY_NOT_VERIFIED: 1 });

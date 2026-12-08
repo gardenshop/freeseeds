@@ -1,5 +1,6 @@
 // Postal tracking core (docs/GFS_ORDER_001_TRACKING_CONTRACT.md). Not wired to any schedule: it runs only
 // when a provider with recorded authorization is passed in. Unauthorized website automation is prohibited.
+import { orderChatWaIdSql } from "@gfs/core";
 import { normalizeArticleId, pakistanPostViewUrl, POSTAL_MANUAL_TRACKING_URL, POSTAL_RANK, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
 
 export { POSTAL_MANUAL_TRACKING_URL, type PostalProvider, type PostalStatus };
@@ -113,7 +114,7 @@ const PENDING_NOTICES = `SELECT s.order_id,s.status,s.tracking_number FROM posta
     AND json_extract(a.metadata_json,'$.status')=s.status
     AND a.created_at>=(SELECT MAX(e.observed_at) FROM postal_events e WHERE e.order_id=s.order_id)
     AND a.created_at>=COALESCE((SELECT MAX(m.created_at) FROM audit_log m WHERE m.entity_type='ORDER' AND m.entity_id=s.order_id AND m.action='ORDER_LABEL_MEDIA_STORED'),'')
-    AND a.created_at>=COALESCE((SELECT w.updated_at FROM orders o JOIN customers c ON c.id=o.customer_id JOIN whatsapp_conversations w ON w.wa_id=c.wa_id WHERE o.id=s.order_id),''))
+    AND a.created_at>=COALESCE((SELECT w.updated_at FROM orders o JOIN customers c ON c.id=o.customer_id JOIN whatsapp_conversations w ON w.wa_id=${orderChatWaIdSql("c")} WHERE o.id=s.order_id),''))
   ORDER BY (SELECT MAX(e.observed_at) FROM postal_events e WHERE e.order_id=s.order_id) DESC,s.order_id LIMIT ?`;
 
 /**

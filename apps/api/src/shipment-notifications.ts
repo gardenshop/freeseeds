@@ -1,6 +1,6 @@
 // Shipment notices to the customer. OFF unless SHIPMENT_NOTIFICATIONS_ENABLED is "true".
 // Free-form and free-only: no template and no paid or reactive-budget send is ever used here.
-import { evaluateStoredFreeWhatsAppOutbound, type WhatsAppProvider } from "@gfs/core";
+import { evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type WhatsAppProvider } from "@gfs/core";
 import { dispatchShipmentNotifications, NoticeNotSent, readLabelMedia, type LabelMedia } from "./postal-sync";
 
 export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendText" | "sendImage">, now = new Date()) {
@@ -8,7 +8,7 @@ export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket,
   return dispatchShipmentNotifications(db, {
     async recipient(orderId) {
       // Test-held, cancelled, archived and owner-attested historical orders are never messaged.
-      const order = await db.prepare(`SELECT o.order_number,o.customer_id,c.wa_id,cod.quoted_total_pkr AS cod_total FROM orders o
+      const order = await db.prepare(`SELECT o.order_number,o.customer_id,${orderChatWaIdSql("c")} AS wa_id,cod.quoted_total_pkr AS cod_total FROM orders o
         JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
         WHERE o.id=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.state<>'CANCELLED'
         AND NOT EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)`).bind(orderId).first<{ order_number: string; customer_id: string; wa_id: string | null; cod_total: number | null }>();

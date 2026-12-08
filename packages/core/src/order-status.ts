@@ -104,3 +104,11 @@ export function formatCustomerOrderStatus(order: CurrentOrderDetails, locale: "e
   const method = order.paymentMethod ? ` Method: ${order.paymentMethod}.` : "";
   return `Order ${order.orderNumber}\nOrder status: ${order.state}\n${payment}${method}\nTotal Payable: PKR ${order.totalPayablePkr}\nFulfillment: ${fulfillment}.`;
 }
+
+/**
+ * The chat identity an order belongs to. A returning customer's order keeps its own details record without
+ * a chat identity, so the number on it is matched only against an identity already verified by WhatsApp.
+ */
+export const orderChatWaIdSql = (customer: string) => `COALESCE(NULLIF(${customer}.wa_id,''),(SELECT known.wa_id FROM customers known WHERE known.wa_id IN (
+  ${customer}.whatsapp_number,${customer}.normalized_whatsapp_number,'+'||${customer}.whatsapp_number,'+'||${customer}.normalized_whatsapp_number,
+  replace(${customer}.whatsapp_number,'+',''),replace(${customer}.normalized_whatsapp_number,'+','')) LIMIT 1))`;

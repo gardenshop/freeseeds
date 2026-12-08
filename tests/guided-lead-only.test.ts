@@ -588,6 +588,10 @@ describe("Task070 customer shipment picture", () => {
     expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "SYNTHETIC-TRACK-070", confirmation: orderNumber })).status).toBe(200);
     expect(await error(await get(orderId))).toEqual([409, "POSTAL_TRACKING_NOT_VERIFIED"]);
     expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "VPL00000070", confirmation: orderNumber })).status).toBe(200);
+    // As for a returning customer: the order's record carries the number, an earlier record the chat identity.
+    const own = sqlite.prepare("SELECT c.id,c.wa_id FROM customers c JOIN orders o ON o.customer_id=c.id WHERE o.id=?").get(orderId) as { id: string; wa_id: string };
+    sqlite.prepare("UPDATE customers SET wa_id=NULL,whatsapp_number=?,normalized_whatsapp_number=? WHERE id=?").run(own.wa_id, own.wa_id, own.id);
+    sqlite.prepare("INSERT INTO customers(id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,wa_id,created_at,updated_at) VALUES('earlier-record','Synthetic','1 S','Park','City','0','earlier','earlier',?,'2026-11-01','2026-11-01')").run(own.wa_id);
     const response = await get(orderId);
     expect(response.status).toBe(200);
     expect(response.headers.get("x-customer-label-sha256")).toMatch(/^[0-9a-f]{64}$/);

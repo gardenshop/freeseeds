@@ -23,9 +23,9 @@ const event = (status: string, hour: number, reference?: string) => ({ status, o
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE orders(id TEXT PRIMARY KEY, customer_id TEXT); CREATE TABLE customers(id TEXT PRIMARY KEY, wa_id TEXT); CREATE TABLE whatsapp_conversations(wa_id TEXT, updated_at TEXT); CREATE TABLE audit_log(id TEXT PRIMARY KEY, action TEXT, actor_type TEXT, actor_id TEXT, entity_type TEXT, entity_id TEXT, correlation_id TEXT, metadata_json TEXT, created_at TEXT); CREATE TABLE cod_schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT);");
+  sqlite.exec("CREATE TABLE orders(id TEXT PRIMARY KEY, customer_id TEXT); CREATE TABLE customers(id TEXT PRIMARY KEY, wa_id TEXT, whatsapp_number TEXT, normalized_whatsapp_number TEXT); CREATE TABLE whatsapp_conversations(wa_id TEXT, updated_at TEXT); CREATE TABLE audit_log(id TEXT PRIMARY KEY, action TEXT, actor_type TEXT, actor_id TEXT, entity_type TEXT, entity_id TEXT, correlation_id TEXT, metadata_json TEXT, created_at TEXT); CREATE TABLE cod_schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT);");
   sqlite.exec(readFileSync("migrations/0058_postal_tracking.sql", "utf8"));
-  sqlite.exec("INSERT INTO orders VALUES('o1','c1'); INSERT INTO customers VALUES('c1','920000000000'); INSERT INTO whatsapp_conversations VALUES('920000000000','2026-01-01T00:00:00.000Z')");
+  sqlite.exec("INSERT INTO orders VALUES('o1','c1'); INSERT INTO customers(id,wa_id) VALUES('c1','920000000000'); INSERT INTO whatsapp_conversations VALUES('920000000000','2026-01-01T00:00:00.000Z')");
   sqlite.prepare("INSERT INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES('o1','SYNTHETIC-1',?)").run(start.toISOString());
 });
 
