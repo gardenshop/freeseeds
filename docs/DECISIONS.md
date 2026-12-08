@@ -1,3 +1,10 @@
+## Task065 (2026-12-08)
+
+- Free-window proof accepts Meta's minute rounding (two minutes at most); the send limit stays seven days.
+- Receipt acknowledgements and the queued first reply use the owner-authorized reply budget like other replies.
+- Skipped shipment notices are recorded in the audit log; no new migration, so the 0054–0060 rehearsal stays valid.
+- Open for the owner: whether the live payment-choice recovery stays on once free proof starts working.
+
 ## Task064 (2026-12-08)
 
 - Owner ran the recovery rehearsal for 0054–0060: PASS. Not repeated.

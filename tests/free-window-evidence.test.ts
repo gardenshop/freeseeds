@@ -1,0 +1,53 @@
+// Meta sets a free entry point window to end seven days after our first reply, rounded up to the next minute.
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+import { evaluateStoredFreeWhatsAppOutbound, FEP_OPENING_POLICY_VERSION } from "../packages/core/src/free-messaging";
+import { persistWebhookRecords } from "../packages/core/src/webhook";
+import { d1Changes } from "./helpers/d1-changes";
+
+const sender = "920000000000";
+const DAY = 24 * 60 * 60;
+type Statement = { bind: (...args: unknown[]) => Statement; first: () => Promise<unknown>; all: () => Promise<{ results: unknown[] }>; run: () => Promise<{ meta: { changes: number } }> };
+
+async function setup(windowSeconds: number) {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const name of readdirSync("migrations").filter((file) => /^\d{4}_.*\.sql$/.test(file)).sort()) sqlite.exec(readFileSync(`migrations/${name}`, "utf8"));
+  const statement = (sql: string, args: unknown[] = []): Statement => ({
+    bind: (...next) => statement(sql, next),
+    first: async () => sqlite.prepare(sql).get(...(args as never[])) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...(args as never[])) }),
+    run: async () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...(args as never[]))) } })
+  });
+  const db = { prepare: (sql: string) => statement(sql), batch: async (list: Statement[]) => { for (const item of list) await item.run(); return []; } } as unknown as D1Database;
+  const replied = Math.floor(Date.now() / 1000) - 30;
+  const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("synthetic-first-reply")))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const openingResponse = { sourceType: "CTWA_AD", clickIdHash: "a".repeat(64), referralAt: at(replied - 5), policyVerified: true, policyRef: FEP_OPENING_POLICY_VERSION, sourceEvidenceRef: "synthetic", firstResponseMessageIdHash: hash, firstResponseAttemptedAt: at(replied), firstBusinessResponseAt: at(replied) };
+  sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,last_inbound_at,created_at,updated_at) VALUES('w',?,'NEW',?,?,?,?)").run(sender, JSON.stringify({ language: "en", freeMessagingEvidence: { openingResponse } }), at(replied - 5), at(replied - 5), at(replied - 5));
+  const callback = async (status: Record<string, unknown>) => {
+    const payload = { entry: [{ changes: [{ value: { statuses: [{ id: "synthetic-first-reply", recipient_id: sender, pricing: { billable: false, pricing_model: "PMP", type: "free_entry_point", category: "referral_conversion" }, ...status }] } }] }] };
+    await persistWebhookRecords(db, payload, new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer, crypto.randomUUID());
+  };
+  await callback({ status: "sent", timestamp: String(replied), conversation: { id: "c", expiration_timestamp: String(replied + windowSeconds), origin: { type: "referral_conversion" } } });
+  await callback({ status: "delivered", timestamp: String(replied + 2) });
+  return { db, replied };
+}
+
+describe("free entry point evidence", () => {
+  it.each([["inside seven days", 7 * DAY - 60], ["rounded up to the next minute", 7 * DAY + 60]])("is accepted when the window ends %s", async (_name, seconds) => {
+    const { db } = await setup(seconds);
+    expect(await evaluateStoredFreeWhatsAppOutbound(db, sender)).toMatchObject({ eligible: true, basis: "FEP" });
+  });
+
+  it("never allows a send past seven days from the first reply", async () => {
+    const { db, replied } = await setup(7 * DAY + 60);
+    const late = new Date((replied + 7 * DAY - 30) * 1000);
+    expect(await evaluateStoredFreeWhatsAppOutbound(db, sender, undefined, late)).toMatchObject({ eligible: false });
+  });
+
+  it("rejects a window that is longer than Meta grants", async () => {
+    const { db } = await setup(7 * DAY + 3600);
+    expect(await evaluateStoredFreeWhatsAppOutbound(db, sender)).toMatchObject({ eligible: false, reason: "FREE_BILLING_UNKNOWN_OR_MISMATCHED" });
+  });
+});

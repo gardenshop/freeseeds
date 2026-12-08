@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task065 (2026-12-08)
+
+Release candidate prepared. Fixed in V2: free-window proof rejection, unanswered payment receipts, missing language buttons after expiry, three shipment-notice defects. Acceptance 31/44 (70%). Production unchanged. See `GFS_ORDERFLOW_TASK065_RELEASE_CANDIDATE.md`.
+
 ## Task064 (2026-12-08)
 
 Recovery rehearsal 0054–0060 recorded as passed; V1.1 passes on the upgraded database. 30-minute workflow, receipt-based settlement and shipment notices complete locally. Acceptance 31/44 gates (70%). V2 not released; automation and sending off. See `GFS_ORDERFLOW_TASK064_CORE_ACCEPTANCE.md`.

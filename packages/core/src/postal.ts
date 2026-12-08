@@ -16,7 +16,7 @@ export type PostalProvider = {
   fetchEvents(trackingNumber: string): Promise<PostalEvent[]>;
 };
 
-const RANK: Record<PostalStatus, number> = {
+export const POSTAL_RANK: Record<PostalStatus, number> = {
   EXCEPTION: -1, LABEL_PREPARED: 0, BOOKED: 1, DISPATCHED: 2, IN_TRANSIT: 3, AT_DESTINATION: 4, OUT_FOR_DELIVERY: 5,
   DELIVERY_ATTEMPTED: 5, AVAILABLE_FOR_COLLECTION: 6, RETURN_INITIATED: 7, DELIVERED: 8, RETURNED: 8
 };
@@ -124,7 +124,7 @@ export async function recordPostalEvents(db: D1Database, shipment: { orderId: st
     added += 1;
     if (normalized === "EXCEPTION" || (POSTAL_TERMINAL.includes(status) && POSTAL_TERMINAL.includes(normalized) && status !== normalized)) needsReview = 1;
     // Late, older movements enrich history but never move the status backwards.
-    else if (!POSTAL_TERMINAL.includes(status) && RANK[normalized] >= RANK[status]) status = normalized;
+    else if (!POSTAL_TERMINAL.includes(status) && POSTAL_RANK[normalized] >= POSTAL_RANK[status]) status = normalized;
   }
   return { status, needsReview, added };
 }

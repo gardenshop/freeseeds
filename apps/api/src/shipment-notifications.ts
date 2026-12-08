@@ -1,7 +1,7 @@
 // Shipment notices to the customer. OFF unless SHIPMENT_NOTIFICATIONS_ENABLED is "true".
 // Free-form and free-only: no template and no paid or reactive-budget send is ever used here.
 import { evaluateStoredFreeWhatsAppOutbound, type WhatsAppProvider } from "@gfs/core";
-import { dispatchShipmentNotifications, readLabelMedia, type LabelMedia } from "./postal-sync";
+import { dispatchShipmentNotifications, NoticeNotSent, readLabelMedia, type LabelMedia } from "./postal-sync";
 
 export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendText" | "sendImage">, now = new Date()) {
   const recipients = new Map<string, { waId: string; customerId: string }>();
@@ -27,7 +27,7 @@ export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket,
       const to = recipients.get(orderId)!;
       const id = crypto.randomUUID(), at = new Date().toISOString();
       await db.prepare("INSERT INTO outbound_messages(id,idempotency_key,order_id,customer_id,kind,status,attempt_count,created_at,updated_at) VALUES(?,?,?,?,'SHIPMENT_NOTICE','SENDING',1,?,?)")
-        .bind(id, `shipment_notice:${id}`, orderId, to.customerId, at, at).run();
+        .bind(id, `shipment_notice:${id}`, orderId, to.customerId, at, at).run().catch(() => { throw new NoticeNotSent(); });
       try {
         const sent = media
           ? await provider.sendImage(to.waId, text, { body: media.bytes.slice().buffer, mimeType: media.mimeType, filename: "shipping-label.jpg" })

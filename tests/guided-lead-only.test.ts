@@ -203,6 +203,27 @@ async function createSyntheticPaymentReviewOrder(waId: string, idempotencyKey: s
   return {order,paymentId:payment.id,amount:order.quote.totalPayablePkr};
 }
 
+describe("a payment receipt is always acknowledged", () => {
+  afterEach(() => { injectSyntheticFreeEvidence = true; });
+
+  it.each(["en", "ur"] as const)("answers a receipt through the reply budget when no free window is proven (%s)", async (locale) => {
+    injectSyntheticFreeEvidence = false;
+    const { order } = await pendingPaymentFixture("JAZZCASH", locale);
+    const runtime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_REACTIVE_RESPONSE_ENABLED: "true", WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID: "GFS-REACTIVE-RESPONSE-001", WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS: "500", WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS: "2" };
+    const send = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes("synthetic-unproven-media")) return Response.json({ url: "https://synthetic-media.test/unproven.png", mime_type: "image/png", file_size: 3 });
+      if (url === "https://synthetic-media.test/unproven.png") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+      return send(input, init);
+    }));
+    const image = { from: sender, id: "synthetic-unproven-receipt", timestamp: String(Math.floor(Date.now() / 1000)), type: "image", image: { id: "synthetic-unproven-media", mime_type: "image/png" } };
+    expect((await callback([image], [], runtime as never)).status).toBe(200);
+    expect(sqlite.prepare("SELECT state FROM orders WHERE id=?").get(order.orderId)).toEqual({ state: "PAYMENT_REVIEW" });
+    expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE kind='PAYMENT_RECEIPT_ACKNOWLEDGEMENT'").get()).toEqual({ status: "SENT", last_error: null });
+  });
+});
+
 describe("Task056 one-tap COD inside the 30-minute workflow", () => {
   afterEach(() => { intentEnabled = false; vi.useRealTimers(); });
 
@@ -274,6 +295,26 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(intent().deadline_at).not.toBeNull();
     return { runtime, say };
   }
+
+  it.each(["en", "ur"] as const)("starts again after expiry with a fresh quote and consent, and one new order (%s)", async (locale) => {
+    await reachOptions(locale);
+    const first = intent();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await expireDueOrderIntents(db, new Date());
+    expect(intent().state).toBe("EXPIRED");
+    await inbound(tap("PAY_COD"));
+    expect(buttons()).toEqual(["START"]);
+    expect([count("orders"), count("cod_order_details")]).toEqual([1, 0]);
+    await reachReview(locale);
+    expect(buttons().slice(0, 2)).toEqual(["PAY_ADVANCE", "PAY_COD"]);
+    expect([count("orders"), count("cod_order_details")]).toEqual([2, 0]);
+    const event = await inbound(tap("PAY_COD"));
+    await callback([event]);
+    await callback([{ ...event, id: "synthetic-reopened-second-tap" }]);
+    expect([count("orders"), count("cod_order_details")]).toEqual([2, 1]);
+    expect(sqlite.prepare("SELECT state FROM orders WHERE id=?").get(first.order_id)).toEqual({ state: "EXPIRED" });
+  });
 
   it.each(["en", "ur"] as const)("takes one COD tap without any free window (%s)", async (locale) => {
     const { say } = await reachOptionsWithoutFreeWindow(locale);

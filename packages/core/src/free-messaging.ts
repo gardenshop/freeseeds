@@ -3,6 +3,9 @@ import { WHATSAPP_SERVICE_WINDOW_MS } from "./service-window";
 export type WhatsAppOutboundForm = "FREEFORM" | "TEMPLATE";
 export type WhatsAppBillingCategory = "SERVICE" | "UTILITY" | "MARKETING" | "AUTHENTICATION";
 export const FEP_OPENING_POLICY_VERSION = "META-PMP-CTWA-FEP-2026-10-01";
+export const FEP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+// Meta rounds the window end up to the next minute. No send is ever allowed past the seven days.
+export const FEP_EXPIRY_ROUNDING_MS = 2 * 60 * 1000;
 
 export type FreeMessagingEvidence = {
   openingResponse?: {
@@ -121,8 +124,9 @@ export function evaluateFreeWhatsAppOutbound(input: {
   const firstResponseAt = Date.parse(fep.firstBusinessResponseAt);
   const fepVerifiedAt = Date.parse(fep.verifiedAt);
   const fepExpiresAt = Date.parse(fep.verifiedExpiresAt);
-  if (!Number.isFinite(referralAt) || !Number.isFinite(firstResponseAt) || referralAt > firstResponseAt || firstResponseAt - referralAt > WHATSAPP_SERVICE_WINDOW_MS || firstResponseAt > now || !Number.isFinite(fepVerifiedAt) || fepVerifiedAt > now || !Number.isFinite(fepExpiresAt) || fepExpiresAt <= now + margin || fepExpiresAt - firstResponseAt > 7 * 24 * 60 * 60 * 1000) return deny("FEP_EXPIRED_OR_UNVERIFIED");
-  return { eligible: true, reason: "VERIFIED_FREE", basis: "FEP", expiresAt: new Date(Math.min(fepExpiresAt, pricingExpiresAt, input.form === "FREEFORM" ? serviceWindowExpiresAt : Number.POSITIVE_INFINITY)).toISOString(), evidenceRef: `${fep.expiryEvidenceRef}:${pricing.evidenceRef}`, locale: input.locale };
+  const windowEndsAt = Math.min(fepExpiresAt, firstResponseAt + FEP_WINDOW_MS);
+  if (!Number.isFinite(referralAt) || !Number.isFinite(firstResponseAt) || referralAt > firstResponseAt || firstResponseAt - referralAt > WHATSAPP_SERVICE_WINDOW_MS || firstResponseAt > now || !Number.isFinite(fepVerifiedAt) || fepVerifiedAt > now || !Number.isFinite(fepExpiresAt) || windowEndsAt <= now + margin || fepExpiresAt - firstResponseAt > FEP_WINDOW_MS + FEP_EXPIRY_ROUNDING_MS) return deny("FEP_EXPIRED_OR_UNVERIFIED");
+  return { eligible: true, reason: "VERIFIED_FREE", basis: "FEP", expiresAt: new Date(Math.min(windowEndsAt, pricingExpiresAt, input.form === "FREEFORM" ? serviceWindowExpiresAt : Number.POSITIVE_INFINITY)).toISOString(), evidenceRef: `${fep.expiryEvidenceRef}:${pricing.evidenceRef}`, locale: input.locale };
 }
 
 export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string} = {}, recipientWaId = waId): Promise<FreeMessagingDecision> {

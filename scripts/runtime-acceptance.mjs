@@ -354,10 +354,9 @@ try {
     check("shipment: the stored label image is sent once", notices(shipped.id) === 1, String(notices(shipped.id)));
     const today = new Date().toISOString().slice(0, 10);
     for (const [status, expected] of [["DISPATCHED", 2], ["DELIVERED", 3]]) {
-      await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today });
-      await tick(0);
-      await tick(0);
-      check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
+      const recorded = (await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today })).status;
+      const ticks = [await tick(0), await tick(0)];
+      check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} record=${recorded} ticks=${ticks} rows=${JSON.stringify(db.prepare("SELECT status FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").all())} log=${logs.filter((line) => /SHIPMENT_|SQLITE|BUSY/.test(line)).join(" | ").slice(0, 400)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
     }
     check("shipment: a parcel without verified free delivery gets no notice", count("outbound_messages WHERE kind='SHIPMENT_NOTICE'") === 3);
   }

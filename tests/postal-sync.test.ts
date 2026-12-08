@@ -23,9 +23,9 @@ const event = (status: string, hour: number, reference?: string) => ({ status, o
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE orders(id TEXT PRIMARY KEY); CREATE TABLE cod_schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT);");
+  sqlite.exec("CREATE TABLE orders(id TEXT PRIMARY KEY, customer_id TEXT); CREATE TABLE customers(id TEXT PRIMARY KEY, wa_id TEXT); CREATE TABLE whatsapp_conversations(wa_id TEXT, updated_at TEXT); CREATE TABLE audit_log(id TEXT PRIMARY KEY, action TEXT, actor_type TEXT, actor_id TEXT, entity_type TEXT, entity_id TEXT, correlation_id TEXT, metadata_json TEXT, created_at TEXT); CREATE TABLE cod_schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT);");
   sqlite.exec(readFileSync("migrations/0058_postal_tracking.sql", "utf8"));
-  sqlite.exec("INSERT INTO orders VALUES('o1')");
+  sqlite.exec("INSERT INTO orders VALUES('o1','c1'); INSERT INTO customers VALUES('c1','920000000000'); INSERT INTO whatsapp_conversations VALUES('920000000000','2026-01-01T00:00:00.000Z')");
   sqlite.prepare("INSERT INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES('o1','SYNTHETIC-1',?)").run(start.toISOString());
 });
 
@@ -102,11 +102,16 @@ describe("shipment notification dispatch (mock sender)", () => {
     expect((await run({}, send)).sent).toBe(0);
   });
 
-  it("reserves nothing when the recipient is opted out or not free-eligible", async () => {
+  it("reserves nothing for an ineligible recipient, records why once and looks again after the chat changes", async () => {
     await syncDuePostalShipments(db, provider([event("booked", -1)]), { now: start });
     expect((await run({ optedOut: true })).suppressed).toEqual({ RECIPIENT_OPTED_OUT: 1 });
+    expect((await run({ optedOut: true })).suppressed).toEqual({});
+    expect(sqlite.prepare("SELECT json_extract(metadata_json,'$.reason') AS reason FROM audit_log").all()).toEqual([{ reason: "RECIPIENT_OPTED_OUT" }]);
+    sqlite.prepare("UPDATE whatsapp_conversations SET updated_at=?").run(hours(1).toISOString());
     expect((await run({ freeSendEligible: false })).suppressed).toEqual({ FREE_ELIGIBILITY_NOT_VERIFIED: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM postal_events WHERE notified_at IS NULL").get()).toEqual({ count: 1 });
+    sqlite.prepare("UPDATE whatsapp_conversations SET updated_at=?").run(hours(2).toISOString());
+    expect((await run()).sent).toBe(1);
   });
 
   it("does not retry a send with an unknown result", async () => {
@@ -137,6 +142,7 @@ describe("label image message (mock sender)", () => {
     const sent: unknown[] = [];
     const send = async (_orderId: string, _text: string, image?: unknown) => { sent.push(image); };
     expect((await dispatchShipmentNotifications(db, { recipient: async () => recipient, send, labelMedia: async () => null })).suppressed).toEqual({ LABEL_MEDIA_UNAVAILABLE: 1 });
+    sqlite.exec("INSERT INTO audit_log VALUES('m','ORDER_LABEL_MEDIA_STORED','ADMIN','a','ORDER','o1','m','{}','9999-01-01')");
     expect((await dispatchShipmentNotifications(db, { recipient: async () => recipient, send, labelMedia: async () => media })).sent).toBe(1);
     expect((await dispatchShipmentNotifications(db, { recipient: async () => recipient, send, labelMedia: async () => media })).sent).toBe(0);
     expect(sent).toEqual([media]);

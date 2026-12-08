@@ -3440,3 +3440,9 @@ No secrets are stored in this registry.
 - Meta business `568026370701542`, WABA `2616648355452496` verified; read-only: 12 shipment template IDs, status and category. Nothing submitted, changed or sent.
 - GitHub user `gardenshop` verified before the push.
 - Private recovery evidence: `.audit-local/task064/`.
+
+## Task065 Verification (2026-12-08)
+
+- Meta, existing operator session, business `568026370701542`, WABA `2616648355452496`: read-only WhatsApp Manager overview and message pricing insights, and the billing page (a card is on file, outstanding balance $0.00). Nothing changed or sent.
+- Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified: read-only version bindings and aggregate D1 queries, 0 rows written.
+- GitHub user `gardenshop` verified before the push.

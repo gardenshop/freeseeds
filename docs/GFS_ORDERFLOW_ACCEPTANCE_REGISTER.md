@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1.1 and the Task064 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1.1 and the Task065 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -28,7 +28,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | Gate | State | Missing evidence |
 |---|---|---|
 | S0 audit units A01–A05, A07–A10 (9) | LIVE_PASS | — |
-| S0 A06 free-window and pricing evidence | BLOCKED | No per-contact evidence is stored |
+| S0 A06 free-window and pricing evidence | BLOCKED | V1.1 rejects almost every proof (code defect, fixed in V2) |
 | S1 INT01-04, INT05-08, INT09-12, INT13-18, INT19-21 (5) | LOCAL_PASS | — |
 | S1 live acceptance | BLOCKED | Automation OFF; needs release and authorized test |
 | S2 HIST01-06 | RUNTIME_PASS | — |
@@ -38,7 +38,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S3 PAY01-05, PAY06-10, PAY11-14 (3) | LOCAL_PASS | — |
 | S3 live approval with real funds | BLOCKED | Release and a real payment |
 | S4 FEP01-05, 06-10, 11-15, 16-19 (4) | LOCAL_PASS | — |
-| S4 live pricing evidence and metrics | BLOCKED | Meta pricing data per contact |
+| S4 live pricing evidence and metrics | PARTIAL | Account totals read from Meta; per-contact proof needs the release |
 | S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
 | S5 Pakistan Post registration and release | BLOCKED | External registration; migration 0054 |
 | S6 AMT01-08 money-order amounts | RUNTIME_PASS | No estimate where the basis is unconfirmed; settlement there needs the receipt and a note |
@@ -56,15 +56,27 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 
 ## The 13 open gates
 
-| Kind | Gates | What closes them |
+| Gate | Kind | Missing evidence |
 |---|---|---|
-| Implementation incomplete | none | — |
-| Runtime evidence missing | none that can be produced locally | — |
-| Physical evidence missing | S6 LABEL01-06 | Print and scan the synthetic label |
-| External dependency | S0 A06, S4 live pricing, S5 registration, S7 live tracking | Meta per-contact pricing evidence; Pakistan Post registration and permission or API |
-| Release-dependent | S1 live, S2 released reconciliation, S3 live approval, S6 live label, S8 live updates, S9 REL01, REL02, REL03 | Owner approval of a release, an approved staging or controlled test, billing decision for notices |
+| S6 LABEL01-06 | Physical | Printed 4×6 label, measured and scanned as `VPL00000001` |
+| S5 registration and release | External, then release | Pakistan Post registration of the VPL/RGL references |
+| S7 live tracking | External | Written permission or an official API |
+| S0 A06 | Release | Per-contact free-window proof stored in production |
+| S1 live | Release | 30-minute workflow switched on and one authorized controlled test |
+| S2 released reconciliation | Release | The V2 view live and the owner's confirmations |
+| S3 live approval | Release | One real payment approved through V2 |
+| S4 live pricing | Release | Per-contact proof and delivery metrics after release |
+| S6 live label | Release (after physical) | A real parcel label printed from V2 |
+| S8 live updates | Release | Billing decision, notices switched on |
+| S9 REL01 | Release | Live bundles equal to the manifest |
+| S9 REL02 | Release | Owner-approved visual acceptance on a deployed screen |
+| S9 REL03 | Release | Owner-authorized controlled tests |
 
-Core product (ordering, payments, COD, settlement, historical reconciliation, Admin) waits only on the physical label check and release-dependent gates. Externally blocked: free-window evidence, postal registration and automated tracking, CAPI, Bank Transfer. No requirement is waived.
+**Full acceptance: 31/44 (70%), not met.** Ten gates can only be proven after a deployment.
+
+**Core release candidate (stage 1): ready for the owner's decision**, with two items first: the physical label check and the owner's choice on payment-choice recovery. Deferring S5 and S7 (external), the 30-minute workflow and shipment notices needs the owner's explicit approval.
+
+**Not covered by the 44 gates and still unfinished:** owner items O03, O06, O07, O10, O12, O14, O15, O23 are marked partial and O16 blocked; unsupported message types go unanswered; there is no Admin queue for receipts sent after expiry; the published Urdu confirmation template still uses the old COD term (not sent); the Urdu QR caption needs a live test. The Task064 statement that no implementation was unfinished was wrong: Task065 found and fixed defects in notices, expiry restart, free-window proof and receipt replies.
 
 ## Added gates (not part of the 44)
 
@@ -82,6 +94,7 @@ Core product (ordering, payments, COD, settlement, historical reconciliation, Ad
 | N10 Both V2 Workers start in the local runtime | Pass (local); Admin failed from Task056 until Task058 |
 | N11 Non-local configs refuse to build | Pass (local) |
 | N12 Automated runtime acceptance (92 checks) | Pass (runtime) |
+| N16 Candidate manifest rebuilds to the same hashes | Pass (local) |
 | N13 Browser walk-through without console errors | Pass (runtime) |
 | N14 V1 code starts and takes checkout on schema 0059 | Pass (runtime), with the pre-existing V1 Packing error |
 | N15 Minimal V1 Admin repair on schema 0053 | Deployed as V1.1; success of Mark Packing awaits a genuine owner action |

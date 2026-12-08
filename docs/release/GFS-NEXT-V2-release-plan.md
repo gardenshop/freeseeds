@@ -6,9 +6,9 @@ Nothing here may be run without the owner's explicit approval of the final candi
 
 | Item | Value |
 |---|---|
-| Branch | `codex/gfs-next-v2` (candidate: the commit that adds this file, or a later one with identical bundle hashes) |
-| API bundle SHA-256 (isolated build) | `82e1046c43eef6a74bce2bcf91b426cf1099c1cc55faa46017cf8c5bbd76ef79` |
-| Admin bundle SHA-256 (isolated build) | `1bd652e63143e2f6c4e4b07cb59bb186a8c0c69cd402dae4f4ee95eff4ff64dd` |
+| Branch | `codex/gfs-next-v2` |
+| Exact commit, bundles, release configuration and migrations | `GFS-NEXT-V2-candidate.manifest.json` |
+| Verify | `node scripts/gfs-v2-candidate-manifest.mjs --verify` |
 | Migrations | 0054–0060, re-runnable. 0054–0059 add only; 0060 also replaces six settlement guards. Rehearsed on real data (owner run, 2026-12-08) |
 
 | Migration | SHA-256 (first 16) |
@@ -25,9 +25,19 @@ Nothing here may be run without the owner's explicit approval of the final candi
 
 `SHIPMENT_NOTIFICATIONS_ENABLED`, `ORDER_INTENT_AUTOMATION_ENABLED`, `PAYMENT_AUTOMATION_V2_ENABLED`, `PAYMENT_REMINDERS_V2_ENABLED`, `META_CAPI_ENABLED`: `false`. `POSTAL_TARIFF`: the owner-verified VP tariff; without it no money-order amount prints. Pakistan Post is never contacted. Bank Transfer stays disabled.
 
+## Configuration compared with live (read-only, 2026-12-08)
+
+Bindings (D1, R2, queue, version metadata) are identical and no existing value changes. New: `SHIPMENT_NOTIFICATIONS_ENABLED=false` (API), `POSTAL_TARIFF` and `LABEL_SENDER` (Admin). Kept by `--keep-vars`: the reactive budget settings and recovery start time (API), `ADMIN_EMAIL` and `META_FLOW_ID` (Admin). Secrets are untouched by a deploy. Cron stays every minute; queue consumer and dead-letter queue are unchanged.
+
+## What stage 1 changes for customers
+
+- Free-window proof starts being accepted. Replies to ad customers are then recorded as free instead of using the reply budget.
+- A payment receipt is always acknowledged inside the service window.
+- **Owner decision:** payment-choice recovery is already on in production but is mostly blocked for lack of proof (50 blocked in the last 24 hours). With proof working, these reminders will begin to reach customers, free of charge. Keep it on, or set `PAYMENT_CHOICE_RECOVERY_ENABLED=false` for stage 1 (that is a configuration change and needs a new manifest).
+
 ## Preconditions
 
-0. `node scripts/verify-v1-on-v2-schema.mjs` and `npm run test:runtime` pass on the candidate. The recovery rehearsal is already done; repeat it only if a migration changes.
+0. `node scripts/gfs-v2-candidate-manifest.mjs --verify`, `node scripts/verify-v1-on-v2-schema.mjs` and `npm run test:runtime` pass on the candidate. The recovery rehearsal is already done; repeat it only if a migration changes.
 1. Every mandatory gate passes, or the owner records a scope decision naming what ships disabled.
 2. `node scripts/verify-gfs-stable-v1.mjs --manifest docs/release/GFS-STABLE-V1.1.manifest.json` reports `NO_DRIFT`.
 3. A release commit removes the build block from the two production configs; the release worktree is clean and equals the remote branch.
@@ -53,15 +63,15 @@ Each stage needs its own owner approval and passes before the next. Stages waive
 
 ## Latency acceptance and rollback thresholds
 
-Compare 24 hours and at least 500 replies, aggregate queries only.
+Run `latency-acceptance.sql` over 24 hours with at least 500 replies, before and after.
 
-| Measure | V1.1 baseline (2026-12-08) | Accept | Ask the owner to roll back |
+| Measure | V1.1 baseline (2026-12-07 12:00 to 12-08 12:00 UTC) | Accept | Ask the owner to roll back |
 |---|---|---|---|
-| Receipt to send start, median / P95 | 3.6 s / 5.6 s (n=1,633) | median at most 3.6 s; about 1.5 s expected | median over 4.5 s or P95 over 7 s |
-| Receipt to Meta acceptance, median / P95 | 5.7 s / 8.0 s (n=1,240, V1.1 records only part) | not worse | median over 6.5 s |
-| Inbound messages unresolved or suppressed | 4.0% (68 of 1,718) | at most 4.0% | over 5% |
+| App: receipt to send start, median / P95 / max | 3.6 / 5.6 / 4,485 s (n=1,625) | median at most 3.6 s | median over 4.5 s or P95 over 7 s |
+| With Meta: receipt to acceptance, median / P95 / max | 5.7 / 8.0 / 4,486 s (n=1,222, V1.1 records only part) | not worse | median over 6.5 s |
+| Inputs unresolved or suppressed | 4.9% (83 of 1,699) | at most 4.9% | over 6% |
 
-The 1–3 s target stays. No rollback is automatic.
+Meta's delivery time to the phone is not measured. The maximum is a rare late retry and is reported, not used as a threshold. About 1.5 s to send start is a projection for V2. The 1–3 s target stays. No rollback is automatic.
 
 ## Rollback
 

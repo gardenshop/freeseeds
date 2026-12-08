@@ -71,6 +71,49 @@ describe("shipment notices", () => {
   });
 });
 
+describe("shipment notice reliability", () => {
+  const addEvent = (sqlite: DatabaseSync, status: string, key: string) => sqlite.prepare("INSERT INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES(?,'o',?,?,?,?,'MANUAL')").run(key, status, status, ago(2), ago(2));
+
+  it("sends once when two runs overlap", async () => {
+    const { sent, run } = setup("en");
+    await Promise.all([run(), run()]);
+    expect(sent).toHaveLength(1);
+  });
+
+  // The Admin writes the event first and the shipment status second; a cron run can fall between them.
+  it("keeps a newer event for the next run when the shipment status has not caught up", async () => {
+    const { sqlite, sent, run } = setup("en");
+    sqlite.exec("DELETE FROM postal_events; UPDATE postal_shipments SET status='DISPATCHED'");
+    addEvent(sqlite, "DISPATCHED", "dispatched");
+    addEvent(sqlite, "DELIVERED", "delivered");
+    await run();
+    sqlite.exec("UPDATE postal_shipments SET status='DELIVERED'");
+    await run();
+    expect(sent.map((body) => body.split("\n")[0])).toEqual(["Order FS-SYNTHETIC-1 is dispatched.", "Order FS-SYNTHETIC-1 is marked delivered by the postal provider."]);
+  });
+
+  it("retries when the notice could not even be recorded, because nothing was sent", async () => {
+    const { sqlite, sent, run } = setup("en");
+    sqlite.exec("CREATE TRIGGER synthetic_busy BEFORE INSERT ON outbound_messages BEGIN SELECT RAISE(ABORT,'SQLITE_BUSY'); END");
+    expect((await run()).failedBeforeSend).toBe(1);
+    sqlite.exec("DROP TRIGGER synthetic_busy");
+    expect((await run()).sent).toBe(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("reaches an eligible parcel behind many that may not be messaged", async () => {
+    const { sqlite, sent, run } = setup("en");
+    // Sorted before 'o' by order id, with older events: none of them has a known recipient.
+    for (let index = 0; index < 60; index += 1) {
+      const id = `a-${String(index).padStart(2, "0")}`;
+      sqlite.prepare("INSERT INTO postal_shipments(order_id,tracking_number,status,next_check_at) VALUES(?,?,'DELIVERED',?)").run(id, `VPL1${String(index).padStart(7, "0")}`, ago(3));
+      sqlite.prepare("INSERT INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES(?,?,'DELIVERED','Delivered',?,?,'MANUAL')").run(id, id, ago(90), ago(90));
+    }
+    await run();
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe("prepared Meta templates (not submitted)", () => {
   const file = JSON.parse(readFileSync("docs/release/meta-shipment-templates.json", "utf8")) as { category: string; templates: Array<{ name: string; params: string[]; example: string[]; en: string; ur: string }> };
 

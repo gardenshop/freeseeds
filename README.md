@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task065, 2026-12-08)
+
+Release candidate prepared, not approved: `docs/release/GFS-NEXT-V2-candidate.manifest.json`. See `docs/GFS_ORDERFLOW_TASK065_RELEASE_CANDIDATE.md`.
+
 ## GFS-NEXT-V2 (Task064, 2026-12-08)
 
 Not released. The 30-minute workflow now covers every customer; reminders go only where free. Shipment notices carry the article tracking link. Rollback check: `node scripts/verify-v1-on-v2-schema.mjs`. See `docs/GFS_ORDERFLOW_TASK064_CORE_ACCEPTANCE.md`.

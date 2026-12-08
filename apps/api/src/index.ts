@@ -1560,7 +1560,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if (confirmed) {
       const status = await sessionContent("ORDER_STATUS", "Use Check Order to see the current order and payment status.");
       const confirmation = codConfirmationReply(confirmed.order_number, Number(confirmed.quoted_total_pkr));
-      await sendConversationReply(db, provider, event.from, event.id, confirmation, { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status, "CHECK_ORDER") }] }, `conversation_reply:${event.id}`, { kind: "COD_CONFIRMATION", locale: data.language });
+      await sendConversationReply(db, provider, event.from, event.id, confirmation, { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status, "CHECK_ORDER") }] }, `conversation_reply:${event.id}`, { kind: "COD_CONFIRMATION", locale: data.language, reactiveBudget });
       return true;
     }
   }
@@ -2038,7 +2038,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let options: ConversationReplyOptions = feedbackOptions ?? {};
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
-  } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || (state === "CANCELLED" && normalized === "START") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
+  } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
      options = { buttons: [{ id: "LANG_UR", title: "اردو" }, { id: "LANG_EN", title: "English" }] };
   } else if (sessionFlowToken) {
     options = { flow: { id: flowId, token: sessionFlowToken } };
@@ -2170,7 +2170,7 @@ async function recordReceiptMediaDiagnostic(db:D1Database,eventId:string,mediaId
     .bind(crypto.randomUUID(),"RECEIPT_INGESTION_BLOCKED","SYSTEM","WHATSAPP_RECEIPT_EVENT",messageIdHash,messageIdHash,JSON.stringify({messageIdHash,mediaIdHash,reason,stage,candidateCount}),now).run();
 }
 
-async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false): Promise<boolean | "REQUEST_EXPIRED"> {
+async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false, reactiveBudget?: ConversationOutboundAssociation["reactiveBudget"]): Promise<boolean | "REQUEST_EXPIRED"> {
   const message = event.payload && typeof event.payload === "object" ? event.payload as { image?: { id?: string }; document?: { id?: string }; context?: { id?: string } } : {};
   const mediaId = message.image?.id ?? message.document?.id;
   if (!mediaId) return false;
@@ -2183,7 +2183,7 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
     if (expired) {
       const locale = /"language":"ur"/.test(conversation!.state_data) ? "ur" as const : "en" as const;
       await recordReceiptMediaDiagnostic(db, event.id, mediaId, "REQUEST_EXPIRED", "ORDER_ASSOCIATION");
-      await sendConversationReply(db, provider, event.from, event.id, orderIntentLateReceiptText(locale), { buttons: [orderIntentNewOrderButton(locale)] }, `conversation_reply:${event.id}`, { orderId: expired.order_id, kind: "PAYMENT_RECEIPT_AFTER_EXPIRY", locale });
+      await sendConversationReply(db, provider, event.from, event.id, orderIntentLateReceiptText(locale), { buttons: [orderIntentNewOrderButton(locale)] }, `conversation_reply:${event.id}`, { orderId: expired.order_id, kind: "PAYMENT_RECEIPT_AFTER_EXPIRY", locale, reactiveBudget });
       return "REQUEST_EXPIRED";
     }
   }
@@ -2237,7 +2237,7 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   if (suppressReply) return true;
   const orderStatus=await contentFor(db,"ORDER_STATUS","Use Check Order to see the current order and payment status.",{},`CHAT:${event.from}`,data.language??"en");
   const image=await contentImageFor(db,bucket,"RECEIPT",`CHAT:${event.from}`);
-  await sendConversationReply(db,provider,event.from,event.id,receiptText,{image,buttons:[{id:"CHECK_ORDER",title:whatsAppActionLabel(orderStatus,"CHECK_ORDER")}],},`conversation_reply:${event.id}`,{orderId:record.id,kind:"PAYMENT_RECEIPT_ACKNOWLEDGEMENT",locale:data.language});
+  await sendConversationReply(db,provider,event.from,event.id,receiptText,{image,buttons:[{id:"CHECK_ORDER",title:whatsAppActionLabel(orderStatus,"CHECK_ORDER")}],},`conversation_reply:${event.id}`,{orderId:record.id,kind:"PAYMENT_RECEIPT_ACKNOWLEDGEMENT",locale:data.language,reactiveBudget});
   return true;
 }
 
@@ -2464,7 +2464,7 @@ app.post("/webhooks/whatsapp", async (c) => {
   for (const event of activeInbound) {
     if (event.kind === "unsupported") { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE"); handledEvents += 1; continue; }
     if (event.kind === "media") {
-      const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event);
+      const receiptHandled = await processReceiptMedia(c.env.DB, c.env.RECEIPTS, provider, event, false, reactiveBudget);
       // The reply path already recorded the outcome; the audit row keeps the late receipt countable.
       if (receiptHandled === "REQUEST_EXPIRED") handledEvents += 1;
       else if (receiptHandled) { await recordInboundLeadOutcome(c.env.DB, event.id, "PROCESSED_RECEIPT_INPUT", "RECEIPT_WORKFLOW_RECONCILED"); handledEvents += 1; }
@@ -2863,7 +2863,11 @@ export default {
        await expireDueOrderIntents(env.DB,intentNow);
        await quarantinePendingCapiOutbox(env.DB,now);
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
-         try{await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow);}
+         try{
+           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow);
+           // eslint-disable-next-line no-console -- an unsent or uncertain notice must be visible; counts only
+           if(notices.unknown||notices.failedBeforeSend)console.error("SHIPMENT_NOTICE_NOT_CONFIRMED",notices.unknown,notices.failedBeforeSend);
+         }
          // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
          catch{console.error("SHIPMENT_NOTIFICATION_RUN_FAILED");}
        }
@@ -3039,7 +3043,7 @@ export default {
             continue;
           }
           const provider=whatsappProvider(env,"meta");
-          const result=await sendConversationReply(env.DB,provider,conversation.wa_id,payload.inboundId,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},message.body.idempotencyKey,{kind:"LANGUAGE_SELECTION",locale:payload.locale});
+          const result=await sendConversationReply(env.DB,provider,conversation.wa_id,payload.inboundId,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},message.body.idempotencyKey,{kind:"LANGUAGE_SELECTION",locale:payload.locale,reactiveBudget:parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>)});
           if(result.sent){await recordInboundLeadOutcome(env.DB,payload.inboundId,"RESPONSE_ACCEPTED",undefined,result.messageId);message.ack();continue;}
           const failed=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
           if(failed?.status==="FAILED"&&failed.last_error==="META_MESSAGE_SEND_429"){

@@ -54,6 +54,7 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - Owner approved submitting the six shipment Utility templates (EN and UR) on 2026-12-08; Meta approved them. This authorizes no send, campaign or paid message. Sending needs separate activation approval.
 - No V2 release without a separate final owner approval; incomplete V2 is not deployed.
 - The 12 approved template versions and their IDs are in `docs/release/meta-shipment-templates.json`. Never resubmit them.
+- A skipped notice records its reason and is looked at again only after a change. A notice is retried only if it never reached the provider; an unknown result is never retried.
 - A direct tracking link is built only from a postal article number, never from an internal `GFS-` reference.
 - Keep the short COD confirmation wording.
 
@@ -68,6 +69,11 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 
 - Before a release, `node scripts/verify-v1-on-v2-schema.mjs` must pass: live V1.1 code and tests on the upgraded database.
 - Recovery rehearsal for migrations 0054–0060 passed (owner run, 2026-12-08). Do not repeat it or ask for the passphrase again unless a migration changes or is added.
+
+## GFS-RELEASE-CANDIDATE-001
+
+- The only releasable code is the commit in `docs/release/GFS-NEXT-V2-candidate.manifest.json`. `node scripts/gfs-v2-candidate-manifest.mjs --verify` must pass first. Any code, migration or configuration change needs a new manifest and a new owner approval.
+- The owner approves the exact commit and the named stage. No gate is waived; deferring an external feature needs the owner's explicit approval.
 
 ## GFS-TEST-ORDER-001
 
@@ -147,6 +153,8 @@ No production test runs during the freeze. Before any future authorized producti
 - Never replay unknown acceptance, retry an accepted send, bulk replay/redrive, or message historical customers. `RECOVERY_RESUME_AUTOMATION_ENABLED=false`.
 - Customer copy follows the pinned English or Urdu choice; Urdu is RTL with Latin tokens isolated; no HTML/CSS in payloads. No stock or scarcity claims.
 - CAPI, relay, reminder and order-intent automation stay OFF unless separately authorized. Automated postal tracking and paid notifications stay OFF.
+- Every reply to a customer's own message, including a receipt acknowledgement, may use the reactive reply budget. Reminders, recovery messages and notices never use it.
+- Free entry point proof: Meta ends the window seven days after the first reply, rounded up to the next minute. Accept at most two minutes over, and never send past the seven days.
 - 30-minute workflow: the payment options are a reply, so every customer gets them and the deadline starts at their earliest delivery or read. The +10, +25 and expiry messages are proactive and go only where verified free; a skipped one records its reason and rewrites no reply accounting. Expiry never depends on a message.
 - Meta pricing since 2026-10-01: replies in the 24-hour window are free only for the first 1,000 per number per month; Utility templates are billed. A click-to-WhatsApp free window remains free. An open service window alone is not free. Using the monthly free tier needs an owner decision.
 

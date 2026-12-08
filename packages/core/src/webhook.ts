@@ -1,4 +1,4 @@
-import { FEP_OPENING_POLICY_VERSION } from "./free-messaging";
+import { FEP_EXPIRY_ROUNDING_MS, FEP_OPENING_POLICY_VERSION, FEP_WINDOW_MS } from "./free-messaging";
 
 export type WebhookRecord = {
   providerEventId: string;
@@ -237,7 +237,7 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
     const expiry=Date.parse(candidate.expiresAt??"");
     const responseAt=Date.parse(candidate.responseAt??"");
     const referralAt=Date.parse(String(opening.referralAt??""));
-    if(!Number.isFinite(expiry)||!Number.isFinite(responseAt)||!Number.isFinite(referralAt)||referralAt>responseAt||responseAt-referralAt>24*60*60*1000||expiry<=responseAt||expiry<=Date.parse(receivedAt)+60_000||expiry-responseAt>7*24*60*60*1000)return true;
+    if(!Number.isFinite(expiry)||!Number.isFinite(responseAt)||!Number.isFinite(referralAt)||referralAt>responseAt||responseAt-referralAt>24*60*60*1000||expiry<=responseAt||expiry<=Date.parse(receivedAt)+60_000||expiry-responseAt>FEP_WINDOW_MS+FEP_EXPIRY_ROUNDING_MS)return true;
     state.freeMessagingEvidence??={};
     state.freeMessagingEvidence.fep={
       sourceType:"CTWA_AD",clickIdHash:opening.clickIdHash,referralAt:opening.referralAt,

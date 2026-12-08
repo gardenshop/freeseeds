@@ -1,6 +1,6 @@
 // Postal tracking core (docs/GFS_ORDER_001_TRACKING_CONTRACT.md). Not wired to any schedule: it runs only
 // when a provider with recorded authorization is passed in. Unauthorized website automation is prohibited.
-import { normalizeArticleId, pakistanPostViewUrl, POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
+import { normalizeArticleId, pakistanPostViewUrl, POSTAL_MANUAL_TRACKING_URL, POSTAL_RANK, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
 
 export { POSTAL_MANUAL_TRACKING_URL, type PostalProvider, type PostalStatus };
 
@@ -70,7 +70,8 @@ export function planShipmentNotification(input: {
   events: Array<{ dedupeKey: string; status: PostalStatus; notified: boolean }>;
   freeSendEligible: boolean; optedOut: boolean; trackingNumber?: string;
 }): { send: false; reason: string } | { send: true; templateId: string; text: string; coveredKeys: string[] } {
-  const unsent = input.events.filter((event) => !event.notified);
+  // An event ahead of the shipment status is still being written; leave it for the next run.
+  const unsent = input.events.filter((event) => !event.notified && (event.status === input.currentStatus || POSTAL_RANK[event.status] < POSTAL_RANK[input.currentStatus]));
   if (!unsent.length) return { send: false, reason: "NO_NEW_EVENT" };
   if (input.optedOut) return { send: false, reason: "RECIPIENT_OPTED_OUT" };
   if (!input.freeSendEligible) return { send: false, reason: "FREE_ELIGIBILITY_NOT_VERIFIED" };
@@ -99,10 +100,23 @@ export async function readLabelMedia(db: D1Database, bucket: R2Bucket, orderId: 
 
 type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; freeSendEligible: boolean; optedOut: boolean };
 
+/** Thrown by a sender that failed before contacting the provider, so the notice may safely be tried again. */
+export class NoticeNotSent extends Error {}
+
+// A skipped shipment is looked at again only after something changed: its status, an event, its label or the chat.
+const PENDING_NOTICES = `SELECT s.order_id,s.status,s.tracking_number FROM postal_shipments s
+  WHERE s.needs_review=0 AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL)
+  AND NOT EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=s.order_id AND a.action='SHIPMENT_NOTICE_SKIPPED'
+    AND json_extract(a.metadata_json,'$.status')=s.status
+    AND a.created_at>=(SELECT MAX(e.observed_at) FROM postal_events e WHERE e.order_id=s.order_id)
+    AND a.created_at>=COALESCE((SELECT MAX(m.created_at) FROM audit_log m WHERE m.entity_type='ORDER' AND m.entity_id=s.order_id AND m.action='ORDER_LABEL_MEDIA_STORED'),'')
+    AND a.created_at>=COALESCE((SELECT w.updated_at FROM orders o JOIN customers c ON c.id=o.customer_id JOIN whatsapp_conversations w ON w.wa_id=c.wa_id WHERE o.id=s.order_id),''))
+  ORDER BY (SELECT MAX(e.observed_at) FROM postal_events e WHERE e.order_id=s.order_id) DESC,s.order_id LIMIT ?`;
+
 /**
  * Sends at most one notice per shipment for its unsent events. Events are reserved before sending, so a
- * second run cannot repeat the notice and a send with an unknown result is never retried. Not scheduled:
- * the caller supplies the sender and the recipient's current eligibility.
+ * second run cannot repeat the notice and a send with an unknown result is never retried. A skipped notice
+ * is recorded with its reason. The caller supplies the sender and the recipient's current eligibility.
  */
 export async function dispatchShipmentNotifications(db: D1Database, deps: {
   recipient(orderId: string): Promise<ShipmentRecipient | null>;
@@ -110,24 +124,33 @@ export async function dispatchShipmentNotifications(db: D1Database, deps: {
   labelMedia?(orderId: string): Promise<LabelMedia | null>;
 }, options: { now?: Date; limit?: number } = {}) {
   const now = (options.now ?? new Date()).toISOString();
-  const pending = await db.prepare("SELECT s.order_id,s.status,s.tracking_number FROM postal_shipments s WHERE s.needs_review=0 AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL) ORDER BY s.order_id LIMIT ?")
+  const pending = await db.prepare(PENDING_NOTICES)
     .bind(Math.min(Math.max(options.limit ?? 20, 1), 50)).all<{ order_id: string; status: PostalStatus; tracking_number: string }>();
-  const summary = { sent: 0, unknown: 0, suppressed: {} as Record<string, number> };
-  const suppress = (reason: string) => { summary.suppressed[reason] = (summary.suppressed[reason] ?? 0) + 1; };
+  const summary = { sent: 0, unknown: 0, failedBeforeSend: 0, suppressed: {} as Record<string, number> };
+  const suppress = async (shipment: { order_id: string; status: PostalStatus }, reason: string) => {
+    summary.suppressed[reason] = (summary.suppressed[reason] ?? 0) + 1;
+    await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'SHIPMENT_NOTICE_SKIPPED','SYSTEM','shipment-notices','ORDER',?,?,?,?)")
+      .bind(crypto.randomUUID(), shipment.order_id, crypto.randomUUID(), JSON.stringify({ reason, status: shipment.status }), now).run();
+  };
   for (const shipment of pending.results ?? []) {
     const recipient = await deps.recipient(shipment.order_id);
-    if (!recipient) { suppress("RECIPIENT_UNKNOWN"); continue; }
+    if (!recipient) { await suppress(shipment, "RECIPIENT_UNKNOWN"); continue; }
     const events = await db.prepare("SELECT dedupe_key,status FROM postal_events WHERE order_id=? AND notified_at IS NULL").bind(shipment.order_id).all<{ dedupe_key: string; status: PostalStatus }>();
     const plan = planShipmentNotification({ ...recipient, trackingNumber: shipment.tracking_number, currentStatus: shipment.status, events: (events.results ?? []).map((event) => ({ dedupeKey: event.dedupe_key, status: event.status, notified: false })) });
-    if (!plan.send) { suppress(plan.reason); continue; }
+    if (!plan.send) { await suppress(shipment, plan.reason); continue; }
     // The label notice is the image of this order's own label; without it nothing is reserved or sent.
     const media = plan.templateId === "U03" ? await deps.labelMedia?.(shipment.order_id) : undefined;
-    if (plan.templateId === "U03" && !media) { suppress("LABEL_MEDIA_UNAVAILABLE"); continue; }
+    if (plan.templateId === "U03" && !media) { await suppress(shipment, "LABEL_MEDIA_UNAVAILABLE"); continue; }
     const claimed = await db.prepare("UPDATE postal_events SET notified_at=? WHERE order_id=? AND notified_at IS NULL AND dedupe_key IN (SELECT value FROM json_each(?))")
       .bind(now, shipment.order_id, JSON.stringify(plan.coveredKeys)).run();
     if (!Number(claimed.meta?.changes ?? 0)) continue;
     try { await deps.send(shipment.order_id, plan.text, ...(media ? [media] as const : [])); summary.sent += 1; }
-    catch { summary.unknown += 1; }
+    catch (error) {
+      if (!(error instanceof NoticeNotSent)) { summary.unknown += 1; continue; }
+      summary.failedBeforeSend += 1;
+      await db.prepare("UPDATE postal_events SET notified_at=NULL WHERE order_id=? AND notified_at=? AND dedupe_key IN (SELECT value FROM json_each(?))")
+        .bind(shipment.order_id, now, JSON.stringify(plan.coveredKeys)).run();
+    }
   }
   return summary;
 }
