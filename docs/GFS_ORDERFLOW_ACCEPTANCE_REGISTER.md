@@ -8,7 +8,7 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task06
 
 | Stage | Passed | Done | Remaining | Evidence | Exact remaining work |
 |---|---|---|---|---|---|
-| S0 Audit and isolation | 9/10 | 90% | 10% | Live | Per-contact free-window and pricing evidence (A06). |
+| S0 Audit and isolation | 10/10 | 100% | 0% | Live | None (A06 closed in Task071). |
 | S1 30-minute confirmation | 5/6 | 83% | 17% | V2 local | Live acceptance and enablement (automation is OFF). |
 | S2 History reconciliation | 3/4 | 75% | 25% | V2 + live read | Release of the V2 reconciliation view and owner confirmation (incident order decided: test order). |
 | S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
@@ -19,7 +19,7 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task06
 | S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
 | S9 Release | 3/5 | 60% | 40% | PARTIAL | Staging visual acceptance, controlled tests. |
 
-**Total: 32/44 gates = 73%; 27% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
+**Total: 33/44 gates = 75%; 25% remaining. Stages fully accepted: 1/10 (S0).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
 ## Gate by gate (Task064)
 
@@ -28,7 +28,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | Gate | State | Missing evidence |
 |---|---|---|
 | S0 audit units A01–A05, A07–A10 (9) | LIVE_PASS | — |
-| S0 A06 free-window and pricing evidence | BLOCKED | V1.1 rejects almost every proof (code defect, fixed in V2) |
+| S0 A06 free-window and pricing evidence | LIVE_PASS | — (Task071: 10 of 10 ad chats since the release stored proof) |
 | S1 INT01-04, INT05-08, INT09-12, INT13-18, INT19-21 (5) | LOCAL_PASS | — |
 | S1 live acceptance | BLOCKED | Automation OFF; needs release and authorized test |
 | S2 HIST01-06 | RUNTIME_PASS | — |
@@ -54,14 +54,13 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
 | S9 REL04 rollback and no failing-gate release | LOCAL_PASS (rehearsal on real data, owner run) | — |
 
-## The 12 open gates
+## The 11 open gates
 
 | Gate | Kind | Missing evidence |
 |---|---|---|
 | S6 LABEL01-06 | Physical | Printed 4×6 label, measured and scanned as `VPL00000001` |
 | S5 registration and release | External, then release | Pakistan Post registration of the VPL/RGL references |
 | S7 live tracking | External | Written permission or an official API |
-| S0 A06 | Release | Per-contact free-window proof stored in production |
 | S1 live | Release | 30-minute workflow switched on and one authorized controlled test |
 | S2 released reconciliation | Release | The V2 view live and the owner's confirmations |
 | S3 live approval | Release | One real payment approved through V2 |
@@ -71,7 +70,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S9 REL02 | Release | Owner-approved visual acceptance on a deployed screen |
 | S9 REL03 | Release | Owner-authorized controlled tests |
 
-**Full acceptance: 32/44 (73%), not met.**
+**Full acceptance: 33/44 (75%), not met.**
 
 **Stage 1 was released on 2026-12-08** with the owner's deferrals; live acceptance is open.
 

@@ -96,6 +96,7 @@ Owner decision (2026-12-08). The label image sent on WhatsApp is only the custom
 - Customer's own language, English or Urdu. Only an eligible shipment with a postal article number; one notice per order; free-only; nothing for historical orders. Only the current customer image can be stored or sent.
 - The physical 4×6 print check no longer applies to this image. It is a scope change, never a PASS. The internal parcel label and settlement records stay unchanged; do not put the Admin parcel label on a shipment unless the owner asks for that check.
 - Shipment notices stay off until a separate activation approval; releasing this image needs approval of its exact artifacts.
+- Find an order's chat with `orderChatWaIdSql`: a returning customer's order has no identity of its own, and a typed number counts only where WhatsApp already verified it.
 
 ## GFS-TEST-ORDER-001
 
@@ -109,7 +110,7 @@ Owner decision (2026-12-08). The label image sent on WhatsApp is only the custom
 - Parallelize independent read-only checks.
 - Load only the historical records relevant to the task.
 - Run focused tests during repairs and full affected regression before release.
-- Pulse every 60 seconds during long execution.
+- Pulse every 60 seconds during long execution. Stamp a pulse only with a time a command has already printed. Keep each foreground command under 60 seconds and run longer ones in the background.
 - Request unavoidable approvals immediately.
 - Prioritize business-critical functionality.
 - Speed must not weaken security, financial controls or regression coverage.

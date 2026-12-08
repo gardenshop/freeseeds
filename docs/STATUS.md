@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task071 (2026-12-08)
+
+Lead reduction traced to before the application (Pakistani afternoon and evening, starting before the release); advertising cause not established because the browser tool failed. A06 closed on live evidence, 33/44 (75%). Returning-customer label defect fixed; `4ff83fa` superseded by the candidate in `docs/release/GFS-V2-LABEL-candidate.manifest.json`, not deployed. 24-hour comparison and GFS-STABLE-V2.0 open until after 2026-12-09 16:03 UTC. See `docs/GFS_ORDERFLOW_TASK071_LIVE_ACCEPTANCE.md`.
+
 ## Task070 (2026-12-08)
 
 Customer-only WhatsApp label built (GFS-CUSTOMER-LABEL-001), candidate `4ff83fa`, tests 807/807, runtime 95/95, not deployed. Live stage 1 unchanged; early live checks passed; 24-hour comparison and GFS-STABLE-V2.0 open until after 2026-12-09 16:03 UTC. See `docs/GFS_ORDERFLOW_TASK070_CUSTOMER_LABEL.md`.

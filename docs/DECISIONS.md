@@ -1,3 +1,9 @@
+## Task071 (2026-12-08)
+
+- A returning customer is found by the number on the order, only where WhatsApp has already verified that identity. A number typed by someone is never enough.
+- `4ff83fa` is superseded and is not to be released.
+- Advertising settings are not changed by an agent; lead findings are reported to the owner.
+
 ## Task070 (2026-12-08)
 
 - Owner scope: the WhatsApp label image is customer shipment information only; parcels use the standalone Label Printer.

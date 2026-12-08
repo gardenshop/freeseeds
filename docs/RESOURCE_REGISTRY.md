@@ -1,5 +1,12 @@
 # Resource Registry
 
+## Task071 Verification (2026-12-08)
+
+- Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified before read-only database and queue reads.
+- GitHub account `gardenshop` verified before push.
+- Meta not accessed: the browser tool failed to connect.
+- Protected Label Printer baseline 923/923; sibling projects read for hashes only.
+
 ## Task070 Verification (2026-12-08)
 
 - Verified before actions: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, GitHub `gardenshop`, Meta business `568026370701542` with WhatsApp account `2616648355452496` and the registered ad account (read only).
