@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task064 (2026-12-08)
+
+Recovery rehearsal 0054–0060 recorded as passed; V1.1 passes on the upgraded database. 30-minute workflow, receipt-based settlement and shipment notices complete locally. Acceptance 31/44 gates (70%). V2 not released; automation and sending off. See `GFS_ORDERFLOW_TASK064_CORE_ACCEPTANCE.md`.
+
 ## Task063 (2026-12-08)
 
 V1 Admin repair deployed as V1.1 (Admin `670d1150`). Money order settlement and the VP tariff built in V2; twelve shipment templates approved by Meta, sending off. Tests 767/767, runtime 84/84. Acceptance 30/44 gates (68%). V2 not released. See `GFS_ORDERFLOW_TASK063_APPROVALS_AND_SETTLEMENT.md`.

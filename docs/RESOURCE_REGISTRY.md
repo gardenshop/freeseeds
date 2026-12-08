@@ -3433,3 +3433,10 @@ No secrets are stored in this registry.
 - Meta business `568026370701542`, WABA `2616648355452496` verified; 12 Utility template versions submitted (six `gfs_shipment_*` names, English and Urdu), later shown Active. No message sent.
 - GitHub user `gardenshop` verified before the V2 push. One earlier push of this task (V1.1 manifest, `889bf58`) was made before that browser check.
 - New setting name: `POSTAL_TARIFF` (Admin).
+
+## Task064 Verification (2026-12-08)
+
+- Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` verified; read-only: version details, D1 info (WEUR), aggregate SELECT queries with 0 rows written.
+- Meta business `568026370701542`, WABA `2616648355452496` verified; read-only: 12 shipment template IDs, status and category. Nothing submitted, changed or sent.
+- GitHub user `gardenshop` verified before the push.
+- Private recovery evidence: `.audit-local/task064/`.

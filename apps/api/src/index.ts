@@ -694,7 +694,7 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
 }
 
 type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string } };
-type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings };
+type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean };
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
   WELCOME: { en: "Welcome to Get Free Seeds! Tap below to begin your order.", ur: "گٹ فری سیڈز میں خوش آمدید! آرڈر شروع کرنے کے لیے نیچے دبائیں۔" },
@@ -911,17 +911,19 @@ const lateInputNoticeText = (locale: "en" | "ur") => locale === "ur"
 
 async function sendConversationReply(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, body: string, options: ConversationReplyOptions = {}, idempotencyKey = `conversation_reply:${inboundId}`, association: ConversationOutboundAssociation = {}, conversationKey = to, recipientWaId = to): Promise<{ sent: boolean; messageId?: string }> {
   const key = idempotencyKey;
+  // A reminder answers no message, so it must not rewrite what happened to the customer's last one.
+  const recordOutcome: typeof recordInboundLeadOutcome = association.proactive ? async () => undefined : recordInboundLeadOutcome;
   const isInitialLeadResponse = association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY";
   const existing = await db.prepare("SELECT id,status,provider_message_id,last_error,attempt_count FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ id: string; status: string; provider_message_id: string | null; last_error: string | null; attempt_count: number }>();
   const now = new Date().toISOString();
   if (existing?.status === "SENT" || existing?.provider_message_id) {
     if (association.intentId && existing.provider_message_id) await linkOrderIntentPresentation(db, association.intentId, existing.provider_message_id);
     if (isInitialLeadResponse) await db.prepare("UPDATE outbox_jobs SET status='SENT',last_error=NULL,updated_at=? WHERE idempotency_key=? AND status NOT IN ('DEAD_LETTER','UNKNOWN_ACCEPTANCE')").bind(now, key).run();
-    await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, existing.provider_message_id ?? undefined);
+    await recordOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, existing.provider_message_id ?? undefined);
     return { sent: true, ...(existing.provider_message_id ? { messageId: existing.provider_message_id } : {}) };
   }
   if (existing && isTerminalOutboxStatus(existing.status)) {
-    await recordInboundLeadOutcome(db, inboundId, existing.status === "UNKNOWN_ACCEPTANCE" ? "UNRESOLVED_UNKNOWN_ACCEPTANCE" : "UNRESOLVED_OUTBOUND_TERMINAL", existing.last_error ?? existing.status);
+    await recordOutcome(db, inboundId, existing.status === "UNKNOWN_ACCEPTANCE" ? "UNRESOLVED_UNKNOWN_ACCEPTANCE" : "UNRESOLVED_OUTBOUND_TERMINAL", existing.last_error ?? existing.status);
     return { sent: false };
   }
   const outboundId = existing?.id ?? crypto.randomUUID();
@@ -955,7 +957,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','PROCESSING','RETRY','QUEUED')").bind(serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE",now,key),
       db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "WHATSAPP_SERVICE_WINDOW_BLOCKED", "SYSTEM", "OUTBOUND_MESSAGE", outboundId, crypto.randomUUID(), JSON.stringify({ reason: serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE" }), now)
     ]);
-    await recordInboundLeadOutcome(db,inboundId,"SUPPRESSED_SERVICE_WINDOW",serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE");
+    await recordOutcome(db,inboundId,"SUPPRESSED_SERVICE_WINDOW",serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE");
     return { sent: false };
   }
   let reactiveReservationKey: string | undefined;
@@ -978,7 +980,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "WHATSAPP_FREE_MESSAGE_SUPPRESSED", "SYSTEM", "OUTBOUND_MESSAGE", outboundId, crypto.randomUUID(), JSON.stringify({ reason, kind: association.kind ?? "CONVERSATION_REPLY" }), new Date().toISOString())
     ]);
     const outcome=freeDecision.reason==="FREE_BILLING_UNKNOWN_OR_MISMATCHED"||freeDecision.reason==="QUALIFYING_CTWA_EVIDENCE_UNKNOWN"||freeDecision.reason==="FREE_SERVICE_ALLOWANCE_DISABLED"||freeDecision.reason==="FREE_SERVICE_ALLOWANCE_UNVERIFIED"?"UNRESOLVED_FREE_ELIGIBILITY":"SUPPRESSED_FREE_MESSAGE";
-    await recordInboundLeadOutcome(db,inboundId,outcome,freeDecision.reason);
+    await recordOutcome(db,inboundId,outcome,freeDecision.reason);
     return { sent: false };
     }
   }
@@ -989,7 +991,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','PROCESSING','RETRY','QUEUED')").bind(reason,new Date().toISOString(),key),
       db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"WHATSAPP_FLOW_SUPPRESSED","SYSTEM","OUTBOUND_MESSAGE",outboundId,crypto.randomUUID(),JSON.stringify({reason,kind:association.kind??"FLOW"}),new Date().toISOString())
     ]);
-    await recordInboundLeadOutcome(db,inboundId,"SUPPRESSED_UNVERIFIED_FLOW",reason);
+    await recordOutcome(db,inboundId,"SUPPRESSED_UNVERIFIED_FLOW",reason);
     return { sent:false };
   }
   const claim = await db.prepare("UPDATE outbound_messages SET status='SENDING',attempt_count=attempt_count+1,updated_at=? WHERE idempotency_key=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY')").bind(now, key).run();
@@ -1006,11 +1008,11 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
         db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','PROCESSING','RETRY','QUEUED')").bind(reason,new Date().toISOString(),key),
         db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"FEP_OPENING_RESPONSE_SUPPRESSED","SYSTEM","OUTBOUND_MESSAGE",outboundId,crypto.randomUUID(),JSON.stringify({reason}),new Date().toISOString())
       ]);
-      await recordInboundLeadOutcome(db,inboundId,"SUPPRESSED_DUPLICATE_OPENING",reason);
+      await recordOutcome(db,inboundId,"SUPPRESSED_DUPLICATE_OPENING",reason);
       return {sent:false};
     }
   }
-  await recordInboundLeadOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? "REACTIVE_SERVICE_WINDOW" : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
+  await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? "REACTIVE_SERVICE_WINDOW" : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
   const formattedBody=association.kind==="LANGUAGE_SELECTION"?formatNeutralLanguagePrompt():formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   try {
@@ -1026,10 +1028,10 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
         ...(isInitialLeadResponse?[db.prepare("UPDATE outbox_jobs SET status=?,attempts=attempts+1,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status='PROCESSING'").bind(outboxStatus,failure.reason,availableAt,failedAt,key)]:[]),
         db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),failure.kind==="UNKNOWN"?"WHATSAPP_PROVIDER_ACCEPTANCE_UNKNOWN":failure.kind==="RETRYABLE"?"WHATSAPP_PROVIDER_RETRYABLE_FAILURE":"WHATSAPP_PROVIDER_SEND_REJECTED","SYSTEM","OUTBOUND_MESSAGE",outboundId,crypto.randomUUID(),JSON.stringify({reason:failure.reason,kind:association.kind??"CONVERSATION_REPLY"}),failedAt)
       ]);
-      await recordInboundLeadOutcome(db,inboundId,failure.kind==="UNKNOWN"?"UNRESOLVED_UNKNOWN_ACCEPTANCE":failure.kind==="RETRYABLE"?"RETRYABLE_PROVIDER_REJECTION":failure.kind==="POLICY"?"SUPPRESSED_TEST_POLICY":"UNRESOLVED_PROVIDER_REJECTION",failure.reason);
+      await recordOutcome(db,inboundId,failure.kind==="UNKNOWN"?"UNRESOLVED_UNKNOWN_ACCEPTANCE":failure.kind==="RETRYABLE"?"RETRYABLE_PROVIDER_REJECTION":failure.kind==="POLICY"?"SUPPRESSED_TEST_POLICY":"UNRESOLVED_PROVIDER_REJECTION",failure.reason);
       return { sent: false };
   }
-   if(!sent){if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "UNKNOWN_ACCEPTANCE", "SEND_RESULT_MISSING");await recordInboundLeadOutcome(db,inboundId,"UNRESOLVED_PROVIDER_SEND","SEND_RESULT_MISSING");return {sent:false};}
+   if(!sent){if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "UNKNOWN_ACCEPTANCE", "SEND_RESULT_MISSING");await recordOutcome(db,inboundId,"UNRESOLVED_PROVIDER_SEND","SEND_RESULT_MISSING");return {sent:false};}
    if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "SENT", null);
   // Provider acceptance is the irreversible boundary. Retry only its D1
   // acknowledgement; never classify an accepted send as failed or resend it.
@@ -1051,19 +1053,19 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       if (Number(saved[0]?.meta?.changes ?? 0)) {
         if(openingResponseKeyHash)await reconcileFirstResponseFreeWindowStatuses(db,conversationKey);
         if (association.intentId) await anchorOrderIntentOnDelivery(db, association.intentId, sent.providerMessageId, new Date(now));
-        await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
+        await recordOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
         return { sent: true, messageId: sent.providerMessageId };
       }
       const current = await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(key).first<{ provider_message_id: string | null }>();
       if (current?.provider_message_id === sent.providerMessageId) {
         if(openingResponseKeyHash)await reconcileFirstResponseFreeWindowStatuses(db,conversationKey);
         if (association.intentId) await linkOrderIntentPresentation(db, association.intentId, sent.providerMessageId);
-        await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
+        await recordOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
         return { sent: true, messageId: sent.providerMessageId };
       }
     } catch { /* bounded retry below */ }
   }
-  await recordInboundLeadOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
+  await recordOutcome(db, inboundId, "RESPONSE_ACCEPTED", undefined, sent.providerMessageId);
   return { sent: true, messageId: sent.providerMessageId };
 }
 
@@ -1797,10 +1799,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       data.checkoutId ??= crypto.randomUUID();
       nextState = "REVIEW";
       const locale = data.language ?? "en";
-      // The 30-minute workflow starts only where its messages are allowed. Everyone else keeps the ordinary
-      // review and confirmation, so no customer is left without a reply.
-      const intentAllowed = orderIntentAutomationEnabled && checkoutMode === "guided" && Boolean(row?.id) && (await evaluateConversationFreeMessage(db, event.from, locale)).eligible;
-      if (intentAllowed) {
+      // The options are a reply, so every customer gets them and the 30-minute deadline. Only the later reminders
+      // need verified free delivery; expiry never depends on any message.
+      if (orderIntentAutomationEnabled && checkoutMode === "guided" && row?.id) {
         completePaymentMethods = await completeEnabledPaymentMethods(db, locale);
         if (completePaymentMethods.length === 0 && !codAvailable) {
           data.paymentUnavailable = true;
@@ -2761,7 +2762,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    const text=orderIntentReminderText(stageMinutes as 10|25|30,locale,stageMinutes===30?current.order_number:undefined,remaining??undefined);
    const options={buttons:stageMinutes===30?[orderIntentNewOrderButton(locale)]:orderIntentOptionRows(locale,Number(current.advance_total_pkr),Number(current.cod_enabled)===1&&current.cod_total_pkr!==null?Number(current.cod_total_pkr):undefined)};
    const provider=whatsappProvider(env,"meta");
-   const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,options,message.body.idempotencyKey,{orderId:current.order_id,kind:`ORDER_INTENT_T${stageMinutes}`,locale});
+   const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,options,message.body.idempotencyKey,{orderId:current.order_id,kind:`ORDER_INTENT_T${stageMinutes}`,locale,proactive:true});
   if(!sent.sent){
     const outbound=await env.DB.prepare("SELECT status,last_error,updated_at FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null;updated_at:string}>();
     if(outbound?.status==="SENDING"){

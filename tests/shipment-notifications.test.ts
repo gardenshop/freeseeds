@@ -100,5 +100,13 @@ describe("shipment message variants U03-U11", () => {
     for (const text of [en.text, ur.text]) { expect(text).toContain("FS-SYNTHETIC-1"); expect(text).toContain("VPL00000001"); expect(text).not.toContain("Rs."); }
     expect(ur.text).toMatch(/[؀-ۿ]/);
     expect(en.text).not.toMatch(/[؀-ۿ]/);
+    for (const text of [en.text, ur.text]) expect(text.includes("https://ep.gov.pk/emtts/EPTrack_Live.aspx?ArticleIDz=VPL00000001")).toBe(status !== "LABEL_PREPARED");
+  });
+
+  it.each(["GFS-VPL00000001", "NOT-AN-ARTICLE"])("never builds a direct link from %s", (trackingNumber) => {
+    const plan = planShipmentNotification({ orderNumber: "FS-SYNTHETIC-1", locale: "en", currentStatus: "DISPATCHED", trackingNumber, freeSendEligible: true, optedOut: false, events: [{ dedupeKey: "k", status: "DISPATCHED", notified: false }] });
+    if (!plan.send) throw new Error("NOT_PLANNED");
+    expect(plan.text).toContain("https://ep.gov.pk/track.asp");
+    expect(plan.text).not.toContain("ArticleIDz");
   });
 });

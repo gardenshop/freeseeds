@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api, { syncPaymentReminderDeliveryStatuses } from "../apps/api/src/index";
 import admin from "../apps/admin/src/index";
 import { anonymizeTestWebhookPayload, codReferenceHmac, createSignedTestRelayRequest, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, isolatedTestConversationKey, isInsideWhatsAppServiceWindow, karachiOrderDate, MockWhatsAppProvider, persistFlowSubmission, persistInboundLeadAccounting, selectPaymentMethod, storeReceipt, whatsappIdentityHash } from "@gfs/core";
-import { queueDueOrderIntentReminders } from "../apps/api/src/order-intent";
+import { expireDueOrderIntents, queueDueOrderIntentReminders } from "../apps/api/src/order-intent";
 import { defaultPaymentChoiceRecoveryCopy, enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "../apps/api/src/payment-choice-recovery";
 
 import { evaluateHistorical } from "../apps/admin/src/historical";
@@ -255,7 +255,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     confirmedOnce(deadline);
   });
 
-  it.each(["en", "ur"] as const)("keeps the ordinary review reply when no free window is verified (%s)", async (locale) => {
+  async function reachOptionsWithoutFreeWindow(locale: "en" | "ur") {
     await enableAuditedCodPolicy();
     await enableSyntheticPaymentMethod();
     codEnabled = true;
@@ -268,13 +268,47 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     await say(tap("SEEDS_ONLY"));
     await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
     for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
-    expect(conversation()?.state).toBe("REVIEW");
-    expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
-    expect(count("order_confirmation_intents")).toBe(0);
-    await say(tap("CONFIRM_ORDER"));
-    await say(tap("COD"));
-    expect(count("cod_order_details")).toBe(1);
-    expect(count("order_confirmation_intents")).toBe(0);
+    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD", "CANCEL_ORDER"]);
+    const status = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: intent().presentation_message_id, recipient_id: sender, status: "delivered", timestamp: String(Math.ceil(Date.now() / 1000)) }] } };
+    expect((await callback([], [status], runtime as never)).status).toBe(200);
+    expect(intent().deadline_at).not.toBeNull();
+    return { runtime, say };
+  }
+
+  it.each(["en", "ur"] as const)("takes one COD tap without any free window (%s)", async (locale) => {
+    const { say } = await reachOptionsWithoutFreeWindow(locale);
+    const deadline = intent().deadline_at;
+    await say(tap("PAY_COD"));
+    confirmedOnce(deadline);
+  });
+
+  it.each(["en", "ur"] as const)("skips reminders with a recorded reason and still expires on time without a free window (%s)", async (locale) => {
+    const { runtime, say } = await reachOptionsWithoutFreeWindow(locale);
+    const accounting = () => sqlite.prepare("SELECT inbound_event_hash,outcome,reason_code FROM whatsapp_lead_accounting ORDER BY inbound_event_hash").all();
+    const answered = accounting();
+    const sentBefore = sends.length;
+    const started = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (const minutes of [11, 26]) {
+      vi.setSystemTime(started + minutes * 60_000);
+      expect(await queueDueOrderIntentReminders(db, new Date())).toBe(1);
+      const job = sqlite.prepare("SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE' AND status='PENDING'").get() as { idempotency_key: string; entity_id: string };
+      sqlite.prepare("UPDATE outbox_jobs SET status='QUEUED' WHERE idempotency_key=?").run(job.idempotency_key);
+      const message = { body: { kind: "WHATSAPP_ORDER_INTENT_STAGE", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+      await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, runtime as never);
+      expect(message.ack).toHaveBeenCalled();
+    }
+    const stages = sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes IN (10,25) ORDER BY stage_minutes").all() as Array<{ status: string; last_error: string }>;
+    for (const stage of stages) expect(stage).toEqual({ status: "SUPPRESSED", last_error: "FREE_MESSAGE_BLOCKED:FREE_BILLING_UNKNOWN_OR_MISMATCHED" });
+    expect(stages).toHaveLength(2);
+    expect(sends).toHaveLength(sentBefore);
+    expect(accounting()).toEqual(answered);
+    vi.setSystemTime(started + 31 * 60_000);
+    expect(await expireDueOrderIntents(db, new Date())).toBe(1);
+    expect(intent().state).toBe("EXPIRED");
+    await say(tap("PAY_COD"));
+    expect(count("cod_order_details")).toBe(0);
+    expect(sends.length).toBeGreaterThan(sentBefore);
   });
 
   it("never confirms from typed text or a button from another message", async () => {

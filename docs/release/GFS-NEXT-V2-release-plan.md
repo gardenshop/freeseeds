@@ -7,9 +7,9 @@ Nothing here may be run without the owner's explicit approval of the final candi
 | Item | Value |
 |---|---|
 | Branch | `codex/gfs-next-v2` (candidate: the commit that adds this file, or a later one with identical bundle hashes) |
-| API bundle SHA-256 (isolated build) | `2aacb71a4999a6f3ab3f645eaca34c6e8afdec26d0ce1271ecf9088dd0663aae` |
-| Admin bundle SHA-256 (isolated build) | `143dff89ed8b8571f1a3105b2452a3e841c78549abcde1ff5d2bc39f2b79dc8f` |
-| Migrations | 0054–0060, re-runnable. 0054–0059 add only; 0060 also replaces six settlement guards. 0060 is not yet rehearsed on real data |
+| API bundle SHA-256 (isolated build) | `82e1046c43eef6a74bce2bcf91b426cf1099c1cc55faa46017cf8c5bbd76ef79` |
+| Admin bundle SHA-256 (isolated build) | `1bd652e63143e2f6c4e4b07cb59bb186a8c0c69cd402dae4f4ee95eff4ff64dd` |
+| Migrations | 0054–0060, re-runnable. 0054–0059 add only; 0060 also replaces six settlement guards. Rehearsed on real data (owner run, 2026-12-08) |
 
 | Migration | SHA-256 (first 16) |
 |---|---|
@@ -27,7 +27,7 @@ Nothing here may be run without the owner's explicit approval of the final candi
 
 ## Preconditions
 
-0. The owner runs the recovery rehearsal on the verified snapshot with 0054–0060.
+0. `node scripts/verify-v1-on-v2-schema.mjs` and `npm run test:runtime` pass on the candidate. The recovery rehearsal is already done; repeat it only if a migration changes.
 1. Every mandatory gate passes, or the owner records a scope decision naming what ships disabled.
 2. `node scripts/verify-gfs-stable-v1.mjs --manifest docs/release/GFS-STABLE-V1.1.manifest.json` reports `NO_DRIFT`.
 3. A release commit removes the build block from the two production configs; the release worktree is clean and equals the remote branch.
@@ -41,6 +41,27 @@ Nothing here may be run without the owner's explicit approval of the final candi
 4. `ADMIN_EMAIL` is no longer in the config. `--keep-vars` keeps the value already on the live Worker. On any new Worker set it as a secret; without it Admin refuses everyone.
 5. Check both health endpoints, sign in to Admin, open Orders, Postal tracking and Historical orders. Change nothing in these checks.
 6. Watch reply outcomes and errors; write the new release manifest. Keep the V1 manifest and tag.
+
+## Staged acceptance
+
+Each stage needs its own owner approval and passes before the next. Stages waive no requirement.
+
+1. Core: migrations and both Workers with every switch off. Check ordering, one-tap COD in English and Urdu, QR delivery, Admin queues, on genuine traffic only.
+2. Owner operations: historical reconciliation and money order settlement on real records the owner chooses.
+3. 30-minute workflow switched on.
+4. Shipment notices switched on, after the billing decision.
+
+## Latency acceptance and rollback thresholds
+
+Compare 24 hours and at least 500 replies, aggregate queries only.
+
+| Measure | V1.1 baseline (2026-12-08) | Accept | Ask the owner to roll back |
+|---|---|---|---|
+| Receipt to send start, median / P95 | 3.6 s / 5.6 s (n=1,633) | median at most 3.6 s; about 1.5 s expected | median over 4.5 s or P95 over 7 s |
+| Receipt to Meta acceptance, median / P95 | 5.7 s / 8.0 s (n=1,240, V1.1 records only part) | not worse | median over 6.5 s |
+| Inbound messages unresolved or suppressed | 4.0% (68 of 1,718) | at most 4.0% | over 5% |
+
+The 1–3 s target stays. No rollback is automatic.
 
 ## Rollback
 

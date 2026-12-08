@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task064, 2026-12-08)
+
+Not released. The 30-minute workflow now covers every customer; reminders go only where free. Shipment notices carry the article tracking link. Rollback check: `node scripts/verify-v1-on-v2-schema.mjs`. See `docs/GFS_ORDERFLOW_TASK064_CORE_ACCEPTANCE.md`.
+
 ## GFS-NEXT-V2 (Task063, 2026-12-08)
 
 Not released. Adds money order settlement net of postal commission (migration 0060) and the owner-verified VP tariff (`POSTAL_TARIFF`). Live production is V1.1 (Admin repair only). See `docs/GFS_ORDERFLOW_TASK063_APPROVALS_AND_SETTLEMENT.md`.

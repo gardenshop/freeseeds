@@ -1246,6 +1246,21 @@ describe("money order net of postal commission", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='COD_MO_RECEIVED'").get()).toEqual({ count: 1 });
   });
 
+  it("settles an unclear commission basis only from the receipt, with a note kept in the audit", async () => {
+    seed(9925);
+    const net = (commissionPkr: number, over: Record<string, unknown> = {}) => settle({ amountPkr: 10050 - commissionPkr, collectedAmountPkr: 10050, commissionPkr, ...over });
+    const note = "Synthetic receipt shows this commission";
+    expect(await (await net(75)).json()).toMatchObject({ error: "COD_COMMISSION_BASIS_UNCONFIRMED", candidatesPkr: [75, 100] });
+    expect(await (await net(90, { basisReviewNote: note })).json()).toMatchObject({ error: "COD_COMMISSION_BASIS_UNCONFIRMED" });
+    expect(await (await net(75, { basisReviewNote: "short" })).json()).toMatchObject({ error: "COD_COMMISSION_BASIS_UNCONFIRMED" });
+    expect(await (await net(75, { basisReviewNote: note, amountPkr: 9950 })).json()).toMatchObject({ error: "COD_MO_UNEXPLAINED_SHORTFALL" });
+    unpaid();
+    expect((await net(100, { basisReviewNote: note })).status).toBe(200);
+    expect(sqlite.prepare("SELECT commission_pkr,mo_amount_pkr,variance_pkr,tariff_version FROM cod_mo_settlements").get()).toEqual({ commission_pkr: 100, mo_amount_pkr: 9950, variance_pkr: 0, tariff_version: "pakpost-vpmo-2023-09-17+BASIS_FROM_EVIDENCE" });
+    const audit = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='COD_MO_RECEIVED'").get() as { metadata_json: string };
+    expect(JSON.parse(audit.metadata_json).basisReview).toEqual({ note, candidatesPkr: [75, 100] });
+  });
+
   it("refuses a money order number already used by another settlement", async () => {
     seed();
     expect((await settle()).status).toBe(200);

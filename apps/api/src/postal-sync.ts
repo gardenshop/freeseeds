@@ -1,6 +1,6 @@
 // Postal tracking core (docs/GFS_ORDER_001_TRACKING_CONTRACT.md). Not wired to any schedule: it runs only
 // when a provider with recorded authorization is passed in. Unauthorized website automation is prohibited.
-import { POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
+import { normalizeArticleId, pakistanPostViewUrl, POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
 
 export { POSTAL_MANUAL_TRACKING_URL, type PostalProvider, type PostalStatus };
 
@@ -55,6 +55,12 @@ const SHIPMENT_COPY: Partial<Record<PostalStatus, { id: string } & Copy>> = {
   RETURNED: { id: "U11", en: (o) => `Order ${o} is marked returned by the postal provider.`, ur: (o) => `پوسٹل ادارے کے مطابق آرڈر ${o} واپس آ گیا ہے۔` }
 };
 
+// A direct link only for a postal article number. An internal GFS- reference never becomes one.
+function trackingLink(trackingNumber: string | undefined): string {
+  const article = /^\s*GFS-/i.test(trackingNumber ?? "") ? null : normalizeArticleId(trackingNumber);
+  return article ? pakistanPostViewUrl(article) : POSTAL_MANUAL_TRACKING_URL;
+}
+
 /**
  * One message for all unsent events of a shipment, or the reason none may be sent. Every covered event key
  * is returned so the caller can reserve them together.
@@ -74,7 +80,7 @@ export function planShipmentNotification(input: {
   const cod = input.currentStatus === "OUT_FOR_DELIVERY" && input.codTotalPkr
     ? (input.locale === "ur" ? ` وصولی پر Rs.${input.codTotalPkr} ادا کریں۔` : ` Pay Rs.${input.codTotalPkr} on receipt.`) : "";
   const reference = input.trackingNumber ? `\n${input.locale === "ur" ? "ٹریکنگ نمبر" : "Tracking number"}: ${input.trackingNumber}` : "";
-  const track = input.currentStatus === "LABEL_PREPARED" ? reference : `${reference}\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${POSTAL_MANUAL_TRACKING_URL}`;
+  const track = input.currentStatus === "LABEL_PREPARED" ? reference : `${reference}\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${trackingLink(input.trackingNumber)}`;
   return { send: true, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
 }
 

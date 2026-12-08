@@ -254,6 +254,7 @@ try {
   check("settlement: gross, commission and net are stored apart", paid?.state === "PAID" && paid.approved_amount === advance10 && paid.commission_pkr === 75 && paid.mo_amount_pkr === advance10 - 75 && paid.variance_pkr === 0, JSON.stringify(paid));
   const detail = await (await adminGet(`/api/orders/${parcel.id}`)).json();
   check("settlement: Admin detail shows the breakdown", detail.order?.codMoSettlement?.mo_amount_pkr === advance10 - 75);
+  check("settlement: a paid money order is not left on fulfillment hold", detail.order?.fulfillmentHold === false, String(detail.order?.fulfillmentHoldReason));
 
   // The owner-confirmed test order: classified once, held, and gone from the working queues.
   await reachReview("923000000209", "en");
@@ -279,6 +280,19 @@ try {
       run("UPDATE orders SET created_at='2026-09-01T00:00:00.000Z' WHERE id=?", orderOf(from).id);
     }
     run("UPDATE orders SET order_number='FS-261019-000001' WHERE id=?", orderOf("923000000206").id);
+
+    // One unsettled parcel for the browser walk-through of the money order form.
+    await reachReview("923000000207", "en");
+    await say("923000000207", button("CONFIRM_ORDER"));
+    await say("923000000207", button("COD"));
+    const open = orderOf("923000000207");
+    const walk = (from, to) => adminPost(`/api/orders/${open.id}/transition`, { from, to, confirmation: open.order_number });
+    await walk("COD_PENDING", "PACKING");
+    await adminPost(`/api/orders/${open.id}/tracking`, { trackingNumber: "VPL00000007", confirmation: open.order_number });
+    await walk("PACKING", "DISPATCHED");
+    await walk("DISPATCHED", "DELIVERED");
+    await walk("DELIVERED", "COLLECTION_PENDING");
+    console.log(`WALKTHROUGH order=${open.order_number} id=${open.id} gross=${get("SELECT quoted_total_pkr AS gross FROM cod_order_details WHERE order_id=?", open.id).gross}`);
   }
 
   if (!serve) {
@@ -286,12 +300,12 @@ try {
     const apiWorker = workers.find((child) => child.spawnargs.includes("8792"));
     try { execSync(process.platform === "win32" ? `taskkill /pid ${apiWorker.pid} /T /F` : `kill ${apiWorker.pid}`, { stdio: "ignore" }); } catch { /* already stopped */ }
     await new Promise((resolve) => setTimeout(resolve, 3000));
-    workers.push(startApi([["ORDER_INTENT_AUTOMATION_ENABLED", "true"]]));
+    workers.push(startApi([["ORDER_INTENT_AUTOMATION_ENABLED", "true"], ["SHIPMENT_NOTIFICATIONS_ENABLED", "true"]]));
     await waitFor(`${API}/health`);
     const intentOf = (from) => get("SELECT i.* FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=?", from);
-    const present = async (from) => {
-      // The workflow sends only with verified free-entry-point evidence; this contact gets synthetic evidence.
-      await reachReview(from, "en", () => {
+    // Reminders send only with verified free-entry-point evidence; `free` contacts get synthetic evidence.
+    const present = async (from, language = "en", free = true) => {
+      await reachReview(from, language, !free ? undefined : () => {
         const now = Date.now(), at = (minutes) => new Date(now + minutes * 60_000).toISOString();
         const data = conversation(from).data;
         data.freeMessagingEvidence = {
@@ -310,12 +324,8 @@ try {
       await response.arrayBuffer();
       return response.ok;
     };
-    const repliesBefore = sent();
-    await reachReview("923000000214", "ur");
-    const lastReply = sent() > repliesBefore && conversation("923000000214").state === "REVIEW" && !conversation("923000000214").data.intentId;
-    await say("923000000214", button("CONFIRM_ORDER"));
-    await say("923000000214", button("COD"));
-    check("30 minutes: without free-window evidence the ordinary checkout still replies and completes", lastReply && orderOf("923000000214")?.state === "COD_PENDING" && !intentOf("923000000214"), `${conversation("923000000214").state} ${orderOf("923000000214")?.state}`);
+    const unpaid = await present("923000000214", "ur", false);
+    check("30 minutes: without a free window the options and the deadline are still given", Boolean(unpaid?.deadline_at) && conversation("923000000214").state === "REVIEW", JSON.stringify(unpaid));
     const silent = await present("923000000212");
     check("30 minutes: delivery of the options starts one 30-minute deadline", Boolean(silent?.presented_at) && Date.parse(silent.deadline_at) - Date.parse(silent.presented_at) === 30 * 60_000, JSON.stringify(silent));
     const decided = await present("923000000213");
@@ -323,11 +333,33 @@ try {
     check("30 minutes: one COD tap confirms inside the window", orderOf("923000000213").state === "COD_PENDING" && intentOf("923000000213").state === "CONFIRMED_COD", `${orderOf("923000000213").state} ${intentOf("923000000213")?.state} ${decided?.state}`);
     const stages = () => db.prepare("SELECT stage_minutes AS m,status FROM order_confirmation_intent_stages WHERE intent_id=? ORDER BY stage_minutes").all(silent.intent_id);
     check("30 minutes: 10-minute stage is taken once", await tick(11) && stages()[0].status !== "PENDING" && stages()[1].status === "PENDING", JSON.stringify(stages()));
+    const stageTen = (intent) => get("SELECT status,last_error FROM order_confirmation_intent_stages WHERE intent_id=? AND stage_minutes=10", intent.intent_id);
+    for (let wait = 0; wait < 60 && [silent, unpaid].some((intent) => ["PENDING", "QUEUED", "SENDING"].includes(stageTen(intent).status)); wait++) await new Promise((resolve) => setTimeout(resolve, 500));
+    check("30 minutes: the reminder is sent only where delivery is verified free", stageTen(silent).status === "SENT", JSON.stringify(stageTen(silent)));
+    check("30 minutes: a reminder that is not free is skipped with its reason", stageTen(unpaid).status === "SUPPRESSED" && stageTen(unpaid).last_error.startsWith("FREE_MESSAGE_BLOCKED:"), JSON.stringify(stageTen(unpaid)));
     await tick(31);
+    check("30 minutes: expiry does not depend on any reminder", intentOf("923000000214").state === "EXPIRED" && orderOf("923000000214").state === "EXPIRED", intentOf("923000000214").state);
     check("30 minutes: silence expires the order and never converts it to COD", intentOf("923000000212").state === "EXPIRED" && orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0, `${intentOf("923000000212").state} ${orderOf("923000000212").state}`);
     check("30 minutes: the confirmed order is left alone", orderOf("923000000213").state === "COD_PENDING" && intentOf("923000000213").state === "CONFIRMED_COD");
     await say("923000000212", button("PAY_COD"));
     check("30 minutes: a late COD tap confirms nothing", orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0);
+
+    // Shipment notices, switched on in this local runtime only. This contact has verified free evidence.
+    const shipped = orderOf("923000000213");
+    const notices = (id) => count(`outbound_messages WHERE kind='SHIPMENT_NOTICE' AND status='SENT' AND order_id='${id}'`);
+    await adminPost(`/api/orders/${shipped.id}/transition`, { from: "COD_PENDING", to: "PACKING", confirmation: shipped.order_number });
+    await adminPost(`/api/orders/${shipped.id}/tracking`, { trackingNumber: "VPL00000003", confirmation: shipped.order_number });
+    await fetch(`${ADMIN}/api/postal/${shipped.id}/label-media`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "image/jpeg" }, body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 0xff, 0xd9]) });
+    await tick(0);
+    check("shipment: the stored label image is sent once", notices(shipped.id) === 1, String(notices(shipped.id)));
+    const today = new Date().toISOString().slice(0, 10);
+    for (const [status, expected] of [["DISPATCHED", 2], ["DELIVERED", 3]]) {
+      await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today });
+      await tick(0);
+      await tick(0);
+      check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
+    }
+    check("shipment: a parcel without verified free delivery gets no notice", count("outbound_messages WHERE kind='SHIPMENT_NOTICE'") === 3);
   }
 
   const sorted = [...latencies].sort((a, b) => a - b);

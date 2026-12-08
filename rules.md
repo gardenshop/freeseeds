@@ -53,14 +53,21 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - Shipment notices stay disabled until the owner approves them; free-only, once, never for held, cancelled, archived or owner-attested historical orders. No template is submitted without explicit approval.
 - Owner approved submitting the six shipment Utility templates (EN and UR) on 2026-12-08; Meta approved them. This authorizes no send, campaign or paid message. Sending needs separate activation approval.
 - No V2 release without a separate final owner approval; incomplete V2 is not deployed.
+- The 12 approved template versions and their IDs are in `docs/release/meta-shipment-templates.json`. Never resubmit them.
+- A direct tracking link is built only from a postal article number, never from an internal `GFS-` reference.
 - Keep the short COD confirmation wording.
 
 ## GFS-VP-MONEY-ORDER-SETTLEMENT-001
 
 - Owner-verified VP money order commission: Rs.75 up to and including Rs.10,000; Rs.100 above Rs.10,000 up to Rs.20,000. Assume no cap, splitting rule or rate above Rs.20,000.
-- The commission basis is not confirmed. Where the two possible bases give different results, refuse and ask the owner.
+- The commission basis is not confirmed. Where the two possible bases give different results, print no estimate. The operator may settle only with the commission printed on the postal receipt, which must be one of the two tariff readings, plus a written review note kept in the audit.
 - A money order below the COD payable is accepted only when amount collected minus commission minus reasoned deductions equals it exactly, with the order's own tracking number and an evidence reference. The commission must match the tariff. The COD fee is never deducted twice.
 - Never record money as received from a tariff estimate. The settlement breakdown is immutable. Details: `docs/COD_SETTLEMENT_SOP.md`.
+
+## GFS-ROLLBACK-CHECK-001
+
+- Before a release, `node scripts/verify-v1-on-v2-schema.mjs` must pass: live V1.1 code and tests on the upgraded database.
+- Recovery rehearsal for migrations 0054–0060 passed (owner run, 2026-12-08). Do not repeat it or ask for the passphrase again unless a migration changes or is added.
 
 ## GFS-TEST-ORDER-001
 
@@ -140,7 +147,8 @@ No production test runs during the freeze. Before any future authorized producti
 - Never replay unknown acceptance, retry an accepted send, bulk replay/redrive, or message historical customers. `RECOVERY_RESUME_AUTOMATION_ENABLED=false`.
 - Customer copy follows the pinned English or Urdu choice; Urdu is RTL with Latin tokens isolated; no HTML/CSS in payloads. No stock or scarcity claims.
 - CAPI, relay, reminder and order-intent automation stay OFF unless separately authorized. Automated postal tracking and paid notifications stay OFF.
-- The 30-minute workflow starts only where its messages are verified free; everyone else keeps the ordinary review and gets a reply.
+- 30-minute workflow: the payment options are a reply, so every customer gets them and the deadline starts at their earliest delivery or read. The +10, +25 and expiry messages are proactive and go only where verified free; a skipped one records its reason and rewrites no reply accounting. Expiry never depends on a message.
+- Meta pricing since 2026-10-01: replies in the 24-hour window are free only for the first 1,000 per number per month; Utility templates are billed. A click-to-WhatsApp free window remains free. An open service window alone is not free. Using the monthly free tier needs an owner decision.
 
 ## Live testing
 

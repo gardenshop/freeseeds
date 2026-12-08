@@ -1,3 +1,11 @@
+## Task064 (2026-12-08)
+
+- Owner ran the recovery rehearsal for 0054–0060: PASS. Not repeated.
+- Owner: where the tariff basis is uncertain, allow evidence-based reconciliation with audit; never fabricate a commission or accept an unexplained variance.
+- The 30-minute deadline starts for every customer; only free reminders are sent. This replaces the Task063 fallback to the ordinary checkout.
+- The monthly 1,000 free service messages stay unused: current volume would exhaust them quickly and the owner has not allowed it.
+- No new Meta template: shipment notices are free-form text, so the approved templates need no change today.
+
 ## Task063 (2026-12-08)
 
 - Owner approved one Admin-only deployment of the verified Packing repair. Used; every other freeze restriction stays.

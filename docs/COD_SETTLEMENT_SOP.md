@@ -148,6 +148,8 @@ Example: Advance order amount 500 + COD fee 125 = customer pays 625. Postal comm
 3. Press MO Received. Enter the money order number and its amount.
 4. If the amount is less than the COD amount, also enter: amount collected, commission shown, any other deduction with its reason, the parcel's tracking number and your private evidence reference.
 5. The order is marked PAID only when collected minus commission minus other deductions equals the money order exactly, and the commission matches the tariff. Anything else is refused and nothing is saved.
-6. Stop and ask the owner when: the amount is short without a documented reason; the commission differs from the tariff; the payable is between Rs.10,001 and Rs.10,100 or above Rs.20,000 (commission basis or rate not confirmed); the evidence is unclear. Never type a deduction just to make the figures match.
+6. Stop and ask the owner when: the amount is short without a documented reason; the commission differs from the tariff; there is no tariff rate for the amount; the evidence is unclear. Never type a deduction just to make the figures match.
+
+Unclear commission basis (payable Rs.10,001–10,100, or just above Rs.20,000): enter the commission printed on the postal receipt, which must be Rs.75 or Rs.100 as the tariff allows for that amount, and write a review note of at least 10 characters saying what the receipt shows. The note is kept in the audit.
 
 The stored breakdown (`cod_mo_settlements`) cannot be edited or deleted.
