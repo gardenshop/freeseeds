@@ -1,0 +1,244 @@
+// GFS-RUNTIME-ACCEPTANCE-001. Starts the real API and Admin Workers on a fresh local D1/R2 with synthetic
+// data (Meta calls are answered inside the API Worker), then drives the critical journeys over HTTP. Local only.
+//   npm run test:runtime            run and exit
+//   npm run test:runtime -- --serve run, then keep both Workers up for browser checks (Ctrl+C to stop)
+import { execFileSync, execSync, spawn } from "node:child_process";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+const serve = process.argv.includes("--serve");
+const ADMIN = "http://127.0.0.1:8791", API = "http://127.0.0.1:8792";
+const SECRET = "synthetic-runtime-secret", PHONE = "synthetic-phone-id", OWNER = "admin@example.test";
+const persist = mkdtempSync(join(tmpdir(), "gfs-runtime-"));
+const local = ["--local", "--persist-to", persist, "--config", "apps/api/wrangler.v2-local.jsonc"];
+const bin = (await import("node:module")).createRequire(import.meta.url).resolve("wrangler/package.json").replace(/package\.json$/, "bin/wrangler.js");
+const cli = (args) => execFileSync(process.execPath, [bin, ...args, ...local], { stdio: "pipe", env: { ...process.env, CI: "1" } });
+
+const results = [];
+const check = (name, ok, detail = "") => { results.push({ name, ok: Boolean(ok) }); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok || !detail ? "" : ` :: ${detail}`}`); };
+
+cli(["d1", "migrations", "apply", "gfs-next-v2-local"]);
+const d1Dir = join(persist, "v3", "d1", "miniflare-D1DatabaseObject");
+const file = readdirSync(d1Dir).find((name) => name.endsWith(".sqlite") && !name.startsWith("metadata"));
+const open = () => { const connection = new DatabaseSync(join(d1Dir, file)); connection.exec("PRAGMA busy_timeout=5000"); return connection; };
+let db = open();
+const get = (sql, ...values) => db.prepare(sql).get(...values);
+const run = (sql, ...values) => db.prepare(sql).run(...values);
+const count = (sql) => Number(get(`SELECT COUNT(*) AS n FROM ${sql}`).n);
+check("database: all migrations applied to an empty local D1", count("d1_migrations") === readdirSync("migrations").filter((name) => name.endsWith(".sql")).length);
+
+// Synthetic, non-payable seed data.
+const stamp = new Date().toISOString();
+db.exec("INSERT INTO products(id,code,name,price_pkr,enabled,created_at,updated_at) VALUES('synthetic-seeds','FREE_5_PACK_VEGETABLE_SEEDS','Synthetic seeds',0,1,'2026-01-01','2026-01-01'),('synthetic-fertilizer','MICRO_NUTRIENTS_FERTILIZER','Synthetic fertilizer',75,1,'2026-01-01','2026-01-01')");
+db.exec("INSERT INTO province_delivery_rates(province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES('Synthetic Province',125,1,'2026-01-01','2026-01-01')");
+const revision = randomUUID();
+run("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)", revision, "COD_CONFIGURATION_UPDATED", "ADMIN", OWNER, "COD_CONFIGURATION", "default", randomUUID(), JSON.stringify({ enabled: true, feePkr: 125, collectionPolicyHash: null, remittancePolicyHash: null }), stamp);
+run("UPDATE cod_configuration SET enabled=1,fee_pkr=125,collection_policy_hash=NULL,remittance_policy_hash=NULL,revision=?,updated_by=?,updated_at=? WHERE id='default'", revision, OWNER, stamp);
+const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const sha = createHash("sha256").update(png).digest("hex");
+for (const method of ["JAZZCASH", "EASYPAISA"]) {
+  const key = `synthetic-nonpayable/${method}.png`, text = "NON-PAYABLE TEST {amount} {recipientName} {tillId}";
+  run("UPDATE payment_methods SET recipient_name=?,till_id=?,qr_r2_key=?,qr_sha256=?,qr_mime_type='image/png',qr_size_bytes=8,instructions=?,instructions_ur=?,reference_instruction=?,reference_instruction_ur=?,heading_ur=?,receipt_instructions=?,receipt_instructions_ur=? WHERE method=?",
+    `NON-PAYABLE ${method}`, `TEST-ONLY-${method}`, key, sha, text, text, "TEST {orderNumber}", "TEST {orderNumber}", "NON-PAYABLE TEST", "NON-PAYABLE TEST RECEIPT", "NON-PAYABLE TEST RECEIPT", method);
+  run("INSERT INTO payment_qr_assets(id,method,source_r2_key,source_sha256,source_mime_type,source_size_bytes,derivative_r2_key,derivative_sha256,derivative_mime_type,derivative_size_bytes,derivative_width,derivative_height,payload_sha256,decoder_agreement,payload_match,scan_pass,decoder_versions,extractor_version,independent_ownership_verified,independent_evidence_ref,created_at,created_by) VALUES(?,?,?,?,'image/png',8,?,?,'image/png',8,1,1,?,1,1,1,'SYNTHETIC-NOT-SCANNABLE','SYNTHETIC',1,'SYNTHETIC-NON-PAYABLE',?,'TEST_FIXTURE')", randomUUID(), method, key, sha, key, sha, sha, stamp);
+  run("UPDATE payment_methods SET qr_owner_verified=1,enabled=1 WHERE method=?", method);
+  const qr = join(persist, `${method}.png`);
+  writeFileSync(qr, png);
+  execFileSync(process.execPath, [bin, "r2", "object", "put", `gfs-next-v2-local/${key}`, "--file", qr, "--content-type", "image/png", ...local], { stdio: "pipe" });
+}
+
+// The Workers open the same SQLite file; starting them one at a time with no other open handle avoids lock errors.
+db.close();
+const logs = [];
+const start = (app, port, vars) => {
+  const child = spawn(process.execPath, [bin, "dev", "--config", `apps/${app}/wrangler.${app === "api" ? "v2-runtime" : "v2-local"}.jsonc`, "--persist-to", persist, "--port", String(port), "--inspector-port", String(port + 1000), "--show-interactive-dev-session=false", ...vars.flatMap(([k, v]) => ["--var", `${k}:${v}`])], { stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", (data) => logs.push(`${app} ${data}`));
+  child.stderr.on("data", (data) => logs.push(`${app} ${data}`));
+  return child;
+};
+const workers = [];
+const startApi = () => start("api", 8792, [["META_APP_SECRET", SECRET], ["META_ACCESS_TOKEN", "synthetic-runtime-token"], ["META_PHONE_NUMBER_ID", PHONE], ["WHATSAPP_CHECKOUT_MODE", "guided"], ["COD_V1_ENABLED", "true"], ["COD_ROLLOUT_MODE", "PUBLIC"], ["COD_REFERENCE_HMAC_KEY", "synthetic-runtime-hmac-key-0123456789abcdef"],
+    ["WHATSAPP_REACTIVE_RESPONSE_ENABLED", "true"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID", "runtime"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS", "500"], ["WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS", "1"]]);
+const stop = () => { for (const child of workers) { try { execSync(process.platform === "win32" ? `taskkill /pid ${child.pid} /T /F` : `kill ${child.pid}`, { stdio: "ignore" }); } catch { /* already stopped */ } } };
+const waitFor = async (url) => { for (let i = 0; i < 180; i += 1) { try { return await fetch(url); } catch { await new Promise((resolve) => setTimeout(resolve, 1000)); } } throw new Error(`NOT_STARTED ${url}`); };
+
+const latencies = [];
+let sequence = 0;
+async function webhook(messages, phone = PHONE, secret = SECRET) {
+  const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: phone }, messages } }] }] });
+  const started = performance.now();
+  const response = await fetch(`${API}/webhooks/whatsapp`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}` }, body });
+  await response.arrayBuffer();
+  if (response.ok) latencies.push(performance.now() - started);
+  return response;
+}
+const conversation = (from) => { const row = get("SELECT state,state_data FROM whatsapp_conversations WHERE wa_id=?", from); return row ? { state: row.state, data: JSON.parse(row.state_data) } : undefined; };
+const promptContext = (from) => {
+  const expected = conversation(from)?.data.currentPromptHash;
+  return db.prepare("SELECT provider_message_id AS id FROM outbound_messages WHERE provider_message_id IS NOT NULL ORDER BY updated_at DESC").all().find((row) => createHash("sha256").update(row.id).digest("hex") === expected)?.id;
+};
+async function say(from, input, extra = {}) {
+  const base = { from, id: `rt-${from}-${++sequence}`, timestamp: String(Math.floor(Date.now() / 1000)) };
+  const context = typeof input === "string" ? undefined : promptContext(from);
+  const message = typeof input === "string" ? { ...base, type: "text", text: { body: input } } : { ...base, type: "interactive", interactive: input, ...(context ? { context: { id: context } } : {}) };
+  const response = await webhook([{ ...message, ...extra }]);
+  if (!response.ok) throw new Error(`WEBHOOK_${response.status}`);
+  return message;
+}
+const button = (id) => ({ type: "button_reply", button_reply: { id, title: id } });
+async function reachReview(from, language) {
+  await say(from, "START");
+  await say(from, button(language === "ur" ? "LANG_UR" : "LANG_EN"));
+  await say(from, button("SEEDS_ONLY"));
+  await say(from, { type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+  // Distinct details per customer, or the repeat-order protection refuses the second order.
+  const tail = from.slice(-3);
+  for (const value of ["Synthetic Customer", `${tail} Synthetic Street`, `Synthetic Park ${tail}`, "Synthetic City", `0300${tail}4567`]) await say(from, value);
+}
+const orderOf = (from) => get("SELECT o.* FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=? ORDER BY o.created_at DESC LIMIT 1", from);
+const sent = () => count("outbound_messages WHERE status='SENT'");
+
+const identity = { "cf-access-authenticated-user-email": OWNER };
+const adminGet = (path) => fetch(`${ADMIN}${path}`, { headers: identity });
+let csrf;
+async function adminPost(path, body) {
+  csrf ??= (await (await adminGet("/api/csrf")).json()).csrfToken;
+  return fetch(`${ADMIN}${path}`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "application/json" }, body: JSON.stringify(body) });
+}
+
+try {
+  workers.push(start("admin", 8791, [["ADMIN_EMAIL", OWNER], ["LABEL_SENDER", "SYNTHETIC SENDER, TEST CITY"]]));
+  await waitFor(`${ADMIN}/health`);
+  workers.push(startApi());
+  await waitFor(`${API}/health`);
+  db = open();
+  check("startup: both Workers serve in the local runtime", true);
+  const apiHealth = await (await fetch(`${API}/health`)).json();
+  check("health: API", apiHealth.ok === true, JSON.stringify(apiHealth));
+  const adminHealth = await (await adminGet("/health")).json();
+  check("health: Admin reads the database", adminHealth.ok === true && adminHealth.paymentConfigured === true, JSON.stringify(adminHealth));
+  check("auth: Admin refuses a request without identity", (await fetch(`${ADMIN}/api/orders?tab=all`)).status === 403);
+  check("auth: Admin refuses another identity", (await fetch(`${ADMIN}/api/orders?tab=all`, { headers: { "cf-access-authenticated-user-email": "other@example.test" } })).status === 403);
+  check("auth: Admin refuses a write without CSRF", (await fetch(`${ADMIN}/api/historical/preview`, { method: "POST", headers: identity, body: "{}" })).status === 403);
+  check("auth: API refuses a wrong webhook signature", (await webhook([], PHONE, "wrong-secret")).status === 403);
+    check("auth: API refuses another sender number", (await webhook([], "another-phone-id")).status === 403);
+
+  // English checkout to a one-tap COD order.
+  const english = "923000000201";
+  await reachReview(english, "en");
+  check("journey EN: reaches order review", conversation(english)?.state === "REVIEW", conversation(english)?.state);
+  await say(english, button("CONFIRM_ORDER"));
+  check("journey EN: one order created", count("orders") === 1, `orders=${count("orders")} state=${conversation(english)?.state}`);
+  await say(english, button("COD"));
+  const cod = get("SELECT * FROM cod_order_details WHERE order_id=?", orderOf(english).id);
+  check("journey EN: COD confirmed with the Rs.125 fee", cod?.cod_fee_pkr === 125 && orderOf(english).state === "COD_PENDING", `state=${conversation(english)?.state} cod=${JSON.stringify(cod ?? null)}`);
+
+  // Urdu checkout to an advance payment with a receipt.
+  const urdu = "923000000202";
+  await reachReview(urdu, "ur");
+  await say(urdu, button("CONFIRM_ORDER"));
+  await say(urdu, button("ADVANCE_PAYMENT"));
+  await say(urdu, { type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+  const qrSent = count("outbound_messages WHERE kind='WHATSAPP_PAYMENT_QR' AND status='SENT'");
+  await say(urdu, "x", { type: "image", text: undefined, image: { id: "synthetic-runtime-media", mime_type: "image/png" } });
+  const advance = orderOf(urdu);
+  check("journey UR: payment instructions and QR are sent", qrSent >= 1, `qr=${qrSent} state=${conversation(urdu)?.state}`);
+  check("journey UR: receipt is stored and awaits review, not paid", advance?.state === "PAYMENT_REVIEW" && advance.payment_status !== "PAID", `state=${advance?.state}`);
+
+  // Reliability.
+  const third = "923000000203";
+  await say(third, "START");
+  await say(third, button("LANG_EN"));
+  await say(third, button("SEEDS_ONLY"));
+  await say(third, { type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+  const typed = await say(third, "Synthetic Customer");
+  const before = { sent: sent(), state: conversation(third).state };
+  await webhook([typed]);
+  check("reliability: a redelivered webhook sends nothing and changes nothing", sent() === before.sent && conversation(third).state === before.state);
+  await say(third, "123 Late Street", { timestamp: String(Number(typed.timestamp) - 30) });
+  check("reliability: a late message is not applied and gets one notice", conversation(third).state === before.state && count("outbound_messages WHERE kind='LATE_INPUT_NOTICE' AND status='SENT'") === 1);
+  await Promise.all([say(third, "123 Synthetic Street"), say(third, "Synthetic Park")]);
+  check("reliability: two rapid answers are both handled", conversation(third).state !== before.state, conversation(third).state);
+
+  // Admin pages and their scripts.
+  check("page: favicon request does not fail", (await adminGet("/favicon.ico")).status === 204);
+  for (const path of ["/", "/orders", "/payments/verify", "/payments/historical", "/conversations", "/analytics", "/tariff", "/cancellations", "/catalog", "/cod-settings", "/meta-activation", "/payment-amount", "/payment-beneficiary-review", "/payment-reminders", "/payment-settings", "/test-controls", "/whatsapp-content"]) {
+    const response = await adminGet(path);
+    const html = await response.text();
+    let scriptError = "";
+    for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) { try { new Function(match[1]); } catch (error) { scriptError = String(error); } }
+    check(`page ${path} renders and its script parses`, response.status === 200 && !scriptError, `${response.status} ${scriptError}`);
+  }
+  for (const path of ["/api/orders?tab=all", "/api/orders?tab=verify", "/api/orders?tab=fulfillment", "/api/orders?tab=reconcile", "/api/payments/verify-queue", "/api/historical/summary", "/api/historical/candidates?type=cod", "/api/dispatch-manifest"]) {
+    const response = await adminGet(path);
+    check(`api ${path}`, response.status === 200, String(response.status));
+  }
+
+  // COD fulfillment.
+  const order = orderOf(english);
+  const allocation = await (await adminPost("/api/tracking-references", { orderIds: [order.id], confirmation: "ALLOCATE 1" })).json();
+  check("fulfillment: internal VPL reference allocated", allocation.results?.[0]?.reference?.startsWith("VPL"), JSON.stringify(allocation));
+  const move = (from, to) => adminPost(`/api/orders/${order.id}/transition`, { from, to, confirmation: order.order_number });
+  const packing = await move("COD_PENDING", "PACKING");
+  check("fulfillment: packing", packing.status === 200, `${packing.status} ${await packing.text()}`);
+  check("fulfillment: dispatch is refused without a tracking number", (await move("PACKING", "DISPATCHED")).status === 409);
+  check("fulfillment: tracking assigned", (await adminPost(`/api/orders/${order.id}/tracking`, { trackingNumber: "SYNTHETIC-RT-0001", confirmation: order.order_number })).status === 200);
+  const label = await (await adminGet(`/api/orders/${order.id}/shipping-label?format=4x6`)).text();
+  check("label: sender, amount, fee and barcode", label.includes("SYNTHETIC SENDER") && label.includes(`Collect Rs.${cod?.quoted_total_pkr}`) && label.includes('class="barcode"'));
+  const image = await adminGet(`/api/orders/${order.id}/label-image`);
+  const svg = await image.text();
+  check("label: image has 4x6 inch dimensions and the barcode", svg.includes('width="4in" height="6in"') && svg.includes("<rect x="));
+  check("label: image download stored privately", image.status === 200 && count("audit_log WHERE action='ORDER_LABEL_IMAGE_STORED'") === 1, String(image.status));
+  const manifest = await (await adminGet("/api/dispatch-manifest")).text();
+  check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("SYNTHETIC-RT-0001").length === 2 && manifest.includes('"TARIFF NOT VERIFIED"'));
+  check("fulfillment: dispatch", (await move("PACKING", "DISPATCHED")).status === 200);
+
+  // Historical reconciliation on the advance order, treated as historical.
+  run("UPDATE orders SET created_at='2026-10-01T00:00:00.000Z' WHERE id=?", advance.id);
+  const selection = { orderIds: [advance.id], dimensions: ["PAYMENT", "DISPATCH", "DELIVERY"] };
+  const plan = await (await adminPost("/api/historical/preview", selection)).json();
+  check("historical: preview shows the exact total", plan.eligibleCount === 1 && plan.totalPkr === advance.total_payable, JSON.stringify(plan));
+  const beforeConfirm = sent(), jobs = count("outbox_jobs"), conversions = count("capi_events");
+  const confirm = () => adminPost("/api/historical/confirm", { ...selection, reason: "Synthetic: receipt reference was not recorded.", confirmation: plan.confirmation });
+  const done = await (await confirm()).json();
+  check("historical: confirmed with an audit reference", done.ok === true && done.records === 3 && Boolean(done.batchId), JSON.stringify(done));
+  check("historical: repeating changes nothing", (await confirm()).status === 409 && count("historical_owner_confirmations") === 3);
+  check("historical: no message, job, approval or CAPI event", sent() === beforeConfirm && count("outbox_jobs") === jobs && count("audit_log WHERE action IN ('PAYMENT_APPROVED','ORDER_PAID')") === 0 && count("capi_events") === conversions, JSON.stringify({ sent: sent() - beforeConfirm, jobs: count("outbox_jobs") - jobs, approvals: count("audit_log WHERE action IN ('PAYMENT_APPROVED','ORDER_PAID')"), capi: count("capi_events") - conversions }));
+  check("historical: order and payment unchanged", orderOf(urdu).state === "PAYMENT_REVIEW" && orderOf(urdu).payment_status === advance.payment_status);
+  const summary = await (await adminGet("/api/historical/summary")).json();
+  check("historical: groups sum to the order count", Object.values(summary.groups).reduce((a, b) => a + b, 0) === count("orders") && summary.groups.HISTORICAL_OWNER_CONFIRMED === 1);
+
+  if (serve) {
+    // Bulk candidates for the browser journey, one carrying the protected incident number.
+    for (const from of ["923000000204", "923000000205", "923000000206"]) {
+      await reachReview(from, "en");
+      await say(from, button("CONFIRM_ORDER"));
+      await say(from, button("COD"));
+      run("UPDATE orders SET created_at='2026-09-01T00:00:00.000Z' WHERE id=?", orderOf(from).id);
+    }
+    run("UPDATE orders SET order_number='FS-261019-000001' WHERE id=?", orderOf("923000000206").id);
+  }
+
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const at = (p) => Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]);
+  console.log(`LATENCY local webhook ms: samples=${sorted.length} median=${at(0.5)} p95=${at(0.95)} max=${at(1)}`);
+  const errors = logs.join("").split("\n").filter((line) => /Uncaught|\[ERROR\]|TypeError|SQLITE_ERROR|D1_ERROR/.test(line));
+  check("runtime: no uncaught or database error in either Worker log", errors.length === 0, errors.slice(0, 3).join(" | ").slice(0, 600));
+} catch (error) {
+  check("harness completed", false, `${error?.message ?? error} ${logs.slice(-5).join("").slice(-800)}`);
+}
+
+const failed = results.filter((result) => !result.ok).length;
+console.log(`RUNTIME ${results.length - failed}/${results.length}`);
+if (serve) {
+  console.log(`SERVING admin=${ADMIN} identity=${OWNER}`);
+  process.on("SIGINT", () => { stop(); process.exit(0); });
+} else {
+  stop();
+  db.close();
+  try { rmSync(persist, { recursive: true, force: true }); } catch { /* Windows may still hold the files briefly. */ }
+  process.exit(failed ? 1 : 0);
+}

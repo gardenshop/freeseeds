@@ -32,7 +32,7 @@ export async function setOrderIntentChoiceState(db: D1Database, intentId: string
   const result = await db.prepare(`UPDATE order_confirmation_intents SET state=?,updated_at=?
     WHERE intent_id=? AND workflow_version=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING')
       AND (deadline_at IS NULL OR deadline_at>?)`).bind(state,now.toISOString(),intentId,ORDER_INTENT_VERSION,now.toISOString()).run();
-  return Number(result.meta?.changes??0)===1;
+  return Number(result.meta?.changes??0)>=1;
 }
 
 export async function switchIntentAdvanceToCod(db: D1Database, intentId: string, orderId: string, customerIdHash: string, evidenceCorrelationHash: string, now = new Date()): Promise<boolean> {
@@ -51,7 +51,7 @@ export async function switchIntentAdvanceToCod(db: D1Database, intentId: string,
     db.prepare(`UPDATE orders SET state='DETAILS_COMPLETED',updated_at=? WHERE id=? AND state='PAYMENT_PENDING' AND payment_status='PENDING'
       AND EXISTS(SELECT 1 FROM order_confirmation_intents i JOIN payments p ON p.order_id=i.order_id WHERE i.intent_id=? AND i.order_id=orders.id AND i.state='COD_CONFIRM_PENDING' AND p.method IS NULL AND p.review_state='PENDING')`).bind(nowIso,orderId,intentId)
   ]);
-  return Number(results[0]?.meta?.changes??0)===1 && Number(results[1]?.meta?.changes??0)===1 && Number(results[2]?.meta?.changes??0)===1;
+  return Number(results[0]?.meta?.changes??0)>=1 && Number(results[1]?.meta?.changes??0)>=1 && Number(results[2]?.meta?.changes??0)>=1;
 }
 
 export async function cancelOrderIntent(db: D1Database, intentId: string, now = new Date()): Promise<boolean> {
@@ -67,7 +67,7 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
       .bind(crypto.randomUUID(),"ORDER_INTENT_CANCELLED",crypto.randomUUID(),JSON.stringify({intentId,workflowVersion:ORDER_INTENT_VERSION}),timestamp,intentId),
     db.prepare(`DELETE FROM order_eligibility_locks WHERE order_id=(SELECT order_id FROM order_confirmation_intents WHERE intent_id=? AND state='CANCELLED')`).bind(intentId)
   ]);
-  return Number(results[0]?.meta?.changes??0)===1;
+  return Number(results[0]?.meta?.changes??0)>=1;
 }
 
 export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number, codFeePkr?: number): string {
@@ -145,7 +145,7 @@ export async function anchorOrderIntentOnDelivery(db: D1Database, intentId: stri
     insertStage(25, t25At),
     insertStage(30, t30At)
   ]);
-  return Number(results[0]?.meta?.changes ?? 0) === 1;
+  return Number(results[0]?.meta?.changes ?? 0) >= 1;
 }
 
 async function suppressIntentStage(db: D1Database, intentId: string, stageMinutes: number, reason: string, now: string) {
@@ -269,7 +269,7 @@ export async function queueDueOrderIntentReminders(db: D1Database, now = new Dat
       db.prepare(`INSERT OR IGNORE INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at)
         SELECT ?,?,?,?,?,'PENDING',0,?,?,? WHERE changes()=1`).bind(crypto.randomUUID(),stage.idempotency_key,"WHATSAPP_ORDER_INTENT_STAGE",stage.order_id,JSON.stringify({intentId:stage.intent_id,stageMinutes:minutes,workflowVersion:stage.workflow_version,locale:stage.locale}),nowIso,nowIso,nowIso)
     ]);
-    if(Number(results[0]?.meta?.changes??0)===1)queued+=1;
+    if(Number(results[0]?.meta?.changes??0)>=1)queued+=1;
   }
   return queued;
 }

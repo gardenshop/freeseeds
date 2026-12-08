@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { parseReactiveResponseBudgetSettings, reserveReactiveResponse, settleReactiveResponse } from "../packages/core/src/reactive-response-budget.js";
@@ -9,7 +10,7 @@ function fixture() {
     kind TEXT NOT NULL, provider_message_id TEXT, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0,
     last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   );`);
-  const db = { prepare(sql: string) { let args: unknown[] = []; const statement = { bind(...values: unknown[]) { args = values; return statement; }, async run() { const result = sqlite.prepare(sql).run(...args as never[]); return { meta: { changes: Number(result.changes) } }; }, async first() { return sqlite.prepare(sql).get(...args as never[]); } }; return statement; } } as unknown as D1Database;
+  const db = { prepare(sql: string) { let args: unknown[] = []; const statement = { bind(...values: unknown[]) { args = values; return statement; }, async run() { return { meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...args as never[])) } }; }, async first() { return sqlite.prepare(sql).get(...args as never[]); } }; return statement; } } as unknown as D1Database;
   return { sqlite, db };
 }
 

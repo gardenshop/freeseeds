@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import app, { renderShippingLabelHtml } from "../apps/admin/src/index";
+import { renderShippingLabelSvg } from "../apps/admin/src/label-image";
 
 type BoundStatement = {
   sql: string;
@@ -105,6 +106,15 @@ describe("GFS-141 admin fulfillment actions", () => {
     const withTracking = renderShippingLabelHtml(order, "A6", "TRK-123");
     expect(withTracking).toContain("@page{size:105mm 148mm");
     expect(withTracking).toContain("Tracking: TRK-123");
+  });
+
+  it("keeps the label compact enough for one page and gives the image real 4x6 dimensions", () => {
+    const order = { orderNumber: "FS-261016-990001", customerName: "Synthetic", deliveryAddress: "Synthetic street ".repeat(20), city: "City", province: "Province", contactNumber: "03000000000" };
+    // Measured in Chrome (Task059): 9pt body fits a 4x6 page with a very long address; the old 12pt layout spilled onto a second page.
+    const html = renderShippingLabelHtml(order, "4x6", "TRK-123");
+    expect(html).toContain("font:9pt/1.2");
+    expect(html).toContain("padding:4mm");
+    expect(renderShippingLabelSvg(order, { tracking: "TRK-123" })).toContain('width="4in" height="6in" viewBox="0 0 400 ');
   });
 
   it("requires server-approved payment and exact sequential fulfillment transitions", async () => {

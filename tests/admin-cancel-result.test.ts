@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import app from "../apps/admin/src/index";
@@ -17,7 +18,7 @@ function database(order: { state: string; held?: boolean }, reportedExtraChanges
     bind: (...next: unknown[]) => prepare(sql, next),
     first: async () => sqlite.prepare(sql).get(...args as SQLInputValue[]) ?? null,
     run: async () => {
-      const changes = Number(sqlite.prepare(sql).run(...args as SQLInputValue[]).changes);
+      const changes = d1Changes(sqlite, () => sqlite.prepare(sql).run(...args as SQLInputValue[]));
       return { meta: { changes: changes ? changes + reportedExtraChanges : 0 } };
     },
   });

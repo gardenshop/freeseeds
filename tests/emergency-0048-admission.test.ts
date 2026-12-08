@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { expect, it } from "vitest";
@@ -15,7 +16,7 @@ it("atomically admits unique synthetic messages while leaving historical events 
     const beforeJobs = sqlite.prepare("SELECT * FROM outbox_jobs").all();
     const db = { prepare(sql: string) { let values: SQLInputValue[] = []; const statement = {
       bind: (...args: SQLInputValue[]) => { values = args; return statement; },
-      run: async () => ({ success: true, meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } })
+      run: async () => ({ success: true, meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values)) } })
     }; return statement; } } as unknown as D1Database;
     const r2 = createMemoryR2();
     const secret = "synthetic-only-key";

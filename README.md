@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task059, 2026-12-08)
+
+Not released. Runtime acceptance: `npm run test:runtime` (see GFS-RUNTIME-ACCEPTANCE-001 in `rules.md`). Records a live V1 defect awaiting an owner decision: `docs/GFS_ORDERFLOW_TASK059_V2_RUNTIME_ACCEPTANCE.md`.
+
 ## GFS-NEXT-V2 (Task058, 2026-12-08)
 
 Not released. Adds `/payments/historical` (migration 0059) and label image export. Production configs here refuse to build. See `docs/GFS_ORDERFLOW_TASK058_V2_HISTORICAL_RECONCILIATION.md`.

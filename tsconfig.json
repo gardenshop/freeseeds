@@ -11,5 +11,5 @@
     "baseUrl": ".",
     "paths": { "@gfs/core": ["packages/core/src/index.ts"] }
   },
-  "include": ["apps/**/*.ts", "packages/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
+  "include": ["apps/**/*.ts", "scripts/runtime/*.ts", "packages/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
 }

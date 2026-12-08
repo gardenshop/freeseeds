@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import apiWorker from "../apps/api/src/index.js";
@@ -15,7 +16,7 @@ function fixture(start = "2026-11-27T13:00:00.000Z") {
       let args: unknown[] = [];
       const statement = {
         bind(...values: unknown[]) { args = values; return statement; },
-        async run() { const result = sqlite.prepare(sql).run(...args as never[]); return { meta: { changes: Number(result.changes) } }; },
+        async run() { return { meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...args as never[])) } }; },
         async first() { return sqlite.prepare(sql).get(...args as never[]); }
       };
       return statement;

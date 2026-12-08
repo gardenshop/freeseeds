@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -50,7 +51,7 @@ function statement(sql: string) {
     bind: (...args: SQLInputValue[]) => { values = args; return prepared; },
     first: async () => (d1Log.push(sql), sqlite.prepare(sql).get(...values) ?? null),
     all: async () => (d1Log.push(sql), { results: sqlite.prepare(sql).all(...values), success: true }),
-    run: async () => { d1Log.push(sql); await beforeRun?.(sql); try { return { meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) }, success: true }; } catch (error) { const kind = sql.includes("INSERT OR IGNORE INTO outbound_messages") ? String(values[3] ?? "") : ""; lastSqliteFailure = `${error instanceof Error ? error.message : "SYNTHETIC_SQLITE_FAILURE"}|kind=${kind}|${sql}`; throw error; } }
+    run: async () => { d1Log.push(sql); await beforeRun?.(sql); try { return { meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values)) }, success: true }; } catch (error) { const kind = sql.includes("INSERT OR IGNORE INTO outbound_messages") ? String(values[3] ?? "") : ""; lastSqliteFailure = `${error instanceof Error ? error.message : "SYNTHETIC_SQLITE_FAILURE"}|kind=${kind}|${sql}`; throw error; } }
   };
   return prepared;
 }
@@ -495,7 +496,7 @@ describe("Task056 reply cost and per-chat ordering", () => {
     d1Log.length = 0;
     await inbound("123 Synthetic Street");
     expect(conversation()?.state).toBe("NEARBY");
-    expect(d1Log.length).toBeLessThanOrEqual(39);
+    expect(d1Log.length).toBeLessThanOrEqual(37);
   });
 
   it("makes a later message wait for an earlier one still being handled", async () => {
@@ -2761,6 +2762,13 @@ describe("Task058 historical owner confirmation", () => {
     expect(Object.values(summary.groups).reduce((sum, value) => sum + value, 0)).toBe(count("orders"));
     expect(summary.ownerAttested.find((row) => row.dimension === "PAYMENT")?.amountPkr).toBe(made.amount);
     expect(summary.rates).toMatchObject({ denominatorOrderRequests: count("orders"), verifiedConfirmation: 0, returnToOrigin: "UNKNOWN" });
+    // Only requests at least a day old are counted, and an owner-attested one is never called abandoned.
+    expect(summary.rates).toMatchObject({ denominatorMaturedOrderRequests: count("orders"), abandonment: 0 });
+    // A second, day-old request that was never confirmed is counted as abandoned.
+    sqlite.prepare("CREATE TEMP TABLE copy AS SELECT * FROM orders WHERE id=?").run(id);
+    sqlite.exec("UPDATE copy SET id='synthetic-abandoned',order_number='FS-260901-999999',state='DETAILS_COMPLETED',payment_status='PENDING',internal_sequence=999999; INSERT INTO orders SELECT * FROM copy; DROP TABLE copy");
+    const later = await (await adminGet("/api/historical/summary")).json() as { rates: { abandonment: number } };
+    expect(later.rates.abandonment).toBe(0.5);
   });
 
   it("accepts the transaction reference later without changing the attested record", async () => {

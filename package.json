@@ -19,7 +19,8 @@
     "lint": "eslint .",
     "extract:payment-qr": "node extract-payment-qr.mjs",
     "dev:api": "wrangler dev --local --config apps/api/wrangler.v2-local.jsonc",
-    "dev:admin": "wrangler dev --local --config apps/admin/wrangler.v2-local.jsonc"
+    "dev:admin": "wrangler dev --local --config apps/admin/wrangler.v2-local.jsonc",
+    "test:runtime": "node scripts/runtime-acceptance.mjs"
   },
   "dependencies": {
     "hono": "4.13.16",

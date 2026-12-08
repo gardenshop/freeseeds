@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,7 +14,7 @@ function makeDb(): D1Database {
         bind: (...args: SQLInputValue[]) => { values = args; return statement; },
         first: async <T>() => sqlite.prepare(sql).get(...values) as T | undefined,
         all: async <T>() => ({ results: sqlite.prepare(sql).all(...values) as T[] }),
-        run: async () => { const result = sqlite.prepare(sql).run(...values); return { meta: { changes: Number(result.changes) } }; }
+        run: async () => { return { meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values)) } }; }
       };
       return statement;
     },

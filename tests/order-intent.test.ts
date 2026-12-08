@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync } from "node:fs";
 import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -21,7 +22,7 @@ function makeDb(): D1Database {
         bind: (...args: SQLInputValue[]) => { values = args; return statement; },
         first: async <T>() => sqlite.prepare(sql).get(...values) as T | undefined,
         all: async <T>() => ({ results: sqlite.prepare(sql).all(...values) as T[] }),
-        run: async () => { const result = sqlite.prepare(sql).run(...values); return { meta: { changes: Number(result.changes) } }; }
+        run: async () => { return { meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values)) } }; }
       };
       return statement;
     },
@@ -945,7 +946,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(sqlite.prepare("SELECT approved_amount,approved_at FROM payments WHERE id='payment-synthetic'").get()).toEqual({ approved_amount: null, approved_at: null });
     const order = sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='order-synthetic'").get() as { state:string;payment_status:string };
     if (order.state === "PAYMENT_REVIEW") {
-      expect(submitted[0]?.meta?.changes).toBe(1);
+      expect(submitted[0]?.meta?.changes).toBeGreaterThan(0);
       expect(sqlite.prepare("SELECT state FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "PAYMENT_REVIEW" });
       expect(sqlite.prepare("SELECT count(*) AS count FROM order_eligibility_locks WHERE order_id='order-synthetic'").get()).toEqual({ count: 1 });
       expect(expired).not.toBe("EXPIRED");

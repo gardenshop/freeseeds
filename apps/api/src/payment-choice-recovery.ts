@@ -144,7 +144,7 @@ export async function enqueueDuePaymentChoiceRecoveryStages(
     }
     const claimed = await db.prepare("UPDATE payment_choice_recovery_stages SET status='QUEUED',inbound_message_id=?,inbound_at=?,updated_at=? WHERE order_id=? AND stage_minutes=? AND status='PENDING'")
       .bind(currentInboundId, stage.last_inbound_at, timestamp, stage.order_id, stage.stage_minutes).run();
-    if (Number(claimed.meta?.changes ?? 0) !== 1) continue;
+    if (Number(claimed.meta?.changes ?? 0) < 1) continue;
     await db.prepare(`INSERT OR IGNORE INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at)
       VALUES(?,?,?,?,?,'PENDING',0,?,?,?)`).bind(crypto.randomUUID(), stage.outbound_idempotency_key, "WHATSAPP_PAYMENT_CHOICE_RECOVERY", stage.order_id, JSON.stringify({ orderId: stage.order_id, stageMinutes: stage.stage_minutes, customerId: stage.customer_id }), timestamp, timestamp, timestamp).run();
     result.queued += 1;

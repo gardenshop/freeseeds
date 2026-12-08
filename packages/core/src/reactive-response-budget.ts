@@ -42,7 +42,7 @@ export async function reserveReactiveResponse(db: D1Database, settings: Reactive
     WHERE NOT EXISTS(SELECT 1 FROM outbound_messages WHERE idempotency_key=? AND kind=?)`)
     .bind(crypto.randomUUID(), reservationKey, RESERVATION_KIND, settings.maxCostCents, `ESTIMATED_CENTS=${settings.maxCostCents}`, now, now, reservationKey, RESERVATION_KIND)
     .run();
-  if (Number(inserted.meta?.changes ?? 0) !== 1) {
+  if (Number(inserted.meta?.changes ?? 0) < 1) {
     const duplicate = await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=? AND kind=?").bind(reservationKey, RESERVATION_KIND).first<{ status: string }>();
     return duplicate?.status === "UNKNOWN_ACCEPTANCE" ? { allowed: false, reason: "REACTIVE_RESPONSE_UNKNOWN_ACCEPTANCE_HOLD" } : { allowed: false, reason: "REACTIVE_RESPONSE_RESERVATION_DUPLICATE" };
   }

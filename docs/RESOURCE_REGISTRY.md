@@ -3401,3 +3401,8 @@ No secrets are stored in this registry.
 
 - No Cloudflare, Meta or business resource created or changed. Local-only D1 `gfs-next-v2-local`.
 - Production D1 read with aggregate SELECTs only (rows written 0).
+
+## Task059 (2026-12-08)
+
+- Before pushing to `codex/gfs-next-v2`: GitHub user `gardenshop`, Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` and the registered Meta business/ad account matched the open sessions. No external setting changed.
+- Local runtime acceptance uses config `apps/api/wrangler.v2-runtime.jsonc` with placeholder resources only.

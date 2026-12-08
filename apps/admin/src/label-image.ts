@@ -40,5 +40,5 @@ export function renderShippingLabelSvg(order: Record<string, unknown>, extra: { 
     if (barcode) { body += barcode.replace("<svg ", `<svg x="20" y="${y + 10}" width="360" height="60" `); y += 76; }
   }
   const height = Math.max(600, y + 30);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="${height}" viewBox="0 0 400 ${height}" font-family="Arial,sans-serif" fill="#111"><rect width="400" height="${height}" fill="#fff"/>${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="6in" viewBox="0 0 400 ${height}" font-family="Arial,sans-serif" fill="#111"><rect width="400" height="${height}" fill="#fff"/>${body}</svg>`;
 }

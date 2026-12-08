@@ -51,7 +51,7 @@ export function createRecipientAttemptBudgetGuard(db: D1Database, settings: Reci
           AND NOT EXISTS(SELECT 1 FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND status IN ('UNKNOWN','SENDING') AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%'))
           ON CONFLICT(idempotency_key) DO NOTHING`).bind(crypto.randomUUID(), key, now, now, prefix, legacyPrefix, RECIPIENT_ATTEMPT_LIMIT, prefix, legacyPrefix).run();
       } catch { throw new Error("WHATSAPP_TEST_BUDGET_UNAVAILABLE"); }
-      if (Number(reservation.meta?.changes ?? 0) !== 1) {
+      if (Number(reservation.meta?.changes ?? 0) < 1) {
         const existing = await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(key).first<{ status: string }>();
         if (existing) throw new Error(existing.status === "UNKNOWN" || existing.status === "SENDING" ? "WHATSAPP_TEST_ACCEPTANCE_UNRESOLVED" : "WHATSAPP_TEST_DUPLICATE_SUPPRESSED");
         const unresolved = await db.prepare("SELECT 1 AS found FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND status IN ('UNKNOWN','SENDING') AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%') LIMIT 1").bind(prefix, legacyPrefix).first<{ found: number }>();
@@ -141,7 +141,7 @@ export function createWhatsAppTestOutboundGuard(
       } catch {
         throw new Error("WHATSAPP_TEST_BUDGET_UNAVAILABLE");
       }
-      if (Number(reservation.meta?.changes ?? 0) !== 1) {
+      if (Number(reservation.meta?.changes ?? 0) < 1) {
         let existing: { status: string } | null;
         try { existing = await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(idempotencyKey).first<{ status: string }>(); }
         catch { throw new Error("WHATSAPP_TEST_BUDGET_UNAVAILABLE"); }

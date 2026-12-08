@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { createHash, createHmac } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ function dbAdapter(): D1Database {
       bind: (...args: SQLInputValue[]) => prepare(sql, args),
       first: async () => sqlite.prepare(sql).get(...values) ?? null,
       all: async () => ({ success: true, results: sqlite.prepare(sql).all(...values) }),
-      run: async () => ({ success: true, meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } })
+      run: async () => ({ success: true, meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values)) } })
     };
   }
   return { prepare, batch: async (statements: Array<{ run: () => Promise<unknown> }>) => {

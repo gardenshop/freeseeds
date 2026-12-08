@@ -29,6 +29,6 @@ export async function selectPaymentMethod(db: D1Database, orderId: string, metho
     ...(recipient?.trim() ? [db.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_log WHERE id=?)").bind(crypto.randomUUID(), idempotencyKey, "WHATSAPP_PAYMENT_INSTRUCTIONS", orderId, JSON.stringify({ orderId, orderNumber, amount, method, locale, recipient: recipient.trim(), requestKey: idempotencyKey, qrR2Key: config.qrR2Key, message: formatPaymentMessage(orderNumber, amount, config, locale) }), "PENDING", now, now, now, auditId)] : [])
   ];
   const results = await db.batch(statements);
-  if (Number(results[0].meta?.changes ?? 0) !== 1) throw new Error("PAYMENT_SELECTION_CONFLICT");
+  if (Number(results[0].meta?.changes ?? 0) < 1) throw new Error("PAYMENT_SELECTION_CONFLICT");
   return { orderNumber, amount, config, message: formatPaymentMessage(orderNumber, amount, config, locale), idempotencyKey };
 }

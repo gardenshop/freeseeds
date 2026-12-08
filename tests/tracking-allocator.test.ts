@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -24,7 +25,7 @@ beforeEach(() => {
   const prepare = (sql: string, args: unknown[] = []): unknown => ({
     bind: (...next: unknown[]) => prepare(sql, next),
     first: async () => sqlite.prepare(sql).get(...args as SQLInputValue[]) ?? null,
-    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args as SQLInputValue[]).changes) } }),
+    run: async () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...args as SQLInputValue[])) } }),
   });
   let queue: Promise<unknown> = Promise.resolve();
   db = {

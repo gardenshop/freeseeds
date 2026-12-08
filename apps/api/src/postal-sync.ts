@@ -35,7 +35,7 @@ export async function syncDuePostalShipments(db: D1Database, provider: PostalPro
   for (const shipment of due.results ?? []) {
     const lease = await db.prepare("UPDATE postal_shipments SET lease_until=? WHERE order_id=? AND stopped=0 AND (lease_until IS NULL OR lease_until<=?)")
       .bind(new Date(now.getTime() + 5 * 60_000).toISOString(), shipment.order_id, nowIso).run();
-    if (Number(lease.meta?.changes ?? 0) !== 1) continue;
+    if (Number(lease.meta?.changes ?? 0) < 1) continue;
     let events: Awaited<ReturnType<PostalProvider["fetchEvents"]>>;
     try { events = await provider.fetchEvents(shipment.tracking_number); }
     catch {
@@ -55,7 +55,7 @@ export async function syncDuePostalShipments(db: D1Database, provider: PostalPro
       const key = [shipment.tracking_number, normalized, event.reference ?? new Date(event.occurredAt).toISOString()].join("|");
       const inserted = await db.prepare("INSERT OR IGNORE INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES(?,?,?,?,?,?,?)")
         .bind(key, shipment.order_id, normalized, providerStatus.slice(0, 80), new Date(event.occurredAt).toISOString(), nowIso, provider.source).run();
-      if (Number(inserted.meta?.changes ?? 0) !== 1) continue;
+      if (Number(inserted.meta?.changes ?? 0) < 1) continue;
       summary.newEvents += 1;
       if (normalized === "EXCEPTION" || (TERMINAL.includes(status) && TERMINAL.includes(normalized) && status !== normalized)) needsReview = 1;
       // Late, older movements enrich history but never move the status backwards.

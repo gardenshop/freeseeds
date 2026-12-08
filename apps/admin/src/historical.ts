@@ -153,11 +153,17 @@ export function registerHistoricalRoutes<E extends HistoricalEnv>(app: Hono<E>, 
     const total = Object.values(groups).reduce((sum, count) => sum + count, 0);
     const evidence = await db.prepare(`SELECT SUM((${deps.groupSql}) IN ('A','B','F')) AS confirmed,SUM((${deps.groupSql})='E') AS unconfirmed${deps.joins}`).first<{ confirmed: number | null; unconfirmed: number | null }>();
     const finished = Number(postal?.delivered ?? 0) + Number(postal?.returned ?? 0);
+    // Abandonment counts only order-creation events at least a day old, so an order still in progress is not called abandoned.
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const matured = await db.prepare(`SELECT COUNT(*) AS count,SUM((${deps.groupSql})='E' AND NOT EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)) AS abandoned${deps.joins} WHERE o.created_at<?`).bind(dayAgo).first<{ count: number; abandoned: number | null }>();
+    const maturedCount = Number(matured?.count ?? 0);
     return c.json({
       total, groups, ownerAttested: attested.results ?? [],
       // Denominators are order requests. Rates follow recorded evidence only; owner attestation neither adds nor removes.
       rates: {
         denominatorOrderRequests: total,
+        denominatorMaturedOrderRequests: maturedCount,
+        abandonment: maturedCount ? Number(matured?.abandoned ?? 0) / maturedCount : "UNKNOWN",
         verifiedConfirmation: total ? Number(evidence?.confirmed ?? 0) / total : "UNKNOWN",
         unconfirmedOrClosed: total ? Number(evidence?.unconfirmed ?? 0) / total : "UNKNOWN",
         returnToOrigin: finished ? Number(postal?.returned ?? 0) / finished : "UNKNOWN"

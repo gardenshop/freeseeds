@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as adminEntry from "../apps/admin/src/index";
 import * as apiEntry from "../apps/api/src/index";
@@ -10,6 +10,13 @@ describe("GFS-NEXT-V2 local isolation", () => {
       expect(config).not.toContain(production);
     }
     expect(config).toContain('"META_PROVIDER_ENABLED": "false"');
+  });
+
+  it("keeps the runtime-acceptance config off production and its Meta calls inside the Worker", () => {
+    const config = readFileSync("apps/api/wrangler.v2-runtime.jsonc", "utf8");
+    for (const production of ["17b7e9f6-e08b-4bff-a756-10de30b49ab1", "getfreeseeds-", "cb5066a6d71ecdee0bd7ed8aacb4d3c2"]) expect(config).not.toContain(production);
+    expect(config).toContain('"main": "../../scripts/runtime/api-mock-graph.ts"');
+    expect(readFileSync("scripts/runtime/api-mock-graph.ts", "utf8")).toContain("RUNTIME_ACCEPTANCE_NETWORK_FORBIDDEN");
   });
 
   it("offers no script that deploys or reaches remote resources", () => {
@@ -24,6 +31,12 @@ describe("GFS-NEXT-V2 local isolation", () => {
 
   it("exports only handlers and functions from the Worker entries, or the runtime will not start", () => {
     for (const entry of [adminEntry, apiEntry]) for (const [name, value] of Object.entries(entry)) if (name !== "default") expect([name, typeof value]).toEqual([name, "function"]);
+  });
+
+  it("never treats D1's meta.changes as exactly one row, because trigger writes are counted too", () => {
+    for (const directory of ["apps/api/src", "apps/admin/src", "packages/core/src"]) for (const name of readdirSync(directory).filter((file) => file.endsWith(".ts"))) {
+      expect([name, readFileSync(`${directory}/${name}`, "utf8").match(/meta\??\.changes[^;&|]{0,8}?(===|!==)\s*1(?![0-9])/)?.[0]]).toEqual([name, undefined]);
+    }
   });
 
   it("starts local development from the isolated configs", () => {

@@ -172,7 +172,7 @@ async function persistFirstResponseFreeWindowEvidence(db:D1Database,statuses:Wha
     try{state=JSON.parse(conversation.state_data) as typeof state;}catch{return true;}
     const opening=state.freeMessagingEvidence?.openingResponse;
     if(!opening||opening.sourceType!=="CTWA_AD"||opening.policyVerified!==true||opening.policyRef!==FEP_OPENING_POLICY_VERSION)return true;
-    const save=async ()=>(await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run()).meta.changes===1;
+    const save=async ()=>(await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(state),receivedAt,conversation.id,conversation.state_data).run()).meta.changes>=1;
     const providerIdHash=status.providerMessageIdHash??[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(status.providerMessageId)))].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
     const conversationIdHash=status.conversationIdHash??(status.conversationId?[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(status.conversationId)))].map((byte)=>byte.toString(16).padStart(2,"0")).join(""):undefined);
     if(typeof opening.firstResponseMessageIdHash!=="string"){
@@ -285,7 +285,7 @@ export async function reconcileFirstResponseFreeWindowStatuses(db:D1Database,rec
     if(!latestOpening||!Array.isArray(latestOpening.pendingFirstResponseStatuses))return;
     const cleared={...latestState,freeMessagingEvidence:{...latestState.freeMessagingEvidence,openingResponse:{...latestOpening,pendingFirstResponseStatuses:[]}}};
     const result=await db.prepare("UPDATE whatsapp_conversations SET state_data=?,updated_at=? WHERE id=? AND state_data=?").bind(JSON.stringify(cleared),new Date().toISOString(),latest.id,latest.state_data).run();
-    if(Number(result.meta.changes)===1)return;
+    if(Number(result.meta.changes)>=1)return;
   }
   throw new Error("FEP_EARLY_CALLBACK_RECONCILIATION_CONCURRENT_UPDATE");
 }

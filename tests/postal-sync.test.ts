@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ let sqlite: DatabaseSync;
 const statement = (sql: string, values: unknown[] = []) => ({
   bind: (...bound: unknown[]) => statement(sql, bound),
   all: async () => ({ results: sqlite.prepare(sql).all(...values as never[]) }),
-  run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values as never[]).changes) } })
+  run: async () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values as never[])) } })
 });
 const db = { prepare: (sql: string) => statement(sql) } as unknown as D1Database;
 const start = new Date("2026-12-08T00:00:00Z");

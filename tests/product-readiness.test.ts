@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -48,7 +49,7 @@ describe("product readiness safeguards", () => {
           let args: SqlValue[] = [];
           const statement = {
             bind: (...values: unknown[]) => { args = values as SqlValue[]; return statement; },
-            run: async () => { const result = sqlite.prepare(sql).run(...args); return { meta: { changes: Number(result.changes) } }; },
+            run: async () => { return { meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...args)) } }; },
             first: async <T>() => sqlite.prepare(sql).get(...args) as T | undefined,
             all: async <T>() => ({ results: sqlite.prepare(sql).all(...args) as T[] })
           };

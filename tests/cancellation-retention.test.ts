@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ class SqliteD1 {
     const statement = {
       bind: (...next: unknown[]) => { args = next as SQLInputValue[]; return statement; },
       all: async <T>() => ({ results: this.sqlite.prepare(sql).all(...args) as T[] }),
-      run: async () => ({ meta: { changes: Number(this.sqlite.prepare(sql).run(...args).changes) } }),
+      run: async () => ({ meta: { changes: d1Changes(this.sqlite, () => this.sqlite.prepare(sql).run(...args)) } }),
     } as Bound;
     return statement;
   }

@@ -1,3 +1,10 @@
+## Task059 (2026-12-08)
+
+- Runtime acceptance in the Workers runtime plus a browser walk-through is a mandatory release gate (GFS-RUNTIME-ACCEPTANCE-001).
+- D1 `meta.changes` includes trigger writes; code tests zero versus more than zero only.
+- Abandonment rate = never-confirmed requests among order requests at least 24 hours old; owner-attested orders are not abandoned.
+- Frozen V1 keeps its Packing error until the owner approves a repair or the V2 release.
+
 ## Task058 (2026-12-08)
 
 - Historical payment, dispatch and delivery are recorded as owner attestation (GFS-HISTORICAL-RECONCILIATION-001), never as verified payment.

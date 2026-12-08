@@ -141,7 +141,7 @@ async function queuePaymentConfirmation(db:D1Database,events:{send:(job:PaymentC
     if(["SENT","PERMANENT_FAILURE","DEAD_LETTER","SUCCEEDED"].includes(stored.status))return stored.status;
     if(!events)return "DEFERRED";
     const claim=await db.prepare("UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY') AND available_at<=?").bind(now,key,now).run();
-    if(Number(claim.meta?.changes??0)!==1)return stored.status;
+    if(Number(claim.meta?.changes??0)<1)return stored.status;
     try{await events.send(job);return "QUEUED";}
     catch{await db.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_DEFERRED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(new Date(Date.now()+60_000).toISOString(),new Date().toISOString(),key).run();return "DEFERRED";}
   }catch{return "DEFERRED";}
@@ -190,7 +190,7 @@ export function renderShippingLabelHtml(order: Record<string, unknown>, format: 
   const tracking = trackingNumber(assignedTrackingNumber ?? order.trackingNumber);
   const size = format === "A6" ? "105mm 148mm" : "4in 6in";
   const value = (key: string) => escapeHtml(order[key]);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12pt/1.3 Arial,sans-serif}.label{width:100%;min-height:100%;padding:8mm;display:flex;flex-direction:column;gap:5mm}.brand{font-size:18pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:20pt;font-weight:800}.caption{font-size:8pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:16pt;font-weight:700;line-height:1.35;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr;gap:3mm 6mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:3mm;font-size:13pt;font-weight:800}.barcode{width:100%;height:14mm}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><a class="print" href="label-image">Save image</a><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal reference: ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shipping label ${value("orderNumber")}</title><style>@page{size:${size};margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:9pt/1.2 Arial,sans-serif}.label{width:100%;padding:4mm;display:flex;flex-direction:column;gap:1.6mm}.brand{font-size:12pt;font-weight:800;letter-spacing:.03em}.rule{border-top:2px solid #111}.order{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start}.order-number{font-size:13pt;font-weight:800}.caption{font-size:6.5pt;text-transform:uppercase;letter-spacing:.08em;font-weight:700}.address{font-size:11.5pt;font-weight:700;line-height:1.2;overflow-wrap:anywhere}.meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1mm 3mm}.meta div{min-width:0}.value{font-weight:600;overflow-wrap:anywhere}.tracking{border:2px dashed #111;padding:1.2mm 2mm;font-size:10.5pt;font-weight:800}.barcode{width:100%;height:13mm;flex:none}.print{border:0;background:#111;color:#fff;padding:2.5mm 4mm;font-size:11pt;font-weight:700;align-self:flex-end}@media print{.print{display:none}}@media screen{body{max-width:${format === "A6" ? "105mm" : "4in"};margin:1rem auto;box-shadow:0 0 0 1px #ddd}.label{min-height:${format === "A6" ? "148mm" : "6in"}}}.print{padding:1.5mm 3mm;font-size:9pt}</style></head><body><main class="label"><button class="print" type="button" onclick="window.print()">Print label</button><a class="print" href="label-image">Save image</a><div class="brand">Get Free Seeds</div>${extra.sender ? `<div class="value">From: ${escapeHtml(extra.sender)}</div>` : ""}${extra.priorPrints ? `<div class="tracking">REPRINT ${extra.priorPrints}: check no label is already on a parcel</div>` : ""}<div class="rule"></div><div class="order"><div><div class="caption">Order number</div><div class="order-number">${value("orderNumber")}</div></div><div><div class="caption">Province</div><div class="value">${value("province")}</div></div></div><section><div class="caption">Deliver to</div><div class="address">${value("customerName")}</div><div class="value">${value("deliveryAddress")}</div></section><div class="meta"><div><div class="caption">Landmark</div><div class="value">${value("landmark")}</div></div><div><div class="caption">City</div><div class="value">${value("city")}</div></div><div><div class="caption">Contact</div><div class="value">${value("contactNumber")}</div></div></div>${order.paymentMethod === "COD" ? `<div class="tracking">Collect Rs.${value("codQuotedTotalPkr")} (includes COD fee)</div>` : `<div class="tracking">Prepaid. Collect nothing.</div>`}${internalReference ? `<div class="value">Internal reference: ${escapeHtml(internalReference)}</div>` : ""}${tracking ? `<div class="tracking">Tracking: ${escapeHtml(tracking)}</div>${code128Svg(tracking)}` : ""}<div class="rule"></div><div class="caption">Please keep this label with the parcel</div></main></body></html>`;
 }
 
 async function internalTrackingReference(db: D1Database, orderId: string): Promise<string | undefined> {
@@ -760,6 +760,8 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+// Browsers ask for this on every page; without it each Admin screen logs a console error.
+app.get("/favicon.ico", (c) => c.body(null, 204));
 app.get("/health", async (c) => {
   if (!c.env.DB) return c.json({ ok: true, service: "getfreeseeds-admin", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", paymentConfigured: false });
   let configured: string[];
@@ -942,7 +944,7 @@ app.post("/api/cod-configuration", async (c) => {
       c.env.DB.prepare("UPDATE cod_configuration SET enabled=?,fee_pkr=?,collection_policy_hash=?,remittance_policy_hash=?,updated_by=?,updated_at=?,revision=? WHERE id='default' AND revision=?").bind(body.enabled ? 1 : 0, Number(body.feePkr), collectionHash, remittanceHash, c.env.ADMIN_EMAIL, now, revision, body.expectedRevision),
       c.env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1 AND EXISTS(SELECT 1 FROM cod_configuration WHERE id='default' AND revision=?)").bind(revision, "COD_CONFIGURATION_UPDATED", "ADMIN", c.env.ADMIN_EMAIL, "COD_CONFIGURATION", "default", crypto.randomUUID(), JSON.stringify({ enabled: body.enabled, feePkr: Number(body.feePkr), collectionPolicyHash: collectionHash, remittancePolicyHash: remittanceHash }), now, revision)
     ]);
-    if (Number(results[0].meta?.changes ?? 0) !== 1 || Number(results[1].meta?.changes ?? 0) !== 1) return c.json({ error: "COD_CONFIGURATION_CONFLICT" }, 409);
+    if (Number(results[0].meta?.changes ?? 0) < 1 || Number(results[1].meta?.changes ?? 0) < 1) return c.json({ error: "COD_CONFIGURATION_CONFLICT" }, 409);
     return c.json({ ok: true, enabled: body.enabled, feePkr: Number(body.feePkr), collectionPolicyConfigured: Boolean(collectionHash), remittancePolicyConfigured: Boolean(remittanceHash), revision });
   } catch {
     return c.json({ error: "COD_MIGRATION_REQUIRED" }, 503);
@@ -992,8 +994,8 @@ async function reconcileCodEvidence(c: AdminContext, kind: "collection" | "remit
   } catch {
     return c.json({ error: "COD_RECONCILIATION_FAILED" }, 409);
   }
-  if (Number(result[0].meta?.changes ?? 0) !== 1 || Number(result[1].meta?.changes ?? 0) !== 1) return c.json({ error: "COD_RECONCILIATION_STALE" }, 409);
-  return c.json({ ok: true, recorded: true, paid: Number(result[4].meta?.changes ?? 0) === 1, status: Number(result[4].meta?.changes ?? 0) === 1 ? "PAID" : "COLLECTION_PENDING" });
+  if (Number(result[0].meta?.changes ?? 0) < 1 || Number(result[1].meta?.changes ?? 0) < 1) return c.json({ error: "COD_RECONCILIATION_STALE" }, 409);
+  return c.json({ ok: true, recorded: true, paid: Number(result[4].meta?.changes ?? 0) >= 1, status: Number(result[4].meta?.changes ?? 0) >= 1 ? "PAID" : "COLLECTION_PENDING" });
 }
 
 async function markCodPaymentReceived(c: AdminContext) {
@@ -1055,7 +1057,7 @@ async function markCodPaymentReceived(c: AdminContext) {
     if (error instanceof Error && /cod_mo_receipts\.order_id/i.test(error.message)) return c.json({ error: "COD_MO_ALREADY_RECORDED" }, 409);
     return c.json({ error: "COD_PAYMENT_CONFIRMATION_FAILED" }, 409);
   }
-  if (Number(result[0].meta?.changes ?? 0) !== 1) {
+  if (Number(result[0].meta?.changes ?? 0) < 1) {
     const recorded = await c.env.DB.prepare("SELECT mo.mo_reference_hmac,mo.mo_amount_pkr,cod.status,o.state,o.payment_status FROM cod_mo_receipts mo JOIN cod_order_details cod ON cod.order_id=mo.order_id JOIN orders o ON o.id=mo.order_id WHERE mo.order_id=?").bind(orderId).first<{ mo_reference_hmac: string; mo_amount_pkr: number; status: string; state: string; payment_status: string }>();
     if (recorded) return recorded.mo_reference_hmac === moReferenceHmac && Number(recorded.mo_amount_pkr) === Number(body.amountPkr) && recorded.status === "PAID" && recorded.state === "PAID" && recorded.payment_status === "PAID"
       ? c.json({ ok: true, alreadyPaid: true, paymentStatus: "PAID", capiQueue: "UNCHANGED" })
@@ -1064,7 +1066,7 @@ async function markCodPaymentReceived(c: AdminContext) {
     if (claimed) return c.json({ error: "COD_MO_ALREADY_USED" }, 409);
     return c.json({ error: "COD_MO_CONFIRMATION_STALE" }, 409);
   }
-  if (result.slice(1, 5).some((item) => Number(item.meta?.changes ?? 0) !== 1)) return c.json({ error: "COD_MO_CONFIRMATION_STALE" }, 409);
+  if (result.slice(1, 5).some((item) => Number(item.meta?.changes ?? 0) < 1)) return c.json({ error: "COD_MO_CONFIRMATION_STALE" }, 409);
   let queued = false;
   try { if (event && c.env.EVENTS) { await c.env.EVENTS.send({ kind: "CAPI_PURCHASE", idempotencyKey: event.eventId, entityId: orderId, schemaVersion: 1 }); queued = true; } } catch { /* Durable outbox remains authoritative. */ }
   return c.json({ ok: true, paymentStatus: "PAID", moReceivedAt: now, capiQueue: event ? queued ? "QUEUED" : "DEFERRED" : "DISABLED" });
@@ -1132,7 +1134,7 @@ async function markHistoricalCodPaymentReceived(c: AdminContext) {
       statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders o WHERE o.id=? AND changes()=1 AND o.state='PAID'").bind(crypto.randomUUID(), event.eventId, "CAPI_PURCHASE", orderId, JSON.stringify(event), "PENDING", now, now, now, orderId));
     }
      const result = await c.env.DB.batch(statements);
-     if (Number(result[0]?.meta?.changes ?? 0) !== 1) {
+     if (Number(result[0]?.meta?.changes ?? 0) < 1) {
        const recorded = await c.env.DB.prepare("SELECT mo.mo_reference_hmac,mo.received_amount_pkr,o.state,o.payment_status FROM cod_historical_mo_receipts mo JOIN orders o ON o.id=mo.order_id WHERE mo.order_id=?").bind(orderId).first<{ mo_reference_hmac: string; received_amount_pkr: number; state: string; payment_status: string }>();
        if (recorded) return recorded.mo_reference_hmac === moReferenceHmac && Number(recorded.received_amount_pkr) === Number(body.amountPkr) && recorded.state === "PAID" && recorded.payment_status === "PAID"
          ? c.json({ ok: true, alreadyRecorded: true, historical: true, paymentStatus: "PAID", capiQueue: "UNCHANGED" })
@@ -1141,7 +1143,7 @@ async function markHistoricalCodPaymentReceived(c: AdminContext) {
        if (claimed) return c.json({ error: "COD_MO_ALREADY_USED" }, 409);
        return c.json({ error: "COD_HISTORICAL_CONFIRMATION_STALE" }, 409);
      }
-     if (result.slice(1).some((item) => Number(item.meta?.changes ?? 0) !== 1)) return c.json({ error: "COD_HISTORICAL_CONFIRMATION_STALE" }, 409);
+     if (result.slice(1).some((item) => Number(item.meta?.changes ?? 0) < 1)) return c.json({ error: "COD_HISTORICAL_CONFIRMATION_STALE" }, 409);
     let queued = false;
     try { if (event && c.env.EVENTS) { await c.env.EVENTS.send({ kind: "CAPI_PURCHASE", idempotencyKey: event.eventId, entityId: orderId, schemaVersion: 1 }); queued = true; } } catch { /* Durable outbox remains authoritative. */ }
     return c.json({ ok: true, paymentStatus: "PAID", historical: true, capiQueue: event ? queued ? "QUEUED" : "DEFERRED" : "DISABLED" });
@@ -2658,7 +2660,7 @@ app.post("/api/orders/:id/payment-choice-recovery", async (c) => {
       c.env.DB.prepare("INSERT OR IGNORE INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES(?,?,?,?,?,'PENDING',0,?,?,?)").bind(crypto.randomUUID(), idempotencyKey, "WHATSAPP_PAYMENT_CHOICE_RECOVERY", orderId, JSON.stringify({ orderId, orderNumber: current.order_number, locale }), now, now, now),
       c.env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "PAYMENT_CHOICE_RECOVERY_REQUESTED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ stage: "PAYMENT_CHOICE_PENDING", locale }), now)
     ]);
-    if (Number(result[0].meta?.changes ?? 0) !== 1) return c.json({ error: "PAYMENT_CHOICE_RECOVERY_ALREADY_REQUESTED" }, 409);
+    if (Number(result[0].meta?.changes ?? 0) < 1) return c.json({ error: "PAYMENT_CHOICE_RECOVERY_ALREADY_REQUESTED" }, 409);
     try { await c.env.EVENTS.send({ kind: "WHATSAPP_PAYMENT_CHOICE_RECOVERY", idempotencyKey, entityId: orderId, schemaVersion: 1 }); } catch { /* durable outbox remains authoritative */ }
     return c.json({ ok: true, status: "PENDING" }, 202);
   } catch (error) {
@@ -2735,7 +2737,7 @@ app.post("/api/test-controls/conversations/:waId/reset", async (c) => {
     c.env.DB.prepare("UPDATE whatsapp_conversations SET state='NEW',state_data='{}',last_inbound_message_id=NULL,last_inbound_at=NULL,updated_at=? WHERE wa_id=?").bind(now, current.wa_id),
     auditStatement(c.env.DB, "WHATSAPP_CONVERSATION_RESET", "WHATSAPP_CONVERSATION", current.wa_id, { previousState: current.state, preservedHistory: true }, now, c.env.ADMIN_EMAIL)
   ]);
-  return result[0].meta.changes === 1 ? c.json({ ok: true, waId: current.wa_id, state: "NEW", historyPreserved: true }) : c.json({ error: "CONVERSATION_STATE_CONFLICT" }, 409);
+  return result[0].meta.changes >= 1 ? c.json({ ok: true, waId: current.wa_id, state: "NEW", historyPreserved: true }) : c.json({ error: "CONVERSATION_STATE_CONFLICT" }, 409);
 });
 
 app.get("/api/test-controls/cooldown-exemptions", async (c) => {
@@ -2776,7 +2778,7 @@ app.delete("/api/test-controls/cooldown-exemptions/:waId", async (c) => {
     c.env.DB.prepare("DELETE FROM cooldown_exemptions WHERE wa_id=?").bind(waId),
     c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), "COOLDOWN_EXEMPTION_REMOVED", "ADMIN", c.env.ADMIN_EMAIL, "COOLDOWN_EXEMPTION", waId, crypto.randomUUID(), JSON.stringify({ waId }), now)
   ]);
-  return result[0].meta.changes === 1 ? c.json({ ok: true, waId }) : c.json({ error: "COOLDOWN_EXEMPTION_NOT_FOUND" }, 404);
+  return result[0].meta.changes >= 1 ? c.json({ ok: true, waId }) : c.json({ error: "COOLDOWN_EXEMPTION_NOT_FOUND" }, 404);
 });
 
 app.post("/api/orders/:id/cod-hold-release", async (c) => {
@@ -2806,7 +2808,7 @@ app.post("/api/orders/:id/cod-hold-release", async (c) => {
       c.env.DB.prepare("UPDATE cod_order_details SET test_hold=0,updated_at=? WHERE order_id=? AND test_hold=1 AND status='COD_PENDING'").bind(now, orderId),
       c.env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), "COD_TEST_HOLD_RELEASED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: current.order_number, previousTestHold: 1, testHold: 0, financialStateUnchanged: true }), now)
     ]);
-    if (Number(result[2].meta?.changes ?? 0) !== 1) {
+    if (Number(result[2].meta?.changes ?? 0) < 1) {
       // D1 may report zero changes for an UPDATE that committed through a trigger.
       // Re-read the authoritative row before reporting a conflict so a committed
       // audited release is never presented to Admin as failed.
@@ -2920,7 +2922,7 @@ app.post("/api/orders/:id/transition", async (c) => {
     update,
     c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), "ORDER_STATE_TRANSITIONED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ from: from.data, to: to.data, orderNumber: current.order_number }), now)
   ]);
-  return result[0].meta.changes === 1 ? c.json({ ok: true, from: from.data, to: to.data }) : c.json({ error: "STATE_CONFLICT" }, 409);
+  return result[0].meta.changes >= 1 ? c.json({ ok: true, from: from.data, to: to.data }) : c.json({ error: "STATE_CONFLICT" }, 409);
 });
 
 app.post("/api/orders/:id/confirm", async (c) => {
@@ -2943,7 +2945,7 @@ app.post("/api/orders/:id/confirm", async (c) => {
   const result = await c.env.DB.batch([
     fulfillmentAuditStatement(c, "ORDER_CONFIRMED", { orderNumber: current.order_number, operationalOnly: true, financialStateUnchanged: true }, now, current.state)
   ]);
-  return result[0].meta.changes === 1 ? c.json({ ok: true, confirmedAt: now }) : c.json({ error: "ORDER_CONFIRMATION_FAILED" }, 409);
+  return result[0].meta.changes >= 1 ? c.json({ ok: true, confirmedAt: now }) : c.json({ error: "ORDER_CONFIRMATION_FAILED" }, 409);
 });
 
 function fulfillmentAuditStatement(c: AdminContext, action: string, metadata: Record<string, unknown>, now: string, state: string) {
@@ -2976,7 +2978,7 @@ app.post("/api/orders/:id/tracking", async (c) => {
     if (String(error instanceof Error ? error.message : error).includes("TRACKING_NUMBER_DUPLICATE")) return c.json({ error: "TRACKING_NUMBER_DUPLICATE", message: "This tracking number is already on another order." }, 409);
     throw error;
   }
-  return result[0].meta.changes === 1 ? c.json({ ok: true, trackingNumber: value }) : c.json({ error: "FULFILLMENT_EVIDENCE_REQUIRED" }, 409);
+  return result[0].meta.changes >= 1 ? c.json({ ok: true, trackingNumber: value }) : c.json({ error: "FULFILLMENT_EVIDENCE_REQUIRED" }, 409);
 });
 
 async function shippingLabelResponse(c: AdminContext, kind: "print" | "image" = "print") {
@@ -3082,7 +3084,7 @@ const crossMethodWarning=crossMethodDuplicate?{code:"REFERENCE_REUSED_ACROSS_MET
       c.env.DB.prepare("UPDATE payments SET customer_transaction_reference=?,updated_at=? WHERE id=? AND order_id=? AND method=? AND review_state='REVIEW' AND (customer_transaction_reference IS NULL OR trim(customer_transaction_reference)='') AND expected_amount=? AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.state='PAYMENT_REVIEW' AND o.archived_at IS NULL AND o.total_payable=?) AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=payments.id AND r.order_id=payments.order_id AND r.r2_object_key<>'' AND r.sha256<>'')").bind(reference,now,current.id,current.order_id,current.method,current.expected_amount,current.order_id,current.total_payable),
       c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1 AND EXISTS(SELECT 1 FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND p.order_id=? AND p.customer_transaction_reference=? AND p.review_state='REVIEW' AND o.state='PAYMENT_REVIEW')").bind(crypto.randomUUID(),"PAYMENT_TRANSACTION_REFERENCE_SAVED","ADMIN",c.env.ADMIN_EMAIL,"PAYMENT",current.id,crypto.randomUUID(),JSON.stringify({orderId:current.order_id,method:current.method,referenceHash,source:"ADMIN_RECEIPT_OR_PROVIDER_HISTORY"}),now,current.id,current.order_id,reference)
     ]);
-    if(Number(results[0].meta?.changes??0)!==1||Number(results[1].meta?.changes??0)!==1)return c.json({error:"TRANSACTION_REFERENCE_SAVE_STALE",message:"Payment state changed. Reload the order before saving its reference."},409);
+    if(Number(results[0].meta?.changes??0)<1||Number(results[1].meta?.changes??0)<1)return c.json({error:"TRANSACTION_REFERENCE_SAVE_STALE",message:"Payment state changed. Reload the order before saving its reference."},409);
   } catch (error) {
     if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
       const conflict=await findTransactionReferenceConflict(c.env.DB,current.id,current.method,reference,"same-method");
@@ -3119,7 +3121,7 @@ app.post("/api/payments/:id/request-transaction-reference", async (c) => {
     c.env.DB.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_REFERENCE',state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND changes()=1 AND EXISTS(SELECT 1 FROM outbox_jobs WHERE idempotency_key=? AND status='PENDING')").bind(JSON.stringify(data),now,current.wa_id,current.last_inbound_message_id,idempotencyKey),
     c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1 AND EXISTS(SELECT 1 FROM outbox_jobs WHERE idempotency_key=? AND status='PENDING')").bind(crypto.randomUUID(),"PAYMENT_TRANSACTION_REFERENCE_REQUESTED","ADMIN",c.env.ADMIN_EMAIL,"PAYMENT",current.id,crypto.randomUUID(),JSON.stringify({orderId:current.order_id,locale,serviceWindowVerified:true}),now,idempotencyKey)
   ]);
-  if(results.some(x=>Number(x.meta?.changes??0)!==1))return c.json({error:"REFERENCE_REQUEST_NOT_QUEUED",message:"No message was queued. Reload the order and check its current reference and service window."},409);
+  if(results.some(x=>Number(x.meta?.changes??0)<1))return c.json({error:"REFERENCE_REQUEST_NOT_QUEUED",message:"No message was queued. Reload the order and check its current reference and service window."},409);
   try { await c.env.EVENTS.send(job); } catch {
     await c.env.DB.prepare("UPDATE outbox_jobs SET last_error='QUEUE_DISPATCH_DEFERRED',updated_at=? WHERE idempotency_key=? AND status='PENDING'").bind(new Date().toISOString(),idempotencyKey).run();
     return c.json({ok:true,queued:true,dispatch:"DEFERRED",message:"The reference request is safely queued but not yet delivered."},202);
@@ -3175,7 +3177,7 @@ app.post("/api/payments/:id/approve", async (c) => {
       statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='PAID' AND p.id=? AND p.review_state='APPROVED'").bind(crypto.randomUUID(),event.eventId,"CAPI_PURCHASE",current.order_id,JSON.stringify(event),"PENDING",now,now,now,current.order_id,c.req.param("id")));
     }
     const result=await c.env.DB.batch(statements);
-    if(Number(result[0]?.meta?.changes??0)!==1){
+    if(Number(result[0]?.meta?.changes??0)<1){
       const racedSameMethod=await findTransactionReferenceConflict(c.env.DB,c.req.param("id"),current.method,transactionReference,"same-method");
       if(racedSameMethod){
         try{await auditTransactionReferenceConflict(c.env.DB,"PAYMENT_APPROVAL_DUPLICATE_REFERENCE_REJECTED",c.env.ADMIN_EMAIL,c.req.param("id"),current.order_id,current.method,transactionReference,"same-method",racedSameMethod);}catch{return c.json({error:"TRANSACTION_REFERENCE_AUDIT_FAILED",message:"The duplicate reference could not be audited. Payment remains under review."},503);}
@@ -3187,7 +3189,7 @@ app.post("/api/payments/:id/approve", async (c) => {
         return c.json({error:"CROSS_METHOD_REFERENCE_REVIEW_REQUIRED",message:`A matching reference appeared on order ${racedConflict.order_number} under ${racedConflict.method}. Verify the provider and authorized receiving account before confirming.`,conflictingPaymentId:racedConflict.payment_id,conflictingOrderId:racedConflict.order_id,conflictingOrderNumber:racedConflict.order_number,conflictingMethod:racedConflict.method},409);
       }
     }
-    if(result.slice(0,3).some(item=>Number(item.meta?.changes??0)!==1))return c.json({error:"PAYMENT_APPROVAL_STALE",message:"Payment state changed during verification; it remains under review. Reload and verify again."},409);
+    if(result.slice(0,3).some(item=>Number(item.meta?.changes??0)<1))return c.json({error:"PAYMENT_APPROVAL_STALE",message:"Payment state changed during verification; it remains under review. Reload and verify again."},409);
     let queued = false;
     try {
       if (event && c.env.EVENTS) {
@@ -3244,7 +3246,7 @@ app.post("/api/payments/:id/attach-evidence", async (c) => {
     c.env.DB.prepare(`UPDATE payments SET customer_transaction_reference=COALESCE(NULLIF(trim(customer_transaction_reference),''),?),updated_at=? WHERE id=? AND expected_amount=? AND (review_state='APPROVED' OR ${historicallyConfirmedSql("payments.order_id", "'PAYMENT_HISTORICAL_OWNER_CONFIRMED'")}) AND NOT EXISTS(SELECT 1 FROM payments other WHERE other.id<>payments.id AND ${NORMALIZED_REFERENCE_SQL("other.customer_transaction_reference")}=?)`).bind(reference, now, paymentId, amount, normalized),
     c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), "PAYMENT_EVIDENCE_ATTACHED", "ADMIN", c.env.ADMIN_EMAIL, "PAYMENT", paymentId, crypto.randomUUID(), JSON.stringify({ orderId: current.order_id, method: current.method, amountPkr: amount, transactionReferenceHash: await customerTransactionReferenceHash(reference), settlementEvidenceRef }), now)
   ]);
-  if (results.some((result) => Number(result.meta?.changes ?? 0) !== 1)) return c.json({ error: "PAYMENT_EVIDENCE_STALE", message: "The payment changed. Reload and verify again." }, 409);
+  if (results.some((result) => Number(result.meta?.changes ?? 0) < 1)) return c.json({ error: "PAYMENT_EVIDENCE_STALE", message: "The payment changed. Reload and verify again." }, 409);
   return c.json({ ok: true, attached: true });
 });
 
@@ -3317,7 +3319,7 @@ app.post("/api/payments/:id/reject", async (c) => {
     c.env.DB.prepare("UPDATE orders SET state='PAYMENT_REJECTED', payment_status='REJECTED', updated_at=? WHERE id=? AND state='PAYMENT_REVIEW' AND archived_at IS NULL AND EXISTS (SELECT 1 FROM payments WHERE id=? AND review_state='REJECTED')").bind(now, current.order_id, c.req.param("id")),
     c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders WHERE id=? AND state='PAYMENT_REJECTED'").bind(crypto.randomUUID(), "PAYMENT_REJECTED", "ADMIN", c.env.ADMIN_EMAIL, "PAYMENT", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ reason }), now, current.order_id)
   ]);
-  return result[1].meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "PAYMENT_NOT_IN_REVIEW" }, 409);
+  return result[1].meta.changes >= 1 ? c.json({ ok: true }) : c.json({ error: "PAYMENT_NOT_IN_REVIEW" }, 409);
 });
 
 app.post("/api/payments/:id/request-clearer-receipt", async (c) => {

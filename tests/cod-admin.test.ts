@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -31,7 +32,7 @@ class D1Adapter {
       all: async <T>() => ({ results: this.sqlite.prepare(sql).all(...args as SQLInputValue[]) as T[] }),
       run: async () => {
         this.beforeRun?.(sql, this.batchStatementIndex);
-        return { meta: { changes: Number(this.sqlite.prepare(sql).run(...args as SQLInputValue[]).changes) } };
+        return { meta: { changes: d1Changes(this.sqlite, () => this.sqlite.prepare(sql).run(...args as SQLInputValue[])) } };
       }
     } as unknown as D1PreparedStatement;
   }

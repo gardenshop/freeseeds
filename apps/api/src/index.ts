@@ -331,7 +331,7 @@ async function dispatchPendingPaymentInstructions(db:D1Database,events:Env["Bind
       continue;
     }
     const claim=await db.prepare("UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED') AND available_at<=?").bind(now,job.idempotency_key,now).run();
-    if(Number(claim.meta?.changes??0)!==1)continue;
+    if(Number(claim.meta?.changes??0)<1)continue;
     try{
       await events.send({kind:"WHATSAPP_PAYMENT_INSTRUCTIONS",idempotencyKey:job.idempotency_key,entityId:job.entity_id,schemaVersion:1});
       dispatched+=1;
@@ -394,7 +394,7 @@ async function resumeRecoveredPayloads(db:D1Database,bucket:R2Bucket,env:Env["Bi
     ON CONFLICT(provider_event_id) DO UPDATE SET status='LOCKED',created_at=excluded.created_at
     WHERE whatsapp_events.status='RELEASED' OR (whatsapp_events.status='LOCKED' AND whatsapp_events.created_at<=?)`)
     .bind(crypto.randomUUID(),globalLockKey,now,staleBefore).run();
-  if(Number(globalLock.meta?.changes??0)!==1)return 0;
+  if(Number(globalLock.meta?.changes??0)<1)return 0;
   try{
   const markers=await db.prepare(`SELECT provider_event_id,payload_hash,correlation_id,status,created_at FROM whatsapp_events
     WHERE event_type='RECOVERY_PAYLOAD' AND status IN ('RECOVERY_PAYLOAD_RECONCILED','RECOVERY_PAYLOAD_RESUMING')
@@ -409,7 +409,7 @@ async function resumeRecoveredPayloads(db:D1Database,bucket:R2Bucket,env:Env["Bi
       ON CONFLICT(provider_event_id) DO UPDATE SET status='LOCKED',correlation_id=excluded.correlation_id,created_at=excluded.created_at
       WHERE whatsapp_events.status='RELEASED' OR (whatsapp_events.status='LOCKED' AND whatsapp_events.created_at<=?)`)
       .bind(crypto.randomUUID(),lockKey,marker.payload_hash,marker.correlation_id,now,staleBefore).run();
-    if(Number(lock.meta?.changes??0)!==1)continue;
+    if(Number(lock.meta?.changes??0)<1)continue;
     try{
       await db.prepare("UPDATE whatsapp_events SET status='RECOVERY_PAYLOAD_RESUMING' WHERE provider_event_id=? AND event_type='RECOVERY_PAYLOAD' AND payload_hash=? AND status IN ('RECOVERY_PAYLOAD_RECONCILED','RECOVERY_PAYLOAD_RESUMING')")
         .bind(marker.provider_event_id,marker.payload_hash).run();
@@ -484,7 +484,7 @@ async function resumeRecoveredPayloads(db:D1Database,bucket:R2Bucket,env:Env["Bi
         }
         const claim=await db.prepare(`UPDATE whatsapp_events SET status='RECOVERY_RESUME_PROCESSING' WHERE provider_event_id=? AND payload_hash=? AND status IN ('RECOVERY_SUPPRESSED','UNRESOLVED_RATE_LIMITED','RETRYABLE_PROVIDER_REJECTION','RECOVERY_RESUME_PROCESSING')`)
           .bind(`message:${event.id}`,marker.payload_hash).run();
-        if(Number(claim.meta?.changes??0)!==1)continue;
+        if(Number(claim.meta?.changes??0)<1)continue;
         const requestBody=toArrayBuffer(new TextEncoder().encode(isolated));
         const headers=new Headers({"content-type":"application/json","x-hub-signature-256":await signRecoveryWebhook(requestBody,env.META_APP_SECRET),"x-gfs-recovery-payload-hash":marker.payload_hash,"x-gfs-recovery-message-id":event.id,"x-gfs-recovery-proof":await createRecoveryResumeProof(env.META_APP_SECRET,marker.payload_hash,event.id),"x-correlation-id":`recovery-${marker.payload_hash.slice(0,20)}`});
         const response=await app.fetch(new Request("https://recovery.internal/webhooks/whatsapp",{method:"POST",headers,body:requestBody}),env,executionContext);
@@ -710,8 +710,9 @@ const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: st
   RECEIPT: { en: "Receipt received for order {orderNumber}. Reply with the transaction/reference ID shown in your payment app. This is not payment confirmation; Garden Shop will verify actual account credit. Payment remains under Admin review.", ur: "آرڈر {orderNumber} کی رسید موصول ہوئی۔ اپنی ادائیگی کی ایپ میں دکھایا گیا ٹرانزیکشن/حوالہ نمبر جواب میں بھیجیں۔ یہ ادائیگی کی تصدیق نہیں؛ گارڈن شاپ اکاؤنٹ میں اصل رقم کی تصدیق کرے گا۔ ادائیگی ایڈمن کے جائزے میں رہے گی۔" }
 };
 
-async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}, sessionKey?: string, locale: "en" | "ur" = "en") {
-  const content = await publishedWhatsAppContent(db, key, locale, sessionKey);
+async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}, _sessionKey?: string, locale: "en" | "ur" = "en") {
+  // Text and labels only. The reply image is chosen once, by contentImageFor, so it is not looked up twice.
+  const content = await publishedWhatsAppContent(db, key, locale);
   const localizedFallback = LOCALE_FALLBACKS[key]?.[locale] ?? fallback;
   const confirmationTemplate = key === "CONFIRMATION" && (!content?.text.includes("{codFee}") || !content?.text.includes("{orderNumber}") || !content?.text.includes("{totalPkr}") || content.text.includes("{orderSummaryItems}") || content.text.includes("{deliveryFee}") || content.text.includes("{orderTotal}"))
     ? localizedFallback
@@ -735,10 +736,7 @@ async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: st
     buttonLabel: content?.buttonLabel,
     listButtonLabel: content?.listButtonLabel,
     listDescription: content?.listDescription,
-    actionLabels: content?.actionLabels,
-    mediaId: content?.mediaId,
-    mediaR2Key: content?.mediaR2Key,
-    mediaMimeType: content?.mediaMimeType
+    actionLabels: content?.actionLabels
   };
 }
 
@@ -990,7 +988,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   if(openingResponseClaimHash){
     const openingClaim=await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt',?,'$.freeMessagingEvidence.openingResponse.firstResponseKeyHash',?),updated_at=?
       WHERE wa_id=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.sourceEvidenceRef')=? AND json_extract(state_data,'$.freeMessagingEvidence.openingResponse.firstResponseAttemptedAt') IS NULL`).bind(new Date().toISOString(),openingResponseClaimHash,new Date().toISOString(),conversationKey,freeDecision.eligible?freeDecision.evidenceRef:"").run();
-    if(Number(openingClaim.meta?.changes??0)!==1){
+    if(Number(openingClaim.meta?.changes??0)<1){
       const reason="FEP_OPENING_RESPONSE_ALREADY_CLAIMED";
       await db.batch([
         db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND provider_message_id IS NULL").bind(reason,new Date().toISOString(),key),
@@ -1071,7 +1069,7 @@ async function saveCustomerTransactionReference(db: D1Database, waId: string, or
       db.prepare("UPDATE payments SET customer_transaction_reference=?,updated_at=? WHERE id=? AND order_id=? AND review_state='REVIEW' AND (customer_transaction_reference IS NULL OR trim(customer_transaction_reference)='') AND expected_amount=? AND EXISTS(SELECT 1 FROM orders o JOIN payment_receipts r ON r.order_id=o.id WHERE o.id=? AND o.state='PAYMENT_REVIEW' AND o.archived_at IS NULL AND o.total_payable=? AND r.payment_id=payments.id)").bind(reference,now,current.id,orderId,current.expected_amount,orderId,current.total_payable),
       db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND p.order_id=? AND p.customer_transaction_reference=? AND p.review_state='REVIEW' AND o.state='PAYMENT_REVIEW')").bind(crypto.randomUUID(),"CUSTOMER_TRANSACTION_REFERENCE_SAVED","CUSTOMER","PAYMENT",current.id,inboundId,JSON.stringify({orderId,method:current.method,referenceHash:fingerprint,source:"SIGNED_WHATSAPP"}),now,current.id,orderId,reference)
     ]);
-    if (Number(results[0].meta?.changes ?? 0) !== 1 || Number(results[1].meta?.changes ?? 0) !== 1) return "PAYMENT_NOT_IN_REVIEW";
+    if (Number(results[0].meta?.changes ?? 0) < 1 || Number(results[1].meta?.changes ?? 0) < 1) return "PAYMENT_NOT_IN_REVIEW";
     return "SAVED";
   } catch (error) {
     if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) return "REFERENCE_DUPLICATE";
@@ -1387,7 +1385,7 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
     db.prepare("UPDATE payments SET review_state='COD_PENDING',updated_at=? WHERE order_id=? AND changes()=1").bind(now, orderId),
     db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(auditId, "COD_ORDER_CONFIRMED", "CUSTOMER", "ORDER", orderId, correlationHash, JSON.stringify({ orderId, baseAmountPkr: quote.baseAmountPkr, codFeePkr: quote.feePkr, totalPkr: quote.totalPkr, policyRevision: quote.policyRevision, admission: testHold === 0 ? "PUBLIC" : "TESTER_ONLY", testHold, ...consent.evidence }), now)
   ]);
-  return results.every((result) => Number(result.meta?.changes ?? 0) === 1) ? "CREATED" : "NOT_ELIGIBLE";
+  return results.every((result) => Number(result.meta?.changes ?? 0) >= 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
 
 async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0): Promise<boolean> {
@@ -1464,7 +1462,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     // The order's own payment buttons stay usable to change the method before payment.
     if (!currentPromptMatches && repeatsConsumedPrompt && state === "PAYMENT_PENDING" && paymentMethodFromAction(interactionId ?? "")) {
       const switchClaim = await db.prepare("UPDATE whatsapp_events SET status='GUIDED_ACTION_CONSUMED' WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE')").bind(`message:${event.id}`).run();
-      if (Number(switchClaim.meta?.changes ?? 0) !== 1) return true;
+      if (Number(switchClaim.meta?.changes ?? 0) < 1) return true;
       structuredContextValid = true;
     }
     if (!structuredContextValid && !canRefreshStructuredPrompt) {
@@ -1492,13 +1490,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       WHERE wa_id=? AND state=? AND state_data=? AND json_extract(state_data,'$.currentPromptHash')=?
         AND json_extract(state_data,'$.currentPromptState')=? AND EXISTS(SELECT 1 FROM whatsapp_events WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE'))`)
       .bind(consumedStateData, new Date().toISOString(), event.from, state, originalStateData, currentPromptHash, state, `message:${event.id}`).run();
-    if (Number(claimed.meta?.changes ?? 0) !== 1) { structuredActionInvalid = true; normalized = "INVALID_CALLBACK"; }
+    if (Number(claimed.meta?.changes ?? 0) < 1) { structuredActionInvalid = true; normalized = "INVALID_CALLBACK"; }
     if (structuredActionInvalid) {
       originalStateData = row?.state_data ?? "{}";
     } else {
     const eventClaim = await db.prepare(`UPDATE whatsapp_events SET status='GUIDED_ACTION_CONSUMED'
       WHERE provider_event_id=? AND status='RECEIVED' AND event_type IN ('MESSAGE','INTERACTIVE')`).bind(`message:${event.id}`).run();
-    if (Number(eventClaim.meta?.changes ?? 0) !== 1) { structuredActionInvalid = true; normalized = "INVALID_CALLBACK"; }
+    if (Number(eventClaim.meta?.changes ?? 0) < 1) { structuredActionInvalid = true; normalized = "INVALID_CALLBACK"; }
     if (!structuredActionInvalid) {
       originalStateData = consumedStateData;
       data = consumedData;
@@ -2124,7 +2122,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if (reason) { await recordSilentInbound(db, event.id, reason); return true; }
     return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
   }
-  if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) !== 1) return true;
+  if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) < 1) return true;
   if (paymentSelection) {
     const delivery = await deliverPaymentInstructions(db, bucket, provider, event.from, paymentSelection.orderId, paymentSelection.orderNumber, paymentSelection.amount, paymentSelection.method, paymentSelection.locale, paymentSelection.message, paymentSelection.idempotencyKey, paymentSelection.config, reactiveBudget);
     const paymentText = await db.prepare("SELECT status,provider_message_id,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`${paymentSelection.idempotencyKey}:text`).first<{status:string;provider_message_id:string|null;last_error:string|null}>();
@@ -2444,7 +2442,7 @@ app.post("/webhooks/whatsapp", async (c) => {
       }
       const locale = testAction === "LANG_UR" ? "ur" : "en";
        const stateSaved = await c.env.DB.prepare("UPDATE whatsapp_conversations SET state='TEST_COMPLETE',state_data=json_set(COALESCE(state_data,'{}'),'$.language',?),updated_at=? WHERE wa_id=? AND state IN ('NEW','TEST_COMPLETE')").bind(locale, new Date().toISOString(), event.from).run();
-      if (Number(stateSaved.meta?.changes ?? 0) !== 1) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_TEST_FLOW_STATE", "ISOLATED_TEST_STATE_REJECTED"); handledEvents += 1; continue; }
+      if (Number(stateSaved.meta?.changes ?? 0) < 1) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_TEST_FLOW_STATE", "ISOLATED_TEST_STATE_REJECTED"); handledEvents += 1; continue; }
       const sample = locale === "ur" ? "یہ محدود آزمائشی گفتگو ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔" : "This is a bounded test conversation. No order or payment was created.";
          const result = await sendConversationReply(c.env.DB, provider, event.providerRecipient, event.id, sample, { buttons: [{ id: "LANG_EN", title: "English" }, { id: "LANG_UR", title: "اردو" }] }, `whatsapp_test_locale:${event.id}`, { kind: "TEST_LOCALE_SAMPLE", locale }, event.from, event.providerRecipient);
       if (result.sent) autoReplies += 1;
@@ -2869,7 +2867,7 @@ export default {
      for(const job of intentJobs.results??[]){
        const claimed=await env.DB.prepare(`UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=?
          AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?))`).bind(now,job.idempotency_key,now,stale).run();
-       if(Number(claimed.meta.changes)!==1)continue;
+       if(Number(claimed.meta.changes)<1)continue;
        try{await env.EVENTS.send({kind:"WHATSAPP_ORDER_INTENT_STAGE",idempotencyKey:job.idempotency_key,entityId:job.entity_id,schemaVersion:1});}
         catch{await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_FAILED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(new Date(Date.parse(now)+60_000).toISOString(),now,job.idempotency_key).run();}
       }
@@ -2879,7 +2877,7 @@ export default {
       for(const job of paymentConfirmationJobs.results??[]){
         const claimed=await env.DB.prepare(`UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=?
           AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?))`).bind(now,job.idempotency_key,now,stale).run();
-        if(Number(claimed.meta.changes)!==1)continue;
+        if(Number(claimed.meta.changes)<1)continue;
         try{await env.EVENTS.send({kind:"WHATSAPP_PAYMENT_CONFIRMED",idempotencyKey:job.idempotency_key,entityId:job.entity_id,schemaVersion:1});}
        catch{await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_FAILED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(new Date(Date.parse(now)+60_000).toISOString(),now,job.idempotency_key).run();}
       }
@@ -2888,14 +2886,14 @@ export default {
       for(const job of initialLeadJobs.results??[]){
         const claimed=await env.DB.prepare(`UPDATE outbox_jobs SET status='QUEUED',updated_at=? WHERE idempotency_key=?
           AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?))`).bind(now,job.idempotency_key,now,stale).run();
-        if(Number(claimed.meta.changes)!==1)continue;
+        if(Number(claimed.meta.changes)<1)continue;
         try{await env.EVENTS.send({kind:"WHATSAPP_INITIAL_LEAD_REPLY",idempotencyKey:job.idempotency_key,entityId:job.entity_id,schemaVersion:1});}
         catch{await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_FAILED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(new Date(Date.parse(now)+60_000).toISOString(),now,job.idempotency_key).run();}
       }
       const staleInitialReplies=await env.DB.prepare("SELECT idempotency_key,entity_id,payload_json FROM outbox_jobs WHERE kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status='PROCESSING' AND updated_at<=? ORDER BY updated_at,id LIMIT 100").bind(stale).all<{idempotency_key:string;entity_id:string;payload_json:string}>();
       for(const job of staleInitialReplies.results??[]){
         const marked=await env.DB.prepare("UPDATE outbox_jobs SET status='UNKNOWN_ACCEPTANCE',last_error='INITIAL_REPLY_PROCESSING_STALE',updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status='PROCESSING' AND updated_at<=?").bind(now,job.idempotency_key,stale).run();
-        if(Number(marked.meta.changes)!==1)continue;
+        if(Number(marked.meta.changes)<1)continue;
         await env.DB.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error='INITIAL_REPLY_PROCESSING_STALE',updated_at=? WHERE idempotency_key=? AND status='SENDING' AND provider_message_id IS NULL").bind(now,job.idempotency_key).run();
         let inboundId:string|undefined;
         try{inboundId=(JSON.parse(job.payload_json) as {inboundId?:string}).inboundId;}catch{/* Fall through to idempotency-key reconciliation. */}
@@ -2916,7 +2914,7 @@ export default {
       const claimed = await env.DB.prepare(`UPDATE outbox_jobs SET status='QUEUED',updated_at=?
         WHERE idempotency_key=? AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?))`)
         .bind(now, job.idempotency_key, now, stale).run();
-      if (Number(claimed.meta.changes) !== 1) continue;
+      if (Number(claimed.meta.changes) < 1) continue;
       try { await env.EVENTS.send({ kind: "WHATSAPP_PAYMENT_REMINDER", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 }); }
       catch { await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_FAILED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(new Date(Date.parse(now) + 60_000).toISOString(), now, job.idempotency_key).run(); }
     }
@@ -2930,7 +2928,7 @@ export default {
         const claimed = await env.DB.prepare(`UPDATE outbox_jobs SET status='QUEUED',updated_at=?
           WHERE idempotency_key=? AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?))`)
           .bind(now, job.idempotency_key, now, stale).run();
-        if (Number(claimed.meta.changes) !== 1) continue;
+        if (Number(claimed.meta.changes) < 1) continue;
         try { await env.EVENTS.send({ kind: "WHATSAPP_PAYMENT_CHOICE_RECOVERY", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 }); }
         catch { await env.DB.prepare("UPDATE outbox_jobs SET status='RETRY',last_error='QUEUE_DISPATCH_FAILED',available_at=?,updated_at=? WHERE idempotency_key=? AND status='QUEUED'").bind(new Date(Date.parse(now) + 60_000).toISOString(), now, job.idempotency_key).run(); }
       }
@@ -3218,7 +3216,7 @@ export default {
             const status = recoveryStageMinutes
               ? await env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='SENDING',updated_at=? WHERE order_id=? AND stage_minutes=? AND status='QUEUED'").bind(new Date().toISOString(), current.order_id, recoveryStageMinutes).run()
               : await env.DB.prepare("UPDATE payment_choice_recoveries SET status='SENDING',updated_at=? WHERE order_id=? AND status='PENDING'").bind(new Date().toISOString(), current.order_id).run();
-            if (Number(status.meta?.changes ?? 0) !== 1) { message.ack(); continue; }
+            if (Number(status.meta?.changes ?? 0) < 1) { message.ack(); continue; }
             const buttons: InteractiveButton[] = [{ id: "ADVANCE_PAYMENT", title: locale === "ur" ? "پیشگی ادائیگی" : "Advance Payment" }];
             if (codSettings) buttons.push({ id: "COD", title: locale === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" });
             const sent = await sendConversationReply(env.DB, provider, recipient, current.last_inbound_message_id, payment.text, { buttons }, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "PAYMENT_CHOICE_RECOVERY" });

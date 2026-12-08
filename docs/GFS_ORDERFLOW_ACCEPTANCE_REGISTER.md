@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task058 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task059 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -10,16 +10,49 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 |---|---|---|---|---|---|
 | S0 Audit and isolation | 9/10 | 90% | 10% | Live | Per-contact free-window and pricing evidence (A06). |
 | S1 30-minute confirmation | 5/6 | 83% | 17% | V2 local | Live acceptance and enablement (automation is OFF). |
-| S2 History reconciliation | 2/4 | 50% | 50% | V2 + live read | Event-denominated abandonment rate. Release of the V2 reconciliation view and owner confirmation; decision on the protected incident order. |
+| S2 History reconciliation | 3/4 | 75% | 25% | V2 + live read | Release of the V2 reconciliation view and owner confirmation; decision on the protected incident order. |
 | S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
 | S4 Free-only messaging | 4/5 | 80% | 20% | Local, guard live | Per-contact pricing evidence and metrics. |
 | S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
-| S6 Labels and amounts | 0/3 | 0% | 100% | PARTIAL / BLOCKED | Barcode, reprint mark, manifest, image export and private copy built. Remaining: physical print; VPL principal/commission needs a verified tariff (FIN-MO-002). |
+| S6 Labels and amounts | 0/3 | 0% | 100% | PARTIAL / BLOCKED | One-page 4×6 layout and independent barcode decode verified locally. Remaining: PDF file and physical print; VPL principal/commission needs a verified tariff (FIN-MO-002). |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
 | S8 Customer shipment updates | 0/2 | 0% | 100% | PARTIAL | EN/UR copy, eligibility and reserved mock sending built. Remaining: own-label media, approved templates, real sending. |
-| S9 Release | 1/5 | 20% | 80% | PARTIAL | Source/build/live parity, staging visual acceptance, controlled tests, 0054 migration and rollback rehearsal, owner approval. |
+| S9 Release | 1/5 | 20% | 80% | PARTIAL | Source/build/live parity, staging visual acceptance, controlled tests, real-data migration rehearsal, owner approval. |
 
-**Total: 27/44 gates = 61%; 39% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7 evidence. LIVE_PASS: S0 and the read-only part of S2. S9 rehearsals are synthetic only.
+**Total: 28/44 gates = 64%; 36% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7 evidence. LIVE_PASS: S0 and the read-only part of S2. S9 rehearsals are synthetic only.
+
+## Gate by gate (Task059)
+
+States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Workers runtime), LOCAL_PASS (tests), PARTIAL, BLOCKED. Local or mock evidence is never live acceptance.
+
+| Gate | State | Missing evidence |
+|---|---|---|
+| S0 audit units A01–A05, A07–A10 (9) | LIVE_PASS | — |
+| S0 A06 free-window and pricing evidence | BLOCKED | No per-contact evidence is stored |
+| S1 INT01-04, INT05-08, INT09-12, INT13-18, INT19-21 (5) | LOCAL_PASS | — |
+| S1 live acceptance | BLOCKED | Automation OFF; needs release and authorized test |
+| S2 HIST01-06 | RUNTIME_PASS | — |
+| S2 HIST07-08 rates with denominators | LOCAL_PASS (new) | Return rate stays UNKNOWN without postal events |
+| S2 live read-only partition | LIVE_PASS | — |
+| S2 released reconciliation and owner confirmation | BLOCKED | Release approval; incident order decision |
+| S3 PAY01-05, PAY06-10, PAY11-14 (3) | LOCAL_PASS | — |
+| S3 live approval with real funds | BLOCKED | Release and a real payment |
+| S4 FEP01-05, 06-10, 11-15, 16-19 (4) | LOCAL_PASS | — |
+| S4 live pricing evidence and metrics | BLOCKED | Meta pricing data per contact |
+| S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
+| S5 Pakistan Post registration and release | BLOCKED | External registration; migration 0054 |
+| S6 AMT01-08 money-order amounts | BLOCKED | Verified tariff |
+| S6 LABEL01-06 | PARTIAL | PDF file and physical print |
+| S6 live label use | BLOCKED | Sender line; release |
+| S7 POST01-07 | LOCAL_PASS (mock) | — |
+| S7 live tracking | BLOCKED | Written permission or official API |
+| S8 MSG01-07 | PARTIAL | Own-label image message and the full EN/UR variant set |
+| S8 live updates | BLOCKED | Approved templates and sending authorization |
+| S9 SEC01-06 | LOCAL_PASS | — |
+| S9 REL01 source/build/live parity | BLOCKED | V2 is not deployed |
+| S9 REL02 approved staging visual acceptance | PARTIAL | Local browser only; no approved staging |
+| S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
+| S9 REL04 rollback and no failing-gate release | PARTIAL | Real-data migration rehearsal; open gates |
 
 ## Added gates (not part of the 44)
 
@@ -36,6 +69,9 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 | N09 Owner-attested historical reconciliation | Pass (local); unreleased |
 | N10 Both V2 Workers start in the local runtime | Pass (local); Admin failed from Task056 until Task058 |
 | N11 Non-local configs refuse to build | Pass (local) |
+| N12 Automated runtime acceptance (59 checks) | Pass (runtime) |
+| N13 Browser walk-through without console errors | Pass (runtime) |
+| N14 V1 code starts and takes checkout on schema 0059 | Pass (runtime), with the pre-existing V1 Packing error |
 
 ## Live A–G partition (read-only, 2026-12-07 22:15 UTC, aggregate only, re-validated with the V2 query)
 
@@ -64,7 +100,7 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 | Rapid typed answers lost on concurrent save | Fixed in V2 |
 | Verified advance shown as conflict after packing | Fixed in V2 |
 | One-tap COD inside the 30-minute workflow | Fixed in V2 |
-| 77–95 D1 calls per message | Reduced in V2 (85 → 39 synthetic); production time open |
+| 77–95 D1 calls per message | Reduced in V2 (85 → 37 synthetic); production time open |
 | Older message arriving after a newer one applied to the wrong field | Fixed in V2 (customer is told) |
 | Remaining unanswered messages (unsupported types, unknown free eligibility) | Open |
 | No Admin queue for receipts sent after expiry | Open |

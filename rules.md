@@ -31,6 +31,12 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - This does not authorize Bank Transfer for new payments or change any future payment safeguard.
 - Built in V2 only; production use needs release approval.
 
+## GFS-RUNTIME-ACCEPTANCE-001
+
+- A V2 release candidate must pass `npm run test:runtime` (both Workers started in the local runtime on a fresh D1/R2, signed webhooks, Admin actions) and a browser walk-through of changed Admin screens with no console error. Tests, build or dry-run alone are not runtime acceptance.
+- D1 reports trigger writes in `meta.changes`. Never test it for exactly 1; use zero versus more than zero. Test databases count through `tests/helpers/d1-changes.ts`.
+- Runtime tests use synthetic data only and answer every outbound call locally.
+
 ## GFS-FAST-EXECUTION-001
 
 - Execute immediately; avoid unnecessary planning.

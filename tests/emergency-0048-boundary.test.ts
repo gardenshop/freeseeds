@@ -1,3 +1,4 @@
+import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { expect, it, vi } from "vitest";
@@ -19,7 +20,7 @@ it("keeps schema 0048 fresh intake blocked and recovery backlog unprocessed", as
           bind: (...args: SQLInputValue[]) => { values = args; return statement; },
           first: async () => sqlite.prepare(sql).get(...values) ?? null,
           all: async () => ({ results: sqlite.prepare(sql).all(...values), success: true }),
-          run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) }, success: true })
+          run: async () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...values)) }, success: true })
         };
         return statement;
       },

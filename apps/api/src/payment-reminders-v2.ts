@@ -66,7 +66,7 @@ export async function createPaymentV2Schedule(db: D1Database, orderId: string, p
   const results = await db.batch(statements);
   const existing = await db.prepare("SELECT id FROM payment_reminder_v2_schedules WHERE order_id=? AND payment_id=? AND cycle=?").bind(orderId, paymentId, cycle).first<{ id: string }>();
   if (!existing) throw new Error("PAYMENT_REMINDER_SCHEDULE_NOT_CREATED");
-  return { scheduleId: existing.id, created: Number(results[0]?.meta?.changes ?? 0) === 1 };
+  return { scheduleId: existing.id, created: Number(results[0]?.meta?.changes ?? 0) >= 1 };
 }
 
 async function stopSchedule(db: D1Database, id: string, reason: string, now: string, pause: boolean): Promise<void> {
@@ -128,7 +128,7 @@ export async function enqueueDuePaymentV2Stages(db: D1Database, now: Date, enabl
         AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id)
         AND NOT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=o.customer_id OR x.wa_id=(SELECT c.wa_id FROM customers c WHERE c.id=o.customer_id)))`)
       .bind(timestamp, due.id, schedule.id).run();
-    if (Number(claimed.meta.changes) !== 1) continue;
+    if (Number(claimed.meta.changes) < 1) continue;
     const statements = [
       ...(due.stage_minutes === 240 ? [
         db.prepare("UPDATE payment_reminder_v2_schedules SET phase='PAYMENT_GRACE',updated_at=? WHERE id=? AND status='ACTIVE' AND phase='PAYMENT_PENDING'").bind(timestamp, schedule.id),
@@ -140,7 +140,7 @@ export async function enqueueDuePaymentV2Stages(db: D1Database, now: Date, enabl
       db.prepare("UPDATE payment_reminder_v2_stages SET status='QUEUED',updated_at=? WHERE id=? AND status='CLAIMED' AND EXISTS(SELECT 1 FROM outbox_jobs WHERE idempotency_key=?)").bind(timestamp, due.id, due.idempotency_key)
     ];
     const rows = await db.batch(statements);
-    if (Number(rows.at(-1)?.meta?.changes ?? 0) === 1) result.queued += 1;
+    if (Number(rows.at(-1)?.meta?.changes ?? 0) >= 1) result.queued += 1;
     else result.blocked += 1;
   }
   return result;
