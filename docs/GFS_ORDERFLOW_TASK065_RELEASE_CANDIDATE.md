@@ -44,3 +44,17 @@ File: `D:\free seeds\gfs-order-001-rev2\.gfs-next-v2\docs\release\GFS-synthetic-
 ## Gates and readiness
 
 See the acceptance register: 31/44, 13 open (1 physical, 2 external, 10 release).
+
+## Checks on the candidate
+
+| Check | Result |
+|---|---|
+| Tests | 784/784 |
+| Runtime acceptance | 92/92, eight consecutive runs (synthetic) |
+| Browser (local Admin) | Orders, Postal tracking, Conversations, COD settings and Tariff load; no console error. Admin screens are unchanged since Task064 |
+| Type check, lint, dependency audit | Pass, 0 vulnerabilities |
+| Build and dry-run | Manifest built from the exported commit and verified |
+| V1.1 on schema 0060 | 617 passed, 1 skipped (Task064; V1.1 code and migrations unchanged) |
+| Protected Label Printer files | 923/923 |
+
+Candidate commit and hashes: `docs/release/GFS-NEXT-V2-candidate.manifest.json`.
