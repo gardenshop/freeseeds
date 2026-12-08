@@ -12,14 +12,14 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task06
 | S1 30-minute confirmation | 5/6 | 83% | 17% | V2 local | Live acceptance and enablement (automation is OFF). |
 | S2 History reconciliation | 3/4 | 75% | 25% | V2 + live read | Release of the V2 reconciliation view and owner confirmation (incident order decided: test order). |
 | S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
-| S4 Free-only messaging | 4/5 | 80% | 20% | Local, guard live | Per-contact pricing evidence and metrics. |
+| S4 Free-only messaging | 5/5 | 100% | 0% | Live | None (live gate closed in Task073). |
 | S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
 | S6 Labels and amounts | 1/3 | 33% | 67% | RUNTIME_PASS / PARTIAL | Amounts and net settlement pass. Remaining: physical print and live use; owner confirmation of the commission basis. |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
 | S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
 | S9 Release | 3/5 | 60% | 40% | PARTIAL | Staging visual acceptance, controlled tests. |
 
-**Total: 33/44 gates = 75%; 25% remaining. Stages fully accepted: 1/10 (S0).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
+**Total: 34/44 gates = 77%; 23% remaining. Stages fully accepted: 2/10 (S0, S4).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
 ## Gate by gate (Task064)
 
@@ -34,11 +34,11 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S2 HIST01-06 | RUNTIME_PASS | — |
 | S2 HIST07-08 rates with denominators | LOCAL_PASS (new) | Return rate stays UNKNOWN without postal events |
 | S2 live read-only partition | LIVE_PASS | — |
-| S2 released reconciliation and owner confirmation | BLOCKED | Release approval |
+| S2 released reconciliation and owner confirmation | BLOCKED | View is live (Task069); owner confirmations |
 | S3 PAY01-05, PAY06-10, PAY11-14 (3) | LOCAL_PASS | — |
 | S3 live approval with real funds | BLOCKED | Release and a real payment |
 | S4 FEP01-05, 06-10, 11-15, 16-19 (4) | LOCAL_PASS | — |
-| S4 live pricing evidence and metrics | PARTIAL | Account totals read from Meta; per-contact proof needs the release |
+| S4 live pricing evidence and metrics | LIVE_PASS | — (Task073: per-contact proof stored, delivery states recorded, 0 paid incidents) |
 | S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
 | S5 Pakistan Post registration and release | BLOCKED | External registration; migration 0054 |
 | S6 AMT01-08 money-order amounts | RUNTIME_PASS | No estimate where the basis is unconfirmed; settlement there needs the receipt and a note |
@@ -54,23 +54,22 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
 | S9 REL04 rollback and no failing-gate release | LOCAL_PASS (rehearsal on real data, owner run) | — |
 
-## The 11 open gates
+## The 10 open gates
 
 | Gate | Kind | Missing evidence |
 |---|---|---|
 | S6 LABEL01-06 | Physical | Printed 4×6 label, measured and scanned as `VPL00000001` |
-| S5 registration and release | External, then release | Pakistan Post registration of the VPL/RGL references |
+| S5 registration | External | Pakistan Post registration of the VPL/RGL references (migration released) |
 | S7 live tracking | External | Written permission or an official API |
 | S1 live | Release | 30-minute workflow switched on and one authorized controlled test |
 | S2 released reconciliation | Release | The V2 view live and the owner's confirmations |
 | S3 live approval | Release | One real payment approved through V2 |
-| S4 live pricing | Release | Per-contact proof and delivery metrics after release |
 | S6 live label | Release (after physical) | A real parcel label printed from V2 |
 | S8 live updates | Release | Billing decision, notices switched on |
 | S9 REL02 | Release | Owner-approved visual acceptance on a deployed screen |
 | S9 REL03 | Release | Owner-authorized controlled tests |
 
-**Full acceptance: 33/44 (75%), not met.**
+**Full acceptance: 34/44 (77%), not met.**
 
 **Stage 1 was released on 2026-12-08** with the owner's deferrals; live acceptance is open.
 
@@ -119,6 +118,8 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 
 **Task072:** no gate changed (33/44). Live items await genuine activity; the 24-hour comparison ends 2026-12-09 16:03 UTC.
 
+**Task073:** O03 live; O23 updated; O06 and O07 need owner confirmation; O10, O14, O15 built and off; O12 commission basis open; O16 external.
+
 ## V2 backlog
 
 | Item | State |
@@ -129,8 +130,8 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 | One-tap COD inside the 30-minute workflow | Fixed in V2 |
 | 77–95 D1 calls per message | Reduced in V2 (85 → 36 synthetic, independent reads parallel); production time open |
 | Older message arriving after a newer one applied to the wrong field | Fixed in V2 (customer is told) |
-| Remaining unanswered messages (unsupported types, unknown free eligibility) | Open |
-| No Admin queue for receipts sent after expiry | Open |
+| Remaining unanswered messages (unsupported types, unknown free eligibility) | Unsupported types fixed in `ab79fa9`, unreleased; unknown eligibility by design |
+| No Admin queue for receipts sent after expiry | Listed in `ab79fa9`, unreleased |
 | Audited evidence attachment for approved payments | Built in V2 |
 | Urdu protected QR caption and live COD acceptance | Open; needs an authorized live test |
 | Published Urdu confirmation template uses the old COD term (not sent at runtime) | Open |

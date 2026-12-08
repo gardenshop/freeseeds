@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task073 (2026-12-08)
+
+34/44 (S4 closed on live evidence). Candidate `ab79fa9` (unreadable message types answered, 30-minute test-order and expiry-loop fixes, late-receipt list): tests 821/821, runtime 97/97, not deployed; browser walk-through open. `ac361b5` unchanged. Production unchanged. See `GFS_ORDERFLOW_TASK073_COMPLETION.md`.
+
 ## Task072 (2026-12-08)
 
 Advertising diagnosed: conversations match our chats; lead loss follows manual pauses, a budget cut to Rs1,000 and early spending on 8 December. Meta shows a past-due balance that can stop the ads (owner action). Speed tail is a change of mix. WhatsApp charges 0. 24-hour comparison and GFS-STABLE-V2.0 open; label candidate `ac361b5` unchanged. See `docs/GFS_ORDERFLOW_TASK072_STABILIZATION.md`.

@@ -3,6 +3,13 @@
 - A rise in overall P95 is checked by reply type before any production change.
 - Activation order: label release, then one switch at a time (`docs/release/GFS-V2-activation-packages.md`).
 
+## Task073 (2026-12-08)
+
+- Owner: ads are running. Advertising billing, diagnostics and budget advice are outside development scope and are not a release dependency. WhatsApp eligibility and charges are still monitored for messaging safety.
+- The 30-minute workflow switch is `ORDER_INTENT_AUTOMATION_ENABLED`. The `PAYMENT_*_V2` switches stay off.
+- Held test orders do not enter the 30-minute workflow; no database safeguard was loosened.
+- No template send outside the 24-hour window is built without an owner decision.
+
 ## Task071 (2026-12-08)
 
 - A returning customer is found by the number on the order, only where WhatsApp has already verified that identity. A number typed by someone is never enough.

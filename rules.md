@@ -98,6 +98,12 @@ Owner decision (2026-12-08). The label image sent on WhatsApp is only the custom
 - Shipment notices stay off until a separate activation approval; releasing this image needs approval of its exact artifacts.
 - Find an order's chat with `orderChatWaIdSql`: a returning customer's order has no identity of its own, and a typed number counts only where WhatsApp already verified it.
 
+## GFS-ORDER-INTENT-ACTIVATION-001
+
+- The 30-minute workflow is `ORDER_INTENT_AUTOMATION_ENABLED` alone; `PAYMENT_AUTOMATION_V2_ENABLED` and `PAYMENT_REMINDERS_V2_ENABLED` are the old five-stage reminders and stay `false`.
+- A held test order never enters the workflow. Activation needs a release containing `ab79fa9`.
+- A message type the flow cannot read is answered with guidance (voice, video, sticker, location, contacts) or records why not; it never changes a step, order or payment.
+
 ## GFS-TEST-ORDER-001
 
 - Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.
@@ -110,6 +116,7 @@ Owner decision (2026-12-08). The label image sent on WhatsApp is only the custom
 
 ## GFS-ADVERTISING-READONLY-001
 
+- Owner (2026-12-08): advertising billing and delivery are outside development scope. Do not investigate or advise unless asked.
 - Agents read advertising and billing only. No campaign, budget, schedule, draft, spending-limit or payment action without explicit approval. Record no card or payment detail.
 
 ## GFS-FAST-EXECUTION-001
