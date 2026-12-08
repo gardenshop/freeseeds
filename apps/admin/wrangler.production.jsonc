@@ -12,6 +12,7 @@
   "queues": { "producers": [{ "binding": "EVENTS", "queue": "getfreeseeds-events-staging" }] },
   "vars": {
     "DEPLOYMENT_STATE": "PRODUCTION_INTEGRATION_READY",
+    "LABEL_SENDER": "Garden Shop, C/o City Post Office, Sahiwal",
     "RECOVERY_MODE": "false",
     "ADMIN_EMAIL": "gisupp@gmail.com",
     "META_GRAPH_VERSION": "v26.0",

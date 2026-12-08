@@ -932,7 +932,13 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     await initialLeadJob().run();
     await db.prepare("UPDATE outbox_jobs SET status='PROCESSING',updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status IN ('PENDING','RETRY','QUEUED')").bind(now,key).run();
   }
-  const inboundContext=await db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>();
+  const knownRetry = existing?.status === "FAILED" && existing.provider_message_id === null && ["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","WHATSAPP_TEST_RETRYABLE_FAILURE"].includes(existing.last_error ?? "");
+  const knownRetryKeyHash = knownRetry ? await hashSourceEvidence(key) : undefined;
+  // Both are reads; the window is still judged first below.
+  const [inboundContext,freeDecision]=await Promise.all([
+    db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>(),
+    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY", knownRetry, knownRetryKeyHash, recipientWaId)
+  ]);
   // A late-input notice answers an older message by definition; the window is still the chat's own latest inbound.
   const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE?inboundContext?.last_inbound_at??null:null;
   if (!serviceWindowInboundAt||!isInsideWhatsAppServiceWindow(serviceWindowInboundAt)) {
@@ -944,9 +950,6 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     await recordInboundLeadOutcome(db,inboundId,"SUPPRESSED_SERVICE_WINDOW",serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE");
     return { sent: false };
   }
-  const knownRetry = existing?.status === "FAILED" && existing.provider_message_id === null && ["META_MESSAGE_SEND_429","META_MEDIA_UPLOAD_RETRYABLE","WHATSAPP_TEST_RETRYABLE_FAILURE"].includes(existing.last_error ?? "");
-  const knownRetryKeyHash = knownRetry ? await hashSourceEvidence(key) : undefined;
-  const freeDecision = await evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY", knownRetry, knownRetryKeyHash, recipientWaId);
   let reactiveReservationKey: string | undefined;
   let reactiveBlockReason: string | undefined;
   if (!freeDecision.eligible) {
@@ -1396,14 +1399,18 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const text = (typeof message.text?.body === "string" ? message.text.body.trim() : String(interactionId ?? interaction?.title ?? message.button?.text ?? (message.interactive?.nfm_reply ? "FLOW_SUBMIT" : "")).trim()) || (message.interactive || message.button ? "INVALID_CALLBACK" : "");
   if (!text) return false;
   // Deduplicate before interpreting a replay against a later conversation state.
-  const prior = await db.prepare("SELECT provider_message_id,status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`conversation_reply:${event.id}`).first<{ provider_message_id: string | null; status: string; last_error: string | null }>();
+  // Independent reads in one round trip; the checks keep their order. codPolicy never rejects.
+  const [prior, recordedCancellationInput, row, codSettings] = await Promise.all([
+    db.prepare("SELECT provider_message_id,status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`conversation_reply:${event.id}`).first<{ provider_message_id: string | null; status: string; last_error: string | null }>(),
+    db.prepare(`SELECT provider_event_id FROM checkout_cancellation_events WHERE provider_event_id=?
+    UNION ALL SELECT provider_event_id FROM checkout_cancellation_feedback_events WHERE provider_event_id=? LIMIT 1`).bind(`message:${event.id}`, `message:${event.id}`).first<{ provider_event_id: string }>(),
+    db.prepare("SELECT id,state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ id: string; state: string; state_data: string }>(),
+    isCodAdmitted(event.from, codEnabled, codRolloutMode, codTesterWaId) ? codPolicy(db) : null
+  ]);
   if (prior?.provider_message_id) return true;
   if (prior?.status === "PERMANENT_FAILURE" && (prior.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") || prior.last_error === "WHATSAPP_SERVICE_WINDOW_CLOSED")) return true;
-  const recordedCancellationInput = await db.prepare(`SELECT provider_event_id FROM checkout_cancellation_events WHERE provider_event_id=?
-    UNION ALL SELECT provider_event_id FROM checkout_cancellation_feedback_events WHERE provider_event_id=? LIMIT 1`).bind(`message:${event.id}`, `message:${event.id}`).first<{ provider_event_id: string }>();
   if (recordedCancellationInput) return true;
   let normalized = (interactionId ?? text).toUpperCase().replace(/\s+/g, "_");
-  const row = await db.prepare("SELECT id,state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ id: string; state: string; state_data: string }>();
   let state = row?.state ?? "NEW";
   // A due intent expires before the input is read, so the tap is answered against the expired state.
   let expiredIntentChat = false;
@@ -1547,7 +1554,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       return true;
     }
   }
-  const codSettings = isCodAdmitted(event.from, codEnabled, codRolloutMode, codTesterWaId) ? await codPolicy(db) : null;
   const codAvailable = !recipientScopedTestOrder && Boolean(codSettings);
   if (checkoutMode !== "guided" && state === "FLOW_ACTIVE" && message.interactive?.nfm_reply?.response_json) {
     try {

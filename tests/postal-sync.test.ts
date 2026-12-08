@@ -2,7 +2,7 @@ import { d1Changes } from "./helpers/d1-changes.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { dispatchShipmentNotifications, nextCheckDelayMs, planShipmentNotification, syncDuePostalShipments, type PostalProvider } from "../apps/api/src/postal-sync";
+import { dispatchShipmentNotifications, nextCheckDelayMs, planShipmentNotification, readLabelMedia, syncDuePostalShipments, type PostalProvider } from "../apps/api/src/postal-sync";
 
 let sqlite: DatabaseSync;
 const statement = (sql: string, values: unknown[] = []) => ({
@@ -113,5 +113,41 @@ describe("shipment notification dispatch (mock sender)", () => {
     await syncDuePostalShipments(db, provider([event("booked", -1)]), { now: start });
     expect((await run({}, async () => { throw new Error("SYNTHETIC_TIMEOUT"); })).unknown).toBe(1);
     expect((await run()).sent).toBe(0);
+  });
+});
+
+describe("label notice and article number", () => {
+  it("names the article number in both languages", () => {
+    for (const locale of ["en", "ur"] as const) {
+      const plan = planShipmentNotification({ orderNumber: "FS-SYNTHETIC", locale, currentStatus: "DELIVERED", trackingNumber: "VPL00000001", freeSendEligible: true, optedOut: false, events: [{ dedupeKey: "d", status: "DELIVERED", notified: false }] });
+      expect(plan.send && plan.text).toContain("VPL00000001");
+      expect(plan.send && plan.text).toContain("ep.gov.pk");
+    }
+  });
+});
+
+describe("label image message (mock sender)", () => {
+  const recipient = { orderNumber: "SYNTHETIC-ORDER", locale: "en" as const, freeSendEligible: true, optedOut: false };
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 1]);
+  const media = { bytes, mimeType: "image/jpeg" as const, sha256: "synthetic" };
+  const seed = () => sqlite.prepare("INSERT INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES('label:o1','o1','LABEL_PREPARED','LABEL_MEDIA_STORED',?,?,'GFS_LABEL')").run(start.toISOString(), start.toISOString());
+
+  it("reserves nothing without the stored image, then sends it once", async () => {
+    seed();
+    const sent: unknown[] = [];
+    const send = async (_orderId: string, _text: string, image?: unknown) => { sent.push(image); };
+    expect((await dispatchShipmentNotifications(db, { recipient: async () => recipient, send, labelMedia: async () => null })).suppressed).toEqual({ LABEL_MEDIA_UNAVAILABLE: 1 });
+    expect((await dispatchShipmentNotifications(db, { recipient: async () => recipient, send, labelMedia: async () => media })).sent).toBe(1);
+    expect((await dispatchShipmentNotifications(db, { recipient: async () => recipient, send, labelMedia: async () => media })).sent).toBe(0);
+    expect(sent).toEqual([media]);
+  });
+
+  it("returns the private image only when it matches its recorded digest", async () => {
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const audit = { prepare: () => ({ bind: () => ({ first: async () => ({ sha256: digest }) }) }) } as unknown as D1Database;
+    const bucket = (body: Uint8Array) => ({ get: async (key: string) => key === `labels/o1/${digest}.jpg` ? { arrayBuffer: async () => body.slice().buffer } : null }) as unknown as R2Bucket;
+    expect((await readLabelMedia(audit, bucket(bytes), "o1"))?.sha256).toBe(digest);
+    expect(await readLabelMedia(audit, bucket(new Uint8Array([1])), "o1")).toBeNull();
+    expect(await readLabelMedia(audit, bucket(bytes), "another")).toBeNull();
   });
 });

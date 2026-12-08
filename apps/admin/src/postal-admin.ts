@@ -5,7 +5,7 @@ import { normalizeArticleId, pakistanPostViewUrl, parsePakistanPostText, PAKISTA
 
 const MANUAL_STATUSES: PostalStatus[] = ["BOOKED", "DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_ATTEMPTED", "AVAILABLE_FOR_COLLECTION", "RETURN_INITIATED", "DELIVERED", "RETURNED"];
 
-type PostalEnv = { Bindings: { DB?: D1Database; ADMIN_EMAIL?: string } };
+type PostalEnv = { Bindings: { DB?: D1Database; ADMIN_EMAIL?: string; RECEIPTS?: R2Bucket } };
 
 const ASSIGNED = `FROM orders o JOIN audit_log a ON a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='ORDER_TRACKING_ASSIGNED'
   AND a.id=(SELECT x.id FROM audit_log x WHERE x.entity_type='ORDER' AND x.entity_id=o.id AND x.action='ORDER_TRACKING_ASSIGNED' ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
@@ -43,6 +43,28 @@ export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { 
     return c.json({ events: events.results ?? [] });
   });
 
+  // Stores the label picture for the customer's label notice. Nothing is sent from here.
+  app.post("/api/postal/:orderId/label-media", async (c) => {
+    if (!deps.validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+    if (!await ready(c.env.DB)) return c.json({ error: "POSTAL_TRACKING_NOT_AVAILABLE" }, 503);
+    if (!c.env.RECEIPTS) return c.json({ error: "PRIVATE_STORAGE_UNAVAILABLE" }, 503);
+    const db = c.env.DB as D1Database;
+    const shipment = await assigned(db, c.req.param("orderId") ?? "");
+    if (!shipment) return c.json({ error: "TRACKING_NOT_ASSIGNED" }, 409);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length > 5_000_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return c.json({ error: "JPEG_UP_TO_5MB_REQUIRED" }, 400);
+    const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    await c.env.RECEIPTS.put(`labels/${shipment.orderId}/${sha256}.jpg`, bytes, { httpMetadata: { contentType: "image/jpeg" } });
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'ORDER_LABEL_MEDIA_STORED','ADMIN',?,'ORDER',?,?,?,?)").bind(crypto.randomUUID(), String(c.env.ADMIN_EMAIL), shipment.orderId, crypto.randomUUID(), JSON.stringify({ sha256 }), now),
+      db.prepare("INSERT INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING").bind(shipment.orderId, shipment.trackingNumber, now),
+      // One label event per order, so a reprint never repeats the notice.
+      db.prepare("INSERT INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES(?,?,'LABEL_PREPARED','LABEL_MEDIA_STORED',?,?,'GFS_LABEL') ON CONFLICT(dedupe_key) DO NOTHING").bind(`label:${shipment.orderId}`, shipment.orderId, now, now)
+    ]);
+    return c.json({ ok: true, sha256, sent: false });
+  });
+
   // `mode` preview shows what would be recorded and writes nothing.
   app.post("/api/postal/:orderId/page", async (c) => {
     if (!deps.validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
@@ -75,11 +97,17 @@ export const POSTAL_PAGE = `<!doctype html><html lang="en"><head><meta charset="
 <style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}section{border:1px solid #ccd8cf;padding:10px;margin:10px 0}textarea{width:100%;min-height:90px}button{padding:8px 12px;font-weight:600;margin-right:8px}input,select{padding:6px;margin-right:8px}</style></head><body>
 <h1>Postal tracking</h1>
 <p>GFS internal record. It is not a Pakistan Post service and does not contact Pakistan Post. Open the tracking page yourself, copy the whole result and paste it here.</p>
+<section><strong>Add postal article numbers</strong><p>One parcel per line: order number, article number. Use only numbers Pakistan Post issued to you.</p><textarea id="import" aria-label="Order number and article number per line"></textarea><button id="check">Check</button><button id="apply" disabled>Record</button><p id="imported" role="status"></p></section>
 <p id="status" role="status"></p><div id="list"></div>
 <script>
 let csrf='';const $=id=>document.getElementById(id);
 const make=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node};
 const post=async(path,body)=>{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)});return{ok:response.ok,data:await response.json()}};
+const lines=()=>$('import').value.split('\\n').filter(l=>l.trim()).length;
+const importRun=async(mode)=>{const result=await post('/api/tracking-import',{text:$('import').value,mode,confirmation:'IMPORT '+lines()});$('imported').textContent=result.ok?result.data.results.map(r=>r.line+'. '+r.orderNumber+' '+r.result).join(' | '):result.data.error;return result};
+$('import').oninput=()=>{$('apply').disabled=true};
+$('check').onclick=async()=>{const result=await importRun('preview');$('apply').disabled=!(result.ok&&result.data.results.some(r=>r.result==='READY'))};
+$('apply').onclick=async()=>{$('apply').disabled=true;if(!confirm('Record '+lines()+' lines? Each ready line is saved with its own audit.'))return;await importRun('record')};
 function card(item){const box=make('section');box.appendChild(make('strong',item.orderNumber+' · '+item.trackingNumber+' · '+item.status+(item.needsReview?' · needs review':'')));
 const link=make('a','Open tracking page');link.href=item.viewUrl||'https://ep.gov.pk/track.asp';link.target='_blank';link.rel='noopener noreferrer';const line=make('p');line.appendChild(link);box.appendChild(line);
 const text=make('textarea');text.setAttribute('aria-label','Pasted tracking result for '+item.orderNumber);const out=make('p');const preview=make('button','Preview');const save=make('button','Record');save.disabled=true;

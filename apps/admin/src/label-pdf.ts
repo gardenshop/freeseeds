@@ -17,13 +17,20 @@ function labelPdf(jpeg,width,height){
   add('trailer\\n<< /Size 6 /Root 1 0 R >>\\nstartxref\\n'+table+'\\n%%EOF\\n');
   const out=new Uint8Array(length);let at=0;for(const part of parts){out.set(part,at);at+=part.length}return out;
 }
-async function labelPdfBytes(){
+async function labelJpeg(){
   const response=await fetch('label-image');if(!response.ok)throw new Error('LABEL_IMAGE_UNAVAILABLE');
   const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(await response.text());await image.decode();
   const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=1800;const context=canvas.getContext('2d');
   context.fillStyle='#fff';context.fillRect(0,0,1200,1800);context.drawImage(image,0,0,1200,1800);
-  const jpeg=Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.95).split(',')[1]),char=>char.charCodeAt(0));
-  return labelPdf(jpeg,1200,1800);
+  return Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.95).split(',')[1]),char=>char.charCodeAt(0));
+}
+async function labelPdfBytes(){return labelPdf(await labelJpeg(),1200,1800)}
+async function storeLabelMedia(button){
+  button.disabled=true;
+  try{const token=(await (await fetch('/api/csrf')).json()).csrfToken;
+    const response=await fetch('/api/postal/'+location.pathname.split('/')[3]+'/label-media',{method:'POST',headers:{'content-type':'image/jpeg','x-csrf-token':token},body:await labelJpeg()});
+    button.textContent=response.ok?'Label image saved (not sent)':(await response.json()).error}
+  catch(error){button.textContent='Save failed';button.disabled=false}
 }
 async function saveLabelPdf(button,name){
   button.disabled=true;

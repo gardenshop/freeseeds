@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task061, 2026-12-08)
+
+Not released. Adds article number import on `/postal`, a stored label image for customer messages and a real-data recovery record. See `docs/GFS_ORDERFLOW_TASK061_RECOVERY_ACCEPTANCE.md`.
+
 ## GFS-NEXT-V2 (Task060, 2026-12-08)
 
 Not released. Adds `/postal` (manual tracking record), label Save PDF, test-order classification and a recovery rehearsal script. A V1 Admin repair awaits approval. See `docs/GFS_ORDERFLOW_TASK060_V2_FINAL_GATE_CLOSURE.md`.

@@ -42,6 +42,11 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - No automated request to the Pakistan Post site without recorded written permission; no CAPTCHA or access-control bypass. The GFS tracking record is internal, not an official API. Never invent a shipment event or tariff.
 - A locally assigned VPL/RGL reference is not a postal booking.
 
+## GFS-TRACKING-NUMBER-001
+
+- Only an article number issued by Pakistan Post and supplied by the owner is official tracking. Never generate one or present an internal `GFS-` reference as tracking.
+- Print no money-order principal or commission without a verified, sourced tariff.
+
 ## GFS-TEST-ORDER-001
 
 - Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.

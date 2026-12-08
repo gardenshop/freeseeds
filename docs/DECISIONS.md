@@ -1,3 +1,11 @@
+## Task061 (2026-12-08)
+
+- Official tracking is only the article number Pakistan Post issues. Internal shipment references use the `GFS-` form and are refused as tracking.
+- No postal tariff is built in; money-order amounts print only from a configured, sourced tariff. The Label Printer's rule is not copied without owner verification.
+- Label sender comes from the existing Label Printer records.
+- Reply-path reads may run in parallel; writes keep their order and every failed check still denies.
+- Exact production business totals stay in private storage; the public record states that they matched.
+
 ## Task060 (2026-12-08)
 
 - Owner: `FS-261019-000001` is a confirmed test order. Classify it with an audit, exclude it from genuine revenue, payment and fulfillment figures, keep its history; no deletion or invented settlement.

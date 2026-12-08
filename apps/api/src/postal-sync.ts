@@ -62,7 +62,7 @@ const SHIPMENT_COPY: Partial<Record<PostalStatus, { id: string } & Copy>> = {
 export function planShipmentNotification(input: {
   orderNumber: string; locale: Locale; currentStatus: PostalStatus; codTotalPkr?: number;
   events: Array<{ dedupeKey: string; status: PostalStatus; notified: boolean }>;
-  freeSendEligible: boolean; optedOut: boolean;
+  freeSendEligible: boolean; optedOut: boolean; trackingNumber?: string;
 }): { send: false; reason: string } | { send: true; templateId: string; text: string; coveredKeys: string[] } {
   const unsent = input.events.filter((event) => !event.notified);
   if (!unsent.length) return { send: false, reason: "NO_NEW_EVENT" };
@@ -73,8 +73,22 @@ export function planShipmentNotification(input: {
   if (!copy || !unsent.some((event) => event.status === input.currentStatus)) return { send: false, reason: "NO_SENDABLE_CURRENT_STATE" };
   const cod = input.currentStatus === "OUT_FOR_DELIVERY" && input.codTotalPkr
     ? (input.locale === "ur" ? ` وصولی پر Rs.${input.codTotalPkr} ادا کریں۔` : ` Pay Rs.${input.codTotalPkr} on receipt.`) : "";
-  const track = input.currentStatus === "LABEL_PREPARED" ? "" : `\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${POSTAL_MANUAL_TRACKING_URL}`;
+  const reference = input.trackingNumber ? `\n${input.locale === "ur" ? "ٹریکنگ نمبر" : "Tracking number"}: ${input.trackingNumber}` : "";
+  const track = input.currentStatus === "LABEL_PREPARED" ? reference : `${reference}\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${POSTAL_MANUAL_TRACKING_URL}`;
   return { send: true, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
+}
+
+export type LabelMedia = { bytes: Uint8Array; mimeType: "image/jpeg"; sha256: string };
+
+/** The order's own stored label image, only if the private object still matches its recorded digest. */
+export async function readLabelMedia(db: D1Database, bucket: R2Bucket, orderId: string): Promise<LabelMedia | null> {
+  const row = await db.prepare("SELECT json_extract(metadata_json,'$.sha256') AS sha256 FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action='ORDER_LABEL_MEDIA_STORED' ORDER BY created_at DESC,id DESC LIMIT 1").bind(orderId).first<{ sha256: string }>();
+  if (!row?.sha256) return null;
+  const object = await bucket.get(`labels/${orderId}/${row.sha256}.jpg`);
+  if (!object) return null;
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return digest === row.sha256 ? { bytes, mimeType: "image/jpeg", sha256: digest } : null;
 }
 
 type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; freeSendEligible: boolean; optedOut: boolean };
@@ -86,23 +100,27 @@ type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: nu
  */
 export async function dispatchShipmentNotifications(db: D1Database, deps: {
   recipient(orderId: string): Promise<ShipmentRecipient | null>;
-  send(orderId: string, text: string): Promise<void>;
+  send(orderId: string, text: string, media?: LabelMedia): Promise<void>;
+  labelMedia?(orderId: string): Promise<LabelMedia | null>;
 }, options: { now?: Date; limit?: number } = {}) {
   const now = (options.now ?? new Date()).toISOString();
-  const pending = await db.prepare("SELECT s.order_id,s.status FROM postal_shipments s WHERE s.needs_review=0 AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL) ORDER BY s.order_id LIMIT ?")
-    .bind(Math.min(Math.max(options.limit ?? 20, 1), 50)).all<{ order_id: string; status: PostalStatus }>();
+  const pending = await db.prepare("SELECT s.order_id,s.status,s.tracking_number FROM postal_shipments s WHERE s.needs_review=0 AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL) ORDER BY s.order_id LIMIT ?")
+    .bind(Math.min(Math.max(options.limit ?? 20, 1), 50)).all<{ order_id: string; status: PostalStatus; tracking_number: string }>();
   const summary = { sent: 0, unknown: 0, suppressed: {} as Record<string, number> };
   const suppress = (reason: string) => { summary.suppressed[reason] = (summary.suppressed[reason] ?? 0) + 1; };
   for (const shipment of pending.results ?? []) {
     const recipient = await deps.recipient(shipment.order_id);
     if (!recipient) { suppress("RECIPIENT_UNKNOWN"); continue; }
     const events = await db.prepare("SELECT dedupe_key,status FROM postal_events WHERE order_id=? AND notified_at IS NULL").bind(shipment.order_id).all<{ dedupe_key: string; status: PostalStatus }>();
-    const plan = planShipmentNotification({ ...recipient, currentStatus: shipment.status, events: (events.results ?? []).map((event) => ({ dedupeKey: event.dedupe_key, status: event.status, notified: false })) });
+    const plan = planShipmentNotification({ ...recipient, trackingNumber: shipment.tracking_number, currentStatus: shipment.status, events: (events.results ?? []).map((event) => ({ dedupeKey: event.dedupe_key, status: event.status, notified: false })) });
     if (!plan.send) { suppress(plan.reason); continue; }
+    // The label notice is the image of this order's own label; without it nothing is reserved or sent.
+    const media = plan.templateId === "U03" ? await deps.labelMedia?.(shipment.order_id) : undefined;
+    if (plan.templateId === "U03" && !media) { suppress("LABEL_MEDIA_UNAVAILABLE"); continue; }
     const claimed = await db.prepare("UPDATE postal_events SET notified_at=? WHERE order_id=? AND notified_at IS NULL AND dedupe_key IN (SELECT value FROM json_each(?))")
       .bind(now, shipment.order_id, JSON.stringify(plan.coveredKeys)).run();
     if (!Number(claimed.meta?.changes ?? 0)) continue;
-    try { await deps.send(shipment.order_id, plan.text); summary.sent += 1; }
+    try { await deps.send(shipment.order_id, plan.text, ...(media ? [media] as const : [])); summary.sent += 1; }
     catch { summary.unknown += 1; }
   }
   return summary;

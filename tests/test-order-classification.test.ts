@@ -82,3 +82,39 @@ describe("classification button", () => {
     expect(await flag()).toBe(true);
   });
 });
+
+describe("postal article number entry and import", () => {
+  const post = async (db: unknown, path: string, body: unknown) => {
+    const env = { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never;
+    const csrf = await app.fetch(new Request(`${origin}/api/csrf`, { headers: auth }), env);
+    const { csrfToken } = await csrf.json() as { csrfToken: string };
+    const response = await app.fetch(new Request(`${origin}${path}`, { method: "POST", headers: { ...auth, origin, cookie: csrf.headers.get("set-cookie")!.split(";", 1)[0]!, "x-csrf-token": csrfToken, "content-type": "application/json" }, body: JSON.stringify(body) }), env);
+    return { status: response.status, body: await response.json() as { error?: string; results?: Array<{ result: string }> } };
+  };
+
+  it("refuses GFS references as tracking", async () => {
+    const { db } = database();
+    for (const trackingNumber of ["GFS-VPL-2612-0001", "FS-261019-000002"]) {
+      expect((await post(db, "/api/orders/genuine/tracking", { trackingNumber, confirmation: "FS-261019-000002" })).body.error).toBe("INTERNAL_REFERENCE_NOT_TRACKING");
+    }
+  });
+
+  it("previews without writing and reports unusable lines", async () => {
+    const { sqlite, db } = database();
+    const text = ["FS-261019-000002,VPL00000009", "FS-UNKNOWN,VPL00000008", "FS-261019-000001,VPL00000007", "no-article", "FS-X,VPL00000006", "FS-Y,VPL00000006"].join("\n");
+    const preview = await post(db, "/api/tracking-import", { text, mode: "preview" });
+    expect(preview.body.results!.map((row) => row.result)).toEqual(["FULFILLMENT_EVIDENCE_REQUIRED", "ORDER_NOT_FOUND", "FULFILLMENT_HOLD_INCIDENT_REVIEW_REQUIRED", "LINE_FORMAT", "REPEATED_IN_LIST", "REPEATED_IN_LIST"]);
+    expect((await post(db, "/api/tracking-import", { text, mode: "record" })).body.error).toBe("CONFIRMATION_REQUIRED");
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='ORDER_TRACKING_ASSIGNED'").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("classification button on the held incident order", () => {
+  it("is not built by actionButton, which disables every button on that order", async () => {
+    const { db } = database();
+    const env = { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never;
+    const html = await (await app.fetch(new Request(`${origin}/orders`, { headers: auth }), env)).text();
+    expect(html).toContain("button.textContent='Classify as test order'");
+    expect(html).not.toContain("actionButton('Classify as test order'");
+  });
+});

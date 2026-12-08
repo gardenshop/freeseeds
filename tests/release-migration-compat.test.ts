@@ -422,7 +422,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE status='RECOVERY_SUPPRESSED'").get()).toEqual({count:0});
     expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM whatsapp_events WHERE provider_event_id LIKE 'message:synthetic-backlog-%' GROUP BY status ORDER BY status").all()).toEqual([{status:"SUPPRESSED_SERVICE_WINDOW",count:101}]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
-  }, 15000);
+  });
 
   it("resumes archived messages in provider timestamp order once and ignores a duplicate callback", async () => {
     migrate();

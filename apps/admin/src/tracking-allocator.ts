@@ -6,7 +6,8 @@ export type TrackingAllocation =
   | { status: "NOT_ELIGIBLE" | "SEQUENCE_EXHAUSTED" };
 
 /**
- * Allocates one internal reference per order, atomically and idempotently.
+ * Allocates one internal shipment reference per order, atomically and idempotently. The `GFS-` form is
+ * deliberately unlike a Pakistan Post article number so it cannot be mistaken for, or collide with, one.
  * `eligibilitySql` is a predicate over `orders o` for this prefix; it is checked in the
  * same transaction that takes the number, so an ineligible order consumes nothing.
  */
@@ -25,7 +26,7 @@ export async function allocateTrackingReference(
       ON CONFLICT(prefix,month) DO UPDATE SET next_sequence=next_sequence+1 WHERE next_sequence<=9999`)
       .bind(input.prefix, month, input.orderId, input.orderId),
     db.prepare(`INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at)
-      SELECT ?,prefix||month||printf('%04d',next_sequence-1),prefix,month,next_sequence-1,?,?
+      SELECT ?,'GFS-'||prefix||'-'||month||'-'||printf('%04d',next_sequence-1),prefix,month,next_sequence-1,?,?
       FROM tracking_reference_sequences WHERE changes()=1 AND prefix=? AND month=?`)
       .bind(input.orderId, input.actor, now.toISOString(), input.prefix, month),
   ]);

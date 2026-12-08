@@ -15,7 +15,7 @@ function wrap(value: string, width = 38): string[] {
   return lines;
 }
 
-export function renderShippingLabelSvg(order: Record<string, unknown>, extra: { sender?: string; tracking?: string; internalReference?: string; priorPrints?: number } = {}): string {
+export function renderShippingLabelSvg(order: Record<string, unknown>, extra: { sender?: string; tracking?: string; internalReference?: string; priorPrints?: number; moneyOrder?: string } = {}): string {
   let y = 20, body = "";
   const text = (value: string, size = 14, bold = false) => {
     for (const line of wrap(value, size > 14 ? 34 : 42)) {
@@ -33,7 +33,8 @@ export function renderShippingLabelSvg(order: Record<string, unknown>, extra: { 
   for (const field of [order.deliveryAddress, order.landmark, [order.city, order.province].filter(Boolean).join(", "), order.contactNumber]) if (field) text(String(field));
   y += 8;
   text(order.paymentMethod === "COD" ? `Collect Rs.${String(order.codQuotedTotalPkr)} (includes COD fee)` : "Prepaid. Collect nothing.", 18, true);
-  if (extra.internalReference) text(`Internal reference: ${extra.internalReference}`);
+  if (extra.moneyOrder) text(extra.moneyOrder, 18, true);
+  if (extra.internalReference) text(`Internal shipment ref (not postal): ${extra.internalReference}`);
   if (extra.tracking) {
     text(`Tracking: ${extra.tracking}`, 16, true);
     const barcode = code128Svg(extra.tracking);

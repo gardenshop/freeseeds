@@ -130,22 +130,23 @@ export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: s
   try {
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(recipientWaId.replace(/^\+/, ""))));
     recipientHash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    const holds = await db.prepare("SELECT EXISTS(SELECT 1 FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL' AND status='ACTIVE') AS paused,EXISTS(SELECT 1 FROM whatsapp_send_blocks WHERE recipient_hash=? AND status='ACTIVE') AS blocked").bind(recipientHash).first<{ paused: number; blocked: number }>();
-    if (Number(holds?.paused) === 1) return { eligible: false, reason: "GLOBAL_BILLING_INCIDENT_PAUSE" };
-    if (Number(holds?.blocked) === 1) return { eligible: false, reason: "UNEXPECTED_BILLABLE_MESSAGE_PAUSE" };
   } catch { return { eligible: false, reason: "BILLING_BLOCK_STORAGE_UNAVAILABLE" }; }
-  let conversation: { state_data: string | null; last_inbound_at: string | null } | null | undefined;
-  try {
-    conversation = await db.prepare("SELECT state_data,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(waId).first<{ state_data: string | null; last_inbound_at: string | null }>();
-  } catch { return { eligible: false, reason: "FREE_EVIDENCE_STORAGE_UNAVAILABLE" }; }
+  // Three independent reads in one round trip. They are judged in the same order as before, and any failure still denies.
+  const [holdsRead, conversationRead, optOutRead] = await Promise.allSettled([
+    (async () => db.prepare("SELECT EXISTS(SELECT 1 FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL' AND status='ACTIVE') AS paused,EXISTS(SELECT 1 FROM whatsapp_send_blocks WHERE recipient_hash=? AND status='ACTIVE') AS blocked").bind(recipientHash).first<{ paused: number; blocked: number }>())(),
+    (async () => db.prepare("SELECT state_data,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(waId).first<{ state_data: string | null; last_inbound_at: string | null }>())(),
+    (async () => db.prepare("SELECT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=? OR EXISTS(SELECT 1 FROM customers c WHERE c.id=x.customer_id AND c.wa_id=?)) AS opted_out").bind(recipientWaId,recipientWaId).first<{ opted_out: number }>())()
+  ]);
+  if (holdsRead.status === "rejected") return { eligible: false, reason: "BILLING_BLOCK_STORAGE_UNAVAILABLE" };
+  if (Number(holdsRead.value?.paused) === 1) return { eligible: false, reason: "GLOBAL_BILLING_INCIDENT_PAUSE" };
+  if (Number(holdsRead.value?.blocked) === 1) return { eligible: false, reason: "UNEXPECTED_BILLABLE_MESSAGE_PAUSE" };
+  if (conversationRead.status === "rejected") return { eligible: false, reason: "FREE_EVIDENCE_STORAGE_UNAVAILABLE" };
+  const conversation = conversationRead.value;
   if (!conversation) return { eligible: false, reason: "CUSTOMER_CONVERSATION_UNKNOWN" };
   let state: { language?: unknown; freeMessagingEvidence?: unknown; blocked?: unknown; leadAccounting?: { billingIncidentActive?: unknown } } = {};
   try { state = JSON.parse(conversation.state_data ?? "{}") as typeof state; } catch { return { eligible: false, reason: "CUSTOMER_STATE_INVALID" }; }
-  let optedOut = false;
-  try {
-    const result = await db.prepare("SELECT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=? OR EXISTS(SELECT 1 FROM customers c WHERE c.id=x.customer_id AND c.wa_id=?)) AS opted_out").bind(recipientWaId,recipientWaId).first<{ opted_out: number }>();
-    optedOut = Number(result?.opted_out) === 1;
-  } catch { return { eligible: false, reason: "FREE_OPT_OUT_STATE_UNKNOWN" }; }
+  if (optOutRead.status === "rejected") return { eligible: false, reason: "FREE_OPT_OUT_STATE_UNKNOWN" };
+  const optedOut = Number(optOutRead.value?.opted_out) === 1;
   const locale = localeHint ?? state.language;
   if (locale !== "en" && locale !== "ur") return { eligible: false, reason: "CUSTOMER_LOCALE_UNKNOWN" };
   return evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash });

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task061 (2026-12-08)
+
+Owner-run real-data recovery rehearsal passed. Tracking numbers separated from internal references, test-order button defect fixed, reply path about 15% faster in a synthetic benchmark; not released. Acceptance 29/44 gates (66%). See `GFS_ORDERFLOW_TASK061_RECOVERY_ACCEPTANCE.md`.
+
 ## Task060 (2026-12-08)
 
 Local tests 723/723, runtime 65/65; not released. A minimal V1 Admin repair is prepared and awaits deployment approval. The 4,486 s reply outlier was one chat hit by the Task054 webhook defect. Acceptance 28/44 gates (64%). See `GFS_ORDERFLOW_TASK060_V2_FINAL_GATE_CLOSURE.md`.

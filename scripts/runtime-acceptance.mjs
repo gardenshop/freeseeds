@@ -110,7 +110,7 @@ async function adminPost(path, body) {
 }
 
 try {
-  workers.push(start("admin", 8791, [["ADMIN_EMAIL", OWNER], ["LABEL_SENDER", "SYNTHETIC SENDER, TEST CITY"]]));
+  workers.push(start("admin", 8791, [["ADMIN_EMAIL", OWNER], ["LABEL_SENDER", "Garden Shop, C/o City Post Office, Sahiwal"]]));
   await waitFor(`${ADMIN}/health`);
   workers.push(startApi());
   await waitFor(`${API}/health`);
@@ -180,18 +180,27 @@ try {
   // COD fulfillment.
   const order = orderOf(english);
   const allocation = await (await adminPost("/api/tracking-references", { orderIds: [order.id], confirmation: "ALLOCATE 1" })).json();
-  check("fulfillment: internal VPL reference allocated", allocation.results?.[0]?.reference?.startsWith("VPL"), JSON.stringify(allocation));
+  check("fulfillment: internal shipment reference is not article-shaped", /^GFS-VPL-[0-9]{4}-[0-9]{4}$/.test(allocation.results?.[0]?.reference ?? ""), JSON.stringify(allocation));
   const move = (from, to) => adminPost(`/api/orders/${order.id}/transition`, { from, to, confirmation: order.order_number });
   const packing = await move("COD_PENDING", "PACKING");
   check("fulfillment: packing", packing.status === 200, `${packing.status} ${await packing.text()}`);
   check("fulfillment: dispatch is refused without a tracking number", (await move("PACKING", "DISPATCHED")).status === 409);
+  const asTracking = await (await adminPost(`/api/orders/${order.id}/tracking`, { trackingNumber: allocation.results[0].reference, confirmation: order.order_number })).json();
+  check("fulfillment: an internal reference is refused as tracking", asTracking.error === "INTERNAL_REFERENCE_NOT_TRACKING", JSON.stringify(asTracking));
+  const importList = async (mode, article) => (await (await adminPost("/api/tracking-import", { text: `${order.order_number},${article}`, mode, confirmation: "IMPORT 1" })).json()).results?.[0]?.result;
+  check("import: preview writes nothing", await importList("preview", "VPL00000001") === "READY" && count("audit_log WHERE action='ORDER_TRACKING_ASSIGNED'") === 0);
+  check("import: recorded once with its source", await importList("record", "VPL00000001") === "RECORDED" && await importList("record", "VPL00000001") === "UNCHANGED" && count("audit_log WHERE action='ORDER_TRACKING_ASSIGNED' AND json_extract(metadata_json,'$.source')='IMPORT'") === 1);
   check("fulfillment: tracking assigned", (await adminPost(`/api/orders/${order.id}/tracking`, { trackingNumber: "VPL00000001", confirmation: order.order_number })).status === 200);
   const label = await (await adminGet(`/api/orders/${order.id}/shipping-label?format=4x6`)).text();
-  check("label: sender, amount, fee and barcode", label.includes("SYNTHETIC SENDER") && label.includes(`Collect Rs.${cod?.quoted_total_pkr}`) && label.includes('class="barcode"'));
+  check("label: sender, amount, fee and barcode", label.includes("Garden Shop, C/o City Post Office, Sahiwal") && label.includes(`Collect Rs.${cod?.quoted_total_pkr}`) && label.includes('class="barcode"'));
   const image = await adminGet(`/api/orders/${order.id}/label-image`);
   const svg = await image.text();
   check("label: image has 4x6 inch dimensions and the barcode", svg.includes('width="4in" height="6in"') && svg.includes("<rect x="));
   check("label: image download stored privately", image.status === 200 && count("audit_log WHERE action='ORDER_LABEL_IMAGE_STORED'") === 1, String(image.status));
+  const media = (body) => fetch(`${ADMIN}/api/postal/${order.id}/label-media`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "image/jpeg" }, body });
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3, 0xff, 0xd9]);
+  check("label message: a non-image is refused", (await media(new Uint8Array([1, 2, 3]))).status === 400);
+  check("label message: stored privately with one event and no send", (await media(jpeg)).status === 200 && (await media(jpeg)).status === 200 && count("postal_events WHERE status='LABEL_PREPARED'") === 1 && count("outbound_messages WHERE kind LIKE '%SHIPMENT%'") === 0);
   const manifest = await (await adminGet("/api/dispatch-manifest")).text();
   check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("VPL00000001").length === 2 && manifest.includes('"TARIFF NOT VERIFIED"'));
   check("fulfillment: dispatch", (await move("PACKING", "DISPATCHED")).status === 200);
@@ -199,8 +208,8 @@ try {
   const paste = async (text, mode) => { const response = await adminPost(`/api/postal/${order.id}/page`, { text, mode }); return { status: response.status, body: await response.json() }; };
   check("postal: parcel waits on the tracking screen", (await (await adminGet("/api/postal/shipments")).json()).shipments?.some((item) => item.orderId === order.id));
   check("postal: another parcel's page is refused", (await paste(pageText.replace("VPL00000001", "VPL00000002"), "record")).body.error === "ARTICLE_MISMATCH");
-  check("postal: preview writes nothing", (await paste(pageText)).body.events?.[0]?.status === "OUT_FOR_DELIVERY" && count("postal_events") === 0);
-  check("postal: recorded once", (await paste(pageText, "record")).body.added === 1 && (await paste(pageText, "record")).body.added === 0 && count("postal_events") === 1);
+  check("postal: preview writes nothing", (await paste(pageText)).body.events?.[0]?.status === "OUT_FOR_DELIVERY" && count("postal_events WHERE source<>'GFS_LABEL'") === 0);
+  check("postal: recorded once", (await paste(pageText, "record")).body.added === 1 && (await paste(pageText, "record")).body.added === 0 && count("postal_events WHERE source<>'GFS_LABEL'") === 1);
   const returned = await (await adminPost(`/api/postal/${order.id}/manual`, { status: "RETURNED", date: "2026-12-02" })).json();
   check("postal: manual return stops the parcel", returned.status === "RETURNED" && count("postal_shipments WHERE stopped=1") === 1);
 
@@ -218,6 +227,21 @@ try {
   check("historical: order and payment unchanged", orderOf(urdu).state === "PAYMENT_REVIEW" && orderOf(urdu).payment_status === advance.payment_status);
   const summary = await (await adminGet("/api/historical/summary")).json();
   check("historical: groups sum to the order count", Object.values(summary.groups).reduce((a, b) => a + b, 0) === count("orders") && summary.groups.HISTORICAL_OWNER_CONFIRMED === 1);
+
+  // The owner-confirmed test order: classified once, held, and gone from the working queues.
+  await reachReview("923000000209", "en");
+  await say("923000000209", button("CONFIRM_ORDER"));
+  await say("923000000209", button("COD"));
+  const incident = orderOf("923000000209");
+  if (!serve) {
+    run("UPDATE orders SET order_number='FS-261019-000001' WHERE id=?", incident.id);
+    const fulfillment = async () => (await (await adminGet("/api/orders?tab=fulfillment")).json()).orders.some((item) => item.id === incident.id);
+    const listed = await fulfillment();
+    const classify = async () => (await adminPost(`/api/orders/${incident.id}/classify-test`, { confirmation: "CLASSIFY FS-261019-000001 AS TEST" })).json();
+    const first = await classify(), second = await classify();
+    check("test order: classified once with one audit", first.ok === true && second.alreadyClassified === true && count("audit_log WHERE action='ORDER_CLASSIFIED_TEST'") === 1, JSON.stringify([first, second]));
+    check("test order: held and out of the fulfillment queue", listed && !(await fulfillment()) && get("SELECT test_order,state FROM orders WHERE id=?", incident.id).test_order === 1);
+  }
 
   if (serve) {
     // Bulk candidates for the browser journey, one carrying the protected incident number.

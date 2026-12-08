@@ -3413,3 +3413,10 @@ No secrets are stored in this registry.
 - Local-only Git branch `codex/gfs-v1-admin-packing-repair` (not pushed); patch in `docs/release/`.
 - Pakistan Post public tracking page: manual use only; no automated request.
 - Before pushing: GitHub user `gardenshop`, Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` and the registered Meta business/ad account matched the open sessions.
+
+## Task061 (2026-12-08)
+
+- No Cloudflare, Meta, GitHub setting or business resource created or changed. Production D1 read with SELECTs only (rows written 0).
+- Meta templates read only: the two payment reminder templates are the only active ones.
+- Recovery evidence: private `.audit-local/task061-recovery/`.
+- Garden Shop Label Printer read only (sender line, tracking source).
