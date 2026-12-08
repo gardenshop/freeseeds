@@ -1,5 +1,10 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task067, 2026-12-08)
+
+Before/after comparison of live and candidate built for the owner. It found one more live defect (reminders showing typed `
+`), fixed in new candidate `9ec6dd4d`; tests 792/792, runtime 92/92. Acceptance 31/44 (70%). Awaiting approval and a label print check; production unchanged.
+
 ## GFS-NEXT-V2 (Task066, 2026-12-08)
 
 Pre-release check found and fixed four defects present in V1.1 and in candidate `871deb59` (blocked reminders never closing, reply accounting relabelled, reminders to superseded or closed orders, unreadable receipt files failing the webhook). New candidate `a4df1db7`; tests 790/790, runtime 92/92. Acceptance 31/44 (70%). Awaiting approval; production unchanged.

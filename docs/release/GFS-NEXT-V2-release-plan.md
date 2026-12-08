@@ -34,6 +34,8 @@ Bindings (D1, R2, queue, version metadata) are identical and no existing value c
 - Free-window proof starts being accepted. Replies to ad customers are then recorded as free instead of using the reply budget.
 - A payment receipt is always acknowledged inside the service window.
 - Existing payment-choice recovery stays on in stage 1. Blocked reminders close cleanly; there is no backlog replay. Volume and open items: `../GFS_ORDERFLOW_TASK066_CONTROLLED_RELEASE.md`.
+- Payment reminders arrive with real line breaks instead of typed `
+`.
 - A receipt file that cannot be accepted is answered with a request for a photo or PDF.
 
 ## Preconditions

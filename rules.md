@@ -81,6 +81,10 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - A message that answers no customer input never rewrites that input's reply accounting.
 - A receipt file that cannot be accepted is answered, not failed.
 
+## GFS-VISUAL-ACCEPTANCE-001
+
+- Before asking to release a changed screen or message, show the owner live and candidate side by side from isolated synthetic runs, labelled by evidence type. Screenshots stay in `.audit-local/`, never in Git.
+
 ## GFS-TEST-ORDER-001
 
 - Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.

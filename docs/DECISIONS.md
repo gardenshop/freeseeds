@@ -1,3 +1,8 @@
+## Task067 (2026-12-08)
+
+- Typed line breaks in stored reminder wording are converted when the message is built; no data or migration change.
+- Candidate `a4df1db7` is superseded by `9ec6dd4d`.
+
 ## Task066 (2026-12-08)
 
 - Reminder stages record an unknown or quarantined result as failed; the outbox job keeps the exact status. No migration.
