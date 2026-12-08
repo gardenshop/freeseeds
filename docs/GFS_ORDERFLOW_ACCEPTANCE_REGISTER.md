@@ -1,6 +1,6 @@
 # GFS ORDERFLOW Acceptance Register
 
-Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task059 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
+Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STABLE-V1 and the Task060 GFS-NEXT-V2 branch. It replaces the earlier "2/10 stages = 20%" figure; older entries are history.
 
 **Method.** A gate is one acceptance group from `GFS_ORDER_001_TEST_MATRIX.md` (S0 uses its ten audit units), plus one live gate where the stage needs real-world proof. A gate passes only on test or live evidence. Percent = gates passed / gates total. It measures acceptance, not effort.
 
@@ -10,18 +10,18 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 against GFS-STAB
 |---|---|---|---|---|---|
 | S0 Audit and isolation | 9/10 | 90% | 10% | Live | Per-contact free-window and pricing evidence (A06). |
 | S1 30-minute confirmation | 5/6 | 83% | 17% | V2 local | Live acceptance and enablement (automation is OFF). |
-| S2 History reconciliation | 3/4 | 75% | 25% | V2 + live read | Release of the V2 reconciliation view and owner confirmation; decision on the protected incident order. |
+| S2 History reconciliation | 3/4 | 75% | 25% | V2 + live read | Release of the V2 reconciliation view and owner confirmation (incident order decided: test order). |
 | S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
 | S4 Free-only messaging | 4/5 | 80% | 20% | Local, guard live | Per-contact pricing evidence and metrics. |
 | S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
-| S6 Labels and amounts | 0/3 | 0% | 100% | PARTIAL / BLOCKED | One-page 4×6 layout and independent barcode decode verified locally. Remaining: PDF file and physical print; VPL principal/commission needs a verified tariff (FIN-MO-002). |
+| S6 Labels and amounts | 0/3 | 0% | 100% | PARTIAL / BLOCKED | One-page 4×6 layout and independent barcode decode verified locally. PDF file verified locally. Remaining: physical print; VPL principal/commission needs a verified tariff (FIN-MO-002). |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
 | S8 Customer shipment updates | 0/2 | 0% | 100% | PARTIAL | EN/UR copy, eligibility and reserved mock sending built. Remaining: own-label media, approved templates, real sending. |
 | S9 Release | 1/5 | 20% | 80% | PARTIAL | Source/build/live parity, staging visual acceptance, controlled tests, real-data migration rehearsal, owner approval. |
 
 **Total: 28/44 gates = 64%; 36% remaining. Stages fully accepted: 0/10.** LOCAL_PASS: S1, S3–S5, S7 evidence. LIVE_PASS: S0 and the read-only part of S2. S9 rehearsals are synthetic only.
 
-## Gate by gate (Task059)
+## Gate by gate (Task060; no gate changed state)
 
 States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Workers runtime), LOCAL_PASS (tests), PARTIAL, BLOCKED. Local or mock evidence is never live acceptance.
 
@@ -34,7 +34,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S2 HIST01-06 | RUNTIME_PASS | — |
 | S2 HIST07-08 rates with denominators | LOCAL_PASS (new) | Return rate stays UNKNOWN without postal events |
 | S2 live read-only partition | LIVE_PASS | — |
-| S2 released reconciliation and owner confirmation | BLOCKED | Release approval; incident order decision |
+| S2 released reconciliation and owner confirmation | BLOCKED | Release approval |
 | S3 PAY01-05, PAY06-10, PAY11-14 (3) | LOCAL_PASS | — |
 | S3 live approval with real funds | BLOCKED | Release and a real payment |
 | S4 FEP01-05, 06-10, 11-15, 16-19 (4) | LOCAL_PASS | — |
@@ -42,17 +42,17 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
 | S5 Pakistan Post registration and release | BLOCKED | External registration; migration 0054 |
 | S6 AMT01-08 money-order amounts | BLOCKED | Verified tariff |
-| S6 LABEL01-06 | PARTIAL | PDF file and physical print |
+| S6 LABEL01-06 | PARTIAL | Physical print and hardware scan |
 | S6 live label use | BLOCKED | Sender line; release |
 | S7 POST01-07 | LOCAL_PASS (mock) | — |
-| S7 live tracking | BLOCKED | Written permission or official API |
+| S7 live tracking | BLOCKED | Written permission; no official API (owner) |
 | S8 MSG01-07 | PARTIAL | Own-label image message and the full EN/UR variant set |
 | S8 live updates | BLOCKED | Approved templates and sending authorization |
 | S9 SEC01-06 | LOCAL_PASS | — |
 | S9 REL01 source/build/live parity | BLOCKED | V2 is not deployed |
 | S9 REL02 approved staging visual acceptance | PARTIAL | Local browser only; no approved staging |
 | S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
-| S9 REL04 rollback and no failing-gate release | PARTIAL | Real-data migration rehearsal; open gates |
+| S9 REL04 rollback and no failing-gate release | PARTIAL | Owner-run real-data rehearsal (script ready); open gates |
 
 ## Added gates (not part of the 44)
 
@@ -62,16 +62,17 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | N02 Messages handled in order | Pass (local); a late older message is not applied and gets an EN/UR notice |
 | N03 Financial audit append-only | Pass (local); migration 0055 unreleased |
 | N04 Late receipt answered without state change | Pass (local) |
-| N05 Production reply median 1–3 s | Open; V1 median 5.8 s, P95 8.6 s (n=1,259, since 2026-12-07) |
+| N05 Production reply median 1–3 s | Open; V1 median 5.8 s, P95 8.6 s (n=1,259, since 2026-12-07); the 4,486 s maximum was the Task054 webhook defect |
 | N06 Exact Admin artifact provenance | Pass (live read-only): commit `67555a8`, byte-identical |
 | N07 One-step confirmation of received payments | Pass (local) |
 | N08 Code rollback compatible with 0054–0059 | Pass (synthetic) |
 | N09 Owner-attested historical reconciliation | Pass (local); unreleased |
 | N10 Both V2 Workers start in the local runtime | Pass (local); Admin failed from Task056 until Task058 |
 | N11 Non-local configs refuse to build | Pass (local) |
-| N12 Automated runtime acceptance (59 checks) | Pass (runtime) |
+| N12 Automated runtime acceptance (65 checks) | Pass (runtime) |
 | N13 Browser walk-through without console errors | Pass (runtime) |
 | N14 V1 code starts and takes checkout on schema 0059 | Pass (runtime), with the pre-existing V1 Packing error |
+| N15 Minimal V1 Admin repair on schema 0053 | Pass (runtime and browser); not deployed |
 
 ## Live A–G partition (read-only, 2026-12-07 22:15 UTC, aggregate only, re-validated with the V2 query)
 

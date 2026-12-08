@@ -37,6 +37,15 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 - D1 reports trigger writes in `meta.changes`. Never test it for exactly 1; use zero versus more than zero. Test databases count through `tests/helpers/d1-changes.ts`.
 - Runtime tests use synthetic data only and answer every outbound call locally.
 
+## GFS-POSTAL-TRACKING-001
+
+- No automated request to the Pakistan Post site without recorded written permission; no CAPTCHA or access-control bypass. The GFS tracking record is internal, not an official API. Never invent a shipment event or tariff.
+- A locally assigned VPL/RGL reference is not a postal booking.
+
+## GFS-TEST-ORDER-001
+
+- Only an owner-confirmed order may be classified as a test, with one audit, the financial and fulfillment hold, and no change to its financial history.
+
 ## GFS-FAST-EXECUTION-001
 
 - Execute immediately; avoid unnecessary planning.

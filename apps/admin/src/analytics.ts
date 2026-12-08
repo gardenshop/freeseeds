@@ -207,7 +207,7 @@ export async function readInboundAnalytics(db: D1DatabaseLike, filters: Analytic
       COUNT(DISTINCT CASE WHEN cod.status IN ('COD_PENDING','COLLECTION_PENDING','PAID') THEN o.id END) AS cod_confirmed,
       COUNT(DISTINCT CASE WHEN p.method IS NOT NULL AND cod.order_id IS NULL AND o.payment_status='PENDING' AND p.review_state IN ('PENDING','REVIEW') AND o.state NOT IN ('CANCELLED','PAID') THEN o.id END) AS advance_pending
       FROM orders o LEFT JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
-      WHERE o.created_at>=? AND o.created_at<?`, [from, filters.toExclusive]),
+      WHERE o.created_at>=? AND o.created_at<? AND COALESCE(o.test_order,0)=0`, [from, filters.toExclusive]),
     run<{ status: string; count: number }>(`WITH conversation_snapshot AS (
       SELECT wa_id,state,state_data,last_inbound_at FROM whatsapp_conversations
       WHERE last_inbound_at>=? AND last_inbound_at<?
@@ -217,7 +217,7 @@ export async function readInboundAnalytics(db: D1DatabaseLike, filters: Analytic
       LEFT JOIN whatsapp_conversations wc ON wc.wa_id=c.wa_id
       LEFT JOIN payments p ON p.order_id=o.id
       LEFT JOIN cod_order_details cod ON cod.order_id=o.id
-      WHERE o.created_at>=? AND o.created_at<?
+      WHERE o.created_at>=? AND o.created_at<? AND COALESCE(o.test_order,0)=0
     ), classified AS (
       SELECT 'PRE_ORDER' AS status,wa_id FROM conversation_snapshot
        WHERE state IN (${PRE_ORDER_STATES.map(() => "?").join(",")})

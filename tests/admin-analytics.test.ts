@@ -96,7 +96,7 @@ describe("GFS-339 inbound analytics", () => {
       CREATE TABLE whatsapp_events(id TEXT PRIMARY KEY, provider_event_id TEXT UNIQUE NOT NULL, event_type TEXT NOT NULL, created_at TEXT NOT NULL);
       CREATE TABLE whatsapp_conversations(id TEXT PRIMARY KEY, wa_id TEXT UNIQUE NOT NULL, state TEXT NOT NULL, state_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_inbound_at TEXT);
       CREATE TABLE customers(id TEXT PRIMARY KEY, wa_id TEXT);
-      CREATE TABLE orders(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, state TEXT NOT NULL, payment_status TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE orders(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, state TEXT NOT NULL, payment_status TEXT NOT NULL, created_at TEXT NOT NULL, test_order INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE payments(id TEXT PRIMARY KEY, order_id TEXT UNIQUE NOT NULL, method TEXT, review_state TEXT NOT NULL);
       CREATE TABLE cod_order_details(order_id TEXT PRIMARY KEY, status TEXT NOT NULL);
       CREATE TABLE outbound_messages(id TEXT PRIMARY KEY, order_id TEXT, kind TEXT NOT NULL, status TEXT NOT NULL);
@@ -104,7 +104,7 @@ describe("GFS-339 inbound analytics", () => {
     `);
     const insertConversation = sqlite.prepare("INSERT INTO whatsapp_conversations VALUES(?,?,?,?,?,?,?)");
     const insertCustomer = sqlite.prepare("INSERT INTO customers VALUES(?,?)");
-    const insertOrder = sqlite.prepare("INSERT INTO orders VALUES(?,?,?,?,?)");
+    const insertOrder = sqlite.prepare("INSERT INTO orders(id,customer_id,state,payment_status,created_at) VALUES(?,?,?,?,?)");
     const insertPayment = sqlite.prepare("INSERT INTO payments VALUES(?,?,?,?)");
     const insertInbound = sqlite.prepare("INSERT OR IGNORE INTO whatsapp_events VALUES(?,?,?,?)");
     insertInbound.run("event-1", "provider-1", "MESSAGE", "2026-10-29T01:00:00.000Z");

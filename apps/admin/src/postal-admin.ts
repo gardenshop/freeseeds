@@ -1,0 +1,94 @@
+// Internal GFS postal tracking screen. Nothing here contacts Pakistan Post: the operator opens the official
+// page by hand and pastes what it shows, or records a status they verified another way.
+import type { Context, Hono } from "hono";
+import { normalizeArticleId, pakistanPostViewUrl, parsePakistanPostText, PAKISTAN_POST_STATUS_MAP, POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalEvent, type PostalStatus } from "../../../packages/core/src/postal";
+
+const MANUAL_STATUSES: PostalStatus[] = ["BOOKED", "DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_ATTEMPTED", "AVAILABLE_FOR_COLLECTION", "RETURN_INITIATED", "DELIVERED", "RETURNED"];
+
+type PostalEnv = { Bindings: { DB?: D1Database; ADMIN_EMAIL?: string } };
+
+const ASSIGNED = `FROM orders o JOIN audit_log a ON a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='ORDER_TRACKING_ASSIGNED'
+  AND a.id=(SELECT x.id FROM audit_log x WHERE x.entity_type='ORDER' AND x.entity_id=o.id AND x.action='ORDER_TRACKING_ASSIGNED' ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
+  LEFT JOIN postal_shipments s ON s.order_id=o.id WHERE o.archived_at IS NULL AND COALESCE(o.test_order,0)=0`;
+
+export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { validCsrf: (c: Context<E>) => boolean }): void {
+  const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0058'").first());
+  const assigned = (db: D1Database, orderId: string) => db.prepare(`SELECT o.id AS orderId,json_extract(a.metadata_json,'$.trackingNumber') AS trackingNumber,COALESCE(s.status,'LABEL_PREPARED') AS status ${ASSIGNED} AND o.id=?`)
+    .bind(orderId).first<{ orderId: string; trackingNumber: string; status: PostalStatus }>();
+
+  const record = async (db: D1Database, shipment: { orderId: string; trackingNumber: string; status: PostalStatus }, events: PostalEvent[], source: string, statusMap: Record<string, PostalStatus>, actor: string) => {
+    const now = new Date();
+    await db.prepare("INSERT INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING").bind(shipment.orderId, shipment.trackingNumber, now.toISOString()).run();
+    const result = await recordPostalEvents(db, shipment, events, { source, statusMap }, now);
+    await db.prepare("UPDATE postal_shipments SET status=?,needs_review=MAX(needs_review,?),stopped=? WHERE order_id=?").bind(result.status, result.needsReview, POSTAL_TERMINAL.includes(result.status) ? 1 : 0, shipment.orderId).run();
+    if (result.added) await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'POSTAL_EVENTS_RECORDED','ADMIN',?,'ORDER',?,?,?,?)")
+      .bind(crypto.randomUUID(), actor, shipment.orderId, crypto.randomUUID(), JSON.stringify({ source, added: result.added, status: result.status }), now.toISOString()).run();
+    return { ok: true, added: result.added, status: result.status, needsReview: Boolean(result.needsReview) };
+  };
+
+  app.get("/postal", (c) => c.html(POSTAL_PAGE));
+
+  app.get("/api/postal/shipments", async (c) => {
+    c.header("Cache-Control", "private, no-store, max-age=0");
+    if (!await ready(c.env.DB)) return c.json({ error: "POSTAL_TRACKING_NOT_AVAILABLE" }, 503);
+    const rows = await (c.env.DB as D1Database).prepare(`SELECT o.id AS orderId,o.order_number AS orderNumber,json_extract(a.metadata_json,'$.trackingNumber') AS trackingNumber,COALESCE(s.status,'LABEL_PREPARED') AS status,COALESCE(s.needs_review,0) AS needsReview ${ASSIGNED} AND COALESCE(s.stopped,0)=0 ORDER BY a.created_at LIMIT 100`)
+      .all<{ orderId: string; orderNumber: string; trackingNumber: string; status: string; needsReview: number }>();
+    return c.json({ manualUrl: POSTAL_MANUAL_TRACKING_URL, shipments: (rows.results ?? []).map((row) => ({ ...row, viewUrl: normalizeArticleId(row.trackingNumber) ? pakistanPostViewUrl(normalizeArticleId(row.trackingNumber)!) : null })) });
+  });
+
+  app.get("/api/postal/:orderId/events", async (c) => {
+    c.header("Cache-Control", "private, no-store, max-age=0");
+    if (!await ready(c.env.DB)) return c.json({ error: "POSTAL_TRACKING_NOT_AVAILABLE" }, 503);
+    const events = await (c.env.DB as D1Database).prepare("SELECT status,occurred_at AS occurredAt,source FROM postal_events WHERE order_id=? ORDER BY occurred_at LIMIT 200").bind(c.req.param("orderId")).all();
+    return c.json({ events: events.results ?? [] });
+  });
+
+  // `mode` preview shows what would be recorded and writes nothing.
+  app.post("/api/postal/:orderId/page", async (c) => {
+    if (!deps.validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+    if (!await ready(c.env.DB)) return c.json({ error: "POSTAL_TRACKING_NOT_AVAILABLE" }, 503);
+    const body = await c.req.json().catch(() => ({})) as { text?: unknown; mode?: unknown };
+    const db = c.env.DB as D1Database;
+    const shipment = await assigned(db, c.req.param("orderId") ?? "");
+    if (!shipment) return c.json({ error: "TRACKING_NOT_ASSIGNED" }, 409);
+    const page = parsePakistanPostText(typeof body.text === "string" ? body.text : "", shipment.trackingNumber);
+    if (!page.ok) return c.json({ error: page.reason }, 409);
+    if (body.mode !== "record") return c.json({ events: page.events.map((event) => ({ status: event.normalized, occurredAt: event.occurredAt, office: event.office })) });
+    return c.json(await record(db, shipment, page.events, "PAKISTAN_POST_PAGE_PASTED", PAKISTAN_POST_STATUS_MAP, String(c.env.ADMIN_EMAIL)));
+  });
+
+  app.post("/api/postal/:orderId/manual", async (c) => {
+    if (!deps.validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+    if (!await ready(c.env.DB)) return c.json({ error: "POSTAL_TRACKING_NOT_AVAILABLE" }, 503);
+    const body = await c.req.json().catch(() => ({})) as { status?: unknown; date?: unknown };
+    const status = MANUAL_STATUSES.find((item) => item === body.status);
+    const date = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? new Date(`${body.date}T00:00:00+05:00`) : undefined;
+    if (!status || !date || Number.isNaN(date.getTime()) || date.getTime() > Date.now()) return c.json({ error: "STATUS_AND_PAST_DATE_REQUIRED" }, 400);
+    const db = c.env.DB as D1Database;
+    const shipment = await assigned(db, c.req.param("orderId") ?? "");
+    if (!shipment) return c.json({ error: "TRACKING_NOT_ASSIGNED" }, 409);
+    return c.json(await record(db, shipment, [{ status, occurredAt: date.toISOString() }], "OPERATOR_MANUAL", { [status]: status }, String(c.env.ADMIN_EMAIL)));
+  });
+}
+
+export const POSTAL_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Postal tracking</title>
+<style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}section{border:1px solid #ccd8cf;padding:10px;margin:10px 0}textarea{width:100%;min-height:90px}button{padding:8px 12px;font-weight:600;margin-right:8px}input,select{padding:6px;margin-right:8px}</style></head><body>
+<h1>Postal tracking</h1>
+<p>GFS internal record. It is not a Pakistan Post service and does not contact Pakistan Post. Open the tracking page yourself, copy the whole result and paste it here.</p>
+<p id="status" role="status"></p><div id="list"></div>
+<script>
+let csrf='';const $=id=>document.getElementById(id);
+const make=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node};
+const post=async(path,body)=>{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)});return{ok:response.ok,data:await response.json()}};
+function card(item){const box=make('section');box.appendChild(make('strong',item.orderNumber+' · '+item.trackingNumber+' · '+item.status+(item.needsReview?' · needs review':'')));
+const link=make('a','Open tracking page');link.href=item.viewUrl||'https://ep.gov.pk/track.asp';link.target='_blank';link.rel='noopener noreferrer';const line=make('p');line.appendChild(link);box.appendChild(line);
+const text=make('textarea');text.setAttribute('aria-label','Pasted tracking result for '+item.orderNumber);const out=make('p');const preview=make('button','Preview');const save=make('button','Record');save.disabled=true;
+text.oninput=()=>{save.disabled=true};
+preview.onclick=async()=>{const result=await post('/api/postal/'+item.orderId+'/page',{text:text.value});out.textContent=result.ok?result.data.events.map(e=>e.occurredAt.slice(0,16).replace('T',' ')+' UTC '+e.status+' ('+e.office+')').join(' | '):result.data.error;save.disabled=!result.ok};
+save.onclick=async()=>{save.disabled=true;const result=await post('/api/postal/'+item.orderId+'/page',{text:text.value,mode:'record'});out.textContent=result.ok?result.data.added+' new events. Status: '+result.data.status:result.data.error};
+const pick=make('select');pick.setAttribute('aria-label','Manual status');for(const value of ['BOOKED','DISPATCHED','IN_TRANSIT','OUT_FOR_DELIVERY','DELIVERY_ATTEMPTED','AVAILABLE_FOR_COLLECTION','RETURN_INITIATED','DELIVERED','RETURNED'])pick.appendChild(make('option',value));
+const date=make('input');date.type='date';date.setAttribute('aria-label','Event date');const manual=make('button','Record manual status');
+manual.onclick=async()=>{if(!confirm('Record '+pick.value+' for '+item.orderNumber+' on '+date.value+'? Record only what you verified.'))return;const result=await post('/api/postal/'+item.orderId+'/manual',{status:pick.value,date:date.value});out.textContent=result.ok?'Status: '+result.data.status:result.data.error};
+for(const node of [text,preview,save,out,pick,date,manual])box.appendChild(node);return box}
+fetch('/api/csrf').then(r=>r.json()).then(d=>{csrf=d.csrfToken;return fetch('/api/postal/shipments')}).then(r=>r.json()).then(d=>{if(d.error){$('status').textContent=d.error;return}$('status').textContent=d.shipments.length+' parcels awaiting delivery or return';for(const item of d.shipments)$('list').appendChild(card(item))}).catch(()=>{$('status').textContent='Could not load.'});
+</script></body></html>`;

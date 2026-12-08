@@ -1,24 +1,8 @@
 // Postal tracking core (docs/GFS_ORDER_001_TRACKING_CONTRACT.md). Not wired to any schedule: it runs only
-// when a provider with recorded authorization is passed in. Website scraping is prohibited.
+// when a provider with recorded authorization is passed in. Unauthorized website automation is prohibited.
+import { POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
 
-export type PostalStatus = "LABEL_PREPARED" | "BOOKED" | "DISPATCHED" | "IN_TRANSIT" | "AT_DESTINATION" | "OUT_FOR_DELIVERY"
-  | "DELIVERY_ATTEMPTED" | "AVAILABLE_FOR_COLLECTION" | "RETURN_INITIATED" | "DELIVERED" | "RETURNED" | "EXCEPTION";
-
-export type PostalProvider = {
-  /** Reference to the written permission or API agreement. */
-  authorizationRef: string;
-  source: string;
-  /** Provider status text, upper case, to normalized status. Anything unmapped becomes EXCEPTION. */
-  statusMap: Record<string, PostalStatus>;
-  fetchEvents(trackingNumber: string): Promise<Array<{ status: string; occurredAt: string; reference?: string }>>;
-};
-
-const RANK: Record<PostalStatus, number> = {
-  EXCEPTION: -1, LABEL_PREPARED: 0, BOOKED: 1, DISPATCHED: 2, IN_TRANSIT: 3, AT_DESTINATION: 4, OUT_FOR_DELIVERY: 5,
-  DELIVERY_ATTEMPTED: 5, AVAILABLE_FOR_COLLECTION: 6, RETURN_INITIATED: 7, DELIVERED: 8, RETURNED: 8
-};
-const TERMINAL: PostalStatus[] = ["DELIVERED", "RETURNED"];
-export const POSTAL_MANUAL_TRACKING_URL = "https://ep.gov.pk/track.asp";
+export { POSTAL_MANUAL_TRACKING_URL, type PostalProvider, type PostalStatus };
 
 export function nextCheckDelayMs(failures: number, intervalHours: number, jitter = Math.random()): number {
   const base = Math.min(Math.max(intervalHours, 4), 6) * 3_600_000;
@@ -46,23 +30,10 @@ export async function syncDuePostalShipments(db: D1Database, provider: PostalPro
       continue;
     }
     summary.checked += 1;
-    let status = shipment.status, needsReview = 0;
-    const ordered = events.filter((event) => Number.isFinite(Date.parse(event.occurredAt)) && Date.parse(event.occurredAt) <= now.getTime() + 300_000)
-      .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
-    for (const event of ordered) {
-      const providerStatus = event.status.trim().toUpperCase();
-      const normalized = provider.statusMap[providerStatus] ?? "EXCEPTION";
-      const key = [shipment.tracking_number, normalized, event.reference ?? new Date(event.occurredAt).toISOString()].join("|");
-      const inserted = await db.prepare("INSERT OR IGNORE INTO postal_events(dedupe_key,order_id,status,provider_status,occurred_at,observed_at,source) VALUES(?,?,?,?,?,?,?)")
-        .bind(key, shipment.order_id, normalized, providerStatus.slice(0, 80), new Date(event.occurredAt).toISOString(), nowIso, provider.source).run();
-      if (Number(inserted.meta?.changes ?? 0) < 1) continue;
-      summary.newEvents += 1;
-      if (normalized === "EXCEPTION" || (TERMINAL.includes(status) && TERMINAL.includes(normalized) && status !== normalized)) needsReview = 1;
-      // Late, older movements enrich history but never move the status backwards.
-      else if (!TERMINAL.includes(status) && RANK[normalized] >= RANK[status]) status = normalized;
-    }
+    const { status, needsReview, added } = await recordPostalEvents(db, { orderId: shipment.order_id, trackingNumber: shipment.tracking_number, status: shipment.status }, events, provider, now);
+    summary.newEvents += added;
     await db.prepare("UPDATE postal_shipments SET status=?,failures=0,lease_until=NULL,next_check_at=?,needs_review=MAX(needs_review,?),stopped=? WHERE order_id=?")
-      .bind(status, new Date(now.getTime() + nextCheckDelayMs(0, interval)).toISOString(), needsReview, TERMINAL.includes(status) ? 1 : 0, shipment.order_id).run();
+      .bind(status, new Date(now.getTime() + nextCheckDelayMs(0, interval)).toISOString(), needsReview, POSTAL_TERMINAL.includes(status) ? 1 : 0, shipment.order_id).run();
   }
   return summary;
 }

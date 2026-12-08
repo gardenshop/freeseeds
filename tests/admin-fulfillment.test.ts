@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import app, { renderShippingLabelHtml } from "../apps/admin/src/index";
+import { LABEL_PDF_SCRIPT } from "../apps/admin/src/label-pdf";
 import { renderShippingLabelSvg } from "../apps/admin/src/label-image";
 
 type BoundStatement = {
@@ -189,5 +190,19 @@ describe("GFS-141 admin fulfillment actions", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("label PDF", () => {
+  it("builds a one-page 4 x 6 inch PDF with correct object offsets", () => {
+    const labelPdf = new Function(`${LABEL_PDF_SCRIPT}; return labelPdf;`)() as (jpeg: Uint8Array, width: number, height: number) => Uint8Array;
+    const pdf = Buffer.from(labelPdf(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), 1200, 1800)).toString("latin1");
+    expect(pdf.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdf).toContain("/MediaBox [0 0 288 432]");
+    expect(pdf).toContain("/Count 1");
+    const table = Number(/startxref\n(\d+)/.exec(pdf)![1]);
+    expect(pdf.slice(table, table + 4)).toBe("xref");
+    [...pdf.slice(table).matchAll(/(\d{10}) 00000 n/g)].forEach((entry, index) => expect(pdf.slice(Number(entry[1]))).toMatch(new RegExp(`^${index + 1} 0 obj`)));
+    expect(renderShippingLabelHtml({ orderNumber: "FS-1" }, "4x6")).toContain("Save PDF");
   });
 });

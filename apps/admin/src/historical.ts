@@ -135,6 +135,7 @@ export function registerHistoricalRoutes<E extends HistoricalEnv>(app: Hono<E>, 
     if (!await ready(c.env.DB)) return c.json({ error: "HISTORICAL_RECONCILIATION_NOT_AVAILABLE" }, 503);
     const db = c.env.DB as D1Database;
     const group = `CASE
+      WHEN COALESCE(o.test_order,0)=1 THEN 'TEST'
       WHEN EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id) THEN 'HISTORICAL_OWNER_CONFIRMED'
       WHEN (${deps.groupSql})='G' THEN 'CONFLICTS'
       WHEN o.state IN ('CANCELLED','EXPIRED') THEN 'CLOSED'
@@ -146,19 +147,20 @@ export function registerHistoricalRoutes<E extends HistoricalEnv>(app: Hono<E>, 
       WHEN (${deps.groupSql})='B' THEN 'CONFIRMED_COD'
       ELSE 'UNCONFIRMED' END`;
     const counted = await db.prepare(`SELECT ${group} AS name,COUNT(*) AS count${deps.joins} GROUP BY 1`).all<{ name: string; count: number }>();
-    const groups = Object.fromEntries(["CONFIRMED_PAYMENTS", "HISTORICAL_OWNER_CONFIRMED", "PAYMENT_VERIFICATION_PENDING", "CONFIRMED_COD", "UNCONFIRMED", "DISPATCHED", "DELIVERED", "RETURNED", "CONFLICTS", "CLOSED"].map((name) => [name, 0])) as Record<string, number>;
+    const groups = Object.fromEntries(["CONFIRMED_PAYMENTS", "HISTORICAL_OWNER_CONFIRMED", "PAYMENT_VERIFICATION_PENDING", "CONFIRMED_COD", "UNCONFIRMED", "DISPATCHED", "DELIVERED", "RETURNED", "CONFLICTS", "CLOSED", "TEST"].map((name) => [name, 0])) as Record<string, number>;
     for (const row of counted.results ?? []) groups[row.name] = Number(row.count);
     const attested = await db.prepare("SELECT dimension,COUNT(*) AS count,SUM(amount_pkr) AS amountPkr FROM historical_owner_confirmations GROUP BY dimension").all<{ dimension: string; count: number; amountPkr: number }>();
     const postal = await db.prepare("SELECT SUM(status='DELIVERED') AS delivered,SUM(status='RETURNED') AS returned FROM postal_shipments").first<{ delivered: number | null; returned: number | null }>();
-    const total = Object.values(groups).reduce((sum, count) => sum + count, 0);
+    // Rates are about genuine requests only.
+    const total = Object.values(groups).reduce((sum, count) => sum + count, 0) - groups.TEST;
     const evidence = await db.prepare(`SELECT SUM((${deps.groupSql}) IN ('A','B','F')) AS confirmed,SUM((${deps.groupSql})='E') AS unconfirmed${deps.joins}`).first<{ confirmed: number | null; unconfirmed: number | null }>();
     const finished = Number(postal?.delivered ?? 0) + Number(postal?.returned ?? 0);
     // Abandonment counts only order-creation events at least a day old, so an order still in progress is not called abandoned.
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const matured = await db.prepare(`SELECT COUNT(*) AS count,SUM((${deps.groupSql})='E' AND NOT EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)) AS abandoned${deps.joins} WHERE o.created_at<?`).bind(dayAgo).first<{ count: number; abandoned: number | null }>();
+    const matured = await db.prepare(`SELECT COUNT(*) AS count,SUM((${deps.groupSql})='E' AND NOT EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)) AS abandoned${deps.joins} WHERE o.created_at<? AND COALESCE(o.test_order,0)=0`).bind(dayAgo).first<{ count: number; abandoned: number | null }>();
     const maturedCount = Number(matured?.count ?? 0);
     return c.json({
-      total, groups, ownerAttested: attested.results ?? [],
+      total: total + groups.TEST, groups, ownerAttested: attested.results ?? [],
       // Denominators are order requests. Rates follow recorded evidence only; owner attestation neither adds nor removes.
       rates: {
         denominatorOrderRequests: total,

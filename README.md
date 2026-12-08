@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## GFS-NEXT-V2 (Task060, 2026-12-08)
+
+Not released. Adds `/postal` (manual tracking record), label Save PDF, test-order classification and a recovery rehearsal script. A V1 Admin repair awaits approval. See `docs/GFS_ORDERFLOW_TASK060_V2_FINAL_GATE_CLOSURE.md`.
+
 ## GFS-NEXT-V2 (Task059, 2026-12-08)
 
 Not released. Runtime acceptance: `npm run test:runtime` (see GFS-RUNTIME-ACCEPTANCE-001 in `rules.md`). Records a live V1 defect awaiting an owner decision: `docs/GFS_ORDERFLOW_TASK059_V2_RUNTIME_ACCEPTANCE.md`.

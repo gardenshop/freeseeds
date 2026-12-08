@@ -44,3 +44,10 @@ Generate individual PDF/image through approved private R2/media pipeline; bind p
 Provider-specific mapping remains NOT TESTED because authorized status catalog/access is absent. Store minimal raw/normalized status, official ID, event reference/time, observation time and evidence source. Poll time is not event/dispatch time. Dedupe by trackingID+normalizedstatus+providerreference/timestamp; preserve genuine repeated attempts with distinct events. Out-of-order events may enrich history but cannot send stale/regressive duplicate updates. Conflicts require review.
 
 Once permitted, existing Cron/Queue/D1 performs configurable4-6-hour checks after capacity review with atomic due lease, bounded concurrency, backoff/jitter and terminal stop. No per-parcel minute queries. Failures/unknown results do not advance status. Continue internal tracking after FEP expiry independently of notifications. Combine simultaneous fresh significant events into one outbox send with all included dedupe keys. Provider prohibition is a hard blocker, not permission to probe alternatives.
+
+## Task060 (2026-12-08)
+
+- Owner: no official API is available to this project. The terms above stand: tracking is manual.
+- Observed page structure (values not recorded): ASP.NET page, no CAPTCHA, article number and offices as labelled fields, events grouped under date headings as time, office and description.
+- `/postal` accepts a pasted result or a typed status; it sends no request to Pakistan Post.
+- Delivered and returned wording is not yet confirmed from a real page.

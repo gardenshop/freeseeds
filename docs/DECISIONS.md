@@ -1,3 +1,13 @@
+## Task060 (2026-12-08)
+
+- Owner: `FS-261019-000001` is a confirmed test order. Classify it with an audit, exclude it from genuine revenue, payment and fulfillment figures, keep its history; no deletion or invented settlement.
+- Owner: historical owner-confirmed reconciliation remains approved for the relevant orders.
+- Owner: the repository stays public; no visibility or billing change. Publish no personal identifiers, financial evidence or credentials.
+- Owner: no official Pakistan Post API is available to this project. Tracking stays manual (paste or typed entry) unless Pakistan Post gives written permission; the internal record is never presented as their API.
+- Owner permitted preparing a minimal V1 Admin repair; deploying it needs separate approval.
+- Owner approved deleting `.audit-local/task055-admin-67555a8` and `.audit-local/task058-rollback` (done).
+- Query-count reduction stops unless a latency benefit is shown.
+
 ## Task059 (2026-12-08)
 
 - Runtime acceptance in the Workers runtime plus a browser walk-through is a mandatory release gate (GFS-RUNTIME-ACCEPTANCE-001).

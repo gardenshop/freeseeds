@@ -165,7 +165,7 @@ try {
 
   // Admin pages and their scripts.
   check("page: favicon request does not fail", (await adminGet("/favicon.ico")).status === 204);
-  for (const path of ["/", "/orders", "/payments/verify", "/payments/historical", "/conversations", "/analytics", "/tariff", "/cancellations", "/catalog", "/cod-settings", "/meta-activation", "/payment-amount", "/payment-beneficiary-review", "/payment-reminders", "/payment-settings", "/test-controls", "/whatsapp-content"]) {
+  for (const path of ["/", "/orders", "/payments/verify", "/payments/historical", "/conversations", "/analytics", "/tariff", "/cancellations", "/catalog", "/cod-settings", "/meta-activation", "/payment-amount", "/payment-beneficiary-review", "/payment-reminders", "/payment-settings", "/test-controls", "/whatsapp-content", "/postal"]) {
     const response = await adminGet(path);
     const html = await response.text();
     let scriptError = "";
@@ -185,7 +185,7 @@ try {
   const packing = await move("COD_PENDING", "PACKING");
   check("fulfillment: packing", packing.status === 200, `${packing.status} ${await packing.text()}`);
   check("fulfillment: dispatch is refused without a tracking number", (await move("PACKING", "DISPATCHED")).status === 409);
-  check("fulfillment: tracking assigned", (await adminPost(`/api/orders/${order.id}/tracking`, { trackingNumber: "SYNTHETIC-RT-0001", confirmation: order.order_number })).status === 200);
+  check("fulfillment: tracking assigned", (await adminPost(`/api/orders/${order.id}/tracking`, { trackingNumber: "VPL00000001", confirmation: order.order_number })).status === 200);
   const label = await (await adminGet(`/api/orders/${order.id}/shipping-label?format=4x6`)).text();
   check("label: sender, amount, fee and barcode", label.includes("SYNTHETIC SENDER") && label.includes(`Collect Rs.${cod?.quoted_total_pkr}`) && label.includes('class="barcode"'));
   const image = await adminGet(`/api/orders/${order.id}/label-image`);
@@ -193,8 +193,16 @@ try {
   check("label: image has 4x6 inch dimensions and the barcode", svg.includes('width="4in" height="6in"') && svg.includes("<rect x="));
   check("label: image download stored privately", image.status === 200 && count("audit_log WHERE action='ORDER_LABEL_IMAGE_STORED'") === 1, String(image.status));
   const manifest = await (await adminGet("/api/dispatch-manifest")).text();
-  check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("SYNTHETIC-RT-0001").length === 2 && manifest.includes('"TARIFF NOT VERIFIED"'));
+  check("fulfillment: manifest lists the parcel once with the fee apart", manifest.split("VPL00000001").length === 2 && manifest.includes('"TARIFF NOT VERIFIED"'));
   check("fulfillment: dispatch", (await move("PACKING", "DISPATCHED")).status === 200);
+  const pageText = ["Article Tracking No :	VPL00000001", "December 01, 2026", "10:30 AM", "Example GPO", "Sent out for delivery"].join(String.fromCharCode(10));
+  const paste = async (text, mode) => { const response = await adminPost(`/api/postal/${order.id}/page`, { text, mode }); return { status: response.status, body: await response.json() }; };
+  check("postal: parcel waits on the tracking screen", (await (await adminGet("/api/postal/shipments")).json()).shipments?.some((item) => item.orderId === order.id));
+  check("postal: another parcel's page is refused", (await paste(pageText.replace("VPL00000001", "VPL00000002"), "record")).body.error === "ARTICLE_MISMATCH");
+  check("postal: preview writes nothing", (await paste(pageText)).body.events?.[0]?.status === "OUT_FOR_DELIVERY" && count("postal_events") === 0);
+  check("postal: recorded once", (await paste(pageText, "record")).body.added === 1 && (await paste(pageText, "record")).body.added === 0 && count("postal_events") === 1);
+  const returned = await (await adminPost(`/api/postal/${order.id}/manual`, { status: "RETURNED", date: "2026-12-02" })).json();
+  check("postal: manual return stops the parcel", returned.status === "RETURNED" && count("postal_shipments WHERE stopped=1") === 1);
 
   // Historical reconciliation on the advance order, treated as historical.
   run("UPDATE orders SET created_at='2026-10-01T00:00:00.000Z' WHERE id=?", advance.id);

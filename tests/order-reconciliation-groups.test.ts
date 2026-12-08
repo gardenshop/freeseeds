@@ -41,7 +41,7 @@ const fixtures: Fixture[] = [
 
 function sqlGroup(fixture: Fixture): string {
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE orders(id TEXT, customer_id TEXT, state TEXT, payment_status TEXT, total_payable INTEGER);
+  db.exec(`CREATE TABLE orders(id TEXT, customer_id TEXT, state TEXT, payment_status TEXT, total_payable INTEGER, test_order INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE customers(id TEXT, wa_id TEXT);
     CREATE TABLE payments(id TEXT, order_id TEXT, review_state TEXT, approved_amount INTEGER, expected_amount INTEGER, approved_at TEXT, customer_transaction_reference TEXT);
     CREATE TABLE payment_receipts(order_id TEXT, payment_id TEXT);
@@ -50,7 +50,7 @@ function sqlGroup(fixture: Fixture): string {
     CREATE TABLE cod_mo_receipts(order_id TEXT);
     CREATE TABLE cod_historical_mo_receipts(order_id TEXT, received_amount_pkr INTEGER);`);
   db.prepare("INSERT INTO customers VALUES('c','000000000000')").run();
-  db.prepare("INSERT INTO orders VALUES('o','c',?,?,1000)").run(fixture.state, fixture.paymentStatus);
+  db.prepare("INSERT INTO orders(id,customer_id,state,payment_status,total_payable) VALUES('o','c',?,?,1000)").run(fixture.state, fixture.paymentStatus);
   if (fixture.reviewState) {
     db.prepare("INSERT INTO payments VALUES('p','o',?,?,1000,?,?)").run(
       fixture.reviewState, fixture.approved ? 1000 : null, fixture.approved ? "2026-11-20T00:00:00.000Z" : null, fixture.tid ?? null);
