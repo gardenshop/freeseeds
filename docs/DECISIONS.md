@@ -1,3 +1,9 @@
+## Task070 (2026-12-08)
+
+- Owner scope: the WhatsApp label image is customer shipment information only; parcels use the standalone Label Printer.
+- The physical 4×6 print gate is deferred by that decision and stays open.
+- Pictures saved by the earlier design are never sent. Shipment notices stay off until `4ff83fa` (or a successor) is released and activation is approved.
+
 ## Task069 (2026-12-08)
 
 - Owner approved releasing `d797e50`, stage 1, recovery on, listed deferrals accepted, label check open. The approval is used up.

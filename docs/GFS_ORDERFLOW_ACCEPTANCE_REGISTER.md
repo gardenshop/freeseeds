@@ -116,6 +116,8 @@ D is 0 because no per-contact free-eligibility evidence is stored. No sequence i
 | Partial | O03, O06, O07, O10, O12, O14, O15, O23 (O14/O15: send path with article tracking link built and off) |
 | Blocked externally | O16 |
 
+**Task070:** the physical 4×6 print gate is deferred by the owner's customer-label scope decision; it remains open and is not passed. Counts unchanged at 32/44.
+
 ## V2 backlog
 
 | Item | State |

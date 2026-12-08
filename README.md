@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Customer label candidate (Task070, 2026-12-08)
+
+Customer-only WhatsApp label built (GFS-CUSTOMER-LABEL-001), candidate `4ff83fa`, tests 807/807, runtime 95/95, not deployed. Live stage 1 unchanged; early live checks passed; 24-hour comparison and GFS-STABLE-V2.0 open until after 2026-12-09 16:03 UTC. See `docs/GFS_ORDERFLOW_TASK070_CUSTOMER_LABEL.md`.
+
 ## Production: GFS V2 stage 1 (Task069, 2026-12-08)
 
 Stage 1 of `d797e50` released: API `128c4373`, Admin `785633c4`, schema 0060. Served code matches the approved hashes. Early live checks passed; 24-hour comparison, remaining live items, label print and the GFS-STABLE-V2.0 baseline are open. Acceptance 32/44 (73%). See `docs/GFS_ORDERFLOW_TASK069_PRODUCTION_RELEASE.md`.

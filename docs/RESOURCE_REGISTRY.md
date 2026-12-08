@@ -1,5 +1,10 @@
 # Resource Registry
 
+## Task070 Verification (2026-12-08)
+
+- Verified before actions: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, GitHub `gardenshop`, Meta business `568026370701542` with WhatsApp account `2616648355452496` and the registered ad account (read only).
+- Production: SELECT only. No deployment, setting or message.
+
 ## Task069 Release (2026-12-08)
 
 - Verified before actions: Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, GitHub `gardenshop`; before reading billing, Meta business `568026370701542`, WhatsApp account `2616648355452496` ("Get Free Seeds", read only).

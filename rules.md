@@ -86,7 +86,16 @@ Owner decision (2026-12-08): relevant historical payments were received and the 
 
 - Before asking to release a changed screen or message, show the owner live and candidate side by side from isolated synthetic runs, labelled by evidence type. Screenshots stay in `.audit-local/`, never in Git.
 - Screens approved by the owner on 2026-12-08 are frozen: no cosmetic redesign. Visual approval is not release approval.
-- Until the owner reports a passing 4×6 print and scan, no new Admin label goes on a parcel.
+
+## GFS-CUSTOMER-LABEL-001
+
+Owner decision (2026-12-08). The label image sent on WhatsApp is only the customer's shipment information. Parcels are printed with the standalone Label Printer.
+
+- Shows: Get Free Seeds heading; order number; receiver name, address, city, province, contact; Collect Rs.X from the stored order quote, including the cash collection fee (prepaid and verified: payment received, nothing to collect); verified postal tracking number with barcode; footer "Garden Shop", "Get Free Seeds are supplied by Garden Shop." and the approved sender address.
+- Never shows: money-order split, postal commission, internal shipment reference or other financial data. Its renderer (`apps/admin/src/customer-label.ts`) accepts only the fields above.
+- Customer's own language, English or Urdu. Only an eligible shipment with a postal article number; one notice per order; free-only; nothing for historical orders. Only the current customer image can be stored or sent.
+- The physical 4×6 print check no longer applies to this image. It is a scope change, never a PASS. The internal parcel label and settlement records stay unchanged; do not put the Admin parcel label on a shipment unless the owner asks for that check.
+- Shipment notices stay off until a separate activation approval; releasing this image needs approval of its exact artifacts.
 
 ## GFS-TEST-ORDER-001
 
