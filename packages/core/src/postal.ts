@@ -128,3 +128,16 @@ export async function recordPostalEvents(db: D1Database, shipment: { orderId: st
   }
   return { status, needsReview, added };
 }
+
+/**
+ * Operator follow-up flag (Admin only; sends nothing). A shipment that has not moved for these whole days
+ * needs someone to check the official page. The limits are working defaults for the operator, not postal rules.
+ */
+export const POSTAL_FOLLOW_UP_DAYS = { atDestination: 3, other: 5 } as const;
+export function postalFollowUp(status: string, lastActivityAt: string | null | undefined, now: Date): { needed: boolean; idleDays: number } {
+  const last = Date.parse(lastActivityAt ?? "");
+  if (!Number.isFinite(last) || (POSTAL_TERMINAL as string[]).includes(status)) return { needed: false, idleDays: 0 };
+  const idleDays = Math.max(0, Math.floor((now.getTime() - last) / 86_400_000));
+  const limit = ["OUT_FOR_DELIVERY", "DELIVERY_ATTEMPTED", "AVAILABLE_FOR_COLLECTION", "RETURN_INITIATED"].includes(status) ? POSTAL_FOLLOW_UP_DAYS.atDestination : POSTAL_FOLLOW_UP_DAYS.other;
+  return { needed: idleDays >= limit, idleDays };
+}

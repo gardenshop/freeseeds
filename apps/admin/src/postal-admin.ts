@@ -1,7 +1,7 @@
 // Internal GFS postal tracking screen. Nothing here contacts Pakistan Post: the operator opens the official
 // page by hand and pastes what it shows, or records a status they verified another way.
 import type { Context, Hono } from "hono";
-import { normalizeArticleId, pakistanPostViewUrl, parsePakistanPostText, PAKISTAN_POST_STATUS_MAP, POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalEvent, type PostalStatus } from "../../../packages/core/src/postal";
+import { postalFollowUp, normalizeArticleId, pakistanPostViewUrl, parsePakistanPostText, PAKISTAN_POST_STATUS_MAP, POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalEvent, type PostalStatus } from "../../../packages/core/src/postal";
 
 const MANUAL_STATUSES: PostalStatus[] = ["BOOKED", "DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_ATTEMPTED", "AVAILABLE_FOR_COLLECTION", "RETURN_INITIATED", "DELIVERED", "RETURNED"];
 
@@ -31,9 +31,10 @@ export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { 
   app.get("/api/postal/shipments", async (c) => {
     c.header("Cache-Control", "private, no-store, max-age=0");
     if (!await ready(c.env.DB)) return c.json({ error: "POSTAL_TRACKING_NOT_AVAILABLE" }, 503);
-    const rows = await (c.env.DB as D1Database).prepare(`SELECT o.id AS orderId,o.order_number AS orderNumber,json_extract(a.metadata_json,'$.trackingNumber') AS trackingNumber,COALESCE(s.status,'LABEL_PREPARED') AS status,COALESCE(s.needs_review,0) AS needsReview ${ASSIGNED} AND COALESCE(s.stopped,0)=? ORDER BY a.created_at DESC LIMIT 100`).bind(c.req.query("closed") === "1" ? 1 : 0)
-      .all<{ orderId: string; orderNumber: string; trackingNumber: string; status: string; needsReview: number }>();
-    return c.json({ manualUrl: POSTAL_MANUAL_TRACKING_URL, shipments: (rows.results ?? []).map((row) => ({ ...row, viewUrl: normalizeArticleId(row.trackingNumber) ? pakistanPostViewUrl(normalizeArticleId(row.trackingNumber)!) : null })) });
+    const rows = await (c.env.DB as D1Database).prepare(`SELECT o.id AS orderId,o.order_number AS orderNumber,json_extract(a.metadata_json,'$.trackingNumber') AS trackingNumber,COALESCE(s.status,'LABEL_PREPARED') AS status,COALESCE(s.needs_review,0) AS needsReview,COALESCE((SELECT MAX(e.occurred_at) FROM postal_events e WHERE e.order_id=o.id),a.created_at) AS lastActivityAt ${ASSIGNED} AND COALESCE(s.stopped,0)=? ORDER BY a.created_at DESC LIMIT 100`).bind(c.req.query("closed") === "1" ? 1 : 0)
+      .all<{ orderId: string; orderNumber: string; trackingNumber: string; status: string; needsReview: number; lastActivityAt: string | null }>();
+    const now = new Date();
+    return c.json({ manualUrl: POSTAL_MANUAL_TRACKING_URL, shipments: (rows.results ?? []).map((row) => ({ ...row, followUp: postalFollowUp(row.status, row.lastActivityAt, now), viewUrl: normalizeArticleId(row.trackingNumber) ? pakistanPostViewUrl(normalizeArticleId(row.trackingNumber)!) : null })) });
   });
 
   app.get("/api/postal/:orderId/events", async (c) => {
@@ -113,7 +114,7 @@ $('import').oninput=()=>{$('apply').disabled=true};
 $('check').onclick=async()=>{const result=await importRun('preview');$('apply').disabled=!(result.ok&&result.data.results.some(r=>r.result==='READY'))};
 $('apply').onclick=async()=>{$('apply').disabled=true;if(!confirm('Record '+lines()+' lines? Each ready line is saved with its own audit.'))return;await importRun('record')};
 function history(box,item){const button=make('button','History');const list=make('p');button.onclick=async()=>{const data=await(await fetch('/api/postal/'+item.orderId+'/events')).json();list.textContent=data.error?data.error:(data.events.length?data.events.map(e=>e.occurredAt.slice(0,16).replace('T',' ')+' UTC '+e.status+' ('+e.source+')').join(' | '):'No events recorded.')};box.appendChild(button);box.appendChild(list)}
-function card(item){const box=make('section');box.appendChild(make('strong',item.orderNumber+' · '+item.trackingNumber+' · '+item.status+(item.needsReview?' · needs review':'')));
+function card(item){const box=make('section');box.appendChild(make('strong',item.orderNumber+' · '+item.trackingNumber+' · '+item.status+(item.needsReview?' · needs review':'')+(item.followUp&&item.followUp.needed?' · follow up ('+item.followUp.idleDays+' days idle)':'')));
 const link=make('a','Open tracking page');link.href=item.viewUrl||'https://ep.gov.pk/track.asp';link.target='_blank';link.rel='noopener noreferrer';const line=make('p');line.appendChild(link);box.appendChild(line);history(box,item);if($('closed').checked)return box;
 const text=make('textarea');text.setAttribute('aria-label','Pasted tracking result for '+item.orderNumber);const out=make('p');const preview=make('button','Preview');const save=make('button','Record');save.disabled=true;
 text.oninput=()=>{save.disabled=true};
