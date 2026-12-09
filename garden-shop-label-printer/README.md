@@ -8,6 +8,8 @@ LP-080 preserves inter-word whitespace when measuring shaped MO text. The owner-
 
 LP-081 identifies the Receiver warnings as top-edge ink false positives (tall Urdu marks above the line box), repairs only the vertical validator rule, adds an operator-triggered numeric-only layout diagnostics export, and records the N76 acceptance and the unresolved value-dependent 17pt Sender geometry in `docs/MO51_LP081_DECISIONS.md`. Rollback: revert the LP-081 commit.
 
+LP-084 deploys 62be264 to the existing staging Pages project (`83397c63`, rollback `9563b12b`) and records live import, Receiver, N2 and owner-sample N76 PDF results; N76 live Print remains unverified. See `docs/MO51_LP084_RELEASE_REPORT.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules

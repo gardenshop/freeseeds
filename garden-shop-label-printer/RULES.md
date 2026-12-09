@@ -1,5 +1,10 @@
 # Garden Shop Label Printer Rules
 
+## GFS-LP-084 staging release
+
+- Source `62be264` deployed to Pages `garden-shop-label-printer-staging` as `83397c63-f3e6-4f00-8997-a549d3e46e56` after MCP/Dashboard identity (Get Free Seeds `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, `gisupp@gmail.com`) and clean-source preflight. Rollback: `9563b12b-ad84-48b0-ad9d-a8555c4633bd`, then `5b0fdf8b-a0a2-410d-ae99-2208b209d125`.
+- Live A->B import, Receiver validation, N2 PDF/Print and owner-sample N76 validation, PDF (76 pages) and 1/39 + 38/76 pairing passed. N76 Print MO Batch is INCONCLUSIVE in a throttled automation tab (popup closed, app failed closed). Never script `.click()` for Print (no user gesture, popup blocked); use a real click, keep the tab foreground, and close the print dialog unprinted. See `docs/MO51_LP084_RELEASE_REPORT.md`.
+
 ## GFS-LP-078 interrupted verification
 
 - The existing browser suite includes a full N500 MO performance run. Do not repeat that run when prohibited; an interrupted suite is not a pass. Require complete affected regression and N76 distinct-value PDF/print verification before publication or staging deployment.
