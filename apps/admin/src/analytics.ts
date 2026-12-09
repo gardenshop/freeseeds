@@ -63,6 +63,8 @@ export type AnalyticsResult = {
     reconciliation: { classified: number; received: number; balanced: boolean };
     eventReconciliation: { classified: number; received: number; balanced: boolean };
   };
+  /** Accurate message outcomes; budget-ledger rows excluded. */
+  messageOutcomes: { available: boolean; answered: number; delivered: number; read: number; suppressedByPolicy: number; superseded: number; failed: number; unresolved: number; coveragePct: number | null };
   queryCosts: Array<{ query: string; rowsRead: number }>;
   definitions: string[];
 };
@@ -133,6 +135,37 @@ async function readWhatsAppReliability(filters: AnalyticsFilters, run: <T>(query
     };
   } catch (error) {
     if (/no such table|no such column|does not exist|no column/i.test(error instanceof Error ? error.message : String(error))) return unavailableReliability();
+    throw error;
+  }
+}
+
+/**
+ * Replaces the misleading counts: a policy block or a superseded reply is not a failure, reactive-budget ledger rows are not messages,
+ * and delivery comes from every reply's own status. coveragePct = answered / (answered + unresolved). Read only.
+ */
+export async function readMessageOutcomes(filters: AnalyticsFilters, run: <T>(query: string, bindings: unknown[]) => Promise<T[]>): Promise<AnalyticsResult["messageOutcomes"]> {
+  const from = `${filters.from}T00:00:00.000Z`;
+  try {
+    const [out, unresolved] = await Promise.all([
+      run<{ status: string; last_error: string | null; count: number }>(`SELECT status,last_error,COUNT(*) AS count FROM outbound_messages
+        WHERE idempotency_key NOT LIKE 'reactive_response%' AND created_at>=? AND created_at<? GROUP BY status,last_error`, [from, filters.toExclusive]),
+      run<{ count: number }>(`SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE received_at>=? AND received_at<?
+        AND outcome LIKE 'UNRESOLVED%' AND outcome NOT IN ('UNRESOLVED_PROVIDER_REJECTION','UNRESOLVED_PROVIDER_DELIVERY_FAILURE','UNRESOLVED_RESPONSE_DELIVERY_FAILURE','UNRESOLVED_INITIAL_REPLY_DEAD_LETTER')`, [from, filters.toExclusive])
+    ]);
+    let answered = 0, delivered = 0, read = 0, suppressedByPolicy = 0, superseded = 0, failed = 0;
+    for (const row of out) {
+      const count = Number(row.count) || 0;
+      if (["SENT", "DELIVERED", "READ"].includes(row.status)) { answered += count; if (row.status === "DELIVERED") delivered += count; if (row.status === "READ") { delivered += count; read += count; } }
+      else if (row.status === "PERMANENT_FAILURE" || row.status === "UNKNOWN_ACCEPTANCE") {
+        if (row.last_error?.startsWith("FREE_MESSAGE_BLOCKED")) suppressedByPolicy += count;
+        else if (row.last_error === "WHATSAPP_INBOUND_MESSAGE_STALE") superseded += count;
+        else failed += count;
+      }
+    }
+    const open = Number(unresolved[0]?.count ?? 0);
+    return { available: true, answered, delivered, read, suppressedByPolicy, superseded, failed, unresolved: open, coveragePct: answered + open ? Number((answered / (answered + open) * 100).toFixed(2)) : null };
+  } catch (error) {
+    if (/no such table|no such column|does not exist|no column/i.test(error instanceof Error ? error.message : String(error))) return { available: false, answered: 0, delivered: 0, read: 0, suppressedByPolicy: 0, superseded: 0, failed: 0, unresolved: 0, coveragePct: null };
     throw error;
   }
 }
@@ -285,6 +318,7 @@ export async function readInboundAnalytics(db: D1DatabaseLike, filters: Analytic
   }
 
   const whatsappReliability = await readWhatsAppReliability(filters, run);
+  const messageOutcomes = await readMessageOutcomes(filters, run);
 
   const submitted = number(order.submitted);
   const filtered = (Object.entries(filteredMap) as Array<[Exclude<AnalyticsStatus, "ALL">, number]>)
@@ -297,6 +331,7 @@ export async function readInboundAnalytics(db: D1DatabaseLike, filters: Analytic
     abandonment: { preOrder, postOrder, advancePending, codConfirmed, active, filtered, inactivityHours: 24 },
     reminders,
     whatsappReliability,
+    messageOutcomes,
     queryCosts: costs.map(({ query, rowsRead: read }) => ({ query: query.split("\n", 1)[0].trim().slice(0, 80), rowsRead: read })),
     definitions: [
       "Customer inbound excludes STATUS callbacks and counts distinct provider_event_id; INTERACTIVE includes button, list, and Flow callbacks because historical subtype is not stored.",
@@ -337,6 +372,14 @@ export function analyticsCsv(result: AnalyticsResult): string {
     ["reminder_210_delivered", result.reminders.delivered210, "210-minute stage status DELIVERED"],
     ["reminder_210_read", result.reminders.read210, "210-minute stage status READ"],
     ["whatsapp_reliability_available", result.whatsappReliability.available, "False means migration 0052 schema is unavailable; legacy analytics remain available"],
+    ["messages_answered", result.messageOutcomes.answered, "Outbound replies accepted by Meta; budget-ledger rows excluded"],
+    ["messages_delivered", result.messageOutcomes.delivered, "Replies with Meta delivered or read status, from every reply's own status"],
+    ["messages_read", result.messageOutcomes.read, "Replies with Meta read status"],
+    ["messages_suppressed_by_policy", result.messageOutcomes.suppressedByPolicy, "Blocked because free delivery was not verified; nothing sent, not a failure"],
+    ["messages_superseded", result.messageOutcomes.superseded, "Reply skipped because a newer customer message replaced it; not a failure"],
+    ["messages_failed", result.messageOutcomes.failed, "Provider or send errors only"],
+    ["messages_unresolved", result.messageOutcomes.unresolved, "Inputs with no reply and no policy reason"],
+    ["messages_coverage_pct", result.messageOutcomes.coveragePct ?? "", "answered / (answered + unresolved)"],
     ["whatsapp_received_unique_leads", result.whatsappReliability.received, "Distinct recipient hashes with inbound lead events in the UTC window; unidentifiable events use their event hash"],
     ["whatsapp_inbound_events", result.whatsappReliability.inboundEvents, "Distinct provider inbound event IDs; includes returning messages for accountability"],
     ["whatsapp_eligible_leads", result.whatsappReliability.eligible, "Distinct leads with at least one verified-free eligible response event"],
