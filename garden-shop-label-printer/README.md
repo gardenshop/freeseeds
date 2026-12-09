@@ -10,6 +10,8 @@ LP-081 identifies the Receiver warnings as top-edge ink false positives (tall Ur
 
 LP-084 deploys 62be264 to the existing staging Pages project (`83397c63`, rollback `9563b12b`) and records live import, Receiver, N2 and owner-sample N76 PDF results; N76 live Print remains unverified. See `docs/MO51_LP084_RELEASE_REPORT.md`.
 
+LP-085 verifies N76 Print MO Batch live with no source change (popup targets the exact 76-page PDF blob; dialog requested and cancelled unprinted). See `docs/MO51_LP085_PRINT_ACCEPTANCE.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules
