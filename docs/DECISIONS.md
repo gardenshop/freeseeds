@@ -3651,3 +3651,6 @@ Label Printer is a separate project and not a GFS release dependency; customers 
 
 ## 2026-12-09 Owner: Release A approved
 "Approve release of 4aa9835, everything new off." Executed in Task080; approval used up.
+
+## 2026-12-09 Owner: monitored rollout, B2 and C1
+Monitored-rollout alternative to B1 approved; B2 conditional, C1 verification and C2 conditional on C1. B2 and C1 switches executed in Task081; C2 not.

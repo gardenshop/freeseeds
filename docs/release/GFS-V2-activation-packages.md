@@ -106,3 +106,6 @@ A, B1, B2, C1, C2 as above; D removed. Direct tracking link (GFS-DIRECT-TRACKING
 
 ## Task080 update
 A is executed and used up (API `1d129ee1`, Admin `9bd2de5d`). Remaining: B1/B2 and C1/C2 as written above; rollback for any switch is turning it off.
+
+## Task081 update
+B2 (via the monitored-rollout alternative) and C1 are executed and used up. Remaining: C2 ("Approve shipment templates after 24 hours, free entry window only" is already given conditionally; it waits for C1 evidence) and live acceptance.

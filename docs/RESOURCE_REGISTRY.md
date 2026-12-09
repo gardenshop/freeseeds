@@ -3498,3 +3498,5 @@ No secrets are stored in this registry.
 - Garden Shop Label Printer staging `https://garden-shop-label-printer-staging.pages.dev/`: separate project, read-only for GFS (2026-12-09).
 
 - Live Workers (2026-12-09 16:49 UTC): API `1d129ee1-ec6d-42f7-a55a-c52c41aba556`, Admin `9bd2de5d-1eaa-4323-9257-d11973722f11`; live manifest `docs/release/GFS-V2-TASK080-LIVE.manifest.json`.
+
+- Live API (2026-12-09 16:58 UTC): `c0f335c9-7689-404e-8646-0197183a21ca` (B2, C1 on); manifest `docs/release/GFS-V2-TASK081-LIVE.manifest.json`. Checkpoint tag `GFS-V2-RELEASE-A`.

@@ -148,3 +148,6 @@ Original: 24 hours and 500 comparable replies. Revised: the 500 prerequisite is 
 
 ## Release A (2026-12-09)
 `4aa9835` live; gates unchanged at 34/44. Open gates need B/C activation, genuine payment and fulfillment evidence, owner confirmations or outside parties. See `docs/GFS_ORDERFLOW_TASK080_RELEASE_A.md`.
+
+## Task081 activation (2026-12-09)
+B2 and C1 switches on; gates unchanged at 34/44. Live acceptance of the 30-minute workflow needs the first 5 genuine orders; C1 needs one genuine parcel. See `docs/GFS_ORDERFLOW_TASK081_ACTIVATION.md`.

@@ -12,8 +12,8 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - No experimental or test activity in production. No automatic restore or rollback. Only separately authorized emergency recovery overrides the freeze.
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
-- Since 2026-12-09 16:49 UTC live production is **GFS V2 Release A** (Task080, commit `4aa9835`, API `1d129ee1`, Admin `9bd2de5d`, schema 0060; `docs/release/GFS-V2-TASK080-LIVE.manifest.json`). This freeze applies to it unchanged; the Task069 and Task080 approvals are used up. Rollback: API `128c4373`, Admin `785633c4` (never reverse D1).
-- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK080-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
+- Since 2026-12-09 live production is **GFS V2 Release A plus B2 and C1 switches** (Task081; API `c0f335c9`, Admin `9bd2de5d`, schema 0060, commit `4aa9835`; `docs/release/GFS-V2-TASK081-LIVE.manifest.json`; checkpoint tag `GFS-V2-RELEASE-A`). The freeze applies to it unchanged; the Task069, Task080 and Task081 approvals are used up. Rollback: switch off, or API `1d129ee1` then `128c4373`, Admin `785633c4` (never reverse D1).
+- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK081-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
 - History: **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
 
 ## GFS-V2-ISOLATION-001
@@ -271,3 +271,8 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-RELEASE-A-001 (Task080, 2026-12-09)
 - Release A (`4aa9835`) is live with everything new off; recovery reminders stay on, verified-free only. B1/B2 (30-minute workflow) and C1/C2 (shipment notices) each need separate approval wording in `docs/release/GFS-V2-activation-packages.md`.
 - Lead accounting `delivered`/`read` flags are set only for welcome and language replies carrying free-window status data; `outbound_messages` holds the true receipt state. Do not read the accounting flags as delivery failures. A code fix needs a new manifest and approval.
+
+## GFS-ACTIVATION-001 (Task081, 2026-12-09)
+- Live: `ORDER_INTENT_AUTOMATION_ENABLED=true` with `PUBLIC`; `SHIPMENT_NOTIFICATIONS_ENABLED=true`; `SHIPMENT_TEMPLATES_ENABLED=false` until C1 passes on one genuine parcel. A switch change is a configuration-only redeploy of the verified bundle from `codex/gfs-v2-release-task080`.
+- Stop and switch off on a duplicate message, early expiry, wrong payment state, paid delivery or financial inconsistency. No live delivery acceptance is claimed before real evidence.
+- Admin statistics definitions (answered, suppressed, superseded, failed, delivered, unresolved) are in `docs/GFS_ORDERFLOW_TASK081_ACTIVATION.md`; the correction is a separate candidate.
