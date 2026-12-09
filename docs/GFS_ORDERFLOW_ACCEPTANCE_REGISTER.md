@@ -151,3 +151,6 @@ Original: 24 hours and 500 comparable replies. Revised: the 500 prerequisite is 
 
 ## Task081 activation (2026-12-09)
 B2 and C1 switches on; gates unchanged at 34/44. Live acceptance of the 30-minute workflow needs the first 5 genuine orders; C1 needs one genuine parcel. See `docs/GFS_ORDERFLOW_TASK081_ACTIVATION.md`.
+
+## Task082 (2026-12-09)
+Gates unchanged at 34/44. Per-gate remaining actions: `docs/GFS_ORDERFLOW_TASK082_OPERATIONS.md`. 0 live 30-minute requests, 0 postal shipments, no genuine payment evidence yet.

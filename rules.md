@@ -276,3 +276,6 @@ No production test runs during the freeze. Before any future authorized producti
 - Live: `ORDER_INTENT_AUTOMATION_ENABLED=true` with `PUBLIC`; `SHIPMENT_NOTIFICATIONS_ENABLED=true`; `SHIPMENT_TEMPLATES_ENABLED=false` until C1 passes on one genuine parcel. A switch change is a configuration-only redeploy of the verified bundle from `codex/gfs-v2-release-task080`.
 - Stop and switch off on a duplicate message, early expiry, wrong payment state, paid delivery or financial inconsistency. No live delivery acceptance is claimed before real evidence.
 - Admin statistics definitions (answered, suppressed, superseded, failed, delivered, unresolved) are in `docs/GFS_ORDERFLOW_TASK081_ACTIVATION.md`; the correction is a separate candidate.
+
+## GFS-TASK082-PROTOCOLS-001 (2026-12-09)
+- Live acceptance claims need genuine orders, parcels or payments; none may be created or approved to close a gate. Statistics: answered, delivered, suppressed by policy, superseded, failed and unresolved are separate; budget-ledger rows (`reactive_response`) are not messages; a policy block or superseded reply is not a failure. The correction is candidate `ca26a9a`, not live.
