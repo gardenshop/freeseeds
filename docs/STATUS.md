@@ -4294,3 +4294,6 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 - **PARTIAL:** Owner supplied `bd242216-e3fe-4adf-89a2-dd613aba2ea2`; its prefix matches the Ready Admin candidate shown in Cloudflare. The MCP snapshot exposes only the short ID; no copy control was used.
 - **PASS:** Active Admin routing remains `3e4b7c26`100% / `ce023b54`0%; candidate `bd242216` is not listed in the active deployment table.
 - **BLOCKED:** UI shows only relative age `7d ago`; exact creation timestamp and independent source/config or byte-digest evidence are missing. Annotation SHA is not artifact-integrity proof. No release action is approved.
+
+## Task078 (2026-12-09 16:05 UTC)
+Gates 34/44, none closed. Rules GFS-PROJECT-ISOLATION-001 and GFS-DIRECT-TRACKING-001 recorded; package D withdrawn. Live acceptance read once: 172 replies on 12-09, 100% coverage, 0 suppressed, 0 billing incidents; 500 not reached; extended window proposed. See `docs/GFS_ORDERFLOW_TASK078_FINAL_LAUNCH.md`. No production change.

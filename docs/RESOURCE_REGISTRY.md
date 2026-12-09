@@ -3494,3 +3494,5 @@ No secrets are stored in this registry.
 - Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`: read-only aggregate D1 queries, 0 rows written. No production change; no Meta action.
 - Existing Chrome profile used for local pages only; no external tab was changed.
 - GitHub user `gardenshop` verified before the push.
+
+- Garden Shop Label Printer staging `https://garden-shop-label-printer-staging.pages.dev/`: separate project, read-only for GFS (2026-12-09).

@@ -3642,3 +3642,6 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 - Templates sit behind `SHIPMENT_TEMPLATES_ENABLED` (off), used only when free-form is refused because the window is closed.
 - The 30-minute workflow is rolled out tester-only first; held-order safeguards are unchanged.
 - One candidate replaces `ac361b5` and `ab79fa9`.
+
+## 2026-12-09 Owner: project separation and direct tracking
+Label Printer is a separate project and not a GFS release dependency; customers use the official Pakistan Post link directly (GFS-PROJECT-ISOLATION-001, GFS-DIRECT-TRACKING-001).

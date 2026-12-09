@@ -254,3 +254,13 @@ No production test runs during the freeze. Before any future authorized producti
 - Official postal tracking link, built only from a valid article number: `https://ep.gov.pk/emtts/EPTrack_Live.aspx?ArticleIDz=`. Pakistan Post's terms (read 2026-12-09) require manual access, not "programmatically by macro or other automated means". Operators open the link and paste the result; code never requests the page. Automated retrieval stays separate and OFF.
 - Garden Shop Label Printer is a separate project with its own commits and records (`docs/MO51_*`). Its changes are never GFS work. An agent only reads, hashes and reports it. Original baseline `.audit-local/label-printer-before.json` (923 files, 2026-11-25); proposed revision `.audit-local/label-printer-proposed-20261209.json` (937 files) awaits owner confirmation.
 - Release candidate successor: `4aa9835` (manifest `GFS-V2-TASK077-candidate.manifest.json`) replaces `449b506` only after the owner approves it.
+
+## GFS-PROJECT-ISOLATION-001 (owner, 2026-12-09; permanent)
+
+- Garden Shop Label Printer (`https://garden-shop-label-printer-staging.pages.dev/`) is a completely separate project. No GFS agent modifies, deploys, reverts, migrates or configures it. LP-084/085 changes belong to separate printer development.
+- The 923-file baseline and the privately recorded 937-file observation stay as history. Printer baseline approval is not a GFS release dependency unless actual GFS interference is detected. Standalone MO Printing and Hoja stay protected.
+
+## GFS-DIRECT-TRACKING-001 (owner, 2026-12-09)
+
+- Customers get only `https://ep.gov.pk/emtts/EPTrack_Live.aspx?ArticleIDz=ARTICLE_NUMBER`, built from a verified official article number, never from a `GFS-` reference. The link is a plain URL: it works after the WhatsApp window expires (subject to Pakistan Post availability) and needs no further chat.
+- It is sent only inside existing approved messaging eligibility. No proactive, paid or out-of-window message; no automated retrieval. Follow-up flags are Admin-only and send nothing.
