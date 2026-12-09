@@ -91,3 +91,11 @@ Prepared in `docs/release/proposals/`, not part of `449b506`. Adopting it needs 
 ## Task076 update
 
 Runtime acceptance is now 104 checks (T+25, Urdu, method switching, repeated ticks, late receipt added). The minimum protected-test amendment is B1 as written (one unheld tester order, no schema change); the proposal remains optional. Approve each of A, B1, B2, C1, C2 once; the scopes are unchanged. After 16:03 UTC and 500 replies I will read live evidence once; GFS-STABLE-V2.0 is tagged only then.
+
+## Task077 update
+
+**A is now commit `4aa9835`** (successor of `449b506`; adds the Admin follow-up flag only; manifest `GFS-V2-TASK077-candidate.manifest.json`; no migration, schema 0060; rollback API `128c4373…`, Admin `785633c4…`). Approval words: "Approve release of 4aa9835, everything off". `449b506` stays verified as the fallback. B1, B2, C1, C2 are unchanged and apply to either.
+
+**D: Label Printer baseline (only if you want a revised baseline).** Say "Confirm the Label Printer changes of 2026-12-09 as the new baseline". The original 923-file list is kept; the revised 937-file list is private in `.audit-local`. Nothing in GFS releases touches that folder.
+
+**Gate wording (S5/S7):** say whether to split each into manual links and automated retrieval (deferred).

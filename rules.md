@@ -248,3 +248,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Git commits: take the author from the branch history (`Muhammad Nazim Saeed`, GitHub noreply of `gardenshop`) with `git -c user.name=... -c user.email=...`; change no Git setting. Check the push principal separately with `git credential-manager github list` (expected: `gardenshop`). `gh` is not installed and is not required.
 - Local Admin browser checks: run `npm run test:runtime -- --serve`, front it with a local-only proxy that adds the Access identity header, and stop every wrangler and workerd process afterwards.
 - The Label Printer baseline is `.audit-local/label-printer-before.json`. A mismatch is reported and never repaired by an agent.
+
+## GFS-TASK077-PROTOCOLS-001
+
+- Official postal tracking link, built only from a valid article number: `https://ep.gov.pk/emtts/EPTrack_Live.aspx?ArticleIDz=`. Pakistan Post's terms (read 2026-12-09) require manual access, not "programmatically by macro or other automated means". Operators open the link and paste the result; code never requests the page. Automated retrieval stays separate and OFF.
+- Garden Shop Label Printer is a separate project with its own commits and records (`docs/MO51_*`). Its changes are never GFS work. An agent only reads, hashes and reports it. Original baseline `.audit-local/label-printer-before.json` (923 files, 2026-11-25); proposed revision `.audit-local/label-printer-proposed-20261209.json` (937 files) awaits owner confirmation.
+- Release candidate successor: `4aa9835` (manifest `GFS-V2-TASK077-candidate.manifest.json`) replaces `449b506` only after the owner approves it.
