@@ -145,3 +145,6 @@ All mandatory gates PASS; no open critical or high defect; no known regression; 
 
 ## Revised live-acceptance policy (owner, 2026-12-09)
 Original: 24 hours and 500 comparable replies. Revised: the 500 prerequisite is removed; available post-release evidence (1,070 send-start samples, 2026-12-08 16:03 to 2026-12-09 16:26 UTC) satisfies the latency thresholds. Payment and fulfillment functions without genuine evidence are not PASS. Details: `docs/GFS_ORDERFLOW_TASK079_RELEASE_PACKAGE.md`.
+
+## Release A (2026-12-09)
+`4aa9835` live; gates unchanged at 34/44. Open gates need B/C activation, genuine payment and fulfillment evidence, owner confirmations or outside parties. See `docs/GFS_ORDERFLOW_TASK080_RELEASE_A.md`.

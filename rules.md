@@ -12,8 +12,8 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - No experimental or test activity in production. No automatic restore or rollback. Only separately authorized emergency recovery overrides the freeze.
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
-- Since 2026-12-08 live production is **GFS V2 stage 1** (Task069; `docs/release/GFS-V2-STAGE1-LIVE.manifest.json`). This freeze applies to it unchanged; the Task069 approval is used up. GFS-STABLE-V1.1 is the rollback target.
-- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-STAGE1-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
+- Since 2026-12-09 16:49 UTC live production is **GFS V2 Release A** (Task080, commit `4aa9835`, API `1d129ee1`, Admin `9bd2de5d`, schema 0060; `docs/release/GFS-V2-TASK080-LIVE.manifest.json`). This freeze applies to it unchanged; the Task069 and Task080 approvals are used up. Rollback: API `128c4373`, Admin `785633c4` (never reverse D1).
+- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK080-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
 - History: **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
 
 ## GFS-V2-ISOLATION-001
@@ -267,3 +267,7 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-ACCEPTANCE-POLICY-001 (owner, 2026-12-09)
 - The 500-reply prerequisite is removed. Latency acceptance uses the available exact post-release period, measured separately for send start and Meta acceptance. No other threshold is invented; untested payment and fulfillment functions are never marked PASS.
+
+## GFS-RELEASE-A-001 (Task080, 2026-12-09)
+- Release A (`4aa9835`) is live with everything new off; recovery reminders stay on, verified-free only. B1/B2 (30-minute workflow) and C1/C2 (shipment notices) each need separate approval wording in `docs/release/GFS-V2-activation-packages.md`.
+- Lead accounting `delivered`/`read` flags are set only for welcome and language replies carrying free-window status data; `outbound_messages` holds the true receipt state. Do not read the accounting flags as delivery failures. A code fix needs a new manifest and approval.

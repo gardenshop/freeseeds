@@ -103,3 +103,6 @@ Runtime acceptance is now 104 checks (T+25, Urdu, method switching, repeated tic
 ## Task078 final package (one checklist)
 
 A, B1, B2, C1, C2 as above; D removed. Direct tracking link (GFS-DIRECT-TRACKING-001) needs no extra approval beyond C for sending.
+
+## Task080 update
+A is executed and used up (API `1d129ee1`, Admin `9bd2de5d`). Remaining: B1/B2 and C1/C2 as written above; rollback for any switch is turning it off.

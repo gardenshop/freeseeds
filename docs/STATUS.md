@@ -4300,3 +4300,6 @@ Gates 34/44, none closed. Rules GFS-PROJECT-ISOLATION-001 and GFS-DIRECT-TRACKIN
 
 ## Task079 (2026-12-09 16:30 UTC)
 Gates 34/44, none closed. Post-release D1 read: send start median 2.63 s / P95 4.64 s (1,070); Meta acceptance median 4.65 s (1,068); unresolved 2.0%; Meta charges $0.00. Release A of `4aa9835` awaits exact approval. See `docs/GFS_ORDERFLOW_TASK079_RELEASE_PACKAGE.md`.
+
+## Task080 (2026-12-09 16:53 UTC)
+Release A of `4aa9835` live: API `1d129ee1`, Admin `9bd2de5d`, schema 0060; rollback `128c4373`/`785633c4`. Everything new off. Gates 34/44. See `docs/GFS_ORDERFLOW_TASK080_RELEASE_A.md`.

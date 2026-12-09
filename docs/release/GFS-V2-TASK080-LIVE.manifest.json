@@ -1,0 +1,94 @@
+{
+  "release": "GFS-V2-TASK080",
+  "status": "Live since 2026-12-09 16:49 UTC (Release A of 4aa9835, everything new off). Protected baseline GFS-STABLE-V2.0 not yet created.",
+  "candidateCommit": "4aa9835569fa357aec2f3d8f32013d78f5650cfb",
+  "releaseCommit": "7da8eb0",
+  "rollback": {
+    "api": "128c4373-3b84-4071-8f54-d830b8434697",
+    "admin": "785633c4-db69-4c9f-beda-813d79b2d58d"
+  },
+  "live": {
+    "apiVersion": "1d129ee1-ec6d-42f7-a55a-c52c41aba556",
+    "adminVersion": "9bd2de5d-1eaa-4323-9257-d11973722f11",
+    "apiSecretNames": [
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0060",
+      "tables": 69,
+      "indexes": 65,
+      "triggers": 83,
+      "testOrderSafeguards": 37,
+      "sha256": "4ac34b672b6f1d1213a1f041538d461f9dcc4cb2d04de2a3401c635c4f51a54e"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "998e800d067ef5e56efabf21c86976fd244c603be1edca7146a90ae683444ac7"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 88,
+        "sha256": "9866445f21fae192f7d91d445cb878a15c4eebe2657c99febb90df9d86a50262"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 123,
+        "sha256": "12411ec46197397063e6de90699413e6976fee3c34e7b18316ed281954851108"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  },
+  "servedBundleSha256": {
+    "api": "4d9ef43de5d6dd7009941243d1305e68f2a9ace2334d539faca8d6df8167757a",
+    "admin": "4b5f64e21b9b30496f2344283fe571fa83469119aedef9b1fa3310ff63cb0ba2",
+    "note": "Uploaded with --no-bundle; equals the verified candidate bundles. Not re-downloaded from Cloudflare."
+  }
+}
