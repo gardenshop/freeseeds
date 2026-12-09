@@ -434,56 +434,59 @@ const csrf=${JSON.stringify(csrfToken)};const filters=document.querySelector('#f
 </script></body></html>`;
 }
 
-const TID_APPROVAL_UI_ENHANCER = `<script>
+// GFS-SIMPLE-PAYMENT-001: the order's payment panel is one Transaction ID field and one Confirm Payment button.
+const SIMPLE_PAYMENT_UI_ENHANCER = `<script>
 (()=>{
   const detail=document.querySelector('#detail');
   if(!detail||typeof MutationObserver==='undefined')return;
+  const el=(tag,props,children)=>{const node=document.createElement(tag);Object.assign(node,props||{});for(const child of children||[])node.append(child);return node};
   const bind=()=>{
     const panel=detail.querySelector('.payment-reference-panel');
-    const confirmButton=panel?.querySelector('[data-save-reference]');
-    const separateApprove=panel?.querySelector('[data-settlement-approve]');
-    if(!panel||!confirmButton||!separateApprove||panel.dataset.tidConfirmBound)return;
-    panel.dataset.tidConfirmBound='true';
-    separateApprove.hidden=true;
-    separateApprove.disabled=true;
-    confirmButton.textContent='Confirm Payment';
-    confirmButton.hidden=false;
-    confirmButton.disabled=false;
-    confirmButton.onclick=async()=>{
-      const status=panel.querySelector('[data-reference-status]');
-      const referenceInput=panel.querySelector('[data-transaction-reference]');
-      const evidenceInput=panel.querySelector('[data-settlement-reference]');
-      const fundsCheck=panel.querySelector('[data-settlement-confirm]');
-      const orderId=panel.dataset.orderId||'';
-      const paymentId=panel.dataset.paymentId||'';
-      const orderNumber=panel.dataset.orderNumber||'';
-      const tid=String(referenceInput?.value||'').trim().replace(/[ \\t\\r\\n\\f\\v]+/g,'');
-      const evidence=String(evidenceInput?.value||'').trim();
-      const referencePattern=/^[A-Za-z0-9][A-Za-z0-9._:/-]{3,79}$/;
-      const evidencePattern=/^[A-Za-z][A-Za-z0-9._:-]{5,127}$/;
-      if(!orderId||!paymentId||!referencePattern.test(tid)||tid.toUpperCase()===orderNumber.replace(/\\s+/g,'').toUpperCase()){if(status)status.textContent='Enter the genuine transaction reference; an order number is not a TID.';return;}
-      if(panel.dataset.methodVerified!=='true'||!Number.isSafeInteger(Number(panel.dataset.expectedAmount))||Number(panel.dataset.expectedAmount)<=0||Number(panel.dataset.expectedAmount)!==Number(panel.dataset.totalPayable)||Number(panel.dataset.receiptCount)<1){if(status)status.textContent='Payment method, receipt and exact Total Payable must be verified before confirmation.';return;}
-      if(!evidencePattern.test(evidence)||/https?:|@|\\d{10,}/i.test(evidence)||!fundsCheck?.checked){if(status)status.textContent='Verify the actual receiving-account credit and enter its non-sensitive evidence reference.';return;}
-      confirmButton.disabled=true;
-      if(status){status.className='action-status muted';status.textContent='Verifying reference and received funds…';}
+    if(!panel||panel.dataset.simplePayment)return;
+    panel.dataset.simplePayment='true';
+    const orderId=panel.dataset.orderId||'';
+    const paymentId=panel.dataset.paymentId||'';
+    const orderNumber=panel.dataset.orderNumber||'';
+    const amount=Number(panel.dataset.expectedAmount||0);
+    const saved=String(panel.dataset.reference||'');
+    const method=(/Method:\\s*([A-Z_]+)/.exec(panel.querySelector('p.muted')?.textContent||'')||[])[1]||'';
+    const requestButton=panel.querySelector('[data-request-reference]');
+    const status=panel.querySelector('[data-reference-status]')||el('p',{className:'muted'});
+    const receipt=[...detail.querySelectorAll('a')].find((link)=>/receipt/i.test(link.textContent||''));
+    const stateLabel=detail.querySelector('.detail-header .badge')?.textContent||'';
+    const row=(label,value)=>el('div',{style:'display:flex;justify-content:space-between;gap:12px;padding:4px 0'},[el('span',{className:'muted',textContent:label}),value instanceof Node?value:el('strong',{textContent:value})]);
+    const input=el('input',{type:'text',maxLength:80,autocomplete:'off',inputMode:'text',value:saved,readOnly:Boolean(saved),style:'width:100%;box-sizing:border-box;padding:10px;font-size:1rem'});
+    input.setAttribute('data-tid','');
+    input.setAttribute('aria-label','Transaction ID (TID)');
+    const button=el('button',{type:'button',className:'primary',textContent:'Confirm Payment \\u2013 Rs.'+amount.toLocaleString('en-PK'),style:'width:100%;min-height:44px;margin-top:10px;font-size:1rem'});
+    button.setAttribute('data-confirm-payment','');
+    const receiptLink=receipt?el('a',{href:receipt.href,target:'_blank',rel:'noreferrer',textContent:'Open receipt'}):el('span',{className:'muted',textContent:'No receipt'});
+    panel.textContent='';
+    panel.append(
+      el('h3',{textContent:'Confirm payment'}),
+      row('Order reference',orderNumber),
+      row('Total Payable',el('strong',{textContent:'Rs.'+amount.toLocaleString('en-PK'),style:'font-size:1.5rem'})),
+      row('Payment method',method||'-'),
+      row('Payment status',stateLabel||'-'),
+      row('Customer receipt',receiptLink),
+      el('p',{className:'muted',textContent:'Check this credit (amount and method) in your Garden Shop account history, then enter its Transaction ID. Clicking Confirm Payment records that you verified it.'}),
+      el('label',{textContent:'Transaction ID (TID)'},[input]),
+      button
+    );
+    if(requestButton){requestButton.type='button';requestButton.textContent='Request Reference';requestButton.className='secondary';requestButton.style.cssText='margin-top:8px';panel.append(requestButton)}
+    status.className='muted';status.textContent='';
+    panel.append(status);
+    button.onclick=async()=>{
+      const tid=String(input.value||'').trim().replace(/\\s+/g,'');
+      if(!orderId||!paymentId||!/^[A-Za-z0-9][A-Za-z0-9._:\\/-]{3,79}$/.test(tid)||tid.toUpperCase()===orderNumber.replace(/\\s+/g,'').toUpperCase()){status.className='action-status error';status.textContent='Enter the genuine Transaction ID from the receipt or account history. An order number is not a Transaction ID.';return}
+      button.disabled=true;status.className='action-status muted';status.textContent='Confirming payment\\u2026';
       try{
-        const saved=await mutate('/api/payments/'+encodeURIComponent(paymentId)+'/transaction-reference',{orderId,confirmation:orderNumber,reference:tid});
-        panel.dataset.reference=String(saved.reference||tid);
-        if(referenceInput){referenceInput.value=panel.dataset.reference;referenceInput.readOnly=true;}
-        if(saved.crossMethodWarning)panel.dataset.crossMethodWarning=JSON.stringify(saved.crossMethodWarning);
-        let warning=null;
-        try{warning=JSON.parse(panel.dataset.crossMethodWarning||'null')}catch{}
-        if(warning){
-          if(status){status.className='action-status error';status.textContent=warning.message;}
-          if(!window.confirm(warning.message+' Continue only after verifying the provider and authorized receiving account?')){confirmButton.disabled=false;return;}
-          delete panel.dataset.crossMethodWarning;
-        }
-        const approved=await mutate('/api/payments/'+encodeURIComponent(paymentId)+'/approve',{orderId,confirmation:orderNumber,settlementEvidenceRef:evidence,settlementConfirmed:true,crossMethodConfirmed:Boolean(warning),crossMethodPaymentId:warning?.conflictingPaymentId,crossMethodMethod:warning?.conflictingMethod});
-        if(status){status.className='action-status ok';status.textContent=approved.alreadyApproved?'Payment was already confirmed.':'Payment confirmed after verification.';}
+        const result=await mutate('/api/payments/'+encodeURIComponent(paymentId)+'/confirm',{orderId,reference:tid});
+        status.className='action-status ok';status.textContent=result.alreadyApproved?'Payment was already confirmed.':'Payment confirmed.';
         await show(orderId);
       }catch(error){
-        if(status){status.className='action-status error';status.textContent=error instanceof Error?error.message:'Payment confirmation failed; reload and review the payment state.';}
-        confirmButton.disabled=false;
+        status.className='action-status error';status.textContent=error instanceof Error?error.message:'Payment was not confirmed; it remains under review.';
+        button.disabled=false;
       }
     };
   };
@@ -538,8 +541,8 @@ function renderDetail(data){const order=data.order,items=data.items||order.items
 async function show(id){selectedId=id;const generation=++detailGeneration;if(detailController)detailController.abort();detailController=new AbortController();const controller=detailController;for(const node of ordersRoot.querySelectorAll('[data-order-id]'))node.classList.toggle('active',node.dataset.orderId===id);detail.innerHTML='<div class="skeleton">Loading full order record...</div>';try{const data=await requestJson('/api/orders/'+encodeURIComponent(id),{cache:'no-store'},controller.signal,true);if(generation===detailGeneration&&selectedId===id)renderDetail(data)}catch(error){if(generation!==detailGeneration||isAbort(error))return;if(generation===detailGeneration)detail.innerHTML='<div class="empty error"><p>'+esc(error instanceof Error?error.message:'Order unavailable')+'</p></div>'}}
 function fail(error){listStatus.className='error';listStatus.textContent=error instanceof Error?error.message:'Orders unavailable';ordersRoot.innerHTML='<div class="skeleton error">Orders could not be loaded. Use Refresh to try again.</div>';document.querySelector('#previous').disabled=true;document.querySelector('#next').disabled=true}
 const gateReferenceRequestUntilApiDeploy=addActions;addActions=(order)=>{gateReferenceRequestUntilApiDeploy(order);const panel=detail.querySelector('.payment-reference-panel');const request=panel?.querySelector('[data-request-reference]');if(request&&!order.referenceRequestDispatchEnabled){request.disabled=true;if(!order.customerTransactionReference){const status=panel.querySelector('[data-reference-status]');status.className='error';status.textContent='Reference request is disabled until the matching API queue is deployed; no customer message was sent.';}}};
- const appendPaymentReferenceControls=addActions;addActions=(order)=>{appendPaymentReferenceControls(order);if(!order.paymentId||order.state!=='PAYMENT_REVIEW'||order.paymentReviewState!=='REVIEW'||Number(order.receiptCount)<1||order.archivedAt||order.fulfillmentHold)return;const root=detail.querySelector('.actions');if(!root)return;for(const button of root.querySelectorAll('button'))if(button.textContent.trim()==='Approve payment')button.remove();const reference=String(order.customerTransactionReference||'');const windowAge=order.lastInboundAt?Date.now()-Date.parse(order.lastInboundAt):Infinity;const windowOpen=Number.isFinite(windowAge)&&windowAge>=0&&windowAge<24*60*60*1000;const panel=document.createElement('section');panel.className='card payment-reference-panel';panel.innerHTML='<h3>Payment review safeguards</h3><p class="muted">Total Payable: '+money(order.expectedAmountPkr)+' · Method: '+esc(order.paymentMethod)+' · Receipts: '+Number(order.receiptCount)+'</p><p class="muted">Save the genuine transaction/reference ID from the customer receipt or provider history. Never use the order number. Saving a reference does not mark payment PAID.</p><label>Transaction Reference<input data-transaction-reference type="text" maxlength="80" autocomplete="off"></label><button type="button" data-save-reference>Save Reference</button><button type="button" data-request-reference>Request Reference</button><p data-reference-status class="muted" role="status"></p><label>Receiving-account settlement evidence reference<input data-settlement-reference type="text" maxlength="128" autocomplete="off" placeholder="Opaque provider/bank credit record ID"></label><label><input data-settlement-confirm type="checkbox"> I verified the actual credit in the authorized Garden Shop receiving account and matched its method, transaction reference and exact order amount.</label><p class="muted">Confirm PAID stays disabled until the saved reference, verified method, receipt, exact total and independent receiving-account credit all match. COD orders never use this action.</p><button type="button" data-settlement-approve class="primary">Confirm PAID</button>';
-const refInput=panel.querySelector('[data-transaction-reference]');refInput.value=reference;refInput.readOnly=Boolean(reference);const settlementInput=panel.querySelector('[data-settlement-reference]');const confirmBox=panel.querySelector('[data-settlement-confirm]');const save=panel.querySelector('[data-save-reference]');const request=panel.querySelector('[data-request-reference]');const approve=panel.querySelector('[data-settlement-approve]');const status=panel.querySelector('[data-reference-status]');const refPattern=/^[A-Za-z0-9][A-Za-z0-9._:/-]{3,79}$/;const evidencePattern=/^[A-Za-z][A-Za-z0-9._:-]{5,127}$/;const orderRef=String(order.orderNumber||'').replace(/\s+/g,'').toUpperCase();const inputRef=()=>String(refInput.value||'').trim().replace(/\s+/g,'');const evidenceRef=()=>String(settlementInput.value||'').trim();const ready=()=>Boolean(reference&&order.paymentMethodVerified&&Number(order.expectedAmountPkr)===Number(order.totalPayablePkr)&&Number(order.receiptCount)>0&&evidencePattern.test(evidenceRef())&&confirmBox.checked);approve.disabled=!ready();save.disabled=Boolean(reference);save.hidden=Boolean(reference);request.disabled=Boolean(reference||order.transactionReferenceRequestSent||!windowOpen);request.hidden=Boolean(reference);if(!reference)status.textContent=windowOpen?'Reference missing. Save the genuine reference or request it within the customer service window.':'Reference missing. Messaging window is closed; an approved utility template is required before contacting the customer.';else if(!order.paymentMethodVerified)status.textContent='The receiving method is not independently verified; payment approval stays blocked.';else status.textContent='Settlement proof missing. Confirm PAID remains disabled until the exact receiving-account credit is independently verified.';save.onclick=async()=>{const value=inputRef();if(!refPattern.test(value)||value.toUpperCase()===orderRef){status.className='error';status.textContent='Enter a valid transaction reference different from the order number.';return}save.disabled=true;try{const result=await mutate('/api/payments/'+encodeURIComponent(order.paymentId)+'/transaction-reference',{orderId:order.id,confirmation:order.orderNumber,reference:value});status.className='ok';status.textContent=result.alreadySaved?'Reference was already saved.':'Reference saved; payment remains under review.';await show(order.id)}catch(error){status.className='error';status.textContent=error instanceof Error?error.message:'Reference was not saved.';save.disabled=false}};request.onclick=async()=>{if(!windowOpen){status.className='error';status.textContent='No open 24-hour window; use only an approved utility template.';return}if(!confirmAction(order,'Request the transaction reference in the customer\'s selected language'))return;request.disabled=true;try{const result=await mutate('/api/payments/'+encodeURIComponent(order.paymentId)+'/request-transaction-reference',{orderId:order.id,confirmation:order.orderNumber});status.className='ok';status.textContent=result.dispatch==='DEFERRED'?'Request is safely queued but not yet delivered.':'Localized reference request queued once.';await show(order.id)}catch(error){status.className='error';status.textContent=error instanceof Error?error.message:'Reference request was not sent.';request.disabled=false}};confirmBox.onchange=()=>{approve.disabled=!ready()};settlementInput.oninput=()=>{approve.disabled=!ready()};approve.onclick=async()=>{if(!ready()){status.className='error';status.textContent='Save the customer reference and confirm the actual receiving-account credit first.';return}approve.disabled=true;try{await mutate('/api/payments/'+encodeURIComponent(order.paymentId)+'/approve',{orderId:order.id,confirmation:order.orderNumber,settlementEvidenceRef:evidenceRef(),settlementConfirmed:true});status.className='ok';status.textContent='Payment approved after settlement evidence was recorded.';await show(order.id)}catch(error){status.className='error';status.textContent=error instanceof Error?error.message:'Payment remains under review.';approve.disabled=!ready()}};root.before(panel)};
+ const appendPaymentReferenceControls=addActions;addActions=(order)=>{appendPaymentReferenceControls(order);if(!order.paymentId||order.state!=='PAYMENT_REVIEW'||order.paymentReviewState!=='REVIEW'||Number(order.receiptCount)<1||order.archivedAt||order.fulfillmentHold)return;const root=detail.querySelector('.actions');if(!root)return;for(const button of root.querySelectorAll('button'))if(button.textContent.trim()==='Approve payment')button.remove();const reference=String(order.customerTransactionReference||'');const windowAge=order.lastInboundAt?Date.now()-Date.parse(order.lastInboundAt):Infinity;const windowOpen=Number.isFinite(windowAge)&&windowAge>=0&&windowAge<24*60*60*1000;const panel=document.createElement('section');panel.className='card payment-reference-panel';panel.innerHTML='<h3>Payment review safeguards</h3><p class="muted">Total Payable: '+money(order.expectedAmountPkr)+' · Method: '+esc(order.paymentMethod)+' · Receipts: '+Number(order.receiptCount)+'</p><p class="muted">Save the genuine transaction/reference ID from the customer receipt or provider history. Never use the order number. Saving a reference does not mark payment PAID.</p><label>Transaction Reference<input data-transaction-reference type="text" maxlength="80" autocomplete="off"></label><button type="button" data-save-reference>Save Reference</button><button type="button" data-request-reference>Request Reference</button><p data-reference-status class="muted" role="status"></p>';
+const refInput=panel.querySelector('[data-transaction-reference]');refInput.value=reference;refInput.readOnly=Boolean(reference);const save=panel.querySelector('[data-save-reference]');const request=panel.querySelector('[data-request-reference]');const status=panel.querySelector('[data-reference-status]');const refPattern=/^[A-Za-z0-9][A-Za-z0-9._:/-]{3,79}$/;const orderRef=String(order.orderNumber||'').replace(/\s+/g,'').toUpperCase();const inputRef=()=>String(refInput.value||'').trim().replace(/\s+/g,'');save.disabled=Boolean(reference);save.hidden=Boolean(reference);request.disabled=Boolean(reference||order.transactionReferenceRequestSent||!windowOpen);request.hidden=Boolean(reference);if(!reference)status.textContent=windowOpen?'Reference missing. Save the genuine reference or request it within the customer service window.':'Reference missing. Messaging window is closed; an approved utility template is required before contacting the customer.';else if(!order.paymentMethodVerified)status.textContent='The receiving method is not independently verified; payment approval stays blocked.';else status.textContent='Enter the Transaction ID and press Confirm Payment.';save.onclick=async()=>{const value=inputRef();if(!refPattern.test(value)||value.toUpperCase()===orderRef){status.className='error';status.textContent='Enter a valid transaction reference different from the order number.';return}save.disabled=true;try{const result=await mutate('/api/payments/'+encodeURIComponent(order.paymentId)+'/transaction-reference',{orderId:order.id,confirmation:order.orderNumber,reference:value});status.className='ok';status.textContent=result.alreadySaved?'Reference was already saved.':'Reference saved; payment remains under review.';await show(order.id)}catch(error){status.className='error';status.textContent=error instanceof Error?error.message:'Reference was not saved.';save.disabled=false}};request.onclick=async()=>{if(!windowOpen){status.className='error';status.textContent='No open 24-hour window; use only an approved utility template.';return}if(!confirmAction(order,'Request the transaction reference in the customer\'s selected language'))return;request.disabled=true;try{const result=await mutate('/api/payments/'+encodeURIComponent(order.paymentId)+'/request-transaction-reference',{orderId:order.id,confirmation:order.orderNumber});status.className='ok';status.textContent=result.dispatch==='DEFERRED'?'Request is safely queued but not yet delivered.':'Localized reference request queued once.';await show(order.id)}catch(error){status.className='error';status.textContent=error instanceof Error?error.message:'Reference request was not sent.';request.disabled=false}};root.before(panel)};
 filters.onsubmit=(event)=>{event.preventDefault();page=1;load()};document.querySelector('#clear').onclick=()=>{filters.reset();tab='all';page=1;selectedId='';load()};document.querySelector('#refresh').onclick=()=>refreshOrders();document.querySelector('#full-reload').onclick=()=>load();document.querySelector('#previous').onclick=()=>{if(page>1){page-=1;selectedId='';load()}};document.querySelector('#next').onclick=()=>{if(page<totalPages){page+=1;selectedId='';load()}};for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>{tab=button.dataset.tab;page=1;selectedId='';load()};
 document.querySelector('#download-export').onclick=()=>downloadExport();
 const addActionsWithoutClearerReason=addActions;addActions=(order)=>{addActionsWithoutClearerReason(order);const button=[...detail.querySelectorAll('.actions button')].find(item=>item.textContent.trim().toLowerCase()==='request clearer receipt');if(!button)return;button.onclick=async()=>{button.disabled=true;try{const reasonCode=prompt('Reason code: TEST_IMAGE_NOT_PAYMENT_PROOF or INSUFFICIENT_OR_UNCLEAR_RECEIPT');if(!reasonCode)return;if(!['TEST_IMAGE_NOT_PAYMENT_PROOF','INSUFFICIENT_OR_UNCLEAR_RECEIPT'].includes(reasonCode)){showActionError(new Error('CLEARER_RECEIPT_REASON_INVALID'));return}if(confirmAction(order,'Request a clearer receipt'))await run('/api/payments/'+encodeURIComponent(order.paymentId)+'/request-clearer-receipt',{orderId:order.id,confirmation:order.orderNumber,reasonCode})}catch(error){showActionError(error)}finally{button.disabled=false}}};hydrate();setTabs({});load();
@@ -555,16 +558,13 @@ const addActionsWithoutClearerReason=addActions;addActions=(order)=>{addActionsW
     .replace("window.addEventListener('pagehide',pauseOrdersAuto);", "window.addEventListener('pagehide',pauseOrdersAuto);")
     .replace("document.querySelector('#download-export').onclick=()=>downloadExport();", "document.querySelector('#download-export').onclick=()=>downloadExport();let ordersAutoTimer=null,ordersAutoOn=false,ordersLoadInFlight=false;try{ordersAutoOn=localStorage.getItem('gfs_admin_orders_auto_update')==='on'}catch{}const rawOrdersLoad=load;load=async()=>{if(ordersLoadInFlight)return;ordersLoadInFlight=true;try{return await rawOrdersLoad()}finally{ordersLoadInFlight=false}};const rawOrdersRefresh=refreshOrders;refreshOrders=async()=>{if(ordersLoadInFlight||refreshInFlight)return;return rawOrdersRefresh()};const ordersAutoButton=document.querySelector('#orders-auto');function renderOrdersAuto(){ordersAutoButton.textContent='Auto update '+(ordersAutoOn?'ON':'OFF');ordersAutoButton.setAttribute('aria-pressed',String(ordersAutoOn))}const ordersAutoTabId=crypto.randomUUID?crypto.randomUUID():String(Math.random());const ordersAutoLockKey='gfs_admin_orders_auto_lock';function ordersAutoActive(){return ordersAutoOn&&!document.hidden&&document.hasFocus()}function acquireOrdersAutoLock(){try{const now=Date.now();const current=JSON.parse(localStorage.getItem(ordersAutoLockKey)||'null');if(current&&current.expiresAt>now&&current.owner!==ordersAutoTabId)return false;localStorage.setItem(ordersAutoLockKey,JSON.stringify({owner:ordersAutoTabId,expiresAt:now+55000}));const check=JSON.parse(localStorage.getItem(ordersAutoLockKey)||'null');return check?.owner===ordersAutoTabId}catch{return false}}function releaseOrdersAutoLock(){try{const current=JSON.parse(localStorage.getItem(ordersAutoLockKey)||'null');if(current?.owner===ordersAutoTabId)localStorage.removeItem(ordersAutoLockKey)}catch{}}async function runOrdersAuto(reason){if(!ordersAutoActive()||ordersLoadInFlight||!acquireOrdersAutoLock())return;try{await refreshOrders()}finally{releaseOrdersAutoLock();scheduleOrdersAuto()}}function scheduleOrdersAuto(){clearTimeout(ordersAutoTimer);ordersAutoTimer=null;if(ordersAutoActive())ordersAutoTimer=setTimeout(()=>{runOrdersAuto('automatic')},60000)}function pauseOrdersAuto(){clearTimeout(ordersAutoTimer);ordersAutoTimer=null}function resumeOrdersAuto(){if(ordersAutoActive())runOrdersAuto('resume');else scheduleOrdersAuto()}ordersAutoButton.onclick=()=>{ordersAutoOn=!ordersAutoOn;try{localStorage.setItem('gfs_admin_orders_auto_update',ordersAutoOn?'on':'off')}catch{}renderOrdersAuto();if(ordersAutoOn)resumeOrdersAuto();else pauseOrdersAuto()};renderOrdersAuto();document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseOrdersAuto();else resumeOrdersAuto()});window.addEventListener('focus',resumeOrdersAuto);window.addEventListener('blur',pauseOrdersAuto);window.addEventListener('pagehide',pauseOrdersAuto);")
     .replace("filters.onsubmit=(event)=>{event.preventDefault();page=1;load()};", "const refreshWithoutFeedback=refreshOrders;refreshOrders=async()=>{const button=document.querySelector('#refresh');if(!button||button.disabled)return;button.disabled=true;const before=listStatus.textContent;listStatus.className='muted';listStatus.textContent='Checking latest orders...';try{await refreshWithoutFeedback();const now=new Date().toLocaleTimeString('en-PK',{hour:'2-digit',minute:'2-digit'});if(listStatus.className!=='error'){const current=listStatus.textContent||before;listStatus.textContent=current+(current.includes('No changes')?' · Checked '+now:' · Updated '+now)}}finally{button.disabled=false}};filters.onsubmit=(event)=>{event.preventDefault();page=1;load()};")
-    .replace("</body></html>", TID_APPROVAL_UI_ENHANCER+"</body></html>");
+    .replace("</body></html>", SIMPLE_PAYMENT_UI_ENHANCER+"</body></html>");
 }
 
 function enhanceTidApprovalMarkup(html:string):string{
   return html
     .replace("panel.className='card payment-reference-panel';","panel.className='card payment-reference-panel';panel.dataset.orderId=order.id;panel.dataset.paymentId=order.paymentId;panel.dataset.orderNumber=order.orderNumber;panel.dataset.expectedAmount=String(order.expectedAmountPkr);panel.dataset.totalPayable=String(order.totalPayablePkr);panel.dataset.receiptCount=String(order.receiptCount);panel.dataset.methodVerified=String(Boolean(order.paymentMethodVerified));panel.dataset.reference=String(order.customerTransactionReference||'');")
     .replace("data-save-reference>Save Reference","data-save-reference>Confirm Payment")
-    .replace("data-settlement-approve class=\"primary\">Confirm PAID","data-settlement-approve class=\"primary\" disabled hidden>Separate approval disabled")
-    .replace("Confirm PAID stays disabled until the saved reference, verified method, receipt, exact total and independent receiving-account credit all match. COD orders never use this action.","Enter the TID, review the loaded Total Payable and method, and verify the actual receiving-account credit. COD orders never use this action.")
-    .replace("Settlement proof missing. Confirm PAID remains disabled until the exact receiving-account credit is independently verified.","Settlement evidence missing. Payment remains under review until the actual receiving-account credit is verified.")
     .replace(/replace\(\/s\+\/g,/g,"replace(/\\s+/g,");
 }
 
@@ -3424,6 +3424,65 @@ app.post("/api/payments/:id/attach-evidence", async (c) => {
   return c.json({ ok: true, attached: true });
 });
 
+// GFS-SIMPLE-PAYMENT-001. One TID and one click. Clicking is the authenticated administrator's attestation that the credit, amount and method were
+// checked; the server still applies every guard (receipt, verified destination, exact payable, duplicate TID in any method, idempotency).
+// It claims no automatic bank verification: the audit records ADMIN_CLICK_ATTESTATION and bankVerifiedByProvider=false.
+function adminAttestationReference(now: Date): string {
+  return `AdminAttested:${now.toISOString().slice(0, 19).replace(/[T:]/g, "-")}Z`;
+}
+
+app.post("/api/payments/:id/confirm", async (c) => {
+  if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED", message: "Reload Admin and try again." }, 403);
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE", message: "Payment records are unavailable." }, 503);
+  let body: { orderId?: unknown; reference?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST", message: "Enter the Transaction ID." }, 400); }
+  const paymentId = c.req.param("id");
+  const current = await c.env.DB.prepare(`SELECT p.method,p.review_state,p.customer_transaction_reference,p.expected_amount,o.id AS order_id,o.order_number,o.state,o.total_payable,o.archived_at,
+    EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS cod_order,
+    (SELECT COUNT(*) FROM payment_receipts r WHERE r.payment_id=p.id AND r.order_id=o.id) AS receipt_count,
+    (SELECT pm.qr_sha256 FROM payment_methods pm WHERE pm.method=p.method) AS qr_sha256
+    FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND o.id=?`).bind(paymentId, String(body.orderId ?? "")).first<{ method: string | null; review_state: string; customer_transaction_reference: string | null; expected_amount: number; order_id: string; order_number: string; state: string; total_payable: number; archived_at: string | null; cod_order: number; receipt_count: number; qr_sha256: string | null }>();
+  if (!current) return c.json({ error: "PAYMENT_NOT_FOUND", message: "This payment is no longer available." }, 404);
+  if (Number(current.cod_order)) return c.json({ error: "COD_REQUIRES_COLLECTION_REMITTANCE_RECONCILIATION", message: "Cash on Delivery is settled from collection records, never from an advance confirmation." }, 409);
+  const reference = normalizeCustomerTransactionReference(body.reference, current.order_number);
+  if (!reference) return c.json({ error: "TRANSACTION_REFERENCE_INVALID", message: "Enter the genuine Transaction ID (4 to 80 characters) from the receipt or your account history. The order number is not a Transaction ID." }, 400);
+  if (!current.method) return c.json({ error: "PAYMENT_METHOD_NOT_VERIFIED", message: "No payment method is selected for this order." }, 409);
+  if (Number(current.total_payable) <= 0 || Number(current.expected_amount) !== Number(current.total_payable)) return c.json({ error: "PAYMENT_AMOUNT_MISMATCH", message: "The saved payment amount does not match the order total." }, 409);
+  const normalized = reference.replace(/[ \t\r\n\f\v]/g, "").toUpperCase();
+  const saved = current.customer_transaction_reference;
+  if (saved && saved.replace(/[ \t\r\n\f\v]/g, "").toUpperCase() !== normalized) return c.json({ error: "TRANSACTION_REFERENCE_ALREADY_SAVED", message: "A different Transaction ID is already saved for this order." }, 409);
+  // A duplicate in any method is refused here, before anything is saved.
+  if (!saved) for (const scope of ["same-method", "cross-method"] as const) {
+    const conflict = await findTransactionReferenceConflict(c.env.DB, paymentId, current.method, reference, scope);
+    if (!conflict) continue;
+    try { await auditTransactionReferenceConflict(c.env.DB, "PAYMENT_CONFIRM_DUPLICATE_REFERENCE_REJECTED", c.env.ADMIN_EMAIL, paymentId, current.order_id, current.method, reference, scope, conflict); } catch { return c.json({ error: "TRANSACTION_REFERENCE_AUDIT_FAILED", message: "The duplicate could not be recorded; nothing was changed." }, 409); }
+    return c.json({ error: "TRANSACTION_REFERENCE_DUPLICATE", message: `This Transaction ID is already on order ${conflict.order_number}. Payment was not confirmed.` }, 409);
+  }
+  const now = new Date();
+  const evidence = adminAttestationReference(now);
+  const call = async (path: string, payload: Record<string, unknown>) => {
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete("content-length");
+    const response = await app.request(new URL(path, c.req.url).toString(), { method: "POST", headers, body: JSON.stringify(payload) }, c.env);
+    return { status: response.status, ...(await response.json() as { ok?: boolean; error?: string; message?: string; [key: string]: unknown }) };
+  };
+  const base = { orderId: current.order_id, confirmation: current.order_number };
+  const path = `/api/payments/${encodeURIComponent(paymentId)}`;
+  let outcome: { status: number; ok?: boolean; error?: string; message?: string; [key: string]: unknown };
+  if (current.review_state === "APPROVED") outcome = await call(`${path}/attach-evidence`, { ...base, reference, amountPkr: Number(current.total_payable), settlementEvidenceRef: evidence, settlementConfirmed: true });
+  else {
+    outcome = saved ? { status: 200, ok: true } : await call(`${path}/transaction-reference`, { ...base, reference });
+    if (outcome.ok) outcome = await call(`${path}/approve`, { ...base, settlementEvidenceRef: evidence, settlementConfirmed: true });
+  }
+  if (!outcome.ok) return c.json({ error: outcome.error ?? "PAYMENT_CONFIRM_FAILED", message: outcome.message ?? "Payment was not confirmed; it remains under review." }, (outcome.status >= 400 && outcome.status < 600 ? outcome.status : 409) as 409);
+  // Supplemental audit row, written after the guarded approval: who clicked, what they attested, and what was not verified by a provider.
+  try {
+    await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), "PAYMENT_ADMIN_ATTESTATION", "ADMIN", c.env.ADMIN_EMAIL, "PAYMENT", paymentId, crypto.randomUUID(), JSON.stringify({ orderId: current.order_id, orderNumber: current.order_number, method: current.method, amountPkr: Number(current.total_payable), receiptCount: Number(current.receipt_count), qrSha256: current.qr_sha256, transactionReferenceHash: await customerTransactionReferenceHash(reference), attestation: "ADMIN_CLICK_ATTESTATION", bankVerifiedByProvider: false, settlementEvidenceRef: evidence }), now.toISOString()).run();
+  } catch { /* the guarded approval already recorded PAYMENT_APPROVED with the same evidence reference */ }
+  return c.json({ ok: true, paymentStatus: "PAID", ...(outcome.alreadyApproved ? { alreadyApproved: true } : {}), ...(outcome.paymentConfirmationQueue ? { paymentConfirmationQueue: outcome.paymentConfirmationQueue } : {}) });
+});
+
 app.get("/payments/verify", (c) => c.html(PAYMENT_VERIFY_PAGE));
 
 app.get("/api/payments/verify-queue", async (c) => {
@@ -3451,8 +3510,9 @@ app.post("/api/payments/verify-received", async (c) => {
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
   const items = Array.isArray(body.items) ? body.items as Array<{ paymentId?: unknown; orderId?: unknown; reference?: unknown; amountPkr?: unknown }> : [];
   if (items.length < 1 || items.length > 50 || body.confirmation !== `RECEIVED ${items.length}`) return c.json({ error: "CONFIRMATION_REQUIRED", message: "Select 1 to 50 payments and confirm the count." }, 400);
-  const settlementEvidenceRef = settlementEvidenceReference(body.statementRef);
-  if (!settlementEvidenceRef) return c.json({ error: "SETTLEMENT_EVIDENCE_REQUIRED", message: "Name the statement you checked, for example JazzCash-statement-2026-12-08." }, 400);
+  // GFS-SIMPLE-PAYMENT-001: a named statement is optional; without one the confirmation is recorded as an administrator attestation.
+  const settlementEvidenceRef = body.statementRef === undefined || body.statementRef === "" ? adminAttestationReference(new Date()) : settlementEvidenceReference(body.statementRef);
+  if (!settlementEvidenceRef) return c.json({ error: "SETTLEMENT_EVIDENCE_REQUIRED", message: "The statement name must be 6 to 128 letters, digits or . _ : - characters, or leave it empty." }, 400);
   const headers = new Headers(c.req.raw.headers);
   headers.delete("content-length");
   const call = async (path: string, payload: Record<string, unknown>) => {

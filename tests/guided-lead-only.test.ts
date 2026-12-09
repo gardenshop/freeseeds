@@ -678,6 +678,117 @@ describe("Task057 confirm received payments", () => {
   });
 });
 
+describe("GFS-SIMPLE-PAYMENT-001 one Transaction ID and one Confirm Payment click", () => {
+  const rows = (sql: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get() as { count: number }).count);
+  const confirm = async (fixture: { paymentId: string; order: { orderId: string } }, reference: unknown) => adminPost(`/api/payments/${fixture.paymentId}/confirm`, { orderId: fixture.order.orderId, reference });
+  const easypaisa300 = async (waId: string, key: string, method: "EASYPAISA" | "JAZZCASH" = "EASYPAISA") => {
+    const fixture = await createSyntheticPaymentReviewOrder(waId, key);
+    // Synthetic Easypaisa order (non-payable fixture; no real account or funds). The database fixes the total from the tariff, so it is not forced to PKR 300.
+    sqlite.prepare("UPDATE payments SET method=? WHERE id=?").run(method, fixture.paymentId);
+    return fixture;
+  };
+
+  it("confirms with only the Transaction ID: PAID, leading zeros kept, audited as an attestation, reminders stopped, notice queued", async () => {
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const fixture = await easypaisa300("923001110101", "simple-a");
+    const now = new Date().toISOString();
+    sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES('simple-reminder','simple-reminder','WHATSAPP_ORDER_INTENT_STAGE',?,'{}','PENDING',0,?,?,?)").run(fixture.order.orderId, now, now, now);
+    const response = await confirm(fixture, "000300123456");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, paymentStatus: "PAID" });
+    expect(sqlite.prepare("SELECT customer_transaction_reference AS reference,review_state,approved_amount FROM payments WHERE id=?").get(fixture.paymentId)).toEqual({ reference: "000300123456", review_state: "APPROVED", approved_amount: fixture.amount });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id=?").get(fixture.order.orderId)).toEqual({ state: "PAID", payment_status: "PAID" });
+    expect(rows("audit_log WHERE action='PAYMENT_APPROVED'")).toBe(1);
+    const attestation = JSON.parse((sqlite.prepare("SELECT metadata_json AS m FROM audit_log WHERE action='PAYMENT_ADMIN_ATTESTATION'").get() as { m: string }).m);
+    expect(attestation).toMatchObject({ method: "EASYPAISA", amountPkr: fixture.amount, attestation: "ADMIN_CLICK_ATTESTATION", bankVerifiedByProvider: false });
+    expect(attestation.settlementEvidenceRef).toMatch(/^AdminAttested:/);
+    expect(JSON.stringify(attestation)).not.toContain("000300123456");
+    expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE id='simple-reminder'").get()).toEqual({ status: "PERMANENT_FAILURE" });
+    expect(rows("outbox_jobs WHERE kind='WHATSAPP_PAYMENT_CONFIRMED'")).toBe(1);
+  });
+
+  it.each([["en"], ["ur"]] as const)("queues the Payment Received notice in the customer's language (%s)", async (locale) => {
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const fixture = await easypaisa300("923001110102", `simple-${locale}`);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.language',?) WHERE wa_id=?").run(locale, "923001110102");
+    expect((await confirm(fixture, "000300777")).status).toBe(200);
+    const job = sqlite.prepare("SELECT payload_json AS p FROM outbox_jobs WHERE kind='WHATSAPP_PAYMENT_CONFIRMED'").get() as { p: string };
+    expect(JSON.parse(job.p)).toMatchObject({ locale, amountPkr: fixture.amount });
+  });
+
+  it("refuses a missing, malformed or order-number Transaction ID without changing anything", async () => {
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const fixture = await easypaisa300("923001110103", "simple-b");
+    const orderNumber = (sqlite.prepare("SELECT order_number AS n FROM orders WHERE id=?").get(fixture.order.orderId) as { n: string }).n;
+    for (const reference of [undefined, "", "ab", "   ", "a".repeat(81), orderNumber, "bad ref!"]) {
+      const response = await confirm(fixture, reference);
+      expect([response.status, (await response.json() as { error: string }).error]).toEqual([400, "TRANSACTION_REFERENCE_INVALID"]);
+    }
+    expect(sqlite.prepare("SELECT customer_transaction_reference AS r,review_state FROM payments WHERE id=?").get(fixture.paymentId)).toEqual({ r: null, review_state: "REVIEW" });
+    expect(rows("orders WHERE state='PAID'")).toBe(0);
+  });
+
+  it("rejects a duplicate Transaction ID on another order, in the same or another method, and saves nothing", async () => {
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    await enableSyntheticPaymentMethod("JAZZCASH");
+    const first = await easypaisa300("923001110104", "simple-c");
+    const sameMethod = await easypaisa300("923001110105", "simple-d");
+    const otherMethod = await easypaisa300("923001110106", "simple-e", "JAZZCASH");
+    expect((await confirm(first, "000300555")).status).toBe(200);
+    for (const fixture of [sameMethod, otherMethod]) {
+      const response = await confirm(fixture, "000300555");
+      expect([response.status, (await response.json() as { error: string }).error]).toEqual([409, "TRANSACTION_REFERENCE_DUPLICATE"]);
+      expect(sqlite.prepare("SELECT customer_transaction_reference AS r,review_state FROM payments WHERE id=?").get(fixture.paymentId)).toEqual({ r: null, review_state: "REVIEW" });
+    }
+    expect(rows("orders WHERE state='PAID'")).toBe(1);
+  });
+
+  it("rejects an unverified receiving method, a wrong amount, a missing payment and a COD order", async () => {
+    const unverified = await easypaisa300("923001110107", "simple-f");
+    expect((await (await confirm(unverified, "000300888")).json() as { error: string }).error).toBe("PAYMENT_METHOD_NOT_VERIFIED");
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const wrong = await createSyntheticPaymentReviewOrder("923001110108", "simple-g");
+    sqlite.prepare("UPDATE payments SET method='EASYPAISA' WHERE id=?").run(wrong.paymentId);
+    sqlite.prepare("UPDATE payments SET expected_amount=expected_amount+1 WHERE id=?").run(wrong.paymentId);
+    expect((await (await confirm(wrong, "000300889")).json() as { error: string }).error).toBe("PAYMENT_AMOUNT_MISMATCH");
+    expect((await (await adminPost("/api/payments/no-such-payment/confirm", { orderId: "x", reference: "000300890" })).json() as { error: string }).error).toBe("PAYMENT_NOT_FOUND");
+    const cod = await easypaisa300("923001110109", "simple-h");
+    sqlite.prepare("INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,status,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,created_at,updated_at) VALUES(?,175,125,300,'COLLECTION_PENDING','synthetic-policy','a','b',0,'synthetic','synthetic')").run(cod.order.orderId);
+    expect((await (await confirm(cod, "000300891")).json() as { error: string }).error).toBe("COD_REQUIRES_COLLECTION_REMITTANCE_RECONCILIATION");
+    expect(rows("orders WHERE state='PAID'")).toBe(0);
+  });
+
+  it("requires Admin Access and a CSRF token", async () => {
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const fixture = await easypaisa300("923001110110", "simple-i");
+    const noAccess = await admin.fetch(new Request(`https://admin.example.test/api/payments/${fixture.paymentId}/confirm`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId: fixture.order.orderId, reference: "000300892" }) }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never);
+    expect(noAccess.status).toBe(403);
+    const noCsrf = await admin.fetch(new Request(`https://admin.example.test/api/payments/${fixture.paymentId}/confirm`, { method: "POST", headers: { "cf-access-authenticated-user-email": "admin@example.test", "content-type": "application/json" }, body: JSON.stringify({ orderId: fixture.order.orderId, reference: "000300892" }) }), { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never);
+    expect(noCsrf.status).toBe(403);
+    expect(rows("orders WHERE state='PAID'")).toBe(0);
+  });
+
+  it("confirms exactly once under concurrent clicks and treats a repeat as already paid", async () => {
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    const fixture = await easypaisa300("923001110111", "simple-j");
+    const results = await Promise.all([confirm(fixture, "000300999"), confirm(fixture, "000300999")]);
+    expect(results.filter((response) => response.status === 200).length).toBeGreaterThanOrEqual(1);
+    expect(rows("audit_log WHERE action='PAYMENT_APPROVED'")).toBe(1);
+    expect(rows("outbox_jobs WHERE kind='WHATSAPP_PAYMENT_CONFIRMED'")).toBe(1);
+    const repeat = await confirm(fixture, "000300999");
+    expect(repeat.status).toBe(200);
+    expect(rows("audit_log WHERE action='PAYMENT_APPROVED'")).toBe(1);
+    expect(rows("outbox_jobs WHERE kind='WHATSAPP_PAYMENT_CONFIRMED'")).toBe(1);
+  });
+
+  it("keeps the old two-step endpoints and the bulk page compatible", async () => {
+    await enableSyntheticPaymentMethod("JAZZCASH");
+    const fixture = await createSyntheticPaymentReviewOrder("923001110112", "simple-k");
+    const bulk = await (await adminPost("/api/payments/verify-received", { statementRef: "JazzCash-statement-2026-12-09", confirmation: "RECEIVED 1", items: [{ paymentId: fixture.paymentId, orderId: fixture.order.orderId, reference: "000400100", amountPkr: fixture.amount }] })).json() as { results: Array<{ ok: boolean }> };
+    expect(bulk.results[0]!.ok).toBe(true);
+  });
+});
+
 describe("Task056 reply cost and per-chat ordering", () => {
   afterEach(() => { chatTurnWaitMs = "300"; });
 

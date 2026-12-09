@@ -20,21 +20,36 @@ describe("admin payment configuration", () => {
     });
   });
 
-  it("renders one guarded TID-to-confirm action with loaded settlement safeguards", async () => {
+  it("renders one Transaction ID field and one Confirm Payment button, without evidence-reference or checkbox inputs (GFS-SIMPLE-PAYMENT-001)", async () => {
     const response = await app.fetch(new Request("https://admin.example.test/orders", { headers: access }), env);
     const html = await response.text();
     expect(response.status).toBe(200);
     expect(html).toContain("Confirm Payment");
-    expect(html).not.toContain("Save Reference");
+    expect(html).toContain("Transaction ID (TID)");
+    expect(html).toContain("'/confirm',{orderId,reference:tid}");
     expect(html).toContain("Request Reference");
-    expect(html).toContain("Receiving-account settlement evidence reference");
-    expect(html).toContain("I verified the actual credit in the authorized Garden Shop receiving account");
-    expect(html).toContain("settlementEvidenceRef:evidence,settlementConfirmed:true");
-    expect(html).toContain("crossMethodConfirmed:Boolean(warning)");
+    expect(html).not.toContain("Save Reference");
+    expect(html).not.toContain("Receiving-account settlement evidence reference");
+    expect(html).not.toContain("I verified the actual credit");
+    expect(html).not.toContain("data-settlement-reference");
+    expect(html).not.toContain("data-settlement-confirm");
+    expect(html).not.toContain("settlementEvidenceRef:evidence");
     expect(html).not.toContain("Confirm PAID");
     expect(html).toContain("panel.dataset.expectedAmount=String(order.expectedAmountPkr)");
     expect(html).toContain("panel.dataset.methodVerified=String(Boolean(order.paymentMethodVerified))");
     expect(html).toContain("data.message==='string'");
+  });
+
+  it("renders the confirm-received-payments page with one TID field and one Confirm Payment button per row", async () => {
+    const response = await app.fetch(new Request("https://admin.example.test/payments/verify", { headers: access }), env);
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html).toContain("Transaction ID (TID)");
+    expect(html).toContain("Confirm Payment");
+    expect(html).toContain("/confirm");
+    expect(html).not.toContain("Statement checked");
+    expect(html).not.toContain("Mark selected paid");
+    expect(html).not.toContain("confirm('Mark");
   });
 
   it("keeps the amount endpoint Access-protected and rejects non-positive values", async () => {
