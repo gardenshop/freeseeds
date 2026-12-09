@@ -157,3 +157,6 @@ Gates unchanged at 34/44. Per-gate remaining actions: `docs/GFS_ORDERFLOW_TASK08
 
 ## Task083 (2026-12-09)
 REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S1 83, S2 75, S3 75, S4 100, S5 67, S6 33, S7 50, S8 50, S9 80. See `docs/GFS_ORDERFLOW_TASK083_FINAL_ACCEPTANCE.md`.
+
+## Task084 (2026-12-09)
+35/44 unchanged; the 9 open gates, evidence, dependency and state are in `docs/GFS_ORDERFLOW_TASK084_FREEZE.md`. S6 LABEL01-06 DEFERRED; the rest BLOCKED on genuine activity or outside parties.

@@ -3660,3 +3660,6 @@ Admin statistics correction kept as a separate candidate (`ca26a9a`) until the o
 
 ## 2026-12-09 Owner: REL02 accepted
 "Accept the deployed Admin screens as REL02" recorded; S9 REL02 closed. Release of `ca26a9a` was conditional; the releasable commit changed to `5a0f9fa` and needs exact approval.
+
+## 2026-12-09 Owner: Admin statistics 5a0f9fa approved; operational freeze
+Released in Task084. Development frozen except defect repairs, safety corrections and approved operational changes (GFS-OPERATIONAL-FREEZE-001).

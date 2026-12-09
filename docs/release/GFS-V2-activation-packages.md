@@ -115,3 +115,6 @@ Statistics candidate `ca26a9a` (Admin only, no migration, API unchanged) is a fu
 
 ## Task083 update
 Statistics release: "Approve release of 5a0f9fa Admin statistics" (supersedes ca26a9a). Rollback Admin `9bd2de5d`.
+
+## Task084 update
+Statistics release executed and used up. Remaining approvals: none outstanding; C2 only after C1 passes (already conditionally approved).

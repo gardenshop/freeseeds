@@ -12,8 +12,8 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - No experimental or test activity in production. No automatic restore or rollback. Only separately authorized emergency recovery overrides the freeze.
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
-- Since 2026-12-09 live production is **GFS V2 Release A plus B2 and C1 switches** (Task081; API `c0f335c9`, Admin `9bd2de5d`, schema 0060, commit `4aa9835`; `docs/release/GFS-V2-TASK081-LIVE.manifest.json`; checkpoint tag `GFS-V2-RELEASE-A`). The freeze applies to it unchanged; the Task069, Task080 and Task081 approvals are used up. Rollback: switch off, or API `1d129ee1` then `128c4373`, Admin `785633c4` (never reverse D1).
-- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK081-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
+- Since 2026-12-09 live production is **GFS V2 operational freeze** (Task084; API `c0f335c9`, Admin `7a13c76f`, schema 0060, API code `4aa9835`, Admin code `5a0f9fa`; `docs/release/GFS-V2-TASK084-LIVE.manifest.json`; checkpoint tag `GFS-V2-OPERATIONAL-CHECKPOINT-1`). Rollback: Admin `9bd2de5d`, API `1d129ee1` then `128c4373` (never reverse D1).
+- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK084-LIVE.manifest.json --private ../.audit-local/gfs-v2-stage1-private.json`.
 - History: **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
 
 ## GFS-V2-ISOLATION-001
@@ -282,3 +282,8 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-TASK083-PROTOCOLS-001 (2026-12-09)
 - A release approval names an exact commit. If a condition forces a code change, the new commit needs its own approval before deployment. Message counts and customer-input counts are reported separately; message-level figures are never labelled customer reply coverage.
+
+## GFS-OPERATIONAL-FREEZE-001 (owner, 2026-12-09; permanent)
+- Cosmetic changes, feature expansion and repeated diagnostics stop. Only necessary defect repairs, safety corrections and approved operational changes are allowed, each with a new manifest and exact approval.
+- GFS-STABLE-V2.0 is reserved for completed mandatory acceptance. Genuine activity completes acceptance; no transaction, order or payment is created or approved to close a gate, and empty cohorts are not polled repeatedly.
+- Dashboard tiles still show the old reliability figures; the corrected message and customer-input metrics are in the API and CSV only.

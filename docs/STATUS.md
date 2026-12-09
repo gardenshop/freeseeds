@@ -4312,3 +4312,6 @@ Live verified, NO_DRIFT, no change deployed. No genuine order, parcel or payment
 
 ## Task083 (2026-12-09 17:46 UTC)
 REL02 closed: gates 35/44 (S9 80%). Statistics candidate `5a0f9fa` (verified, 865/865, runtime 104/104) awaits approval of that exact commit; live unchanged. See `docs/GFS_ORDERFLOW_TASK083_FINAL_ACCEPTANCE.md`.
+
+## Task084 (2026-12-09 17:55 UTC)
+Admin statistics `5a0f9fa` live (Admin `7a13c76f`, API `c0f335c9`, schema 0060). Operational freeze recorded; checkpoint tag `GFS-V2-OPERATIONAL-CHECKPOINT-1`. Gates 35/44; no genuine activity yet. See `docs/GFS_ORDERFLOW_TASK084_FREEZE.md`.
