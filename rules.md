@@ -242,3 +242,9 @@ No production test runs during the freeze. Before any future authorized producti
 - D: and F: share one physical disk; neither is an independent backup of the other.
 - The encrypted backup vault stays on C: unless an equally secure independent location is proven. F: shared backup folders are not a secure vault.
 - Preserve Git worktrees under `AppData\Local\Temp\kilo`. Never sacrifice authentication, recoverability, security or stability for space.
+
+## GFS-TASK076-PROTOCOLS-001
+
+- Git commits: take the author from the branch history (`Muhammad Nazim Saeed`, GitHub noreply of `gardenshop`) with `git -c user.name=... -c user.email=...`; change no Git setting. Check the push principal separately with `git credential-manager github list` (expected: `gardenshop`). `gh` is not installed and is not required.
+- Local Admin browser checks: run `npm run test:runtime -- --serve`, front it with a local-only proxy that adds the Access identity header, and stop every wrangler and workerd process afterwards.
+- The Label Printer baseline is `.audit-local/label-printer-before.json`. A mismatch is reported and never repaired by an agent.

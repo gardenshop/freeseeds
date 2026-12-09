@@ -355,6 +355,29 @@ try {
     await say("923000000212", button("PAY_COD"));
     check("30 minutes: a late COD tap confirms nothing", orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0);
 
+    // Task076: T+25, Urdu reminder, duplicates, method switching, late receipt and expiry, in the real Worker with its scheduler.
+    const lifecycle = await present("923000000215", "ur");
+    const stageOf = (intent, m) => get("SELECT status,last_error FROM order_confirmation_intent_stages WHERE intent_id=? AND stage_minutes=?", intent.intent_id, m);
+    const settle = async (intent, m) => { for (let wait = 0; wait < 60 && ["PENDING", "QUEUED", "SENDING"].includes(stageOf(intent, m).status); wait++) await new Promise((resolve) => setTimeout(resolve, 500)); return stageOf(intent, m); };
+    await say("923000000215", { type: "list_reply", list_reply: { id: "PAY_ADVANCE", title: "advance" } });
+    const methodPrompt = promptContext("923000000215");
+    await say("923000000215", { type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+    const firstMethod = get("SELECT method FROM payments WHERE order_id=?", lifecycle.order_id)?.method;
+    await say("923000000215", { type: "list_reply", list_reply: { id: "PAY_EASYPAISA", title: "Easypaisa" } }, { context: { id: methodPrompt } });
+    const secondMethod = get("SELECT method FROM payments WHERE order_id=?", lifecycle.order_id)?.method;
+    check("30 minutes UR: advance method can be chosen and switched; the order stays unpaid and the deadline is unchanged", firstMethod === "JAZZCASH" && secondMethod === "EASYPAISA" && orderOf("923000000215").payment_status !== "PAID" && intentOf("923000000215").deadline_at === lifecycle.deadline_at, `${firstMethod} ${secondMethod} ${orderOf("923000000215").state}`);
+    await tick(26);
+    const t25 = await settle(lifecycle, 25);
+    const t25Count = () => count(`outbound_messages WHERE kind='ORDER_INTENT_T25' AND order_id='${lifecycle.order_id}'`);
+    check("30 minutes UR: the +25 reminder is sent once where free", t25.status === "SENT" && t25Count() === 1, `${JSON.stringify(t25)} ${t25Count()}`);
+    await tick(26); await tick(27);
+    check("30 minutes: repeated scheduler ticks send no second reminder", t25Count() === 1 && count(`outbound_messages WHERE kind='ORDER_INTENT_T10' AND order_id='${lifecycle.order_id}'`) <= 1);
+    await tick(31);
+    check("30 minutes UR: expiry at +30 ends the order, nothing is paid or COD", intentOf("923000000215").state === "EXPIRED" && orderOf("923000000215").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${lifecycle.order_id}'`) === 0, `${intentOf("923000000215").state} ${orderOf("923000000215").state}`);
+    await say("923000000215", "x", { type: "image", text: undefined, image: { id: "synthetic-runtime-media", mime_type: "image/png" } });
+    check("30 minutes: a receipt after expiry never marks the order paid or revives it", orderOf("923000000215").state === "EXPIRED" && orderOf("923000000215").payment_status !== "PAID" && count(`payments WHERE order_id='${lifecycle.order_id}' AND approved_amount IS NOT NULL`) === 0, `${orderOf("923000000215").state} ${orderOf("923000000215").payment_status}`);
+    check("30 minutes: nobody else's order was touched by these ticks", orderOf("923000000213").state === "COD_PENDING");
+
     // Shipment notices, switched on in this local runtime only. This contact has verified free evidence.
     const shipped = orderOf("923000000213");
     const notices = (id) => count(`outbound_messages WHERE kind='SHIPMENT_NOTICE' AND status='SENT' AND order_id='${id}'`);
