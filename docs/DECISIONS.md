@@ -3657,3 +3657,6 @@ Monitored-rollout alternative to B1 approved; B2 conditional, C1 verification an
 
 ## 2026-12-09 Reporting candidate
 Admin statistics correction kept as a separate candidate (`ca26a9a`) until the owner approves its release.
+
+## 2026-12-09 Owner: REL02 accepted
+"Accept the deployed Admin screens as REL02" recorded; S9 REL02 closed. Release of `ca26a9a` was conditional; the releasable commit changed to `5a0f9fa` and needs exact approval.

@@ -3502,3 +3502,5 @@ No secrets are stored in this registry.
 - Live API (2026-12-09 16:58 UTC): `c0f335c9-7689-404e-8646-0197183a21ca` (B2, C1 on); manifest `docs/release/GFS-V2-TASK081-LIVE.manifest.json`. Checkpoint tag `GFS-V2-RELEASE-A`.
 
 - Statistics candidate (not deployed): commit `ca26a9a`, manifest `docs/release/GFS-V2-TASK082-statistics-candidate.manifest.json`.
+
+- Statistics candidate (not deployed): `5a0f9fa`, manifest `docs/release/GFS-V2-TASK083-statistics-candidate.manifest.json` (supersedes `ca26a9a`).

@@ -112,3 +112,6 @@ B2 (via the monitored-rollout alternative) and C1 are executed and used up. Rema
 
 ## Task082 update
 Statistics candidate `ca26a9a` (Admin only, no migration, API unchanged) is a further optional release: "Approve release of ca26a9a Admin statistics". Everything else waits on genuine activity.
+
+## Task083 update
+Statistics release: "Approve release of 5a0f9fa Admin statistics" (supersedes ca26a9a). Rollback Admin `9bd2de5d`.

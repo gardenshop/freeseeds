@@ -17,9 +17,9 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task06
 | S6 Labels and amounts | 1/3 | 33% | 67% | RUNTIME_PASS / PARTIAL | Amounts and net settlement pass. Remaining: physical print and live use; owner confirmation of the commission basis. |
 | S7 Postal tracking | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: written permission or an official API, provider status mapping and scheduling. Website automation is prohibited. |
 | S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
-| S9 Release | 3/5 | 60% | 40% | PARTIAL | Staging visual acceptance, controlled tests. |
+| S9 Release | 4/5 | 80% | 20% | PARTIAL | REL02 closed 2026-12-09 (owner accepted the deployed Admin screens). Remaining: REL03 controlled tests (monitored rollout live, needs genuine activity). |
 
-**Total: 34/44 gates = 77%; 23% remaining. Stages fully accepted: 2/10 (S0, S4).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
+**Total: 35/44 gates = 79.5%; 20.5% remaining (REL02 closed Task083). Stages fully accepted: 2/10 (S0, S4).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
 ## Gate by gate (Task064)
 
@@ -50,7 +50,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S8 live updates | BLOCKED | Billing decision, approved templates, release |
 | S9 SEC01-06 | LOCAL_PASS | — |
 | S9 REL01 source/build/live parity | LIVE_PASS | — (served code equals the manifest, Task069) |
-| S9 REL02 approved staging visual acceptance | PARTIAL | Local browser only; no approved staging |
+| S9 REL02 approved staging visual acceptance | LIVE_PASS (Task083) | Owner: "Accept the deployed Admin screens as REL02" (2026-12-09); deployed Admin `9bd2de5d`, `/postal` verified, no console error; earlier screens approved 2026-12-08 |
 | S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
 | S9 REL04 rollback and no failing-gate release | LOCAL_PASS (rehearsal on real data, owner run) | — |
 
@@ -154,3 +154,6 @@ B2 and C1 switches on; gates unchanged at 34/44. Live acceptance of the 30-minut
 
 ## Task082 (2026-12-09)
 Gates unchanged at 34/44. Per-gate remaining actions: `docs/GFS_ORDERFLOW_TASK082_OPERATIONS.md`. 0 live 30-minute requests, 0 postal shipments, no genuine payment evidence yet.
+
+## Task083 (2026-12-09)
+REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S1 83, S2 75, S3 75, S4 100, S5 67, S6 33, S7 50, S8 50, S9 80. See `docs/GFS_ORDERFLOW_TASK083_FINAL_ACCEPTANCE.md`.

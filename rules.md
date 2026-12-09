@@ -279,3 +279,6 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-TASK082-PROTOCOLS-001 (2026-12-09)
 - Live acceptance claims need genuine orders, parcels or payments; none may be created or approved to close a gate. Statistics: answered, delivered, suppressed by policy, superseded, failed and unresolved are separate; budget-ledger rows (`reactive_response`) are not messages; a policy block or superseded reply is not a failure. The correction is candidate `ca26a9a`, not live.
+
+## GFS-TASK083-PROTOCOLS-001 (2026-12-09)
+- A release approval names an exact commit. If a condition forces a code change, the new commit needs its own approval before deployment. Message counts and customer-input counts are reported separately; message-level figures are never labelled customer reply coverage.

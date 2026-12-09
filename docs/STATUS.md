@@ -4309,3 +4309,6 @@ B2 (30-minute workflow, PUBLIC) live 16:57 and C1 (shipment notices, 24-hour win
 
 ## Task082 (2026-12-09 17:35 UTC)
 Live verified, NO_DRIFT, no change deployed. No genuine order, parcel or payment since activation, so B2/C1 live acceptance, S3 and the other gates stay open (34/44). Reporting candidate `ca26a9a` (865/865) built, not deployed. See `docs/GFS_ORDERFLOW_TASK082_OPERATIONS.md`.
+
+## Task083 (2026-12-09 17:46 UTC)
+REL02 closed: gates 35/44 (S9 80%). Statistics candidate `5a0f9fa` (verified, 865/865, runtime 104/104) awaits approval of that exact commit; live unchanged. See `docs/GFS_ORDERFLOW_TASK083_FINAL_ACCEPTANCE.md`.
