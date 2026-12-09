@@ -16,7 +16,7 @@
     "consumers": [{ "queue": "getfreeseeds-events-staging", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 5, "dead_letter_queue": "getfreeseeds-events-staging-dlq" }]
   },
   "vars": {
-    "SHIPMENT_NOTIFICATIONS_ENABLED": "false",
+    "SHIPMENT_NOTIFICATIONS_ENABLED": "true",
     "SHIPMENT_TEMPLATES_ENABLED": "false",
     "DEPLOYMENT_STATE": "PRODUCTION_INTEGRATION_READY",
     "RECOVERY_MODE": "false",
