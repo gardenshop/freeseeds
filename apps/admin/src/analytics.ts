@@ -64,7 +64,9 @@ export type AnalyticsResult = {
     eventReconciliation: { classified: number; received: number; balanced: boolean };
   };
   /** Accurate message outcomes; budget-ledger rows excluded. */
-  messageOutcomes: { available: boolean; answered: number; delivered: number; read: number; suppressedByPolicy: number; superseded: number; failed: number; unresolved: number; coveragePct: number | null };
+  messageOutcomes: { available: boolean; answered: number; delivered: number; read: number; suppressedByPolicy: number; superseded: number; failed: number;
+    /** Customer-input metrics (one row per customer input), kept apart from the message counts above. */
+    inputs: { total: number; answered: number; suppressed: number; failed: number; unresolved: number; coveragePct: number | null } };
   queryCosts: Array<{ query: string; rowsRead: number }>;
   definitions: string[];
 };
@@ -149,8 +151,7 @@ export async function readMessageOutcomes(filters: AnalyticsFilters, run: <T>(qu
     const [out, unresolved] = await Promise.all([
       run<{ status: string; last_error: string | null; count: number }>(`SELECT status,last_error,COUNT(*) AS count FROM outbound_messages
         WHERE idempotency_key NOT LIKE 'reactive_response%' AND created_at>=? AND created_at<? GROUP BY status,last_error`, [from, filters.toExclusive]),
-      run<{ count: number }>(`SELECT COUNT(*) AS count FROM whatsapp_lead_accounting WHERE received_at>=? AND received_at<?
-        AND outcome LIKE 'UNRESOLVED%' AND outcome NOT IN ('UNRESOLVED_PROVIDER_REJECTION','UNRESOLVED_PROVIDER_DELIVERY_FAILURE','UNRESOLVED_RESPONSE_DELIVERY_FAILURE','UNRESOLVED_INITIAL_REPLY_DEAD_LETTER')`, [from, filters.toExclusive])
+      run<{ outcome: string; count: number }>(`SELECT outcome,COUNT(*) AS count FROM whatsapp_lead_accounting WHERE received_at>=? AND received_at<? GROUP BY outcome`, [from, filters.toExclusive])
     ]);
     let answered = 0, delivered = 0, read = 0, suppressedByPolicy = 0, superseded = 0, failed = 0;
     for (const row of out) {
@@ -162,10 +163,21 @@ export async function readMessageOutcomes(filters: AnalyticsFilters, run: <T>(qu
         else failed += count;
       }
     }
-    const open = Number(unresolved[0]?.count ?? 0);
-    return { available: true, answered, delivered, read, suppressedByPolicy, superseded, failed, unresolved: open, coveragePct: answered + open ? Number((answered / (answered + open) * 100).toFixed(2)) : null };
+    const failedInputs = new Set(["RETRYABLE_PROVIDER_REJECTION", "UNRESOLVED_PROVIDER_REJECTION", "UNRESOLVED_PROVIDER_DELIVERY_FAILURE", "UNRESOLVED_RESPONSE_DELIVERY_FAILURE", "UNRESOLVED_INITIAL_REPLY_DEAD_LETTER"]);
+    const inputs = { total: 0, answered: 0, suppressed: 0, failed: 0, unresolved: 0, coveragePct: null as number | null };
+    for (const row of unresolved) {
+      const count = Number(row.count) || 0;
+      if (row.outcome.startsWith("PROCESSED_")) continue; // receipts and similar are handled, not replied to
+      inputs.total += count;
+      if (failedInputs.has(row.outcome)) inputs.failed += count;
+      else if (row.outcome.startsWith("RESPONSE_")) inputs.answered += count;
+      else if (row.outcome.startsWith("SUPPRESSED")) inputs.suppressed += count;
+      else inputs.unresolved += count;
+    }
+    inputs.coveragePct = inputs.total ? Number((inputs.answered / inputs.total * 100).toFixed(2)) : null;
+    return { available: true, answered, delivered, read, suppressedByPolicy, superseded, failed, inputs };
   } catch (error) {
-    if (/no such table|no such column|does not exist|no column/i.test(error instanceof Error ? error.message : String(error))) return { available: false, answered: 0, delivered: 0, read: 0, suppressedByPolicy: 0, superseded: 0, failed: 0, unresolved: 0, coveragePct: null };
+    if (/no such table|no such column|does not exist|no column/i.test(error instanceof Error ? error.message : String(error))) return { available: false, answered: 0, delivered: 0, read: 0, suppressedByPolicy: 0, superseded: 0, failed: 0, inputs: { total: 0, answered: 0, suppressed: 0, failed: 0, unresolved: 0, coveragePct: null } };
     throw error;
   }
 }
@@ -378,8 +390,12 @@ export function analyticsCsv(result: AnalyticsResult): string {
     ["messages_suppressed_by_policy", result.messageOutcomes.suppressedByPolicy, "Blocked because free delivery was not verified; nothing sent, not a failure"],
     ["messages_superseded", result.messageOutcomes.superseded, "Reply skipped because a newer customer message replaced it; not a failure"],
     ["messages_failed", result.messageOutcomes.failed, "Provider or send errors only"],
-    ["messages_unresolved", result.messageOutcomes.unresolved, "Inputs with no reply and no policy reason"],
-    ["messages_coverage_pct", result.messageOutcomes.coveragePct ?? "", "answered / (answered + unresolved)"],
+    ["inputs_total", result.messageOutcomes.inputs.total, "Customer inputs in the window, receipts handled elsewhere excluded; one row per input, not per message"],
+    ["inputs_answered", result.messageOutcomes.inputs.answered, "Inputs whose reply Meta accepted"],
+    ["inputs_suppressed", result.messageOutcomes.inputs.suppressed, "Inputs where policy deliberately sent nothing"],
+    ["inputs_failed", result.messageOutcomes.inputs.failed, "Inputs whose reply failed at the provider"],
+    ["inputs_unresolved", result.messageOutcomes.inputs.unresolved, "Inputs with no reply and no policy reason"],
+    ["inputs_reply_coverage_pct", result.messageOutcomes.inputs.coveragePct ?? "", "inputs_answered / inputs_total; this is customer reply coverage, not a message count"],
     ["whatsapp_received_unique_leads", result.whatsappReliability.received, "Distinct recipient hashes with inbound lead events in the UTC window; unidentifiable events use their event hash"],
     ["whatsapp_inbound_events", result.whatsappReliability.inboundEvents, "Distinct provider inbound event IDs; includes returning messages for accountability"],
     ["whatsapp_eligible_leads", result.whatsappReliability.eligible, "Distinct leads with at least one verified-free eligible response event"],

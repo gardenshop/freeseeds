@@ -19,10 +19,10 @@ describe("accurate message outcomes (reporting candidate)", () => {
     ];
     rows.forEach(([key, status, error], index) => db.prepare("INSERT INTO outbound_messages VALUES(?,?,?,?,?)").run(String(index), key, status, error, at));
     db.prepare("INSERT INTO outbound_messages VALUES('x','conversation_reply:old','READ',NULL,'2026-10-29T10:00:00.000Z')").run();
-    for (const outcome of ["UNRESOLVED_UNSUPPORTED_MESSAGE", "UNRESOLVED_NO_RESPONSE", "UNRESOLVED_RESPONSE_DELIVERY_FAILURE", "RESPONSE_READ"]) db.prepare("INSERT INTO whatsapp_lead_accounting VALUES(?,?,?)").run(outcome, outcome, at);
+    for (const outcome of ["UNRESOLVED_UNSUPPORTED_MESSAGE", "UNRESOLVED_NO_RESPONSE", "UNRESOLVED_RESPONSE_DELIVERY_FAILURE", "RESPONSE_READ", "RESPONSE_ACCEPTED", "SUPPRESSED_SERVICE_WINDOW", "PROCESSED_RECEIPT_INPUT"]) db.prepare("INSERT INTO whatsapp_lead_accounting VALUES(?,?,?)").run(outcome, outcome, at);
     const run = async <T>(sql: string, bindings: unknown[]) => db.prepare(sql).all(...(bindings as SQLInputValue[])) as T[];
     const result = await readMessageOutcomes(parseAnalyticsFilters({ from: "2026-10-30", to: "2026-10-30" }), run);
-    expect(result).toEqual({ available: true, answered: 3, delivered: 2, read: 1, suppressedByPolicy: 1, superseded: 1, failed: 2, unresolved: 2, coveragePct: 60 });
+    expect(result).toEqual({ available: true, answered: 3, delivered: 2, read: 1, suppressedByPolicy: 1, superseded: 1, failed: 2, inputs: { total: 6, answered: 2, suppressed: 1, failed: 1, unresolved: 2, coveragePct: 33.33 } });
   });
 
   it("reports unavailable when the tables are absent", async () => {
