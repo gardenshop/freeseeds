@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task085 (2026-12-09)
+Simplified payment confirmation candidate `1ac97f3` (Admin-only) ready, not deployed; tests 875/875, tsc/eslint/audit clean. Awaiting exact approval.
+
 ## Task077 (2026-12-09)
 
 34/44 unchanged. Official tracking link already in use; operator follow-up flag added (candidate `4aa9835`, tests 863/863, runtime 104/104, manifest verified, not deployed). Meta: 12 shipment templates Active. Label Printer changes traced to four printer-project commits today; revised 937-file baseline proposed. Live acceptance opens 16:03 UTC. See `docs/GFS_ORDERFLOW_TASK077_TRACKING.md`.

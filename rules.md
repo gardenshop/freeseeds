@@ -287,3 +287,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Cosmetic changes, feature expansion and repeated diagnostics stop. Only necessary defect repairs, safety corrections and approved operational changes are allowed, each with a new manifest and exact approval.
 - GFS-STABLE-V2.0 is reserved for completed mandatory acceptance. Genuine activity completes acceptance; no transaction, order or payment is created or approved to close a gate, and empty cohorts are not polled repeatedly.
 - Dashboard tiles still show the old reliability figures; the corrected message and customer-input metrics are in the API and CSV only.
+
+## GFS-SIMPLE-PAYMENT-001 (owner, Task085, 2026-12-09; permanent)
+- Advance-payment confirmation has one editable field (Transaction ID) and one primary action, "Confirm Payment – Rs.X". Order reference, Total Payable, method, receipt and status are shown automatically. "Request Reference" stays secondary. No evidence-reference input, checkbox or extra popup.
+- The click is the signed-in admin's attestation. It is recorded as `PAYMENT_ADMIN_ATTESTATION` (`bankVerifiedByProvider:false`); never claim automatic bank verification and never fabricate bank evidence.
+- The server still enforces: authenticated admin, eligible order, bound receipt, verified destination, exact payable, method, genuine TID with leading zeros kept, no duplicate TID across orders or providers, idempotent concurrent clicks. COD never uses it. Database settlement guards are unchanged.
+- Candidate `1ac97f3` is Admin-only, no migration; not live until the owner approves that exact commit.

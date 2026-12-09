@@ -153,3 +153,6 @@ Example: Advance order amount 500 + COD fee 125 = customer pays 625. Postal comm
 Unclear commission basis (payable Rs.10,001–10,100, or just above Rs.20,000): enter the commission printed on the postal receipt, which must be Rs.75 or Rs.100 as the tariff allows for that amount, and write a review note of at least 10 characters saying what the receipt shows. The note is kept in the audit.
 
 The stored breakdown (`cod_mo_settlements`) cannot be edited or deleted.
+
+## Advance payment confirmation (Task085)
+Admin enters the genuine TID and presses Confirm Payment – Rs.X (candidate `1ac97f3`, not live until approved). The click is the admin attestation; it is not provider bank verification. COD uses collection/remittance reconciliation only.

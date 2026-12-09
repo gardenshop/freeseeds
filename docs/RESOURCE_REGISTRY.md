@@ -3506,3 +3506,6 @@ No secrets are stored in this registry.
 - Statistics candidate (not deployed): `5a0f9fa`, manifest `docs/release/GFS-V2-TASK083-statistics-candidate.manifest.json` (supersedes `ca26a9a`).
 
 - Live Admin (2026-12-09 17:50 UTC): `7a13c76f-2162-4b8d-b9f1-47868e883a3a`; live manifest `docs/release/GFS-V2-TASK084-LIVE.manifest.json`; checkpoint tag `GFS-V2-OPERATIONAL-CHECKPOINT-1`.
+
+## Task085 (2026-12-09)
+Simplified advance confirmation candidate `1ac97f3` (Admin-only, no migration) built and tested; not deployed. See `docs/GFS_ORDERFLOW_TASK085_SIMPLE_PAYMENT.md`. Gates 35/44 unchanged.

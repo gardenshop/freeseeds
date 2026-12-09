@@ -3663,3 +3663,6 @@ Admin statistics correction kept as a separate candidate (`ca26a9a`) until the o
 
 ## 2026-12-09 Owner: Admin statistics 5a0f9fa approved; operational freeze
 Released in Task084. Development frozen except defect repairs, safety corrections and approved operational changes (GFS-OPERATIONAL-FREEZE-001).
+
+## 2026-12-09 Owner: simplified payment confirmation (Task085)
+One TID field and one Confirm Payment action; click is admin attestation, not bank verification. Candidate `1ac97f3`, Admin-only, awaiting exact approval (GFS-SIMPLE-PAYMENT-001).
