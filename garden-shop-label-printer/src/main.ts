@@ -36,7 +36,7 @@ import "./mo/editor.css";
 import { projectMoRecords } from "./mo/adapter";
 import { formatSenderCnic } from "./mo/cnic";
 import { renderMoPrintView, type MoPdfViewState } from "./mo/view";
-import { findMoLayoutDiagnostics, validateMoBatchLayout, type MoBackPreviewRotation, type MoBatchLayoutValidation, type MoLayoutDiagnostic } from "./mo/renderer";
+import { MO_RENDERER_DIAGNOSTIC_VERSION, findMoLayoutDiagnostics, moLayoutRevision, validateMoBatchLayout, type MoBackPreviewRotation, type MoBatchLayoutValidation, type MoLayoutDiagnostic } from "./mo/renderer";
 import { emptyMoSessionMapping, hasMoSessionMapping, moSessionMappingError, type MoSessionMapping, type MoSessionMappingKey } from "./mo/mapping";
 import { correctMoPartyPositions, hasLegacyMoPartyPositions, MO_LAYOUT_SOURCES, defaultMoLayout, loadMoLayout, newMoLayoutField, removeMoLayoutField, resetMoLayout, resolveMoLayoutSource, saveMoLayout, updateMoLayoutField as updateLayoutFieldConfig, validateMoLayout, type MoDataSource, type MoLayout, type MoLayoutAlignment, type MoLayoutFace, type MoLayoutField } from "./mo/layout";
 import { proposeMoLayoutRepair, type MoLayoutRepairPlan } from "./mo/layout-repair";
@@ -1912,6 +1912,29 @@ function validateMoPreviewFit(): void {
   });
 }
 
+/** Operator-triggered, sanitized export: geometry, formatting, numeric ink edges and artwork coordinates only. */
+function exportMoLayoutDiagnostics(issues: readonly MoLayoutDiagnostic[], report?: MoBatchLayoutValidation): void {
+  const payload = {
+    kind: "gfs-mo-layout-diagnostics",
+    rendererVersion: MO_RENDERER_DIAGNOSTIC_VERSION,
+    layoutRevision: moLayoutRevision(moLayout),
+    privacy: "numeric geometry only; no names, addresses, phones, tracking, CNIC or cell values",
+    layout: moLayout.fields.map(({ id, source, face, xMm, yMm, widthMm, heightMm, fontSizePt, bold, alignment, wrap }) => ({ id, source, face, xMm, yMm, widthMm, heightMm, fontSizePt, bold, alignment, wrap })),
+    checkedRecords: report?.checkedRecords,
+    sheetCount: report?.sheetCount,
+    diagnostics: issues.slice(0, 500).map(({ code, message, fieldId, relatedFieldId, source, affectedRecords }) => ({ code, message, fieldId, relatedFieldId, source, affectedRecords })),
+    inkReports: report?.inkReports ?? [],
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `mo-layout-diagnostics-${payload.layoutRevision}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function uniqueMoLayoutDiagnostics(issues: readonly MoLayoutDiagnostic[]): MoLayoutDiagnostic[] {
   return issues.filter((issue, index, all) => all.findIndex((other) => other.code === issue.code && other.message === issue.message && other.fieldId === issue.fieldId && other.relatedFieldId === issue.relatedFieldId) === index);
 }
@@ -2017,6 +2040,14 @@ function updateMoLayoutDiagnosticUi(issues: readonly MoLayoutDiagnostic[], pendi
         render();
       });
       status.append(retry);
+    }
+    if (unique.length && !pending) {
+      const exportButton = document.createElement("button");
+      exportButton.type = "button";
+      exportButton.id = "exportMoLayoutDiagnostics";
+      exportButton.textContent = "Export numeric layout diagnostics (no customer text)";
+      exportButton.addEventListener("click", () => exportMoLayoutDiagnostics(unique, report));
+      status.append(exportButton);
     }
     if (unique.length) {
       const list = document.createElement("ul");

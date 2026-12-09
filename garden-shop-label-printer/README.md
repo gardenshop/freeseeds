@@ -4,6 +4,10 @@ LP-078 local verification: transactional synthetic A/B/invalid/A import and nine
 
 LP-079 additionally fixes a superseded oversized import race and tests saved presets, cancellation and delayed imports. The independent label, MO and N500 groups and distinct-record N76 synthetic PDF/print test passed locally; current evidence and remaining limits are recorded in `docs/MO51_LP079_DECISIONS.md`.
 
+LP-080 preserves inter-word whitespace when measuring shaped MO text. The owner-reported Receiver warnings remain unproven for the actual batch, and the saved layout is unchanged; see `docs/MO51_LP080_DECISIONS.md` for the synthetic-only evidence and approval gate.
+
+LP-081 identifies the Receiver warnings as top-edge ink false positives (tall Urdu marks above the line box), repairs only the vertical validator rule, adds an operator-triggered numeric-only layout diagnostics export, and records the N76 acceptance and the unresolved value-dependent 17pt Sender geometry in `docs/MO51_LP081_DECISIONS.md`. Rollback: revert the LP-081 commit.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules

@@ -10,6 +10,18 @@
 - A rejected oversized file must invalidate an earlier pending parse, without clearing the last valid batch. Exercise the delayed-import race, cancellation and saved presets with synthetic files.
 - Dashboard preflight confirmed active Pages deployment `5b0fdf8b-a0a2-410d-ae99-2208b209d125` and an available rollback option for `3a683220-964b-4eaa-b624-433f6263c620`; reverify immediately before any mutation. No LP-079 deployment is implied by this observation.
 
+## GFS-LP-080 saved-layout safeguards
+
+- Do not infer an overflow from rounded ink and field sizes alone; edge positions and artwork collisions matter. Preserve whitespace when measuring shaped text and keep genuine overflow and collision checks fail-closed.
+- The main-form and Intimation Receiver-name bindings are intentional distinct positions. Never replace, shrink, move or remove saved fields without explicit owner approval. The owner declined the 17pt Intimation sender field's synthetic-tested 9pt proposal; it has not been applied.
+
+## GFS-LP-081 Receiver ink root cause and N76 acceptance
+
+- The owner-reported Receiver warnings were TOP-edge field-bounds false positives: tall shaped Urdu marks paint above the 1.2 line box of a top-anchored field while the field keeps room below. The vertical rule now passes when the ink block fits the field height and its bottom is inside; ink taller than the field, ink below it, every LEFT/RIGHT excursion, artwork overlap and field-ink overlap still fail closed. Saved layouts, fonts and bindings were not changed.
+- Operator-triggered numeric-only diagnostics export (no names, addresses, phones, tracking, CNIC or cell values) is available when validation blocks; never inspect populated customer tabs or ask for another workbook for geometry questions.
+- The 17pt Intimation SenderName holds one line in its saved box; wrapped (long) sender values genuinely collide with Tracking and stay blocked. No font reduction without fresh explicit owner approval; see `docs/MO51_LP081_DECISIONS.md` for geometry options.
+- N76 distinct-record acceptance passed locally (76 pages A4 landscape, pairs 1/39 and 38/76, `application/pdf` print target, no physical printer). Chrome DevTools MCP was unavailable, so Dashboard identity, deployment, served-asset and staging checks are BLOCKED; active Pages `9563b12b-ad84-48b0-ad9d-a8555c4633bd`, rollback `5b0fdf8b-a0a2-410d-ae99-2208b209d125`. Monitor HTTP 400 remains separate.
+
 ## GFS-LP-044 MO-51 I2 Local Preview
 
 - MO Print is a separate, local-only paired preview over I1 VPL/VPP candidates. It must not change label import records, existing label UI/rendering/barcodes/printing/PDF, printed references, COD, commission, monitoring, or backend state. RGL/UMS/unknown/invalid rows remain excluded with reasons. No production MO PDF or print action is enabled by I2.

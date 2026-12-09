@@ -389,7 +389,7 @@ function textNodeGlyphRects(node: Node, context?: CanvasRenderingContext2D, line
   const range = node.ownerDocument!.createRange();
   const rects: DOMRect[] = [];
   let firstRangeTop: number | undefined;
-  const entries: Array<{ segment: string; rect: DOMRect; lineIndex: number; metrics?: TextMetrics }> = [];
+  const entries: Array<{ segment: string; index: number; rect: DOMRect; lineIndex: number; metrics?: TextMetrics }> = [];
   for (const segment of segments) {
     if (!segment.segment.trim()) continue;
     range.setStart(node, segment.index);
@@ -398,7 +398,7 @@ function textNodeGlyphRects(node: Node, context?: CanvasRenderingContext2D, line
     for (const rect of Array.from(range.getClientRects()).filter((item) => item.width > 0.25 && item.height > 0.5)) {
       firstRangeTop ??= rect.top;
       const lineIndex = lineHeight > 0 ? Math.max(0, Math.round((rect.top - firstRangeTop) / lineHeight)) : 0;
-      entries.push({ segment: segment.segment, rect, lineIndex, metrics });
+      entries.push({ segment: segment.segment, index: segment.index, rect, lineIndex, metrics });
     }
   }
   // Joined-script letters change shape when measured alone (isolated forms are taller/deeper), so vertical ink
@@ -406,9 +406,13 @@ function textNodeGlyphRects(node: Node, context?: CanvasRenderingContext2D, line
   const lineMetrics = new Map<number, InkMetrics>();
   if (measure) {
     const scratch = document?.createElement("canvas");
-    const lineText = new Map<number, string>();
-    for (const entry of entries) lineText.set(entry.lineIndex, (lineText.get(entry.lineIndex) ?? "") + entry.segment);
-    for (const [index, value] of lineText) {
+    const lineText = new Map<number, { value: string; end: number }>();
+    for (const entry of entries) {
+      const previous = lineText.get(entry.lineIndex);
+      const gap = previous ? text.slice(previous.end, entry.index).replace(/[\t\n\f\r ]+/gu, " ") : "";
+      lineText.set(entry.lineIndex, { value: (previous?.value ?? "") + gap + entry.segment, end: entry.index + entry.segment.length });
+    }
+    for (const [index, { value }] of lineText) {
       const ink = paintedInkMetrics(measure, scratch, value);
       if (ink) lineMetrics.set(index, ink);
     }
@@ -555,8 +559,16 @@ export function findMoLayoutDiagnostics(doc: Document, artworkGeometryCache?: St
     const fieldBounds = box.getBoundingClientRect();
     const glyphRects = renderedTextRects(field);
     layoutGlyphRects.set(field, glyphRects);
-    const outside = !fieldBounds.width || !fieldBounds.height || glyphRects.some((glyph) => glyph.left < fieldBounds.left - 0.5
-      || glyph.right > fieldBounds.right + 0.5 || glyph.top < fieldBounds.top - 0.5 || glyph.bottom > fieldBounds.bottom + 0.5);
+    // Vertical rule (LP-081): text is top-anchored in a 1.2 line box, so tall shaped marks can paint above the CSS line box
+    // while the field keeps unused room below. A field passes vertically when the whole ink block fits its height and its
+    // bottom stays inside; ink that is taller than the field, or runs below it, still fails. Artwork/field collisions
+    // are checked separately and remain fail-closed, so a top excursion cannot hide a real collision.
+    const inkExtent = glyphRects.reduce((bounds, glyph) => ({
+      top: Math.min(bounds.top, glyph.top), bottom: Math.max(bounds.bottom, glyph.bottom),
+    }), { top: Number.POSITIVE_INFINITY, bottom: Number.NEGATIVE_INFINITY });
+    const verticalOutside = glyphRects.length > 0 && (inkExtent.bottom - inkExtent.top > fieldBounds.height + 0.5 || inkExtent.bottom > fieldBounds.bottom + 0.5);
+    const outside = !fieldBounds.width || !fieldBounds.height || verticalOutside
+      || glyphRects.some((glyph) => glyph.left < fieldBounds.left - 0.5 || glyph.right > fieldBounds.right + 0.5);
     if (outside) {
       const fieldId = box.dataset.moLayoutField ?? field.dataset.moLayoutText;
       const source = box.dataset.moLayoutSource as MoDataSource | undefined;
@@ -566,7 +578,10 @@ export function findMoLayoutDiagnostics(doc: Document, artworkGeometryCache?: St
       }), { left: Number.POSITIVE_INFINITY, right: Number.NEGATIVE_INFINITY, top: Number.POSITIVE_INFINITY, bottom: Number.NEGATIVE_INFINITY });
       const inkWidth = Number.isFinite(inkBounds.left) ? inkBounds.right - inkBounds.left : 0;
       const inkHeight = Number.isFinite(inkBounds.top) ? inkBounds.bottom - inkBounds.top : 0;
-      const measurement = `glyphs ${Math.round(inkWidth)}×${Math.round(inkHeight)}px; field ${Math.round(fieldBounds.width)}×${Math.round(fieldBounds.height)}px`;
+      const relativeEdges = Number.isFinite(inkBounds.left)
+        ? `; ink edges relative to field L/T/R/B ${(inkBounds.left - fieldBounds.left).toFixed(2)}/${(inkBounds.top - fieldBounds.top).toFixed(2)}/${(inkBounds.right - fieldBounds.left).toFixed(2)}/${(inkBounds.bottom - fieldBounds.top).toFixed(2)}px`
+        : "";
+      const measurement = `glyphs ${Math.round(inkWidth)}×${Math.round(inkHeight)}px; field ${Math.round(fieldBounds.width)}×${Math.round(fieldBounds.height)}px${relativeEdges}`;
       push({ code: "overflow", message: `${recordLocation(field)}: ${sourceLabel(source)} text exceeds its printable field bounds (${measurement}).`, fieldId, source });
     }
   }
@@ -645,6 +660,8 @@ export type MoBatchLayoutValidation = Readonly<{
   validationDurationMs: number;
   staticArtworkGeometryMeasurements: number;
   staticArtworkGeometryCacheHits: number;
+  /** Numeric-only ink edges for fields named by a diagnostic; no customer text. */
+  inkReports?: readonly MoInkEdgeReport[];
 }>;
 
 /** Validate each selected record on both HTML faces in isolated, offscreen layout documents. */
@@ -664,6 +681,7 @@ export async function validateMoBatchLayout(
   let checkedFaceDocuments = 0;
   let staticArtworkGeometryMeasurements = 0;
   let staticArtworkGeometryCacheHits = 0;
+  const inkReports: MoInkEdgeReport[] = [];
   const totalFaceDocuments = imposition.sheetCount * faces.length;
   if (!candidates.length || !layout.fields.length) {
     onProgress?.(0, totalFaceDocuments);
@@ -718,7 +736,12 @@ export async function validateMoBatchLayout(
         if (!frameDocument.querySelector(".mo-sheet")) throw new Error(`MO_LAYOUT_BATCH_DOCUMENT_NOT_READY:${face}:sheet-${sheet.sheetNumber}`);
         const measuredBefore = artworkGeometryCache.size;
         const populatedHalves = frameDocument.querySelectorAll(".mo-half[data-mo-slot] .page[data-mo-source-index]").length;
-        diagnostics.push(...findMoLayoutDiagnostics(frameDocument, artworkGeometryCache));
+        const sheetDiagnostics = findMoLayoutDiagnostics(frameDocument, artworkGeometryCache);
+        diagnostics.push(...sheetDiagnostics);
+        if (sheetDiagnostics.length && inkReports.length < 400) {
+          const flagged = new Set(sheetDiagnostics.flatMap((issue) => [issue.fieldId, issue.relatedFieldId]).filter(Boolean));
+          for (const report of collectMoInkEdgeReports(frameDocument, moLayoutRevision(layout))) if (flagged.has(report.fieldId)) inkReports.push(Object.freeze({ ...report, sheetNumber: sheet.sheetNumber }));
+        }
         const measuredNow = artworkGeometryCache.size - measuredBefore;
         staticArtworkGeometryMeasurements += measuredNow;
         staticArtworkGeometryCacheHits += Math.max(0, populatedHalves - measuredNow);
@@ -740,7 +763,71 @@ export async function validateMoBatchLayout(
     validationDurationMs: performance.now() - startedAt,
     staticArtworkGeometryMeasurements,
     staticArtworkGeometryCacheHits,
+    inkReports: Object.freeze(inkReports),
   });
+}
+
+export const MO_RENDERER_DIAGNOSTIC_VERSION = "LP-081.1";
+
+/** Short non-reversible hash of the saved layout definition (geometry/format/bindings only, never record values). */
+export function moLayoutRevision(layout: MoLayout): string {
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(layout.fields)) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return `v${layout.version ?? 2}-${hash.toString(16).padStart(8, "0")}`;
+}
+
+export type MoInkEdgeReport = Readonly<{
+  rendererVersion: string;
+  layoutRevision: string;
+  fieldId: string;
+  source: string;
+  sheetNumber?: number;
+  face?: string;
+  slot?: string;
+  sourceRow?: number;
+  xMm: number; yMm: number; widthMm: number; heightMm: number;
+  fontSizePt: number; bold: boolean; wrap: boolean; alignment: string;
+  fieldPx: Readonly<{ width: number; height: number }>;
+  inkPx: Readonly<{ width: number; height: number }>;
+  /** Distance from each field edge to painted ink; negative means the ink extends outside by that many px. */
+  insidePx: Readonly<{ left: number; top: number; right: number; bottom: number }>;
+  overflow: readonly ("left" | "top" | "right" | "bottom")[];
+  worstOverflowPx: number;
+}>;
+
+/** Numeric-only per-field ink-edge report. Never includes text values, only geometry, formatting and distances. */
+export function collectMoInkEdgeReports(doc: Document, layoutRevision = "unknown"): readonly MoInkEdgeReport[] {
+  const reports: MoInkEdgeReport[] = [];
+  for (const field of Array.from(doc.querySelectorAll<HTMLElement>("[data-mo-layout-text]"))) {
+    const box = field.parentElement;
+    if (!box) continue;
+    const bounds = box.getBoundingClientRect();
+    const glyphs = renderedTextRects(field);
+    if (!glyphs.length || !bounds.width || !bounds.height) continue;
+    const ink = glyphs.reduce((all, glyph) => ({
+      left: Math.min(all.left, glyph.left), right: Math.max(all.right, glyph.right),
+      top: Math.min(all.top, glyph.top), bottom: Math.max(all.bottom, glyph.bottom),
+    }), { left: Number.POSITIVE_INFINITY, right: Number.NEGATIVE_INFINITY, top: Number.POSITIVE_INFINITY, bottom: Number.NEGATIVE_INFINITY });
+    const r2 = (value: number): number => Math.round(value * 100) / 100;
+    const insidePx = { left: r2(ink.left - bounds.left), top: r2(ink.top - bounds.top), right: r2(bounds.right - ink.right), bottom: r2(bounds.bottom - ink.bottom) };
+    const overflow = (Object.entries(insidePx) as Array<["left" | "top" | "right" | "bottom", number]>).filter(([, distance]) => distance < -0.5).map(([edge]) => edge);
+    const style = box.style;
+    reports.push(Object.freeze({
+      rendererVersion: MO_RENDERER_DIAGNOSTIC_VERSION,
+      layoutRevision,
+      fieldId: box.dataset.moLayoutField ?? "unknown",
+      source: box.dataset.moLayoutSource ?? "unknown",
+      face: box.closest<HTMLElement>(".mo-sheet[data-mo-face]")?.dataset.moFace,
+      slot: box.closest<HTMLElement>(".mo-half[data-mo-slot]")?.dataset.moSlot,
+      sourceRow: Number.isFinite(Number(box.closest<HTMLElement>(".mo-half[data-mo-source-index]")?.dataset.moSourceIndex)) ? Number(box.closest<HTMLElement>(".mo-half[data-mo-source-index]")?.dataset.moSourceIndex) + 1 : undefined,
+      xMm: Number.parseFloat(style.left), yMm: Number.parseFloat(style.top), widthMm: Number.parseFloat(style.width), heightMm: Number.parseFloat(style.height),
+      fontSizePt: Number.parseFloat(style.fontSize), bold: Number(style.fontWeight) >= 600, wrap: style.whiteSpace !== "nowrap", alignment: style.textAlign,
+      fieldPx: { width: r2(bounds.width), height: r2(bounds.height) },
+      inkPx: { width: r2(ink.right - ink.left), height: r2(ink.bottom - ink.top) },
+      insidePx, overflow: Object.freeze(overflow), worstOverflowPx: r2(Math.max(0, ...Object.values(insidePx).map((d) => -d))),
+    }));
+  }
+  return Object.freeze(reports);
 }
 
 /** Compatibility helpers expose readable messages to the PDF fail-closed gate. */
