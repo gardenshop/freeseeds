@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task075 (2026-12-09)
+
+34/44 unchanged. NO_DRIFT at 10:15 UTC. Live acceptance opens 16:03 UTC with 500 replies (last 176). Held-test lifecycle fix prepared as a proposal (migration 0061 and a switch), not adopted; tests 858/858. See `docs/GFS_ORDERFLOW_TASK075_TEST_LIFECYCLE.md`.
+
 ## Task074 (2026-12-08)
 
 34/44 unchanged. One candidate `449b506` (tester-only 30-minute rollout, 12 shipment templates built and off, earlier language kept after restart): tests 847/847, runtime 98/98, protected 923/923; not deployed. Live thresholds hold (send start median 2.46 s, P95 5.71 s, 176 of 500). Approvals A, B, C in `release/GFS-V2-activation-packages.md`. Report: `GFS_ORDERFLOW_TASK074_FINAL_RELEASE.md`. Production drift: NO_DRIFT at 20:56 and 21:09 UTC.

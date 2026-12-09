@@ -1,0 +1,52 @@
+diff --git a/apps/api/src/index.ts b/apps/api/src/index.ts
+index 22fdcd5..eacaf2f 100644
+--- a/apps/api/src/index.ts
++++ b/apps/api/src/index.ts
+@@ -65,6 +65,7 @@ type Env = {
+     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
+     ORDER_INTENT_AUTOMATION_ENABLED?: string;
+     ORDER_INTENT_ROLLOUT_MODE?: string;
++    ORDER_INTENT_TEST_LIFECYCLE_ENABLED?: string;
+     SHIPMENT_NOTIFICATIONS_ENABLED?: string;
+     SHIPMENT_TEMPLATES_ENABLED?: string;
+     WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
+@@ -1440,9 +1441,9 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
+   return results.every((result) => Number(result.meta?.changes ?? 0) >= 1) ? "CREATED" : "NOT_ELIGIBLE";
+ }
+ 
+-async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0): Promise<boolean> {
+-  // A held test order refuses the workflow's own writes, so it never enters the 30-minute workflow.
+-  if (recipientScopedTestOrder) orderIntentAutomationEnabled = false;
++async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0, testLifecycleEnabled = false): Promise<boolean> {
++  // A held test order refuses the workflow unless the owner-approved, tester-only test lifecycle switch is on (migration 0061 permits only reminders and expiry).
++  if (recipientScopedTestOrder && !testLifecycleEnabled) orderIntentAutomationEnabled = false;
+   const sessionContent = (key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}) => contentFor(db, key, fallback, values, `CHAT:${event.from}`, data.language ?? "en");
+   const message = event.payload && typeof event.payload === "object" ? event.payload as { text?: { body?: string }; interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }; button?: { payload?: string; text?: string }; context?: { id?: string } } : {};
+   const interaction = message.interactive?.button_reply ?? message.interactive?.list_reply;
+@@ -2155,7 +2156,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
+   const savedConversation = savedResults[0];
+   if (!savedConversation.meta.changes) {
+     // The request expired while this input was being handled: read it again so it gets the expiry answer.
+-    if (nextState === "EXPIRED" && conflictRetries < 2) return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
++    if (nextState === "EXPIRED" && conflictRetries < 2) return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1, testLifecycleEnabled);
+     // A typed message that lost the save to a concurrent one is applied again to the newer state, so
+     // rapid consecutive answers are not lost. Buttons are bound to one prompt and are never re-applied.
+     const winner = typedInput && conflictRetries < 2
+@@ -2170,7 +2171,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
+       return true;
+     }
+     if (reason) { await recordSilentInbound(db, event.id, reason); return true; }
+-    return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
++    return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1, testLifecycleEnabled);
+   }
+   if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) < 1) return true;
+   if (paymentSelection) {
+@@ -2515,7 +2516,7 @@ app.post("/webhooks/whatsapp", async (c) => {
+   for (const event of activeInbound) {
+     const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
+     const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
+-    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
++    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_TEST_LIFECYCLE_ENABLED === "true" && c.env.ORDER_INTENT_ROLLOUT_MODE?.trim().toUpperCase() === "TESTER_ONLY");
+     if (event.kind === "unsupported") {
+       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
+       if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type)) {

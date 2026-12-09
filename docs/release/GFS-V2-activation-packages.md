@@ -83,3 +83,7 @@ Test and held orders are never messaged, so acceptance uses one genuine parcel. 
 | Say whether the deployed Admin screens are accepted | Closes S9 REL02 |
 
 Still off and not packaged: automated postal retrieval, CAPI, Bank Transfer.
+
+## Task075 addendum: held test lifecycle (optional replacement for B1)
+
+Prepared in `docs/release/proposals/`, not part of `449b506`. Adopting it needs a new candidate, manifest, migration 0061 (trigger replacement), a repeated recovery rehearsal and your approval. It would let a held test order run reminders and expiry with no unheld order and no exception to the test-safety rule. Until then B1 is the only production route. Details: `docs/GFS_ORDERFLOW_TASK075_TEST_LIFECYCLE.md`.
