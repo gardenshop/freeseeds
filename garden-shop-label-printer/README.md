@@ -1,5 +1,9 @@
 # Garden Shop Label Printer
 
+LP-078 local verification: transactional synthetic A/B/invalid/A import and nine Receiver ink cases pass; N76 amount-only PDF downloads with 76 pages and pairs 1/39 and 38/76. Full browser regression, distinct-value N76 print acceptance and staging release remain incomplete; see `docs/MO51_LP078_DECISIONS.md`.
+
+LP-079 additionally fixes a superseded oversized import race and tests saved presets, cancellation and delayed imports. The independent label, MO and N500 groups and distinct-record N76 synthetic PDF/print test passed locally; current evidence and remaining limits are recorded in `docs/MO51_LP079_DECISIONS.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules
@@ -100,6 +104,10 @@ Independent browser-based spreadsheet import, label preview, A4/custom print/PDF
 
 - The saved City field is `x=78.65, y=95.38, w=29.72, h=4.8 mm`, 10 pt, left aligned and wrapped. On Urdu glyphs, Chrome Range bounds can begin 4 px above the CSS line box; using `Range.top` as a font baseline falsely put actual ink 0.85 px outside an 18.14 px field. Layout validation now positions Canvas ink metrics from the text span's CSS line-box baseline and uses Range geometry only to identify wrapped lines. No tolerance was widened; true out-of-field glyphs and protected-artwork collisions still block. See `docs/MO51_LP072_DECISIONS.md`.
 - LP-072 local synthetic N2, 76-record/38-sheet and N100 checks exercise the saved City geometry and affected Urdu-script shapes. Live staging N2 PDF/Print MO target and N76 validation passed on the deployed source; N100 PDF parsing/raster verifies pairs 1/51 and 50/100. Deployment, served assets, rollback and label regression evidence are in `docs/MO51_LP072_DECISIONS.md`.
+
+## Import Reset and Receiver Validation (LP-076)
+
+Selecting a workbook is transactional: the file is parsed first and only a valid file atomically replaces the active batch (rows, selection, MO state, validation state, pending PDF/print work); invalid or superseded imports leave the existing batch intact, and the same filename can be re-selected. Saved layouts, saved mapping presets and printer settings persist; record values and Sender CNIC are never stored. MO text-fit validation now uses true painted ink per line instead of rounded canvas metrics. Details: docs/MO51_LP076_DECISIONS.md. Tests: `npm run test:import-reset`, `npm run test:mo-receiver`.
 
 ## MO PDF Optimization Decision (LP-074)
 

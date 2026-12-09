@@ -310,6 +310,52 @@ export function glyphInkTopFromLineBox(
   return lineBoxTop + leading / 2 + fontAscent + lineIndex * lineHeight - actualAscent;
 }
 
+type InkMetrics = Readonly<{ fontAscent: number; fontDescent: number; actualAscent: number; actualDescent: number }>;
+
+/**
+ * Canvas actualBoundingBox values are rounded outward by up to ~1px, which falsely flags text that really fits.
+ * Paint the shaped line on a 4x scratch canvas and read the true ink rows; fall back to the canvas metrics when
+ * pixel readback is unavailable. Nothing is cached, so no record value outlives this call.
+ */
+function paintedInkMetrics(measure: CanvasRenderingContext2D, scratch: HTMLCanvasElement | undefined, text: string): InkMetrics | undefined {
+  const metrics = measure.measureText(text);
+  const fontAscent = metrics.fontBoundingBoxAscent;
+  const fontDescent = metrics.fontBoundingBoxDescent;
+  if (![fontAscent, fontDescent, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent].every(Number.isFinite)) return undefined;
+  const fallback: InkMetrics = { fontAscent, fontDescent, actualAscent: metrics.actualBoundingBoxAscent, actualDescent: metrics.actualBoundingBoxDescent };
+  const scale = 4;
+  const pad = 4;
+  if (!scratch) return fallback;
+  const width = Math.ceil((Math.max(metrics.width, metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) + pad * 2) * scale);
+  const height = Math.ceil((fontAscent + fontDescent + pad * 2) * scale);
+  if (width < 1 || height < 1 || width * height > 24_000_000) return fallback;
+  scratch.width = width;
+  scratch.height = height;
+  const paint = scratch.getContext("2d", { willReadFrequently: true });
+  if (!paint) return fallback;
+  try {
+    paint.scale(scale, scale);
+    paint.font = measure.font;
+    paint.direction = measure.direction;
+    paint.textAlign = "left";
+    paint.textBaseline = "alphabetic";
+    paint.fillStyle = "#000";
+    paint.fillText(text, pad, pad + fontAscent);
+    const data = paint.getImageData(0, 0, width, height).data;
+    let top = -1;
+    let bottom = -1;
+    for (let y = 0; y < height && top < 0; y += 1) for (let x = 0; x < width; x += 1) if (data[(y * width + x) * 4 + 3] > 48) { top = y; break; }
+    for (let y = height - 1; y >= 0 && bottom < 0; y -= 1) for (let x = 0; x < width; x += 1) if (data[(y * width + x) * 4 + 3] > 48) { bottom = y; break; }
+    if (top < 0 || bottom < top) return fallback;
+    return { fontAscent, fontDescent, actualAscent: pad + fontAscent - top / scale, actualDescent: (bottom + 1) / scale - (pad + fontAscent) };
+  } catch {
+    return fallback;
+  } finally {
+    scratch.width = 0;
+    scratch.height = 0;
+  }
+}
+
 function textNodeGlyphRects(node: Node, context?: CanvasRenderingContext2D, lineBox?: HTMLElement): readonly DOMRect[] {
   const text = node.textContent ?? "";
   if (!text.trim()) return [];
@@ -343,31 +389,48 @@ function textNodeGlyphRects(node: Node, context?: CanvasRenderingContext2D, line
   const range = node.ownerDocument!.createRange();
   const rects: DOMRect[] = [];
   let firstRangeTop: number | undefined;
+  const entries: Array<{ segment: string; rect: DOMRect; lineIndex: number; metrics?: TextMetrics }> = [];
   for (const segment of segments) {
     if (!segment.segment.trim()) continue;
     range.setStart(node, segment.index);
     range.setEnd(node, segment.index + segment.segment.length);
     const metrics = measure?.measureText(segment.segment);
     for (const rect of Array.from(range.getClientRects()).filter((item) => item.width > 0.25 && item.height > 0.5)) {
-      const fontAscent = metrics?.fontBoundingBoxAscent;
-      const fontDescent = metrics?.fontBoundingBoxDescent;
-      const actualAscent = metrics?.actualBoundingBoxAscent;
-      const actualDescent = metrics?.actualBoundingBoxDescent;
-      const inkMetricsAvailable = [fontAscent, fontDescent, actualAscent, actualDescent].every((value) => Number.isFinite(value))
-        && (actualAscent ?? 0) + (actualDescent ?? 0) > 0.5;
-      if (!inkMetricsAvailable) {
-        rects.push(rect);
-        continue;
-      }
       firstRangeTop ??= rect.top;
       const lineIndex = lineHeight > 0 ? Math.max(0, Math.round((rect.top - firstRangeTop) / lineHeight)) : 0;
-      const hasLineBoxMetrics = lineBoxBounds && !hasTransform && lineHeight > 0 && Number.isFinite(lineHeight);
-      const inkTop = hasLineBoxMetrics
-        ? glyphInkTopFromLineBox(lineBoxBounds.top, lineHeight, fontAscent!, fontDescent!, actualAscent!, lineIndex)
-        : rect.top + (fontAscent ?? 0) - (actualAscent ?? 0);
-      const inkHeight = (actualAscent ?? 0) + (actualDescent ?? 0);
-      rects.push(new DOMRect(rect.left, inkTop, rect.width, Math.max(0.5, inkHeight)));
+      entries.push({ segment: segment.segment, rect, lineIndex, metrics });
     }
+  }
+  // Joined-script letters change shape when measured alone (isolated forms are taller/deeper), so vertical ink
+  // comes from the whole shaped text of each laid-out line; horizontal bounds stay per-grapheme from the DOM.
+  const lineMetrics = new Map<number, InkMetrics>();
+  if (measure) {
+    const scratch = document?.createElement("canvas");
+    const lineText = new Map<number, string>();
+    for (const entry of entries) lineText.set(entry.lineIndex, (lineText.get(entry.lineIndex) ?? "") + entry.segment);
+    for (const [index, value] of lineText) {
+      const ink = paintedInkMetrics(measure, scratch, value);
+      if (ink) lineMetrics.set(index, ink);
+    }
+  }
+  for (const { rect, lineIndex, metrics: graphemeMetrics } of entries) {
+    const line = lineMetrics.get(lineIndex);
+    const fontAscent = line?.fontAscent ?? graphemeMetrics?.fontBoundingBoxAscent;
+    const fontDescent = line?.fontDescent ?? graphemeMetrics?.fontBoundingBoxDescent;
+    const actualAscent = line?.actualAscent ?? graphemeMetrics?.actualBoundingBoxAscent;
+    const actualDescent = line?.actualDescent ?? graphemeMetrics?.actualBoundingBoxDescent;
+    const inkMetricsAvailable = [fontAscent, fontDescent, actualAscent, actualDescent].every((value) => Number.isFinite(value))
+      && (actualAscent ?? 0) + (actualDescent ?? 0) > 0.5;
+    if (!inkMetricsAvailable) {
+      rects.push(rect);
+      continue;
+    }
+    const hasLineBoxMetrics = lineBoxBounds && !hasTransform && lineHeight > 0 && Number.isFinite(lineHeight);
+    const inkTop = hasLineBoxMetrics
+      ? glyphInkTopFromLineBox(lineBoxBounds.top, lineHeight, fontAscent!, fontDescent!, actualAscent!, lineIndex)
+      : rect.top + (fontAscent ?? 0) - (actualAscent ?? 0);
+    const inkHeight = (actualAscent ?? 0) + (actualDescent ?? 0);
+    rects.push(new DOMRect(rect.left, inkTop, rect.width, Math.max(0.5, inkHeight)));
   }
   return rects;
 }

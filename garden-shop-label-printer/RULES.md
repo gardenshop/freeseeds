@@ -1,5 +1,15 @@
 # Garden Shop Label Printer Rules
 
+## GFS-LP-078 interrupted verification
+
+- The existing browser suite includes a full N500 MO performance run. Do not repeat that run when prohibited; an interrupted suite is not a pass. Require complete affected regression and N76 distinct-value PDF/print verification before publication or staging deployment.
+- LP-078 verified the current Dashboard as Get Free Seeds / `gisupp@gmail.com`, but made no external mutation. Reverify identity, project, active deployment and rollback before any future mutation. Preserve the WhatsApp lock, Hoja zero-connection boundary and separate Monitor HTTP 400 blocker.
+
+## GFS-LP-079 verification
+
+- A rejected oversized file must invalidate an earlier pending parse, without clearing the last valid batch. Exercise the delayed-import race, cancellation and saved presets with synthetic files.
+- Dashboard preflight confirmed active Pages deployment `5b0fdf8b-a0a2-410d-ae99-2208b209d125` and an available rollback option for `3a683220-964b-4eaa-b624-433f6263c620`; reverify immediately before any mutation. No LP-079 deployment is implied by this observation.
+
 ## GFS-LP-044 MO-51 I2 Local Preview
 
 - MO Print is a separate, local-only paired preview over I1 VPL/VPP candidates. It must not change label import records, existing label UI/rendering/barcodes/printing/PDF, printed references, COD, commission, monitoring, or backend state. RGL/UMS/unknown/invalid rows remain excluded with reasons. No production MO PDF or print action is enabled by I2.
@@ -387,3 +397,10 @@
 - Keep the approved 300 DPI, exact A4-landscape geometry, HTML FRONT/Section 1 and BACK/Section 2, field bindings, RGB/alpha appearance and static-art cache. Do not introduce JPEG, downsampling, palette quantization, font substitution or vector text without before/after full-page raster proof for Urdu, small text, ruled artwork, stamps and signatures.
 - Count actual embedded image/soft-mask resources and report image bytes separately from PDF object overhead. Compare fresh legacy and optimized PDFs in the same visible browser environment; do not extrapolate from small-raster microbenchmarks or background-throttled runs.
 - Preserve progress, cancellation and cleanup. Never log or persist customer values/CNIC; do not change label PDF/barcode code. No Worker, D1, Access, Admin/API, WhatsApp, COD/payment, Meta, production-routing or Hoja Seeds changes.
+
+## LP-076 TRANSACTIONAL IMPORT AND RECEIVER INK VALIDATION
+
+- An import is transactional: parse and validate the selected file into local variables first, then commit once. A cancelled, empty, oversized or invalid file never touches the active batch. A parse superseded by a newer selection (generation ID) is discarded and cannot overwrite the newer batch.
+- Committing a valid file calls `resetBatchState()`: imported rows, raw rows/headers, selection, page/active label, MO eligibility/overrides/sheet index, session Sender CNIC, rendered MO validation state (aborted and generation-bumped), repair previews, pending PDF/print work and print window. Saved MO layouts, explicitly saved mapping presets (applied only to headers that still exist), printer/paper settings and other approved settings are not touched. Customer values and Sender CNIC are never written to persistent storage.
+- The workbook input value is cleared on click and after each selection so the same filename can be selected again. Never require a page reload to refresh import state.
+- MO ink validation takes vertical ink from the true painted rows of the shaped text of each laid-out line, not from per-grapheme or rounded canvas `actualBoundingBox` values (isolated Arabic-script forms and integer rounding over-estimate ink by about 1 px). Horizontal bounds remain per-grapheme DOM geometry. Genuine overflow and artwork collisions still block Download/Print; no tolerance was added and nothing is cached across records.

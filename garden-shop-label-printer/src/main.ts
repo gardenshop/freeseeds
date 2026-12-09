@@ -1815,38 +1815,88 @@ function openPrintPopup(items: Array<{ row: Order; index: number }>, position: n
   return popup;
 }
 
+let importGeneration = 0;
+
+/** Clears every batch-specific value. Saved layouts, mapping presets and printer settings are untouched. */
+function resetBatchState(): void {
+  moPdfAbort?.abort();
+  moPdfAbort = undefined;
+  moPrintWindow?.close();
+  moPrintWindow = null;
+  moLayoutBatchAbort?.abort();
+  moLayoutBatchAbort = undefined;
+  if (moLayoutBatchTimer !== undefined) window.clearTimeout(moLayoutBatchTimer);
+  moLayoutBatchTimer = undefined;
+  moLayoutBatchGeneration += 1;
+  moLayoutBatchState = undefined;
+  moLayoutRepairAbort?.abort();
+  moLayoutRepairAbort = undefined;
+  moLayoutRepairPreview = undefined;
+  rows = [];
+  rawRows = [];
+  headers = [];
+  selected.clear();
+  page = 0;
+  activeLabel = -1;
+  countLimit = -1;
+  printRequested = false;
+  moSenderCnicInput = "";
+  moSheetIndex = 0;
+  moBackRotation = "none";
+  moLayoutSampleSourceIndex = undefined;
+  moSelectedLayoutFieldId = undefined;
+  moPendingLayoutSource = undefined;
+  moCleanPreview = false;
+  moCleanPreviewFace = "front";
+  moEditorZoom = 1;
+  moPdfState = Object.freeze({ exporting: false });
+  moSessionMappings = new Map();
+  moPendingMappings = new Map();
+}
+
 async function parseFile(file: File) {
+  const generation = ++importGeneration;
   if (file.size > 10 * 1024 * 1024) throw new Error("FILE_SIZE_LIMIT_10MB");
-  importedFileName = file.name;
-  batchId = crypto.randomUUID();
+  let nextHeaders: string[];
+  let nextRows: unknown[][];
+  let nextDate1904 = false;
   if (file.name.toLowerCase().endsWith(".csv")) {
-    workbookDate1904 = false;
     const parsed = parseCsv(await file.text());
-    headers = (parsed.shift() ?? []).map((value) =>
-      value.replace(/^\uFEFF/, "").trim(),
-    );
-    rawRows = parsed;
+    nextHeaders = (parsed.shift() ?? []).map((value) => value.replace(/^﻿/, "").trim());
+    nextRows = parsed;
   } else {
     const { readSheet } = await import("read-excel-file/browser");
     const fileBytes = await file.arrayBuffer();
     const matrix = (await readSheet(file)) as unknown[][];
-    workbookDate1904 = restoreZeroFormattedCells(new Uint8Array(fileBytes), matrix);
-    headers = (matrix.shift() ?? []).map((value) => String(value ?? "").trim());
-    rawRows = matrix;
+    nextDate1904 = restoreZeroFormattedCells(new Uint8Array(fileBytes), matrix);
+    nextHeaders = (matrix.shift() ?? []).map((value) => String(value ?? "").trim());
+    nextRows = matrix;
   }
-  if (rawRows.length > 5000) throw new Error("ROW_LIMIT_5000");
-  if (!headers.length || !rawRows.length) throw new Error("NO_ROWS_FOUND");
-  mapping = detectMapping(headers);
+  if (nextRows.length > 5000) throw new Error("ROW_LIMIT_5000");
+  if (!nextHeaders.length || !nextRows.length) throw new Error("NO_ROWS_FOUND");
+  // A newer selection superseded this slower parse: never overwrite the newer batch.
+  if (generation !== importGeneration) return;
+  const nextMapping = detectMapping(nextHeaders);
   const saved = localStorage.getItem("gfs-label-mapping-v1");
   if (saved)
     try {
       const preset = JSON.parse(saved) as ImportMapping;
-      for (const key of Object.keys(mapping) as Array<keyof ImportMapping>)
-        if (headers.includes(preset[key])) mapping[key] = preset[key];
+      for (const key of Object.keys(nextMapping) as Array<keyof ImportMapping>)
+        if (nextHeaders.includes(preset[key])) nextMapping[key] = preset[key];
     } catch {
       localStorage.removeItem("gfs-label-mapping-v1");
     }
+  // Commit: the file is valid, so atomically replace the previous batch.
+  resetBatchState();
+  importedFileName = file.name;
+  batchId = crypto.randomUUID();
+  workbookDate1904 = nextDate1904;
+  headers = nextHeaders;
+  rawRows = nextRows;
+  mapping = nextMapping;
+  statusMessage = "Workbook data stays in this browser tab.";
   await logEvent("FILE_PROCESSED", { rows: rawRows.length });
+  if (generation !== importGeneration) return;
   view = "mapping";
   render();
 }
@@ -2587,8 +2637,15 @@ function bind() {
   }
   document
     .querySelector<HTMLInputElement>("#workbook")
+    ?.addEventListener("click", (event) => {
+      (event.target as HTMLInputElement).value = "";
+    });
+  document
+    .querySelector<HTMLInputElement>("#workbook")
     ?.addEventListener("change", async (event) => {
-      const file = (event.target as HTMLInputElement).files?.[0];
+      const input = event.target as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = "";
       if (!file) return;
       try {
         await parseFile(file);
@@ -2601,6 +2658,8 @@ function bind() {
     });
   document.querySelector("#template")?.addEventListener("click", templateCsv);
   document.querySelector("#sample")?.addEventListener("click", async () => {
+    importGeneration += 1;
+    resetBatchState();
     headers = sampleHeaders;
     rawRows = sampleRows;
     importedFileName = "synthetic-sample.csv";
@@ -2676,26 +2735,8 @@ function bind() {
       ),
     );
   document.querySelector("#newBatch")?.addEventListener("click", () => {
-    moPdfAbort?.abort();
-    moPdfAbort = undefined;
-    rows = [];
-    rawRows = [];
-    headers = [];
-    moSenderCnicInput = "";
-    moSheetIndex = 0;
-    moBackRotation = "none";
-    moLayoutSampleSourceIndex = undefined;
-    moSelectedLayoutFieldId = undefined;
-    moPendingLayoutSource = undefined;
-    moCleanPreview = false;
-    moCleanPreviewFace = "front";
-    moEditorZoom = 1;
-    moPdfState = Object.freeze({ exporting: false });
-    moSessionMappings = new Map();
-    moPendingMappings = new Map();
-    selected.clear();
-    countLimit = -1;
-    printRequested = false;
+    importGeneration += 1;
+    resetBatchState();
     view = "upload";
     statusMessage = "Workbook data stays in this browser tab.";
     render();

@@ -65,7 +65,7 @@ try {
   await page.locator("button[data-edit]").first().waitFor({ timeout: 30000 });
   await page.locator("#newBatch").click();
 
-  assert.ok([2, 42, 96, 100].includes(recordCount), "focused amount smoke supports N2/N42/N96/N100 only");
+  assert.ok([2, 42, 76, 96, 100].includes(recordCount), "focused amount smoke supports N2/N42/N76/N96/N100 only");
   const headers = ["Order ID", "Name", "Cell #", "Address", "Tracking Number", "COD", "Product", "City", "Province", "Nearby Landmark", "Order Date", "Sender", "S.Address"];
   const rows = Array.from({ length: recordCount }, (_, index) => {
     const number = index + 1;

@@ -9,6 +9,8 @@
     "test": "vitest run",
     "test:browser": "node tests/browser-smoke.mjs",
     "test:mo-repair": "node tests/mo-layout-repair-smoke.mjs",
+    "test:import-reset": "node tests/import-reset-smoke.mjs",
+    "test:mo-receiver": "node tests/mo-receiver-ink-smoke.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {

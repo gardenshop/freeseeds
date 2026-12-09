@@ -13,6 +13,13 @@ import { BarcodeFormat, BinaryBitmap, DecodeHintType, HTMLCanvasElementLuminance
 import { OPS, getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const project = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const group = process.argv[2] ?? "all";
+if (!["all", "label", "mo", "mo-non-stress", "mo-stress", "mo-print-probe"].includes(group) || process.argv.length > 3) {
+  throw new Error("Usage: node tests/browser-smoke.mjs [all|label|mo|mo-non-stress|mo-stress|mo-print-probe]");
+}
+const printProbeComplete = Symbol("printProbeComplete");
+console.log(JSON.stringify({ group, pid: process.pid, started: new Date().toISOString() }));
+process.on("exit", (code) => console.log(JSON.stringify({ group, pid: process.pid, ended: new Date().toISOString(), exitCode: code })));
 const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? join(project, "test-evidence"));
 const temporary = resolve(process.env.LP_TEST_TMP_DIR ?? "D:\\Temp\\kilo");
 const baseUrl = "http://127.0.0.1:4174";
@@ -51,6 +58,13 @@ const monitoringStub = createServer((request, response) => {
   });
 });
 let browser;
+const timeoutMs = Number(process.env.LP_TEST_TIMEOUT_MS ?? 0);
+if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new Error("LP_TEST_TIMEOUT_MS must be a non-negative number");
+const timeout = timeoutMs > 0 ? setTimeout(async () => {
+  console.error(`Smoke test timed out after ${timeoutMs}ms`);
+  server.kill();
+  try { await browser?.close(); } finally { process.exit(124); }
+}, timeoutMs) : null;
 
 async function waitForServer() {
   for (let i = 0; i < 60; i += 1) {
@@ -468,6 +482,10 @@ try {
     if (/Synthetic Receiver|Synthetic address|آزمائشی|0000012345678|00000-1234567-8|\b03\d{9}\b|VPL000001|VPP000022|20100/u.test(content)) moSourceDataRequested = true;
   });
   await page.goto(baseUrl, { waitUntil: "networkidle" });
+  const headers = ["Order ID", "Name", "Cell #", "Address", "Tracking Number", "COD", "Product", "City", "Province", "Nearby Landmark", "Order Date", "Sender", "S.Address"];
+  const quote = (value) => `"${String(value).replaceAll('"', '""')}"`;
+  let labelResult;
+  if (group === "all" || group === "label") {
   assert.equal(await page.locator("#backToAdmin").getAttribute("href"), "https://getfreeseeds-admin-staging.get-free-seeds.workers.dev/");
   await page.locator("#workbook").setInputFiles({ name: "synthetic-import.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(syntheticXlsx()) });
   await page.locator("#applyMapping").waitFor().catch(async (error) => { throw new Error(`${error.message}\nWorkbook mapping page: ${await page.locator("body").innerText()}`); });
@@ -921,8 +939,6 @@ try {
   await mobile.screenshot({ path: join(evidence, "label-preview-mobile.png"), fullPage: false });
   await mobile.close();
 
-  const headers = ["Order ID", "Name", "Cell #", "Address", "Tracking Number", "COD", "Product", "City", "Province", "Nearby Landmark", "Order Date", "Sender", "S.Address"];
-  const quote = (value) => `"${String(value).replaceAll('"', '""')}"`;
   const records = Array.from({ length: 500 }, (_, index) => [
     `GS-SYN-${String(index + 1).padStart(4, "0")}`,
     index === 0 ? "مصنوعی گاہک" : index === 10 ? "A Long Synthetic Receiver Name With Several Words" : `Synthetic Receiver ${index + 1}`,
@@ -1084,6 +1100,15 @@ try {
   assert.equal(await page.locator('.edit-form [name="address"]').inputValue(), overlongAddress.replace(/\r\n/g, "\n"));
   await page.locator(".edit-form [data-cancel]").click();
 
+  labelResult = { geometry, printGeometry, decoded500, customDecoded500, prefixVisibleAmountBoxes, prefixPdf, samplePdf, batchPdf, customBatchPdf, overflowLayout };
+  }
+  if (group !== "label") {
+  if (group === "mo" || group === "mo-non-stress" || group === "mo-print-probe") {
+    await page.context().addInitScript(() => Object.defineProperty(window, "print", { configurable: true, value: () => { window.__labelPrintRequested = true; window.__moPrintRequested = true; } }));
+    await page.locator("#sample").click();
+    await page.locator("#applyMapping").click();
+    await page.locator("button[data-edit]").first().waitFor({ timeout: 30000 });
+  }
   const syntheticMoPhone = (index) => `03${String(100000000 + index + 1).padStart(9, "0")}`;
   const syntheticMoAmount = (index) => String(20000 + (index + 1) * 100);
   const syntheticMoDate = (index) => {
@@ -1238,6 +1263,7 @@ try {
     assert.equal(await frame.locator(".mo-sheet").getAttribute("data-mo-rotation"), "none", "physical back rotation is not approved or applied");
   }
 
+  if (group !== "mo-stress") {
   await importMoBatch(2);
   await page.locator("#moSenderCnic").fill("0000012345678");
   await page.locator("#moSenderCnic").press("Tab");
@@ -1607,7 +1633,7 @@ try {
   const printPopupDiagnostics = {
     url: layoutPrintPopup.url(),
     title: await layoutPrintPopup.title().catch(() => "UNAVAILABLE"),
-    contentType: await layoutPrintPopup.evaluate(() => document.contentType).catch(() => "UNAVAILABLE"),
+    contentType: await layoutPrintPopup.evaluate(() => document.contentType).catch((error) => { console.error(`Popup contentType inspection failed: ${error.message}`); return "UNAVAILABLE"; }),
     pdfEmbeds: await layoutPrintPopup.locator('embed[type="application/pdf"],object[type="application/pdf"]').count().catch(() => -1),
   };
   console.log(JSON.stringify({ syntheticPrintPopupDiagnostics: printPopupDiagnostics }));
@@ -1645,6 +1671,11 @@ try {
     catch { return false; }
   }, printPopupDiagnostics.url);
   assert.equal(readableAfterPopupClose, true, "popup.closed after viewer open must not prematurely revoke the generated PDF blob");
+  if (group === "mo-print-probe") {
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ group, result: "pass" }));
+    throw printProbeComplete;
+  }
   await page.evaluate(() => {
     window.setTimeout = window.__moOriginalWindowSetTimeout;
     delete window.__moOriginalWindowSetTimeout;
@@ -1972,7 +2003,9 @@ try {
   await page.locator("#moReturnToLayout").click();
   await page.locator("#moLayoutReset").click();
   assert.equal(await page.evaluate(() => localStorage.getItem("gfs-mo51-layout-v1")), null);
+  }
 
+  if (group !== "mo-non-stress") {
   const n500Context = await browser.newContext({ viewport: { width: 1440, height: 1200 }, acceptDownloads: true });
   try {
     const n500Page = await n500Context.newPage();
@@ -2048,10 +2081,24 @@ try {
   } finally {
     await n500Context.close();
   }
+  }
 
+  }
   assert.deepEqual(errors, []);
+  if (labelResult) {
+  const { geometry, printGeometry, decoded500, customDecoded500, prefixVisibleAmountBoxes, prefixPdf, samplePdf, batchPdf, customBatchPdf, overflowLayout } = labelResult;
+  if (group === "all") {
   console.log(JSON.stringify({ geometry, printGeometry, decodedBarcodeCounts: [3, 18, decoded500, customDecoded500], prefixExamples: { types: ["RGL", "UMS", "VPL", "VPP"], hiddenAmountBoxes: 2, visibleAmountBoxes: prefixVisibleAmountBoxes, rglUmsAmountsAbsentFromPdf: !/50000|40000|\+0/u.test(prefixPdf.text), imagePrintValues: ["25000+175", "65000+375"], pdfValuesMatch: /25000/u.test(prefixPdf.text) && /\+175/u.test(prefixPdf.text) && /65000/u.test(prefixPdf.text) && /\+375/u.test(prefixPdf.text) }, samplePdfPages: samplePdf.pageCount, batch500PdfPages: batchPdf.getPageCount(), customBatch500PdfPages: customBatchPdf.getPageCount(), overflowLayout, moProofs: ["mo51-proof-n2-front-cnic-synthetic.png", "mo51-proof-n2-back.png", "mo51-proof-n3-front-sheet1.png", "mo51-proof-n3-back-sheet1.png", "mo51-proof-n3-front-sheet2-odd-blank.png", "mo51-proof-n3-back-sheet2-odd-blank.png", "mo51-proof-n5-front-sheet1.png", "mo51-proof-n5-back-sheet1.png", "mo51-proof-n5-front-sheet3-odd-blank.png", "mo51-proof-n5-back-sheet3-odd-blank.png", "mo51-proof-n100-front-sheet1.png", "mo51-proof-n100-back-sheet1.png", "mo51-proof-n100-front-sheet50.png", "mo51-proof-n100-back-sheet50.png"], moPdfProofs: ["mo51-pdf-n2-page1-front.png", "mo51-pdf-n2-page2-back.png", "mo51-pdf-n3-page3-front-odd-blank.png", "mo51-pdf-n3-page4-back-odd-blank.png", "mo51-pdf-n5-page5-front-odd-blank.png", "mo51-pdf-n5-page6-back-odd-blank.png", "mo51-pdf-n100-page1-front-sheet1.png", "mo51-pdf-n100-page2-back-sheet1.png", "mo51-pdf-n100-page99-front-sheet50.png", "mo51-pdf-n100-page100-back-sheet50.png"], browserErrors: errors, evidence: ["test-evidence/approved-label-layout.png", "label-output-synthetic.png", "prefix-layout-samples.png", "prefixes-image-print.png", "test-evidence/label-preview-500-v2.png", "test-evidence/label-preview-custom-500.png", "test-evidence/label-preview-overflow.png", "test-evidence/label-preview-mobile.png", "test-evidence/browser-print-sheet.png", "test-evidence/pdf-sample-page.png", "test-evidence/pdf-500-first-page.png", "test-evidence/pdf-custom-500-first-page.png", "test-evidence/pdf-overflow-filtered.png"] }, null, 2));
+  } else {
+    console.log(JSON.stringify({ group: "label", geometry, printGeometry, decodedBarcodeCounts: [3, 18, decoded500, customDecoded500], samplePdfPages: samplePdf.pageCount, batch500PdfPages: batchPdf.getPageCount(), customBatch500PdfPages: customBatchPdf.getPageCount(), overflowLayout, browserErrors: errors }));
+  }
+  } else {
+    console.log(JSON.stringify({ group, browserErrors: errors }));
+  }
+} catch (error) {
+  if (error !== printProbeComplete) throw error;
 } finally {
+  if (timeout) clearTimeout(timeout);
   await browser?.close();
   if (monitoringStub.listening) await new Promise((resolveClose) => monitoringStub.close(resolveClose));
   server.kill();
