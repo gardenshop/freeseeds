@@ -264,3 +264,6 @@ No production test runs during the freeze. Before any future authorized producti
 
 - Customers get only `https://ep.gov.pk/emtts/EPTrack_Live.aspx?ArticleIDz=ARTICLE_NUMBER`, built from a verified official article number, never from a `GFS-` reference. The link is a plain URL: it works after the WhatsApp window expires (subject to Pakistan Post availability) and needs no further chat.
 - It is sent only inside existing approved messaging eligibility. No proactive, paid or out-of-window message; no automated retrieval. Follow-up flags are Admin-only and send nothing.
+
+## GFS-ACCEPTANCE-POLICY-001 (owner, 2026-12-09)
+- The 500-reply prerequisite is removed. Latency acceptance uses the available exact post-release period, measured separately for send start and Meta acceptance. No other threshold is invented; untested payment and fulfillment functions are never marked PASS.

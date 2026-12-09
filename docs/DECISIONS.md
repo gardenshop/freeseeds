@@ -3645,3 +3645,6 @@ PR #8 required CI run `39262725184` was triggered after the push and failed befo
 
 ## 2026-12-09 Owner: project separation and direct tracking
 Label Printer is a separate project and not a GFS release dependency; customers use the official Pakistan Post link directly (GFS-PROJECT-ISOLATION-001, GFS-DIRECT-TRACKING-001).
+
+## 2026-12-09 Owner: revised acceptance policy
+500-reply prerequisite removed; measured post-release latency used (GFS-ACCEPTANCE-POLICY-001).

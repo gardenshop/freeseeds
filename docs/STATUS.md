@@ -4297,3 +4297,6 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 
 ## Task078 (2026-12-09 16:05 UTC)
 Gates 34/44, none closed. Rules GFS-PROJECT-ISOLATION-001 and GFS-DIRECT-TRACKING-001 recorded; package D withdrawn. Live acceptance read once: 172 replies on 12-09, 100% coverage, 0 suppressed, 0 billing incidents; 500 not reached; extended window proposed. See `docs/GFS_ORDERFLOW_TASK078_FINAL_LAUNCH.md`. No production change.
+
+## Task079 (2026-12-09 16:30 UTC)
+Gates 34/44, none closed. Post-release D1 read: send start median 2.63 s / P95 4.64 s (1,070); Meta acceptance median 4.65 s (1,068); unresolved 2.0%; Meta charges $0.00. Release A of `4aa9835` awaits exact approval. See `docs/GFS_ORDERFLOW_TASK079_RELEASE_PACKAGE.md`.
