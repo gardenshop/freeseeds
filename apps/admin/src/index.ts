@@ -725,6 +725,10 @@ function d1QuotaResponse(c: AdminContext, errorCode: string, message = "D1 is te
 
 app.onError((error, c) => {
   if (isD1QuotaError(error)) return d1QuotaResponse(c, "D1_QUOTA_EXHAUSTED");
+  // Task096: sanitized diagnostic only (route pattern, error name and a masked, truncated message); no body, header or identifier is logged.
+  const detail = String((error as Error)?.message ?? error).replace(/\d{5,}/g, "#").replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "<id>").slice(0, 160);
+  // eslint-disable-next-line no-console
+  console.error("[ERROR] ADMIN_REQUEST_FAILED", c.req.method, c.req.routePath, (error as Error)?.name ?? "Error", detail);
   return c.json({ error: "ADMIN_REQUEST_FAILED" }, 500);
 });
 

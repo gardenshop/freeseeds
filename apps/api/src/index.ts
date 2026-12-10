@@ -784,6 +784,13 @@ function paymentActionId(method: PaymentMethod): string {
   return `PAY_${method}`;
 }
 
+/** Approved direct Advance button titles (Meta limit 20 characters); other methods keep their published label. */
+function advanceMethodButtonTitle(actionId: string, locale: "en" | "ur", fallback: string): string {
+  const titles: Record<string, [string, string]> = { PAY_JAZZCASH: ["JazzCash", "جاز کیش"], PAY_EASYPAISA: ["Easypaisa", "ایزی پیسہ"], PAY_BANK_TRANSFER: ["Bank Transfer", "بینک ٹرانسفر"] };
+  const pair = titles[actionId];
+  return pair ? pair[locale === "ur" ? 1 : 0] : fallback;
+}
+
 function paymentActionTitle(payment: Awaited<ReturnType<typeof contentFor>>, method: ReturnType<typeof normalizePaymentMethodRow>): string {
   return (payment.actionLabels as Record<string, string> | undefined)?.[paymentActionId(method.method)] ?? method.displayName;
 }
@@ -1620,7 +1627,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let nextState = state;
   let reply: string | null = null;
   const noPaymentRequest = () => data.language === "ur" ? "فی الحال کوئی تصدیق شدہ ادائیگی کا طریقہ دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "No verified payment method is currently available; no payment request was sent.";
-  const advanceMethodPrompt = () => data.language === "ur" ? "اپنا ادائیگی کا طریقہ منتخب کریں۔" : "Choose your payment method.";
+  const advanceMethodPrompt = () => {
+    const amount = Number(intentRow?.advance_total_pkr ?? data.amountPkr);
+    if (!Number.isFinite(amount) || amount <= 0) return data.language === "ur" ? "اپنا ادائیگی کا طریقہ منتخب کریں۔" : "Choose your payment method.";
+    return data.language === "ur" ? `💳 *پیشگی ادائیگی*\n*رقم: ${amount} روپے*\nادائیگی کا طریقہ منتخب کریں۔` : `💳 *Advance Payment*\n*Amount: Rs.${amount}*\nSelect your payment method.`;
+  };
   const underReviewNotice = () => data.language === "ur" ? "آپ کی رسید ایڈمن کے جائزے میں ہے۔ ادائیگی کی تصدیق تک آرڈر نہیں بھیجا جائے گا۔" : "Your receipt is under Admin review. The order will not be dispatched until payment is verified.";
   const quoteChangedNotice = () => data.language === "ur" ? "کوٹ یا آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD آرڈر جمع نہیں ہوا۔ نیا کوٹ دیکھ کر دوبارہ تصدیق کریں۔" : "The quote or order eligibility changed; no COD confirmation was applied. Check the fresh quote and confirm it again.";
   // Shows Image1 and records the exact COD quote it displays, so one tap on it is complete consent.
@@ -2127,9 +2138,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       { id: "KEEP_ADVANCE", title: data.language === "ur" ? "ایڈوانس برقرار" : "Keep Advance" }
     ] };
   } else if (nextState === "PAYMENT_METHOD" && paymentOptions.length) {
-    options = intentRow && orderIntentAutomationEnabled
-      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? `COD Rs.${intentRow.cod_total_pkr}` : `Pay COD Rs.${intentRow.cod_total_pkr}` }] : []) ] } }
-      : { buttons: paymentOptions };
+    // GFS-DIRECT-PAYMENT-BUTTONS-001: direct reply buttons for the enabled Advance methods; COD is never one of them.
+    options = { buttons: paymentOptions.slice(0, 3).map((option) => ({ id: option.id, title: advanceMethodButtonTitle(option.id, data.language === "ur" ? "ur" : "en", option.title) })) };
   } else if (showStatusButton) {
     options = { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status!, "CHECK_ORDER") }] };
   }

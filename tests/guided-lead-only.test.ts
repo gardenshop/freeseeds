@@ -304,7 +304,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     codFallbackOn = true;
     try {
       await reachOptions(locale);
-      expect(body()).toContain(locale === "ur" ? "آپ Rs.250 پر ڈلیوری پر ادائیگی سے اتفاق کرتے ہیں۔" : "By choosing Advance, you agree to COD at Rs.250 if unpaid after 30 minutes.");
+      expect(body()).toContain(locale === "ur" ? "ورنہ آپ کا آرڈر Rs.250 کی ڈلیوری پر ادائیگی میں بدل جائے گا۔" : "Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.250.");
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
       expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
@@ -435,7 +435,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     // The options message carries the order reference and the compact options, not a second copy of the summary.
     // GFS-PAYMENT-MESSAGE-DESIGN-001: the approved payment message, not a second copy of the summary.
     expect(body()).toMatch(locale === "ur" ? /^\*آرڈر کی تفصیلات کی تصدیق ہو گئی!\* ✅\nآرڈر: FS-/ : /^\*Order Details Confirmed!\* ✅\nOrder: FS-/);
-    expect(body()).toContain(locale === "ur" ? "*کیش کلیکشن فیس: Rs.125 (شامل)*" : "*Cash Collection Fee: Rs.125 (included)*");
+    expect(body()).toContain(locale === "ur" ? "*اس میں Rs.125 کیش کلیکشن فیس شامل ہے۔*" : "*Includes Rs.125 Cash Collection Fee.*");
     expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     expect(body()).not.toContain("Order Summary");
     sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
@@ -605,13 +605,51 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(body()).toContain("Nothing was changed");
   });
 
-  it("switches from an advance choice to COD on one tap without resetting the deadline", async () => {
+  // GFS-DIRECT-PAYMENT-BUTTONS-001 (Task096): Advance methods are direct reply buttons, never a list, and never include COD.
+  it.each(["en", "ur"] as const)("Task096: Advance shows direct JazzCash, Easypaisa and Bank Transfer buttons with the amount, no list and no COD (%s)", async (locale) => {
+    await reachOptions(locale);
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    await enableSyntheticPaymentMethod("BANK_TRANSFER");
+    const deadline = intent().deadline_at;
+    await inbound(tap("PAY_ADVANCE"));
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(body()).toBe(locale === "ur" ? "💳 *پیشگی ادائیگی*\n*رقم: 125 روپے*\nادائیگی کا طریقہ منتخب کریں۔" : "💳 *Advance Payment*\n*Amount: Rs.125*\nSelect your payment method.");
+    expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA", "PAY_BANK_TRANSFER"]);
+    expect(buttonTitles()).toEqual(locale === "ur" ? ["جاز کیش", "ایزی پیسہ", "بینک ٹرانسفر"] : ["JazzCash", "Easypaisa", "Bank Transfer"]);
+    for (const title of buttonTitles()) expect([...title].length).toBeLessThanOrEqual(20);
+    expect(listRows()).toEqual([]);
+    expect(buttons()).not.toContain("PAY_COD");
+    expect(intent().deadline_at).toBe(deadline);
+  });
+
+  it("Task096: Bank Transfer is offered only when enabled and verified; JazzCash and Easypaisa stay", async () => {
+    await reachOptions("en");
+    await enableSyntheticPaymentMethod("EASYPAISA");
+    await inbound(tap("PAY_ADVANCE"));
+    expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA"]);
+    expect(buttons()).not.toContain("PAY_BANK_TRANSFER");
+  });
+
+  it("Task096: choosing a method keeps the original deadline", async () => {
     await reachOptions("en");
     const deadline = intent().deadline_at;
     await inbound(tap("PAY_ADVANCE"));
-    expect(listRows().find((row) => row.id === "PAY_COD")?.title).toBe("Pay COD Rs.250");
+    await inbound(tap("PAY_JAZZCASH"));
+    expect(conversation()?.state).toBe("PAYMENT_PENDING");
+    expect(sqlite.prepare("SELECT method FROM payments").get()).toMatchObject({ method: "JAZZCASH" });
+    expect(intent().deadline_at).toBe(deadline);
+    expect(count("orders")).toBe(1);
+  });
+
+  it("Task096: COD is not accepted from the Advance-method buttons message and nothing changes", async () => {
+    await reachOptions("en");
+    const deadline = intent().deadline_at;
+    await inbound(tap("PAY_ADVANCE"));
     await inbound({ type: "list_reply", list_reply: { id: "PAY_COD", title: "Pay COD Rs.250" } });
-    confirmedOnce(deadline);
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    expect(count("cod_order_details")).toBe(0);
+    expect(buttons()).toEqual(["PAY_JAZZCASH"]);
+    expect(intent().deadline_at).toBe(deadline);
   });
 
   it.each([false, true])("keeps reminder amount buttons live (method already chosen: %s)", async (methodChosen) => {
@@ -1419,10 +1457,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await inbound(tap("CONFIRM_ORDER"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count)).toBe(before + 1);
-    expect(body()).toContain("💳 *Advance Payment: Rs.125*");
-    expect(body()).toContain("save Rs.125.");
-    expect(body()).toContain("🚚 *Cash on Delivery: Rs.250*");
-    expect(body()).toContain("*Cash Collection Fee: Rs.125 (included)*\nPay when your parcel arrives.");
+    expect(body()).toContain("🟢 *ADVANCE PAYMENT*\n*Rs.125*");
+    expect(body()).not.toMatch(/save Rs/i);
+    expect(body()).toContain("🚚 *CASH ON DELIVERY*\n*Rs.250*");
+    expect(body()).toContain("*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.");
     expect(body()).toMatch(/^\*Order Details Confirmed!\* ✅\nOrder: FS-/);
     // The held/legacy path never discloses COD fallback.
     expect(body()).not.toContain("By choosing Advance");
@@ -1440,7 +1478,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).not.toContain("ADVANCE_PAYMENT");
     expect(buttons()).not.toContain("COD");
     expect(buttons()).toContain("PAY_JAZZCASH");
-    expect(body()).toBe("Choose your payment method.");
+    expect(body()).toMatch(/^💳 \*Advance Payment\*\n\*Amount: Rs\.\d+\*\nSelect your payment method\.$/);
     expect(body()).not.toContain("Choose payment method: Advance Payment or Cash on Delivery");
   });
 
@@ -1489,9 +1527,9 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("ur");
     await inbound(tap("CONFIRM_ORDER"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
-    expect(body()).toContain("💳 *پیشگی ادائیگی: Rs.125*");
-    expect(body()).toContain("Rs.125 بچائیں");
-    expect(body()).toContain("🚚 *ڈلیوری پر ادائیگی: Rs.250*");
+    expect(body()).toContain("🟢 *پیشگی ادائیگی*\n*Rs.125*");
+    expect(body()).not.toContain("بچائیں");
+    expect(body()).toContain("🚚 *ڈلیوری پر ادائیگی*\n*Rs.250*");
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     expect(buttonTitles()).toEqual(["ایڈوانس Rs.125", "COD Rs.250"]);
   });
@@ -1526,7 +1564,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).not.toContain("Place Order");
     await inbound(tap("CONFIRM_ORDER"), "synthetic-public-confirm-order");
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
-    expect(body()).toContain("save Rs.125.");
+    expect(body()).not.toMatch(/save Rs/i);
     expect(buttonTitles()).toEqual(["Pay Advance Rs.200", "Pay COD Rs.325"]);
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     await inbound(tap("COD"), "synthetic-public-cod-choice");
@@ -1914,7 +1952,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     await reachReview("en", true);
     await inbound(tap("PLACE_ORDER"));
-    expect(body()).toContain("Cash on Delivery: Rs.325");
+    expect(body()).toContain("CASH ON DELIVERY*\n*Rs.325*");
     await inbound(tap("ADVANCE_PAYMENT"));
     const orderId = (conversation()?.data as { orderId: string }).orderId;
     expect(sqlite.prepare("SELECT state,payment_status,total_payable FROM orders WHERE id=?").get(orderId)).toEqual({ state: "DETAILS_COMPLETED", payment_status: "PENDING", total_payable: 200 });
@@ -3057,7 +3095,7 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
     expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA"]);
     expect(buttons()).not.toContain("COD");
-    expect(body()).toContain("Advance Payment: Rs.");
+    expect(body()).toContain("ADVANCE PAYMENT*\n*Rs.");
     const order = sqlite.prepare("SELECT id,order_number,test_order,financial_fulfillment_hold,total_payable,state,payment_status FROM orders").get() as { id: string; order_number: string; test_order: number; financial_fulfillment_hold: number; total_payable: number; state: string; payment_status: string };
     expect(order).toMatchObject({ test_order: 1, financial_fulfillment_hold: 1, state: "DETAILS_COMPLETED", payment_status: "PENDING" });
     expect(conversation()?.data.orderId).toBe(order.id);
