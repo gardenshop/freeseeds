@@ -349,7 +349,8 @@ try {
     check("30 minutes: the reminder is sent only where delivery is verified free", stageTen(silent).status === "SENT", JSON.stringify(stageTen(silent)));
     check("30 minutes: a reminder that is not free is skipped with its reason", stageTen(unpaid).status === "SUPPRESSED" && stageTen(unpaid).last_error.startsWith("FREE_MESSAGE_BLOCKED:"), JSON.stringify(stageTen(unpaid)));
     await tick(31);
-    check("30 minutes: expiry does not depend on any reminder", intentOf("923000000214").state === "EXPIRED" && orderOf("923000000214").state === "EXPIRED", intentOf("923000000214").state);
+    // Task087 (GFS-REMINDER-DELIVERY-001): a customer no reminder reached is held for operator review, never expired silently.
+    check("30 minutes: an order whose customer no reminder reached is held for review, not expired", intentOf("923000000214").state !== "EXPIRED" && orderOf("923000000214").state !== "EXPIRED" && count(`order_intent_reviews WHERE order_id='${unpaid.order_id}' AND reason='NO_REMINDER_DELIVERED' AND resolved_at IS NULL`) === 1, intentOf("923000000214").state);
     check("30 minutes: silence expires the order and never converts it to COD", intentOf("923000000212").state === "EXPIRED" && orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0, `${intentOf("923000000212").state} ${orderOf("923000000212").state}`);
     check("30 minutes: the confirmed order is left alone", orderOf("923000000213").state === "COD_PENDING" && intentOf("923000000213").state === "CONFIRMED_COD");
     await say("923000000212", button("PAY_COD"));

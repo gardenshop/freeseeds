@@ -38,6 +38,7 @@ let remindersEnabled: boolean;
 let reminderAutomationEnabled: boolean;
 let recoveryEnabled: boolean;
 let intentEnabled = false;
+let codFallbackOn = false;
 let chatTurnWaitMs = "300";
 let lastSqliteFailure: string | null;
 // NON-PAYABLE PNG signature only, not an encoded or scannable payment QR.
@@ -88,7 +89,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -296,6 +297,46 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(intent()).toMatchObject({ state: "CONFIRMED_COD", deadline_at: deadline });
   };
 
+  it.each(["en", "ur"] as const)("Task087: discloses the fallback, records the advance tap as authorization and converts at T+30 with one notice (%s)", async (locale) => {
+    codFallbackOn = true;
+    try {
+      await reachOptions(locale);
+      expect(body()).toContain(locale === "ur" ? "خود بخود کنفرم" : "confirmed automatically as Cash on Delivery for PKR 250");
+      expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
+      await inbound(tap("PAY_ADVANCE"));
+      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
+      await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+      expect(conversation()?.state).toBe("PAYMENT_PENDING");
+      const deadline = intent().deadline_at;
+      await sendReminder();
+      expect(body()).toContain(locale === "ur" ? "COD PKR 250" : "⏳");
+      expect(body()).toContain(locale === "ur" ? "ڈلیوری پر ادائیگی کے طور پر کنفرم" : "confirmed as Cash on Delivery for PKR 250");
+      vi.setSystemTime(Date.now() + 20 * 60_000);
+      expect(await expireDueOrderIntents(db, new Date(), { codFallbackEnabled: true })).toBe(1);
+      expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
+      expect(sqlite.prepare("SELECT quoted_total_pkr FROM cod_order_details").get()).toEqual({ quoted_total_pkr: 250 });
+      expect(intent()).toMatchObject({ state: "CONFIRMED_COD", deadline_at: deadline });
+      const job = sqlite.prepare("SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE' AND idempotency_key LIKE '%:T30'").get() as { idempotency_key: string; entity_id: string };
+      sqlite.prepare("UPDATE outbox_jobs SET status='QUEUED' WHERE idempotency_key=?").run(job.idempotency_key);
+      const message = { body: { kind: "WHATSAPP_ORDER_INTENT_STAGE", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+      const sentBefore = sends.length;
+      await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
+      expect(sends).toHaveLength(sentBefore + 1);
+      expect(body()).toContain("Rs.250");
+      expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=30").get()).toEqual({ status: "SENT" });
+      await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
+      expect(sends).toHaveLength(sentBefore + 1);
+      expect([count("orders"), count("cod_order_details"), count("audit_log WHERE action='COD_ORDER_CONFIRMED'")]).toEqual([1, 1, 1]);
+    } finally { codFallbackOn = false; }
+  });
+
+  it("Task087: with the fallback switch off the options and consent are unchanged", async () => {
+    await reachOptions("en");
+    expect(body()).not.toContain("automatically");
+    await inbound(tap("PAY_ADVANCE"));
+    expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
+  });
+
   it.each(["en", "ur"] as const)("confirms once on the first COD amount tap with no second screen (%s)", async (locale) => {
     await reachOptions(locale);
     expect(buttonTitles().slice(0, 2)).toEqual(locale === "ur" ? ["ایڈوانس Rs.125", "COD Rs.250"] : ["Pay Advance Rs.125", "Pay COD Rs.250"]);
@@ -334,6 +375,8 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
 
   it.each(["en", "ur"] as const)("starts again after expiry with a fresh quote and consent, and one new order (%s)", async (locale) => {
     await reachOptions(locale);
+    // Task087: the customer received a reminder, so expiry (not operator review) applies.
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
     const first = intent();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 60_000);
@@ -381,12 +424,16 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(sends).toHaveLength(sentBefore);
     expect(accounting()).toEqual(answered);
     vi.setSystemTime(started + 31 * 60_000);
-    expect(await expireDueOrderIntents(db, new Date())).toBe(1);
-    expect(intent().state).toBe("EXPIRED");
-    // Task086: an expiry nobody was warned about is recorded for the operator, never silent.
-    expect(count("audit_log WHERE action='ORDER_INTENT_EXPIRED_WITHOUT_REMINDER'")).toBe(1);
+    // Task087 (GFS-REMINDER-DELIVERY-001): a customer nobody could warn is held for operator review, not expired.
+    expect(await expireDueOrderIntents(db, new Date())).toBe(0);
+    expect(intent().state).toBe("AWAITING_DECISION");
+    expect(sqlite.prepare("SELECT reason,resolved_at FROM order_intent_reviews").all()).toEqual([{ reason: "NO_REMINDER_DELIVERED", resolved_at: null }]);
+    expect(count("audit_log WHERE action='ORDER_INTENT_REVIEW_OPENED'")).toBe(1);
+    expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=30").get()).toEqual({ status: "SUPPRESSED", last_error: "ORDER_INTENT_UNDER_REVIEW" });
+    expect(await expireDueOrderIntents(db, new Date())).toBe(0);
     await say(tap("PAY_COD"));
     expect(count("cod_order_details")).toBe(0);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "DETAILS_COMPLETED", payment_status: "PENDING" });
     expect(sends.length).toBeGreaterThan(sentBefore);
   });
 
@@ -425,6 +472,8 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
 
   it.each(["en", "ur"] as const)("answers a COD tap after T+30 with the expiry notice and no order change (%s)", async (locale) => {
     await reachOptions(locale);
+    // Task087: the customer received a reminder, so expiry (not operator review) applies.
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
     const sentBefore = sends.length;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 60_000);
@@ -441,6 +490,8 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
 
   it.each([["en", false], ["ur", true]] as const)("answers a receipt sent after T+30 without attaching it (%s, as a reply: %s)", async (locale, asReply) => {
     await reachOptions(locale);
+    // Task087: the customer received a reminder, so expiry (not operator review) applies.
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
     await inbound(tap("PAY_ADVANCE"));
     await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -3298,6 +3349,8 @@ describe("Task073 held test orders and the 30-minute workflow", () => {
     expect(intents).toHaveLength(2);
     const at = new Date(Date.now() - 31 * 60_000).toISOString(), due = new Date(Date.parse(at) + 30 * 60_000).toISOString();
     sqlite.prepare("UPDATE order_confirmation_intents SET presented_at=?,deadline_at=?,state='AWAITING_DECISION'").run(at, due);
+    // Task087: both customers were warned, so both are due for expiry rather than review.
+    for (const row of intents) sqlite.prepare("INSERT OR REPLACE INTO order_confirmation_intent_stages(intent_id,stage_minutes,due_at,status,idempotency_key,created_at,updated_at) VALUES(?,10,?,'SENT',?,?,?)").run(row.intent_id, at, `synthetic-sent-${row.intent_id}`, at, at);
     beforeBatch = (sql) => { if (sql.some((statement) => statement.includes("SET state='EXPIRED',payment_status='EXPIRED'"))) { beforeBatch = undefined; throw new Error("SYNTHETIC_EXPIRY_REFUSED"); } };
     expect(await expireDueOrderIntents(db, new Date())).toBe(1);
   });

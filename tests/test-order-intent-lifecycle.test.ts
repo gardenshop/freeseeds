@@ -67,6 +67,8 @@ describe.each(["en", "ur"] as const)("held test order lifecycle (%s, synthetic c
 
   it("does not expire early; expires at T+30 once, keeps the hold, queues the notice", async () => {
     const db = makeDb();
+    // Task087: a customer who received a reminder may expire; one never reached goes to review (test below).
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE intent_id='i' AND stage_minutes=10").run();
     expect(await expireOrderIntent(db, "i", at(29))).toBe("NOT_DUE");
     expect(await expireDueOrderIntents(db, at(30))).toBe(1);
     expect(await expireDueOrderIntents(db, at(31))).toBe(0);
@@ -104,7 +106,20 @@ describe("ordinary orders are unchanged", () => {
     seed({ test: false, locale: "en" });
     const db = makeDb();
     expect(await queueDueOrderIntentReminders(db, at(10))).toBe(1);
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE intent_id='i' AND stage_minutes=10").run();
     expect(await expireDueOrderIntents(db, at(30))).toBe(1);
     expect(order()).toMatchObject({ state: "EXPIRED", test_order: 0, h: 0 });
+  });
+
+  it("Task087: an order whose customer received no reminder is held for review, never expired silently", async () => {
+    seed({ test: false, locale: "en" });
+    const db = makeDb();
+    expect(await queueDueOrderIntentReminders(db, at(10))).toBe(1);
+    expect(await expireDueOrderIntents(db, at(30))).toBe(0);
+    expect(order()).toMatchObject({ state: "DETAILS_COMPLETED", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT reason,resolved_at FROM order_intent_reviews WHERE intent_id='i'").get()).toEqual({ reason: "NO_REMINDER_DELIVERED", resolved_at: null });
+    expect(sqlite.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='ORDER_INTENT_REVIEW_OPENED'").get()).toEqual({ n: 1 });
+    expect(await expireDueOrderIntents(db, at(31))).toBe(0);
+    expect(sqlite.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='ORDER_INTENT_REVIEW_OPENED'").get()).toEqual({ n: 1 });
   });
 });

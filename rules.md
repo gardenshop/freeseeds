@@ -305,3 +305,26 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-COD-FALLBACK-CONSENT-001 (owner, Task086, 2026-12-10; permanent)
 - At T+30 an order converts to COD only if the customer previously agreed to the exact COD payable and fallback terms; otherwise the final message offers Confirm COD. Silence never converts. Receipt-review and paid orders never convert. Quote, Rs.125 fee, atomicity, duplicate protection and audit are unchanged. Not implemented yet (needs migration 0061).
+
+## GFS-COD-FALLBACK-001 (owner, Task087, 2026-12-10; permanent; supersedes GFS-COD-FALLBACK-CONSENT-001)
+- An unpaid order converts to COD at T+30 only with a recorded authorization: the customer tapped an affirmative choice on the live prompt that disclosed the exact COD payable and the fallback terms (text hash, amounts, terms version stored). No extra click. Silence, typed text or an old button never authorize.
+- Never converted: cancelled, unconfirmed details, paid, receipt or TID present, payment review, disputed, held, test or archived orders; nor when no reminder reached the customer, or when the COD policy changed since the disclosure (operator review instead). No retrospective conversion of old orders.
+- Conversion is atomic and once, with the disclosed quote and the Rs.125 fee; the deadline is never reset; the customer gets one notice of the exact payable. Switch `ORDER_INTENT_COD_FALLBACK_ENABLED`, off until approved; needs migration 0061.
+
+## GFS-REMINDER-DELIVERY-001 addendum (Task087)
+- Schedule T+10, T+20, T+25 with actual remaining time and a compact status line; T+30 is the final notice. T+20 lives in `order_confirmation_intent_followup_stages` (0061).
+- An order whose customer no reminder reached is held in `order_intent_reviews`, never expired silently; the operator resolves it through Admin. 
+
+## GFS-ARTICLE-NUMBER-001 (Task087)
+- One internal VPL (COD) or RGL (verified advance) reference per order, from the atomic monthly (Pakistan time) sequence 0001–9999; immutable, never reused, exhaustion reported. Automatic allocation (`TRACKING_AUTO_ALLOCATION_ENABLED`, `TRACKING_AUTO_ALLOCATION_FROM`) covers only orders created after activation.
+- The reference keeps the `GFS-` form until the owner supplies Pakistan Post written evidence of an issued series; never generate a number that looks like an official article number without it.
+- Allocated, booked (official article number) and dispatched are separate states. Only the official article number reaches the customer.
+
+## GFS-POSTAL-LIFECYCLE-001 (Task087)
+- Movement events (booked, dispatched, in transit, destination, out for delivery, delivered/returned) are recorded only from evidence: manual import of the official tracking page or an operator entry; no automated retrieval. Events and notices are deduplicated; the official article number links delivery, return, COD and money-order reconciliation.
+
+## GFS-MIGRATION-ADDITIVE-001 (Task087)
+- New migrations stay additive so the live Worker and its rollbacks run on the upgraded schema; the rehearsal gates enforce it. A widened constraint gets a new table, not a rebuild.
+
+## GFS-FEP-ELIGIBILITY-001 (Task087)
+- A click-to-WhatsApp free entry point lasts up to seven days after the first reply, only where provider data proves it for that recipient; never assume 168 hours. The 24-hour service window governs message format, not billing. Outside it only approved templates, and only when free.

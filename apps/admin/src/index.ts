@@ -8,6 +8,7 @@ import { CancellationInputError, cancellationDashboardPageHtml, parseCancellatio
 import { readAttributionReport } from "./attribution";
 import { classifyOrderReconciliation, reconciliationGroup } from "./order-reconciliation";
 import { allocateTrackingReference } from "./tracking-allocator";
+import { advanceFulfillmentEvidenceSql, codConfirmationEvidenceSql, paymentApprovalEvidenceSql, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 
   type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; LABEL_SENDER?: string; POSTAL_TARIFF?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
 import { code128Svg } from "./code128";
@@ -2216,23 +2217,6 @@ app.get("/api/payment-methods/:method/qr", async (c) => {
   }
 });
 
-function codConfirmationEvidenceSql(orderAlias: string, codAlias: string): string {
-  const metadata = `CASE WHEN json_valid(cod_confirmation.metadata_json) THEN cod_confirmation.metadata_json ELSE '{}' END`;
-  return `EXISTS(SELECT 1 FROM audit_log cod_confirmation WHERE cod_confirmation.entity_type='ORDER' AND cod_confirmation.entity_id=${orderAlias}.id AND cod_confirmation.actor_type='CUSTOMER' AND (
-    (cod_confirmation.action='COD_ORDER_CONFIRMED' AND CAST(json_extract(${metadata},'$.totalPkr') AS INTEGER)=${codAlias}.quoted_total_pkr)
-    OR (cod_confirmation.action='PAYMENT_REMINDER_COD_CONFIRMED' AND json_extract(${metadata},'$.choice')='CONFIRMED_COD' AND json_extract(${metadata},'$.consentSource')='WHATSAPP_INTERACTIVE' AND CAST(json_extract(${metadata},'$.quotedTotalPkr') AS INTEGER)=${codAlias}.quoted_total_pkr)
-  ))`;
-}
-
-function paymentApprovalEvidenceSql(orderAlias: string, paymentAlias: string): string {
-  const metadata = `CASE WHEN json_valid(payment_approval.metadata_json) THEN payment_approval.metadata_json ELSE '{}' END`;
-  return `EXISTS(SELECT 1 FROM audit_log payment_approval WHERE payment_approval.entity_type='PAYMENT' AND payment_approval.entity_id=${paymentAlias}.id AND payment_approval.actor_type='ADMIN' AND payment_approval.action IN ('PAYMENT_APPROVED','PAYMENT_EVIDENCE_ATTACHED') AND json_extract(${metadata},'$.orderId')=${orderAlias}.id AND CAST(json_extract(${metadata},'$.amountPkr') AS INTEGER)=${orderAlias}.total_payable AND trim(COALESCE(json_extract(${metadata},'$.settlementEvidenceRef'),''))<>'' AND trim(COALESCE(json_extract(${metadata},'$.transactionReferenceHash'),''))<>'')`;
-}
-
-function advanceFulfillmentEvidenceSql(orderAlias: string, paymentAlias: string): string {
-  return `${orderAlias}.payment_status='PAID' AND ${paymentAlias}.review_state='APPROVED' AND ${paymentAlias}.expected_amount=${orderAlias}.total_payable AND ${paymentAlias}.approved_amount=${orderAlias}.total_payable AND ${paymentAlias}.approved_at IS NOT NULL AND ${paymentApprovalEvidenceSql(orderAlias, paymentAlias)} AND EXISTS(SELECT 1 FROM payment_receipts verified_receipt WHERE verified_receipt.order_id=${orderAlias}.id AND verified_receipt.payment_id=${paymentAlias}.id AND verified_receipt.r2_object_key<>'' AND verified_receipt.sha256<>'')`;
-}
-
 function fulfillmentEvidenceSql(orderAlias: string): string {
   return `(${orderAlias}.order_number<>'FS-261019-000001' AND NOT EXISTS(SELECT 1 FROM cod_order_details held WHERE held.order_id=${orderAlias}.id AND held.test_hold<>0) AND (
     (NOT EXISTS(SELECT 1 FROM cod_order_details sidecar WHERE sidecar.order_id=${orderAlias}.id) AND EXISTS(SELECT 1 FROM payments approved WHERE approved.order_id=${orderAlias}.id AND ${advanceFulfillmentEvidenceSql(orderAlias, "approved")}))
@@ -2469,12 +2453,6 @@ const RECONCILIATION_COUNT_COLUMNS = `${RECONCILIATION_GROUPS.map((group) => `,S
   SUM(CASE WHEN o.state IN ('PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND NOT ${PAID_RECORDED_SQL} AND NOT ${CONFIRMED_COD_SQL} THEN 1 ELSE 0 END) AS reconciliation_fulfillment_conflict_count,
   SUM(CASE WHEN o.state IN ('DISPATCHED','DELIVERED','COLLECTION_PENDING') THEN 1 ELSE 0 END) AS reconciliation_fulfillment_started_count`;
 
-/** Dispatch-grade eligibility for an internal VPL (confirmed COD) or RGL (verified advance) reference. */
-const TRACKABLE_ORDER_SQL = "o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND EXISTS(SELECT 1 FROM customers c WHERE c.id=o.customer_id AND trim(COALESCE(c.full_name,''))<>'' AND trim(COALESCE(c.delivery_address,''))<>'' AND trim(COALESCE(c.city,''))<>'')";
-const TRACKING_ELIGIBILITY_SQL = {
-  VPL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('COD_PENDING','PACKING') AND o.payment_status='COD_PENDING' AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id AND cod.status<>'PAID' AND cod.test_hold=0 AND ${codConfirmationEvidenceSql("o", "cod")}) AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)`,
-  RGL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('PAID','PACKING') AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND ${advanceFulfillmentEvidenceSql("o", "p")})`,
-} as const;
 
 // The Workers runtime refuses to start an entry module that exports plain values, so tests read these through a function.
 export function adminSqlContracts() {
@@ -3143,6 +3121,54 @@ async function shippingLabelResponse(c: AdminContext, kind: "print" | "image" = 
 
 // Internal VPL/RGL references for one order or a batch. This books nothing with Pakistan Post
 // and does not satisfy the tracking requirement for dispatch.
+// Task087 (GFS-REMINDER-DELIVERY-001): orders held for review instead of a silent expiry or a COD fallback.
+// Aggregate fields only; nothing here sends a message.
+app.get("/api/order-intent-reviews", async (c) => {
+  c.header("Cache-Control", "private, no-store, max-age=0");
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  if (!await c.env.DB.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0061'").first()) return c.json({ ok: true, available: false, reviews: [] });
+  const rows = await c.env.DB.prepare(`SELECT r.intent_id,o.order_number,o.state,r.reason,r.opened_at,i.deadline_at,
+      EXISTS(SELECT 1 FROM order_intent_cod_fallback_authorizations a WHERE a.intent_id=r.intent_id) AS fallback_authorized
+    FROM order_intent_reviews r JOIN orders o ON o.id=r.order_id JOIN order_confirmation_intents i ON i.intent_id=r.intent_id
+    WHERE r.resolved_at IS NULL ORDER BY r.opened_at LIMIT 200`).all<{ intent_id: string; order_number: string; state: string; reason: string; opened_at: string; deadline_at: string | null; fallback_authorized: number }>();
+  return c.json({ ok: true, available: true, reviews: (rows.results ?? []).map((row) => ({ intentId: row.intent_id, orderNumber: row.order_number, orderState: row.state, reason: row.reason, openedAt: row.opened_at, deadlineAt: row.deadline_at, fallbackAuthorized: Number(row.fallback_authorized) === 1 })) });
+});
+
+// The operator closes a review. An order that is still unpaid, without receipt and not COD is expired; one that
+// moved on (paid, receipt, COD, cancelled) is closed with that outcome. No customer message is sent.
+app.post("/api/order-intent-reviews/:intentId/resolve", async (c) => {
+  if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  let body: { confirmation?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
+  const intentId = c.req.param("intentId");
+  const current = await c.env.DB.prepare(`SELECT r.order_id,r.resolved_at,o.order_number,o.state,o.payment_status FROM order_intent_reviews r JOIN orders o ON o.id=r.order_id WHERE r.intent_id=?`).bind(intentId).first<{ order_id: string; resolved_at: string | null; order_number: string; state: string; payment_status: string }>();
+  if (!current) return c.json({ error: "ORDER_INTENT_REVIEW_NOT_FOUND" }, 404);
+  if (current.resolved_at) return c.json({ ok: true, alreadyResolved: true });
+  if (body.confirmation !== current.order_number) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
+  const now = new Date().toISOString(), actor = String(c.env.ADMIN_EMAIL);
+  const movedOn = current.state === "PAID" ? "PAID" : current.state === "COD_PENDING" ? "CUSTOMER_CONFIRMED" : current.state === "CANCELLED" ? "CANCELLED_BY_CUSTOMER" : current.state === "PAYMENT_REVIEW" ? "PAID" : null;
+  if (movedOn) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE order_intent_reviews SET resolved_at=?,resolved_by=?,resolution=? WHERE intent_id=? AND resolved_at IS NULL").bind(now, actor, movedOn, intentId),
+      c.env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,'ORDER_INTENT_REVIEW_RESOLVED','ADMIN',?,'ORDER',?,?,?,? WHERE changes()>0").bind(crypto.randomUUID(), actor, current.order_id, crypto.randomUUID(), JSON.stringify({ intentId, resolution: movedOn, orderState: current.state }), now)
+    ]);
+    return c.json({ ok: true, resolution: movedOn });
+  }
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE orders SET state='EXPIRED',payment_status='EXPIRED',updated_at=? WHERE id=? AND state IN ('DETAILS_COMPLETED','PAYMENT_PENDING') AND payment_status='PENDING' AND archived_at IS NULL
+      AND EXISTS(SELECT 1 FROM order_intent_reviews r JOIN order_confirmation_intents i ON i.intent_id=r.intent_id WHERE r.intent_id=? AND r.order_id=orders.id AND r.resolved_at IS NULL AND i.deadline_at<=?)
+      AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=orders.id AND p.review_state IN ('PENDING','REJECTED') AND p.approved_amount IS NULL AND p.approved_at IS NULL AND p.submitted_at IS NULL AND p.customer_transaction_reference IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=orders.id)
+      AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=orders.id)`).bind(now, current.order_id, intentId, now),
+    c.env.DB.prepare("UPDATE order_confirmation_intents SET state='EXPIRED',updated_at=? WHERE intent_id=? AND changes()>0 AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING')").bind(now, intentId),
+    c.env.DB.prepare("UPDATE order_intent_reviews SET resolved_at=?,resolved_by=?,resolution='EXPIRED_BY_OPERATOR' WHERE intent_id=? AND resolved_at IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.state='EXPIRED')").bind(now, actor, intentId, current.order_id),
+    c.env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,'ORDER_INTENT_REVIEW_RESOLVED','ADMIN',?,'ORDER',?,?,?,? WHERE changes()>0").bind(crypto.randomUUID(), actor, current.order_id, crypto.randomUUID(), JSON.stringify({ intentId, resolution: "EXPIRED_BY_OPERATOR" }), now)
+  ]);
+  if (Number(results[0]?.meta?.changes ?? 0) === 0) return c.json({ error: "ORDER_INTENT_REVIEW_ORDER_CHANGED", message: "The order changed; reload and review it again." }, 409);
+  return c.json({ ok: true, resolution: "EXPIRED_BY_OPERATOR" });
+});
+
 app.post("/api/tracking-references", async (c) => {
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);

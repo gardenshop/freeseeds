@@ -4,11 +4,13 @@ import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
 import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
+import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
-import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
+import { allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
@@ -65,7 +67,13 @@ type Env = {
     WHATSAPP_TEST_RELAY_ACCESS_CLIENT_SECRET?: string;
     ORDER_INTENT_AUTOMATION_ENABLED?: string;
     ORDER_INTENT_ROLLOUT_MODE?: string;
+    /** GFS-COD-FALLBACK-001 (Task087): needs migration 0061 and separate activation approval. */
+    ORDER_INTENT_COD_FALLBACK_ENABLED?: string;
     SHIPMENT_NOTIFICATIONS_ENABLED?: string;
+    /** GFS-ARTICLE-NUMBER-001 (Task087): automatic internal VPL/RGL allocation; off until approved. */
+    TRACKING_AUTO_ALLOCATION_ENABLED?: string;
+    /** ISO time from which new orders are allocated automatically; older orders are never renumbered. */
+    TRACKING_AUTO_ALLOCATION_FROM?: string;
     SHIPMENT_TEMPLATES_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID?: string;
@@ -646,7 +654,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 
 type PendingCancellationEvent = { id: string; conversationId: string; maskedRef: string; stage: CancellationStage; language: "en" | "ur" | "UNKNOWN"; providerEventId: string; occurredAt: string };
@@ -1440,7 +1448,7 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
   return results.every((result) => Number(result.meta?.changes ?? 0) >= 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
 
-async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0): Promise<boolean> {
+async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0, codFallbackEnabled = false): Promise<boolean> {
   // A held test order refuses the workflow's own writes, so it never enters the 30-minute workflow.
   if (recipientScopedTestOrder) orderIntentAutomationEnabled = false;
   const sessionContent = (key: WhatsAppTemplateKey, fallback: string, values: { orderNumber?: string; amount?: string | number; totalPkr?: string | number; province?: string; paymentMethod?: string; recipientName?: string; tillId?: string; orderSummaryItems?: string; deliveryFee?: string | number; orderTotal?: string | number; codFee?: string | number } = {}) => contentFor(db, key, fallback, values, `CHAT:${event.from}`, data.language ?? "en");
@@ -1467,7 +1475,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let expiredIntentChat = false;
   const intentRef = /"intentId":"([^"]+)"/.exec(row?.state_data ?? "")?.[1];
   if (intentRef) {
-    await expireOrderIntent(db, intentRef);
+    await expireOrderIntent(db, intentRef, new Date(), { codFallbackEnabled: codFallbackEnabled && !recipientScopedTestOrder });
     const current = await db.prepare("SELECT c.state,i.state AS intent_state FROM whatsapp_conversations c JOIN order_confirmation_intents i ON i.intent_id=? WHERE c.wa_id=?").bind(intentRef, event.from).first<{ state: string; intent_state: string }>();
     if (current) { state = current.state; expiredIntentChat = current.state === "EXPIRED" && current.intent_state === "EXPIRED"; }
   }
@@ -1870,7 +1878,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
             } else {
               const itemLines = checkoutItemLines(quote.items, locale);
               const summary = checkoutReviewLinesFromItems(itemLines, quote.deliveryFeePkr, provisional.quote.totalPayablePkr, locale).join("\n");
-              reply = `${summary}\n\n${orderIntentOptionsText(locale, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr)}`;
+              const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
+              reply = `${summary}\n\n${orderIntentOptionsText(locale, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr, fallbackDisclosed)}`;
+              // The exact text the customer sees before choosing is bound to any later fallback authorization.
+              if (fallbackDisclosed && data.codQuote) data.codFallbackDisclosure = await codFallbackDisclosure(reply, locale, provisional.quote.totalPayablePkr, data.codQuote.totalPkr, data.codQuote.feePkr);
+              else delete data.codFallbackDisclosure;
               showOrderIntentOptions = true;
             }
           } catch (error) {
@@ -1915,6 +1927,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   else if (orderIntentAutomationEnabled && intentActionState && data.orderId && ["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && normalized === "PAY_ADVANCE") {
+    if (structuredAction && structuredContextValid && data.intentId) await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: data.orderId, disclosure: data.codFallbackDisclosure, consentAction: "PAY_ADVANCE", providerEventId: event.id });
     nextState = "PAYMENT_METHOD";
     showAdvanceMethods = true;
     reply = advanceMethodPrompt();
@@ -1931,6 +1944,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         try {
           const result = await ensureProvisionalOrder();
           data.orderId = result.orderId;
+          // GFS-COD-FALLBACK-001: a tap on the live disclosed prompt is the customer's fallback authorization.
+          if (structuredAction && structuredContextValid) await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: result.orderId, disclosure: data.codFallbackDisclosure, consentAction: "PAY_ADVANCE", providerEventId: event.id });
           nextState = "PAYMENT_METHOD";
           showAdvanceMethods = true;
           reply = advanceMethodPrompt();
@@ -2155,7 +2170,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const savedConversation = savedResults[0];
   if (!savedConversation.meta.changes) {
     // The request expired while this input was being handled: read it again so it gets the expiry answer.
-    if (nextState === "EXPIRED" && conflictRetries < 2) return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
+    if (nextState === "EXPIRED" && conflictRetries < 2) return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1, codFallbackEnabled);
     // A typed message that lost the save to a concurrent one is applied again to the newer state, so
     // rapid consecutive answers are not lost. Buttons are bound to one prompt and are never re-applied.
     const winner = typedInput && conflictRetries < 2
@@ -2170,7 +2185,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       return true;
     }
     if (reason) { await recordSilentInbound(db, event.id, reason); return true; }
-    return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1);
+    return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1, codFallbackEnabled);
   }
   if ((pendingCancellationEvent || pendingCancellationFeedback) && Number(savedResults[1]?.meta?.changes ?? 0) < 1) return true;
   if (paymentSelection) {
@@ -2220,7 +2235,7 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   // A due request expires before the image is read. A late receipt is answered, never attached.
   const intentRef = suppressReply ? undefined : /"intentId":"([^"]+)"/.exec(conversation?.state_data ?? "")?.[1];
   if (intentRef) {
-    await expireOrderIntent(db, intentRef);
+    await expireOrderIntent(db, intentRef, new Date(), { lateEvidence: true });
     const expired = await db.prepare("SELECT i.order_id FROM order_confirmation_intents i JOIN whatsapp_conversations c ON c.wa_id=? WHERE i.intent_id=? AND i.state='EXPIRED' AND c.state='EXPIRED'").bind(event.from, intentRef).first<{ order_id: string }>();
     if (expired) {
       const locale = /"language":"ur"/.test(conversation!.state_data) ? "ur" as const : "en" as const;
@@ -2515,7 +2530,7 @@ app.post("/webhooks/whatsapp", async (c) => {
   for (const event of activeInbound) {
     const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
     const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
-    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient));
+    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true");
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
       if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type)) {
@@ -2762,7 +2777,7 @@ async function suppressOrderIntentStage(env: Env["Bindings"], message: Message<{
   const unknown=reason==="META_MESSAGE_ACCEPTANCE_UNKNOWN"||reason==="RECOVERY_RESUME_STALE_SENDING_UNKNOWN_ACCEPTANCE";
   const statements=[
     env.DB.prepare("UPDATE outbox_jobs SET status=?,attempts=?,last_error=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER','UNKNOWN_ACCEPTANCE')").bind(unknown?"UNKNOWN_ACCEPTANCE":"QUARANTINED_ORDER_INTENT_STAGE",attempt,reason,now,message.body.idempotencyKey),
-    ...(intentId&&stageMinutes?[env.DB.prepare("UPDATE order_confirmation_intent_stages SET status=?,last_error=?,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED','SENDING')").bind(unknown?"UNKNOWN_ACCEPTANCE":"SUPPRESSED",reason,now,intentId,stageMinutes)]:[]),
+    ...(intentId&&stageMinutes&&(stageMinutes!==20||await orderIntentSchema0061(env.DB))?[env.DB.prepare(`UPDATE ${stageTable(stageMinutes)} SET status=?,last_error=?,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED','SENDING')`).bind(unknown?"UNKNOWN_ACCEPTANCE":"SUPPRESSED",reason,now,intentId,stageMinutes)]:[]),
     env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"ORDER_INTENT_STAGE_SUPPRESSED","SYSTEM","ORDER",message.body.entityId,crypto.randomUUID(),JSON.stringify({reason,stageMinutes:stageMinutes??null}),now)
   ];
   await env.DB.batch(statements);
@@ -2771,27 +2786,29 @@ async function suppressOrderIntentStage(env: Env["Bindings"], message: Message<{
 
 async function handleOrderIntentStageMessage(message: Message<{kind:string;idempotencyKey:string;entityId:string;schemaVersion:1}>, env: Env["Bindings"], attempt: number): Promise<void> {
   const stored=await env.DB.prepare("SELECT payload_json,status FROM outbox_jobs WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{payload_json:string;status:string}>();
-  let payload:{intentId?:string;stageMinutes?:number;workflowVersion?:string;locale?:string|null}|undefined;
+  let payload:{intentId?:string;stageMinutes?:number;workflowVersion?:string;locale?:string|null;outcome?:string}|undefined;
   try{payload=stored?JSON.parse(stored.payload_json) as typeof payload:undefined;}catch{payload=undefined;}
   const intentId=payload?.intentId;
   const stageMinutes=Number(payload?.stageMinutes);
-   if(!stored||!intentId||payload?.workflowVersion!==ORDER_INTENT_VERSION||![10,25,30].includes(stageMinutes)||stored.status!=='QUEUED'){
+   if(!stored||!intentId||payload?.workflowVersion!==ORDER_INTENT_VERSION||![10,20,25,30].includes(stageMinutes)||stored.status!=='QUEUED'){
      await suppressOrderIntentStage(env,message,attempt,intentId,Number.isFinite(stageMinutes)?stageMinutes:undefined,"ORDER_INTENT_STAGE_PAYLOAD_INVALID");return;
    }
    if(env.ORDER_INTENT_AUTOMATION_ENABLED!=="true"){
      await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_AUTOMATION_DISABLED");return;
    }
   const now=new Date(),nowIso=now.toISOString();
+  if(stageMinutes===20&&!await orderIntentSchema0061(env.DB)){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_PAYLOAD_INVALID");return;}
+  const allStages=await allStagesSource(env.DB);
    const current=await env.DB.prepare(`SELECT i.intent_id,i.state AS intent_state,i.deadline_at,i.presented_at,pref.locale,
       (SELECT t10.due_at FROM order_confirmation_intent_stages t10 WHERE t10.intent_id=i.intent_id AND t10.stage_minutes=10) AS t10_due_at,
-      (SELECT t25.due_at FROM order_confirmation_intent_stages t25 WHERE t25.intent_id=i.intent_id AND t25.stage_minutes=25) AS t25_due_at,
+      (SELECT MIN(n.due_at) FROM ${allStages} n WHERE n.intent_id=i.intent_id AND n.stage_minutes>s.stage_minutes AND n.stage_minutes<30) AS t25_due_at,
        s.status AS stage_status,s.due_at,o.id AS order_id,o.order_number,o.state AS order_state,o.payment_status,o.archived_at,i.cod_enabled,
        p.review_state,p.submitted_at,p.customer_transaction_reference,COALESCE(c.wa_id,wc.wa_id) AS wa_id,wc.state AS chat_state,wc.state_data,wc.last_inbound_message_id,wc.last_inbound_at,
       i.advance_total_pkr,i.cod_total_pkr,
       EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
       EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS has_cod,
       EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=COALESCE(c.wa_id,wc.wa_id) OR x.customer_id=c.id) AS opted_out
-    FROM order_confirmation_intents i JOIN order_confirmation_intent_stages s ON s.intent_id=i.intent_id
+    FROM order_confirmation_intents i JOIN ${stageTable(stageMinutes)} s ON s.intent_id=i.intent_id
        JOIN orders o ON o.id=i.order_id JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id
        LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id
        JOIN whatsapp_conversations wc ON wc.id=i.conversation_id
@@ -2804,14 +2821,18 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    const deadlineAt=Date.parse(current.deadline_at??"");
    const stageDueAt=Date.parse(current.due_at);
    const t25DueAt=Date.parse(current.t25_due_at??"");
-   const timelineValid=Number.isFinite(presentedAt)&&deadlineAt===presentedAt+30*60_000&&stageDueAt===presentedAt+stageMinutes*60_000&&(stageMinutes!==10||t25DueAt===presentedAt+25*60_000);
+   const timelineValid=Number.isFinite(presentedAt)&&deadlineAt===presentedAt+30*60_000&&stageDueAt===presentedAt+stageMinutes*60_000&&(stageMinutes===10?[20,25].some((next)=>t25DueAt===presentedAt+next*60_000):stageMinutes!==20||t25DueAt===presentedAt+25*60_000);
    if(!timelineValid){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_TIMESTAMP_MISMATCH");return;}
-   if(stageMinutes===30){
+   const fallbackNotice=stageMinutes===30&&payload.outcome==="COD_FALLBACK";
+   if(fallbackNotice){
+    const conversion=await env.DB.prepare("SELECT cod_total_pkr FROM order_intent_cod_fallback_conversions WHERE intent_id=? AND order_id=?").bind(intentId,current.order_id).first<{cod_total_pkr:number}>();
+    if(!conversion||current.intent_state!=="CONFIRMED_COD"||current.order_state!=="COD_PENDING"||current.payment_status!=="COD_PENDING"||current.archived_at){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"COD_FALLBACK_NOT_COMMITTED");return;}
+  }else if(stageMinutes===30){
     if(current.intent_state!=="EXPIRED"||current.order_state!=="EXPIRED"){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_EXPIRY_NOT_COMMITTED");return;}
   }else{
      const deadline=deadlineAt;
     const due=Date.parse(current.due_at);
-     const stale=!Number.isFinite(deadline)||now.getTime()>=deadline||(stageMinutes===10&&current.t25_due_at!==null&&now.getTime()>=Date.parse(current.t25_due_at));
+     const stale=!Number.isFinite(deadline)||now.getTime()>=deadline||(stageMinutes!==25&&current.t25_due_at!==null&&now.getTime()>=Date.parse(current.t25_due_at));
      const unresolved=["AWAITING_DECISION","ADVANCE_PENDING","COD_CONFIRM_PENDING"].includes(current.intent_state)&&["DETAILS_COMPLETED","PAYMENT_PENDING"].includes(current.order_state)&&current.payment_status==="PENDING"&&!current.archived_at&&current.review_state!=="REVIEW"&&!current.submitted_at&&!current.customer_transaction_reference&&!current.has_receipt&&!current.has_cod;
     if(stale||!unresolved){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,stale?"ORDER_INTENT_STAGE_STALE":"ORDER_INTENT_NO_LONGER_UNRESOLVED");return;}
   }
@@ -2819,8 +2840,13 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    const locale=current.locale;
    const remaining=stageMinutes===30?undefined:formatIntentRemainingTime(current.deadline_at??"",now,locale);
    if(stageMinutes!==30&&!remaining){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_STALE");return;}
-   const text=orderIntentReminderText(stageMinutes as 10|25|30,locale,stageMinutes===30?current.order_number:undefined,remaining??undefined);
-   const options={buttons:stageMinutes===30?[orderIntentNewOrderButton(locale)]:orderIntentOptionRows(locale,Number(current.advance_total_pkr),Number(current.cod_enabled)===1&&current.cod_total_pkr!==null?Number(current.cod_total_pkr):undefined)};
+   const codTotal=Number(current.cod_enabled)===1&&current.cod_total_pkr!==null?Number(current.cod_total_pkr):undefined;
+   // Task087: a compact status line (time left, both amounts) and, where the customer authorized it, the fallback.
+   const fallbackAuthorized=stageMinutes!==30&&codTotal!==undefined&&await orderIntentSchema0061(env.DB)&&Boolean(await env.DB.prepare("SELECT 1 AS yes FROM order_intent_cod_fallback_authorizations WHERE intent_id=? AND order_id=?").bind(intentId,current.order_id).first());
+   const text=fallbackNotice?orderIntentCodFallbackConfirmedText(current.order_number,Number(current.cod_total_pkr),locale)
+     :stageMinutes===30?orderIntentReminderText(30,locale,current.order_number)
+     :[orderIntentReminderText(stageMinutes as 10|20|25,locale,undefined,remaining??undefined),orderIntentStatusLine(locale,remaining??"",Number(current.advance_total_pkr),codTotal),...(fallbackAuthorized&&codTotal!==undefined?[orderIntentFallbackNotice(locale,codTotal)]:[])].join("\n");
+   const options={buttons:fallbackNotice?[]:stageMinutes===30?[orderIntentNewOrderButton(locale)]:orderIntentOptionRows(locale,Number(current.advance_total_pkr),Number(current.cod_enabled)===1&&current.cod_total_pkr!==null?Number(current.cod_total_pkr):undefined)};
    const provider=whatsappProvider(env,"meta");
    const sent=await sendConversationReply(env.DB,provider,current.wa_id,current.last_inbound_message_id,text,options,message.body.idempotencyKey,{orderId:current.order_id,kind:`ORDER_INTENT_T${stageMinutes}`,locale,proactive:true});
   if(!sent.sent){
@@ -2840,7 +2866,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
     WHERE wa_id=? AND state=? AND state_data=?`).bind(await hashSourceEvidence(sent.messageId),JSON.stringify(options.buttons.map(({id})=>id)),nowIso,nowIso,current.wa_id,current.chat_state,current.state_data).run();
   await env.DB.batch([
     env.DB.prepare("UPDATE outbox_jobs SET status='SENT',attempts=?,last_error=NULL,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DEAD_LETTER')").bind(attempt,nowIso,message.body.idempotencyKey),
-    env.DB.prepare("UPDATE order_confirmation_intent_stages SET status='SENT',last_error=NULL,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status='QUEUED'").bind(nowIso,intentId,stageMinutes)
+    env.DB.prepare(`UPDATE ${stageTable(stageMinutes)} SET status='SENT',last_error=NULL,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status='QUEUED'`).bind(nowIso,intentId,stageMinutes)
   ]);
    message.ack();
 }
@@ -2920,8 +2946,14 @@ export default {
     const now = new Date(controller.scheduledTime).toISOString();
     const stale = new Date(Date.parse(now) - 5 * 60_000).toISOString();
       const intentNow=new Date(controller.scheduledTime);
-       await expireDueOrderIntents(env.DB,intentNow);
+       await expireDueOrderIntents(env.DB,intentNow,{codFallbackEnabled:env.ORDER_INTENT_COD_FALLBACK_ENABLED==="true"});
        await quarantinePendingCapiOutbox(env.DB,now);
+       if(env.TRACKING_AUTO_ALLOCATION_ENABLED==="true"&&env.TRACKING_AUTO_ALLOCATION_FROM){
+         // An internal reference only: no postal booking, no customer message.
+         try{await allocatePendingTrackingReferences(env.DB,{fromIso:env.TRACKING_AUTO_ALLOCATION_FROM,actor:"SYSTEM:AUTO_ALLOCATION",now:intentNow});}
+         // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+         catch{console.error("TRACKING_AUTO_ALLOCATION_FAILED");}
+       }
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
          try{
            const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true"});

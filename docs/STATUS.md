@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task087 (2026-12-10)
+Release C candidate (this commit): migration 0061 (additive), authorized COD fallback, T+10/20/25/30 reminders, review instead of silent expiry, automatic internal VPL/RGL allocation; all switches off, not deployed. Tests 900/900, tsc, eslint, audit 0, runtime 104/104 (local webhook median 325 ms, P95 661 ms, 99 samples). NO_DRIFT 07:53 UTC. Owner: approve 0061 + commit, Pay Advance tap as confirmation, Pakistan Post series evidence. Report: `docs/GFS_ORDERFLOW_TASK087_COD_FALLBACK_POSTAL_LIFECYCLE.md`.
+
 ## Task086 (2026-12-10)
 API candidate `0d7fd41` and Admin candidate `1ac97f3` ready, not deployed; 876/876, runtime 104/104. Migration 0061 approval needed for T+20, manual review, COD fallback consent.
 

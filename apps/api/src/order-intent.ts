@@ -1,6 +1,31 @@
+import { resolveDueIntentWithFallback } from "./order-intent-fallback.js";
+
 export const ORDER_INTENT_VERSION = "GFS-ORDERFLOW-INTENT-030-V1";
 export const ORDER_INTENT_DURATION_MS = 30 * 60 * 1000;
-const ORDER_INTENT_STAGES = [10, 25, 30] as const;
+/** Reminder stages. T+20 exists only on a database with migration 0061 (GFS-REMINDER-DELIVERY-001). */
+export const ORDER_INTENT_REMINDER_STAGES = [10, 20, 25] as const;
+/** Fallback terms shown with the payment options and bound to the customer's authorization. */
+export const COD_FALLBACK_TERMS_VERSION = "GFS-COD-FALLBACK-001-V1";
+
+export async function orderIntentSchema0061(db: D1Database): Promise<boolean> {
+  try { return Boolean(await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0061'").first()); } catch { return false; }
+}
+
+/** Migration 0061 keeps T+20 in its own additive table; every other stage stays where it was. */
+export const FOLLOWUP_STAGE_TABLE = "order_confirmation_intent_followup_stages";
+export const stageTable = (stageMinutes: number) => stageMinutes === 20 ? FOLLOWUP_STAGE_TABLE : "order_confirmation_intent_stages";
+/** Every stage row, as one row source, on either schema. */
+export async function allStagesSource(db: D1Database): Promise<string> {
+  return await orderIntentSchema0061(db)
+    ? `(SELECT intent_id,stage_minutes,due_at,status,idempotency_key,last_error,created_at,updated_at FROM order_confirmation_intent_stages UNION ALL SELECT intent_id,stage_minutes,due_at,status,idempotency_key,last_error,created_at,updated_at FROM ${FOLLOWUP_STAGE_TABLE})`
+    : "order_confirmation_intent_stages";
+}
+/** Suppresses the T+20 row with the same reason as the others; nothing on a schema without 0061. */
+export async function suppressFollowupStage(db: D1Database, intentId: string, reason: string, nowIso: string): Promise<D1PreparedStatement[]> {
+  return await orderIntentSchema0061(db)
+    ? [db.prepare(`UPDATE ${FOLLOWUP_STAGE_TABLE} SET status='SUPPRESSED',last_error=?,updated_at=? WHERE intent_id=? AND status IN ('PENDING','QUEUED')`).bind(reason, nowIso, intentId)]
+    : [];
+}
 const ACTIVE_INTENT_STATES = ["PRESENTATION_PENDING","AWAITING_DECISION","ADVANCE_PENDING","COD_CONFIRM_PENDING"] as const;
 
 export type OrderIntentLocale = "en" | "ur";
@@ -69,7 +94,8 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
   return Number(results[0]?.meta?.changes??0)>=1;
 }
 
-export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number, codFeePkr?: number): string {
+export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number, codFeePkr?: number, codFallback = false): string {
+  if (codFallback && codTotalPkr !== undefined) return orderIntentFallbackOptionsText(locale, advanceTotalPkr, codTotalPkr, codFeePkr ?? 125);
   if (locale === "ur") {
     const advance = `PKR ${advanceTotalPkr}`;
     const cod = codTotalPkr === undefined ? "" : `\nڈلیوری پر ادائیگی: PKR ${codTotalPkr}، جس میں PKR ${codFeePkr ?? 0} کیش کلیکشن فیس شامل ہے۔ مکمل رقم پارسل وصول کرتے وقت ادا کریں؛ پیشگی ادائیگی کی ضرورت نہیں۔`;
@@ -79,13 +105,43 @@ export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPk
   return `Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD).\nAdvance payment: PKR ${advanceTotalPkr}.${cod}\n${cod ? "Tapping the COD amount button confirms your order. " : ""}Choosing advance payment does not confirm it.`;
 }
 
-export function orderIntentReminderText(stage: 10 | 25 | 30, locale: OrderIntentLocale, orderNumber?: string, remainingTime?: string): string {
+/**
+ * GFS-COD-FALLBACK-001: the compact payment options. They disclose the exact COD payable and the fallback before
+ * the customer's affirmative choice, so choosing advance authorizes fallback without another click.
+ */
+export function orderIntentFallbackOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr: number, codFeePkr: number): string {
+  if (locale === "ur") return `30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR ${advanceTotalPkr} (PKR ${codFeePkr} کی بچت)\nڈلیوری پر ادائیگی: PKR ${codTotalPkr} (PKR ${codFeePkr} فیس شامل)\nCOD بٹن دبانے سے آرڈر ابھی کنفرم ہو جاتا ہے۔ اگر آپ پیشگی ادائیگی منتخب کریں اور 30 منٹ میں ادائیگی موصول نہ ہو تو آرڈر PKR ${codTotalPkr} کی ڈلیوری پر ادائیگی کے طور پر خود بخود کنفرم ہو جائے گا۔`;
+  return `Confirm within 30 minutes.\nAdvance: PKR ${advanceTotalPkr} (save PKR ${codFeePkr})\nCash on Delivery: PKR ${codTotalPkr} (includes PKR ${codFeePkr} fee)\nTapping COD confirms now. If you choose advance and payment is not received within 30 minutes, your order is confirmed automatically as Cash on Delivery for PKR ${codTotalPkr}.`;
+}
+
+/** One compact status line for a reminder: time left and both amounts. */
+export function orderIntentStatusLine(locale: OrderIntentLocale, remainingTime: string, advanceTotalPkr: number, codTotalPkr?: number): string {
+  if (locale === "ur") return `⏳ ${remainingTime} باقی · پیشگی PKR ${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD PKR ${codTotalPkr}`}`;
+  return `⏳ ${remainingTime} left · Advance PKR ${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD PKR ${codTotalPkr}`}`;
+}
+
+export function orderIntentFallbackNotice(locale: OrderIntentLocale, codTotalPkr: number): string {
+  return locale === "ur"
+    ? `ادائیگی موصول نہ ہونے پر آرڈر PKR ${codTotalPkr} کی ڈلیوری پر ادائیگی کے طور پر کنفرم ہو جائے گا۔`
+    : `If payment is not received in time, your order is confirmed as Cash on Delivery for PKR ${codTotalPkr}.`;
+}
+
+/** T+30 message after an authorized fallback conversion: the exact amount to pay on delivery. */
+export function orderIntentCodFallbackConfirmedText(orderNumber: string, codTotalPkr: number, locale: OrderIntentLocale): string {
+  return locale === "ur"
+    ? `✅ *آرڈر ڈلیوری پر ادائیگی (COD) کے طور پر کنفرم*\nآرڈر: ${orderNumber}\nپیشگی ادائیگی موصول نہیں ہوئی، اس لیے آپ کی منظوری کے مطابق آرڈر COD پر کنفرم ہو گیا ہے۔\nپارسل پہنچنے پر صرف Rs.${codTotalPkr} ادا کریں۔`
+    : `✅ *Order confirmed as Cash on Delivery*\nOrder: ${orderNumber}\nAdvance payment was not received, so as you agreed your order is confirmed as COD.\nPay only Rs.${codTotalPkr} when the parcel arrives.`;
+}
+
+export function orderIntentReminderText(stage: 10 | 20 | 25 | 30, locale: OrderIntentLocale, orderNumber?: string, remainingTime?: string): string {
   if (locale === "ur") {
+    if (stage === 20) return `یاد دہانی: آپ کے آرڈر کی تصدیق کے لیے ${remainingTime ?? "کچھ وقت"} باقی ہے۔`;
     if (stage === 10) return `آپ کے آرڈر کی تصدیق باقی ہے۔ براہ کرم باقی ${remainingTime ?? "وقت"} میں فیصلہ کریں۔`;
     if (stage === 25) return `آخری یاد دہانی: تصدیق کے لیے صرف ${remainingTime ?? "مقررہ وقت"} باقی ہے۔`;
     return "آپ کی درخواست کی میعاد ختم ہو گئی ہے۔ اس درخواست کے تحت کوئی پارسل روانہ نہیں کیا جائے گا۔ آپ نیا آرڈر دے سکتے ہیں۔";
   }
   if (stage === 10) return `Your order awaits confirmation. Please decide within the remaining ${remainingTime ?? "time"}.`;
+  if (stage === 20) return `Reminder: ${remainingTime ?? "a little time"} left to confirm your order.`;
   if (stage === 25) return `Final reminder. Only ${remainingTime ?? "the remaining time"} left.`;
   const order = orderNumber ? ` for order ${orderNumber}` : "";
   return `Your request${order} has expired. No parcel will be dispatched against this request. You may place a new order.`;
@@ -129,7 +185,8 @@ export async function anchorOrderIntentOnDelivery(db: D1Database, intentId: stri
   const t25At = new Date(presentedMs + 25 * 60 * 1000).toISOString();
   const t30At = deadlineAt;
   const updatedAt = now.toISOString();
-  const insertStage = (stageMinutes: 10 | 25 | 30, dueAt: string) => db.prepare(`INSERT OR IGNORE INTO order_confirmation_intent_stages
+  const withT20 = await orderIntentSchema0061(db);
+  const insertStage = (stageMinutes: 10 | 20 | 25 | 30, dueAt: string) => db.prepare(`INSERT OR IGNORE INTO ${stageTable(stageMinutes)}
     (intent_id,stage_minutes,due_at,status,idempotency_key,created_at,updated_at)
     SELECT ?,?,?,'PENDING',?,?,? WHERE EXISTS (
       SELECT 1 FROM order_confirmation_intents WHERE intent_id=? AND workflow_version=? AND presentation_message_id=? AND presented_at=? AND deadline_at=? AND state IN ('AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING')
@@ -141,6 +198,7 @@ export async function anchorOrderIntentOnDelivery(db: D1Database, intentId: stri
        WHERE intent_id=? AND workflow_version=? AND presentation_message_id=? AND presented_at IS NULL
          AND state IN ('PRESENTATION_PENDING','ADVANCE_PENDING','COD_CONFIRM_PENDING','CONFIRMED_COD','PAID','PAYMENT_REVIEW','CANCELLED')`).bind(presentedAt, deadlineAt, updatedAt, intentId, ORDER_INTENT_VERSION, providerMessageId),
     insertStage(10, t10At),
+    ...(withT20 ? [insertStage(20, new Date(presentedMs + 20 * 60 * 1000).toISOString())] : []),
     insertStage(25, t25At),
     insertStage(30, t30At)
   ]);
@@ -149,12 +207,13 @@ export async function anchorOrderIntentOnDelivery(db: D1Database, intentId: stri
 
 async function suppressIntentStage(db: D1Database, intentId: string, stageMinutes: number, reason: string, now: string) {
   await db.batch([
-    db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error=?,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(reason, now, intentId, stageMinutes),
+    db.prepare(`UPDATE ${stageTable(stageMinutes)} SET status='SUPPRESSED',last_error=?,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')`).bind(reason, now, intentId, stageMinutes),
     db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','RETRY','QUEUED')").bind(reason, now, `order-intent:${intentId}:${ORDER_INTENT_VERSION}:T${stageMinutes}`)
   ]);
 }
 
-export async function expireOrderIntent(db: D1Database, intentId: string, now = new Date()): Promise<"EXPIRED" | "PAYMENT_REVIEW" | "ALREADY_RESOLVED" | "NOT_DUE" | "MISSING"> {
+export type OrderIntentExpiryOutcome = "EXPIRED" | "PAYMENT_REVIEW" | "ALREADY_RESOLVED" | "NOT_DUE" | "MISSING" | "CONVERTED_COD" | "REVIEW";
+export async function expireOrderIntent(db: D1Database, intentId: string, now = new Date(), options: { codFallbackEnabled?: boolean; lateEvidence?: boolean } = {}): Promise<OrderIntentExpiryOutcome> {
   const current = await db.prepare(`SELECT i.intent_id,i.state,i.deadline_at,i.presented_at,i.order_id,i.conversation_id,pref.locale,o.state AS order_state,o.payment_status,o.archived_at,
       p.review_state,p.submitted_at,p.customer_transaction_reference,(SELECT COUNT(*) FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS receipt_count,
       EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS has_cod
@@ -167,7 +226,8 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
   if (current.state === "PAYMENT_REVIEW" || current.review_state === "REVIEW" || current.submitted_at !== null || current.customer_transaction_reference !== null || Number(current.receipt_count) > 0) {
     await db.batch([
       db.prepare("UPDATE order_confirmation_intents SET state='PAYMENT_REVIEW',updated_at=? WHERE intent_id=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING','EXPIRED')").bind(nowIso, intentId),
-      ...[10,25,30].map((stage) => db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='PAYMENT_REVIEW_PROTECTED',updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(nowIso,intentId,stage))
+      ...[10,25,30].map((stage) => db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='PAYMENT_REVIEW_PROTECTED',updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(nowIso,intentId,stage)),
+      ...await suppressFollowupStage(db, intentId, "PAYMENT_REVIEW_PROTECTED", nowIso)
     ]);
     return "PAYMENT_REVIEW";
   }
@@ -177,10 +237,14 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
       : Number(current.has_cod) > 0 || current.order_state === "COD_PENDING" ? "CONFIRMED_COD"
       : current.order_state === "CANCELLED" ? "CANCELLED"
       : "EXPIRED";
-    const stagesToSuppress = resolved === "EXPIRED" ? [10,25] : [10,25,30];
+    // The T+30 notice of a recorded COD fallback conversion is the customer's confirmation; it is never suppressed here.
+    const fallbackNotice = resolved === "CONFIRMED_COD" && await orderIntentSchema0061(db)
+      && Boolean(await db.prepare("SELECT 1 AS yes FROM order_intent_cod_fallback_conversions WHERE intent_id=?").bind(intentId).first());
+    const stagesToSuppress = resolved === "EXPIRED" || fallbackNotice ? [10,25] : [10,25,30];
     await db.batch([
       db.prepare("UPDATE order_confirmation_intents SET state=?,updated_at=? WHERE intent_id=? AND state NOT IN ('PAID','CONFIRMED_COD','PAYMENT_REVIEW','CANCELLED','EXPIRED')").bind(resolved,nowIso,intentId),
-      ...stagesToSuppress.map((stage) => db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='INTENT_NO_LONGER_UNRESOLVED',updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(nowIso,intentId,stage))
+      ...stagesToSuppress.map((stage) => db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='INTENT_NO_LONGER_UNRESOLVED',updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(nowIso,intentId,stage)),
+      ...await suppressFollowupStage(db, intentId, "INTENT_NO_LONGER_UNRESOLVED", nowIso)
     ]);
     return "ALREADY_RESOLVED";
   }
@@ -192,6 +256,7 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
     await db.batch([
       db.prepare("UPDATE order_confirmation_intents SET state='PRESENTATION_FAILED',updated_at=? WHERE intent_id=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND presented_at=? AND deadline_at=?").bind(invalidAt,intentId,current.presented_at,current.deadline_at),
       ...[10,25,30].map((stage)=>db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='ORDER_INTENT_TIMELINE_INVALID',updated_at=? WHERE intent_id=? AND stage_minutes=? AND status IN ('PENDING','QUEUED')").bind(invalidAt,intentId,stage)),
+      ...await suppressFollowupStage(db, intentId, "ORDER_INTENT_TIMELINE_INVALID", invalidAt),
       db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"ORDER_INTENT_TIMELINE_INVALID","SYSTEM","ORDER",current.order_id,crypto.randomUUID(),JSON.stringify({intentId,reason:"T0_PLUS_30_MISMATCH"}),invalidAt)
     ]);
     return "NOT_DUE";
@@ -205,10 +270,16 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
   if (!orderEligible) {
     await db.batch([
       db.prepare("UPDATE order_confirmation_intents SET state='PRESENTATION_FAILED',updated_at=? WHERE intent_id=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND deadline_at<=? AND EXISTS(SELECT 1 FROM orders o WHERE o.id=order_confirmation_intents.order_id AND o.state NOT IN ('PAID','COD_PENDING','CANCELLED','EXPIRED'))").bind(nowIso,intentId,current.deadline_at),
-      db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='ORDER_NO_LONGER_EXPIRABLE',updated_at=? WHERE intent_id=? AND stage_minutes IN (10,25,30) AND status IN ('PENDING','QUEUED')").bind(nowIso,intentId)
+      db.prepare("UPDATE order_confirmation_intent_stages SET status='SUPPRESSED',last_error='ORDER_NO_LONGER_EXPIRABLE',updated_at=? WHERE intent_id=? AND stage_minutes IN (10,25,30) AND status IN ('PENDING','QUEUED')").bind(nowIso,intentId),
+      ...await suppressFollowupStage(db, intentId, "ORDER_NO_LONGER_EXPIRABLE", nowIso)
     ]);
     return "ALREADY_RESOLVED";
   }
+
+  // Task087: convert an authorized order to COD, or hold an unwarned one for review, instead of a silent expiry.
+  const decision = await resolveDueIntentWithFallback(db, { intentId, orderId: current.order_id, presentedAt: current.presented_at, deadlineAt: current.deadline_at, conversationId: current.conversation_id, locale: current.locale, codFallbackEnabled: options.codFallbackEnabled === true, lateEvidence: options.lateEvidence === true }, now);
+  if (decision?.outcome === "CONVERTED") return "CONVERTED_COD";
+  if (decision?.outcome === "REVIEW") return "REVIEW";
 
   await db.batch([
     db.prepare(`UPDATE orders SET state='EXPIRED',payment_status='EXPIRED',updated_at=? WHERE id=? AND state IN ('DETAILS_COMPLETED','PAYMENT_PENDING') AND payment_status='PENDING' AND archived_at IS NULL
@@ -233,7 +304,7 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
   const after = await db.prepare("SELECT state FROM order_confirmation_intents WHERE intent_id=?").bind(intentId).first<{state:string}>();
   if(after?.state==="EXPIRED"){
     // An expiry the customer was never warned about must be visible to the operator, never silent.
-    const reminders=await db.prepare("SELECT stage_minutes,status,last_error FROM order_confirmation_intent_stages WHERE intent_id=? AND stage_minutes IN (10,25)").bind(intentId).all<{stage_minutes:number;status:string;last_error:string|null}>();
+    const reminders=await db.prepare(`SELECT stage_minutes,status,last_error FROM ${await allStagesSource(db)} st WHERE intent_id=? AND stage_minutes IN (10,20,25)`).bind(intentId).all<{stage_minutes:number;status:string;last_error:string|null}>();
     const rows=reminders.results??[];
     const delivered=rows.filter((row)=>row.status==="SENT").length;
     if(delivered===0){
@@ -245,12 +316,14 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
   return after?.state === "EXPIRED" ? "EXPIRED" : "ALREADY_RESOLVED";
 }
 
-export async function expireDueOrderIntents(db: D1Database, now = new Date()): Promise<number> {
-  const due = await db.prepare(`SELECT intent_id FROM order_confirmation_intents WHERE workflow_version=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND presented_at IS NOT NULL AND deadline_at IS NOT NULL AND deadline_at<=? ORDER BY deadline_at LIMIT 100`).bind(ORDER_INTENT_VERSION,now.toISOString()).all<{intent_id:string}>();
+export async function expireDueOrderIntents(db: D1Database, now = new Date(), options: { codFallbackEnabled?: boolean } = {}): Promise<number> {
+  // An intent held for operator review stays as it is until the operator decides.
+  const underReview = await orderIntentSchema0061(db) ? " AND NOT EXISTS(SELECT 1 FROM order_intent_reviews rv WHERE rv.intent_id=order_confirmation_intents.intent_id)" : "";
+  const due = await db.prepare(`SELECT intent_id FROM order_confirmation_intents WHERE workflow_version=? AND state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND presented_at IS NOT NULL AND deadline_at IS NOT NULL AND deadline_at<=?${underReview} ORDER BY deadline_at LIMIT 100`).bind(ORDER_INTENT_VERSION,now.toISOString()).all<{intent_id:string}>();
   let expired=0;
   // One request that cannot be expired must not stop the others, or anything the minute job does after this.
   for(const row of due.results??[]) {
-    try { if(await expireOrderIntent(db,row.intent_id,now)==="EXPIRED") expired+=1; }
+    try { const outcome=await expireOrderIntent(db,row.intent_id,now,options); if(outcome==="EXPIRED"||outcome==="CONVERTED_COD") expired+=1; }
     // eslint-disable-next-line no-console -- a failed expiry must be visible; no customer data
     catch { console.error("ORDER_INTENT_EXPIRY_FAILED"); }
   }
@@ -259,27 +332,28 @@ export async function expireDueOrderIntents(db: D1Database, now = new Date()): P
 
 export async function queueDueOrderIntentReminders(db: D1Database, now = new Date()): Promise<number> {
   const nowIso=now.toISOString();
+  const stages=await allStagesSource(db);
   const due=await db.prepare(`SELECT s.intent_id,s.stage_minutes,s.due_at,s.status AS stage_status,s.idempotency_key,
-      i.state,i.presented_at,i.deadline_at,pref.locale,(SELECT t25.due_at FROM order_confirmation_intent_stages t25 WHERE t25.intent_id=i.intent_id AND t25.stage_minutes=25) AS t25_due_at,i.order_id,i.workflow_version
-    FROM order_confirmation_intent_stages s JOIN order_confirmation_intents i ON i.intent_id=s.intent_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id
-    WHERE s.stage_minutes IN (10,25) AND s.status='PENDING' AND s.due_at<=?
+      i.state,i.presented_at,i.deadline_at,pref.locale,(SELECT MIN(n.due_at) FROM ${stages} n WHERE n.intent_id=i.intent_id AND n.stage_minutes>s.stage_minutes AND n.stage_minutes<30) AS t25_due_at,i.order_id,i.workflow_version
+    FROM ${stages} s JOIN order_confirmation_intents i ON i.intent_id=s.intent_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id
+    WHERE s.stage_minutes IN (10,20,25) AND s.status='PENDING' AND s.due_at<=?
     ORDER BY s.due_at,s.stage_minutes LIMIT 100`).bind(nowIso).all<{intent_id:string;stage_minutes:number;due_at:string;stage_status:string;idempotency_key:string;state:string;presented_at:string|null;deadline_at:string|null;locale:string|null;t25_due_at:string|null;order_id:string;workflow_version:string}>();
   let queued=0;
   for(const stage of due.results??[]){
-    const minutes=stage.stage_minutes as 10|25;
+    const minutes=stage.stage_minutes as 10|20|25;
     const presented=Date.parse(stage.presented_at??"");
     const deadline=Date.parse(stage.deadline_at??"");
     const nextStage=Date.parse(stage.t25_due_at??"");
     const dueAt=Date.parse(stage.due_at);
-    const timelineInvalid=!Number.isFinite(presented)||deadline!==presented+ORDER_INTENT_DURATION_MS||dueAt!==presented+minutes*60_000||(minutes===10&&!Number.isFinite(nextStage));
+    const timelineInvalid=!Number.isFinite(presented)||deadline!==presented+ORDER_INTENT_DURATION_MS||dueAt!==presented+minutes*60_000||(minutes!==25&&!Number.isFinite(nextStage));
     if(timelineInvalid){await suppressIntentStage(db,stage.intent_id,minutes,"ORDER_INTENT_STAGE_TIMESTAMP_MISMATCH",nowIso);continue;}
-    const stale=minutes===10?Number.isFinite(nextStage)&&now.getTime()>=nextStage:!Number.isFinite(deadline)||now.getTime()>=deadline;
+    const stale=minutes!==25?Number.isFinite(nextStage)&&now.getTime()>=nextStage:!Number.isFinite(deadline)||now.getTime()>=deadline;
     if(stale){await suppressIntentStage(db,stage.intent_id,minutes,"ORDER_INTENT_REMINDER_STALE",nowIso);continue;}
     if(!stage.presented_at||!stage.deadline_at||!ACTIVE_INTENT_STATES.includes(stage.state as typeof ACTIVE_INTENT_STATES[number])||deadline<=now.getTime()){
       await suppressIntentStage(db,stage.intent_id,minutes,"ORDER_INTENT_NO_LONGER_ELIGIBLE",nowIso);continue;
     }
     const results=await db.batch([
-      db.prepare(`UPDATE order_confirmation_intent_stages SET status='QUEUED',last_error=NULL,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status='PENDING' AND due_at<=?
+      db.prepare(`UPDATE ${stageTable(minutes)} SET status='QUEUED',last_error=NULL,updated_at=? WHERE intent_id=? AND stage_minutes=? AND status='PENDING' AND due_at<=?
         AND EXISTS(SELECT 1 FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id JOIN payments p ON p.order_id=o.id WHERE i.intent_id=? AND i.state IN ('AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND i.deadline_at>? AND o.state IN ('DETAILS_COMPLETED','PAYMENT_PENDING') AND o.payment_status='PENDING' AND o.archived_at IS NULL AND p.review_state IN ('PENDING','REJECTED') AND p.approved_amount IS NULL AND p.approved_at IS NULL AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id))`).bind(nowIso,stage.intent_id,minutes,nowIso,stage.intent_id,nowIso),
       db.prepare(`INSERT OR IGNORE INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at)
         SELECT ?,?,?,?,?,'PENDING',0,?,?,? WHERE changes()=1`).bind(crypto.randomUUID(),stage.idempotency_key,"WHATSAPP_ORDER_INTENT_STAGE",stage.order_id,JSON.stringify({intentId:stage.intent_id,stageMinutes:minutes,workflowVersion:stage.workflow_version,locale:stage.locale}),nowIso,nowIso,nowIso)

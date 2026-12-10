@@ -164,3 +164,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 - Task085: simplified payment confirmation candidate `1ac97f3`; live acceptance requires a genuine advance payment (gates 35/44).
 
 - Task086: reminder delivery, content restoration and COD fallback acceptance need genuine orders; gates stay 35/44.
+
+- Task087: COD fallback, T+20 and review state are synthetic-tested only; live acceptance needs migration 0061, release C and genuine orders. Gates stay 35/44.

@@ -3669,3 +3669,6 @@ One TID field and one Confirm Payment action; click is admin attestation, not ba
 
 ## 2026-12-10 Owner: critical WhatsApp flow repair (Task086)
 Silent expiry traced to a reminder-recipient defect and a free-billing block; Cancel buttons caused 9 of 15 cancellations. API candidate `0d7fd41` ready, not deployed. T+20, manual review and COD fallback consent wait for migration 0061 approval.
+
+## 2026-12-10 Owner: COD fallback, reminder schedule and tracking lifecycle (Task087)
+Owner approved preparing and isolated testing of migration 0061 only. Fallback needs disclosed terms and an affirmative tap (GFS-COD-FALLBACK-001); unreached customers go to review; 0061 built additively instead of a table rebuild so the existing rehearsal gates hold. Raw VPLYYMMXXXX numbers wait for Pakistan Post series evidence (GFS-ARTICLE-NUMBER-001).
