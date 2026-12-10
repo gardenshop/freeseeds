@@ -53,7 +53,7 @@ const COPY = {
   ur: {
     order: (n: string) => `آرڈر ${isolate(n)}`,
     receiver: "وصول کنندہ",
-    collect: (amount: number) => `وصول کی جانے والی رقم ${isolate(`Rs.${amount}`)}`,
+    collect: (amount: number) => `وصول کی جانے والی رقم ${amount} روپے`,
     fee: "ڈلیوری پر ادائیگی کی فیس شامل ہے",
     paid: ["ادائیگی موصول ہو گئی۔", "کچھ وصول نہیں کرنا۔"],
     tracking: "پوسٹل ٹریکنگ نمبر",

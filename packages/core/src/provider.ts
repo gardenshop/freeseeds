@@ -1,3 +1,4 @@
+import { localizeUrduCurrency } from "./currency";
 export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; contextMessageId?: string; referral?: { ctwaClid?: string; campaignId?: string; adSetId?: string; adId?: string; sourceType?: string; platform?: string } };
 export type MediaResult = { mimeType: string; size: number; body: ArrayBuffer; mediaId: string };
 export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png"; filename?: string };
@@ -262,6 +263,27 @@ function normalizeMetaTimestamp(value:unknown):string|undefined{
   return new Date(milliseconds).toISOString();
 }
 
+/** GFS-URDU-CURRENCY-001: every outbound text, caption, button, list row and template parameter passes the Urdu currency guard. */
+function withUrduCurrency(provider: WhatsAppProvider): WhatsAppProvider {
+  const L = localizeUrduCurrency;
+  const wrapped: Record<string, (...args: never[]) => unknown> = {
+    sendText: (to: string, body: string) => provider.sendText(to, L(body)),
+    sendImage: (to: string, body: string, image: OutboundImage) => provider.sendImage(to, L(body), image),
+    sendInteractive: (to: string, body: string, buttons: InteractiveButton[], image?: OutboundImage) => provider.sendInteractive(to, L(body), buttons.map((button) => ({ ...button, title: L(button.title) })), image),
+    sendList: (to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage) => provider.sendList(to, L(body), L(buttonText), rows.map((row) => ({ ...row, title: L(row.title), ...(row.description === undefined ? {} : { description: L(row.description) }) })), image),
+    sendTemplate: (to: string, template: string, parameters: string[], languageCode?: TemplateLanguageCode, quickReplyPayloads?: string[], headerImage?: OutboundImage) => provider.sendTemplate(to, template, parameters.map((value) => localizeUrduCurrency(value, languageCode === "ur")), languageCode, quickReplyPayloads, headerImage),
+    sendPaymentInstructions: (to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }) => provider.sendPaymentInstructions(to, L(body), qr),
+    sendPaymentQr: (to: string, qr: { body: ArrayBuffer; mimeType: string; caption?: string }) => provider.sendPaymentQr(to, qr.caption === undefined ? qr : { ...qr, caption: L(qr.caption) }),
+    sendConfirmation: (to: string, body: string) => provider.sendConfirmation(to, L(body))
+  };
+  return new Proxy(provider, { get(target, property, receiver) {
+    const name = String(property);
+    if (name in wrapped) return wrapped[name];
+    const value = Reflect.get(target, property, receiver);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
 export function createWhatsAppProvider(kind: string | undefined, config?: Partial<MetaWhatsAppConfig>): WhatsAppProvider {
-  return kind === "meta" ? new MetaWhatsAppProvider({ enabled: false, graphVersion: "v26.0", ...config }) : new MockWhatsAppProvider();
+  return withUrduCurrency(kind === "meta" ? new MetaWhatsAppProvider({ enabled: false, graphVersion: "v26.0", ...config }) : new MockWhatsAppProvider());
 }

@@ -1,5 +1,6 @@
 export * from "./domain";
 export * from "./provider";
+export * from "./currency";
 export * from "./payments";
 export * from "./capi";
 export * from "./receipt";

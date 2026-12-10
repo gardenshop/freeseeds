@@ -304,7 +304,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     codFallbackOn = true;
     try {
       await reachOptions(locale);
-      expect(body()).toContain(locale === "ur" ? "ورنہ آپ کا آرڈر Rs.250 کی ڈلیوری پر ادائیگی میں بدل جائے گا۔" : "Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.250.");
+      expect(body()).toContain(locale === "ur" ? "ورنہ آپ کا آرڈر 250 روپے کی ڈلیوری پر ادائیگی میں بدل جائے گا۔" : "Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.250.");
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
       expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
@@ -312,7 +312,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       expect(conversation()?.state).toBe("PAYMENT_PENDING");
       const deadline = intent().deadline_at;
       await sendReminder();
-      expect(body()).toContain(locale === "ur" ? "COD PKR 250" : "⏳");
+      expect(body()).toContain(locale === "ur" ? "COD 250 روپے" : "⏳");
       expect(body()).toContain(locale === "ur" ? "ڈلیوری پر ادائیگی کے طور پر کنفرم" : "confirmed as Cash on Delivery for PKR 250");
       vi.setSystemTime(Date.now() + 20 * 60_000);
       expect(await expireDueOrderIntents(db, new Date(), { codFallbackEnabled: true })).toBe(1);
@@ -325,7 +325,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       const sentBefore = sends.length;
       await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
       expect(sends).toHaveLength(sentBefore + 1);
-      expect(body()).toContain("Rs.250");
+      expect(body()).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
       expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=30").get()).toEqual({ status: "SENT" });
       await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
       expect(sends).toHaveLength(sentBefore + 1);
@@ -342,13 +342,13 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
 
   it.each(["en", "ur"] as const)("confirms once on the first COD amount tap with no second screen (%s)", async (locale) => {
     await reachOptions(locale);
-    expect(buttonTitles().slice(0, 2)).toEqual(locale === "ur" ? ["ایڈوانس Rs.125", "COD Rs.250"] : ["Pay Advance Rs.125", "Pay COD Rs.250"]);
+    expect(buttonTitles().slice(0, 2)).toEqual(locale === "ur" ? ["ایڈوانس 125 روپے", "COD 250 روپے"] : ["Pay Advance Rs.125", "Pay COD Rs.250"]);
     const deadline = intent().deadline_at;
     const sentBefore = sends.length;
     const event = await inbound(tap("PAY_COD"));
     confirmedOnce(deadline);
     expect(sends).toHaveLength(sentBefore + 1);
-    expect(body()).toContain("Rs.250");
+    expect(body()).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
     expect(buttons()).toEqual(["CHECK_ORDER"]);
     await callback([event]);
     await callback([{ ...event, id: "synthetic-second-tap" }]);
@@ -435,7 +435,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     // The options message carries the order reference and the compact options, not a second copy of the summary.
     // GFS-PAYMENT-MESSAGE-DESIGN-001: the approved payment message, not a second copy of the summary.
     expect(body()).toMatch(locale === "ur" ? /^\*آرڈر کی تفصیلات کی تصدیق ہو گئی!\* ✅\nآرڈر: FS-/ : /^\*Order Details Confirmed!\* ✅\nOrder: FS-/);
-    expect(body()).toContain(locale === "ur" ? "*اس میں Rs.125 کیش کلیکشن فیس شامل ہے۔*" : "*Includes Rs.125 Cash Collection Fee.*");
+    expect(body()).toContain(locale === "ur" ? "*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*" : "*Includes Rs.125 Cash Collection Fee.*");
     expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     expect(body()).not.toContain("Order Summary");
     sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
@@ -652,6 +652,33 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(intent().deadline_at).toBe(deadline);
   });
 
+  it("Task097: reminders reach a customer whose customer row has no stored wa_id (conversation wa_id only)", async () => {
+    await reachOptions("en");
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound(tap("PAY_JAZZCASH"));
+    sqlite.prepare("UPDATE customers SET wa_id=NULL").run();
+    await sendReminder();
+  });
+
+  // GFS-URDU-CURRENCY-001: scan every rendered outbound payload of an Urdu journey (options, Advance buttons, QR/instructions, reminder, COD).
+  it("Task097: no Rs. or PKR reaches an Urdu customer anywhere in the rendered journey", async () => {
+    await reachOptions("ur");
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound(tap("PAY_JAZZCASH"));
+    await sendReminder();
+    const texts: string[] = [];
+    for (const sent of sends) {
+      const interactive = sent.interactive as { body?: { text?: string }; action?: { buttons?: Array<{ reply: { title: string } }>; button?: string; sections?: Array<{ rows?: Array<{ title: string; description?: string }> }> } } | undefined;
+      texts.push(String((sent.text as { body?: string } | undefined)?.body ?? ""), String((sent.image as { caption?: string } | undefined)?.caption ?? ""), String(interactive?.body?.text ?? ""), String(interactive?.action?.button ?? ""));
+      for (const button of interactive?.action?.buttons ?? []) texts.push(button.reply.title);
+      for (const row of interactive?.action?.sections?.flatMap((section) => section.rows ?? []) ?? []) texts.push(row.title, row.description ?? "");
+    }
+    const urduTexts = texts.filter((text) => /[\u0600-\u06FF]/.test(text));
+    expect(urduTexts.length).toBeGreaterThan(5);
+    for (const text of urduTexts) expect(text, text).not.toMatch(/(?<![A-Za-z0-9-])(Rs\.|PKR)(?![A-Za-z0-9-])/);
+    expect(urduTexts.join("\n")).toContain("روپے");
+  });
+
   it.each([false, true])("keeps reminder amount buttons live (method already chosen: %s)", async (methodChosen) => {
     await reachOptions("en");
     const deadline = intent().deadline_at;
@@ -850,7 +877,7 @@ describe("Task070 customer shipment picture", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("x-customer-label-sha256")).toMatch(/^[0-9a-f]{64}$/);
     const svg = await response.text();
-    expect(svg).toContain("Rs.325");
+    expect(svg).toContain("325");
     expect(svg).toContain(locale === "ur" ? "وصول کنندہ" : "Receiver");
     expect(svg).toContain("VPL00000070");
     expect(svg).not.toMatch(/GFS-|SYNTHETIC-TRACK|\+75|commission/i);
@@ -875,7 +902,7 @@ describe("Task070 customer shipment picture", () => {
     const svg = await (await get(orderId)).text();
     expect(svg).toContain(locale === "ur" ? "کچھ وصول نہیں کرنا۔" : "Nothing to collect.");
     expect(svg).toContain("RGL00000070");
-    expect(svg).not.toMatch(/Rs.|GFS-|commission/i);
+    expect(svg).not.toMatch(/\bRs\.|PKR|روپے|GFS-|commission/i);
   });
 });
 
@@ -1527,11 +1554,11 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("ur");
     await inbound(tap("CONFIRM_ORDER"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
-    expect(body()).toContain("🟢 *پیشگی ادائیگی*\n*Rs.125*");
+    expect(body()).toContain("🟢 *پیشگی ادائیگی*\n*125 روپے*");
     expect(body()).not.toContain("بچائیں");
-    expect(body()).toContain("🚚 *ڈلیوری پر ادائیگی*\n*Rs.250*");
+    expect(body()).toContain("🚚 *ڈلیوری پر ادائیگی*\n*250 روپے*");
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
-    expect(buttonTitles()).toEqual(["ایڈوانس Rs.125", "COD Rs.250"]);
+    expect(buttonTitles()).toEqual(["ایڈوانس 125 روپے", "COD 250 روپے"]);
   });
 
   it("cancels from review without creating an order or payment", async () => {
@@ -1966,8 +1993,8 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await inbound(tap("PLACE_ORDER"));
     await inbound(tap("COD"));
     expect(conversation()?.state).toBe("COD_PENDING");
-    expect(body()).toContain("Rs.325 ادا کریں");
-    expect(body()).toContain("Rs.325 سے زیادہ ادائیگی نہ کریں");
+    expect(body()).toContain("325 روپے ادا کریں");
+    expect(body()).toContain("325 روپے سے زیادہ ادائیگی نہ کریں");
     expect(buttons()).toEqual(["CHECK_ORDER"]);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 1 });
   });
@@ -1982,7 +2009,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     const orderNumber = String(conversation()?.data.orderNumber);
     expect(buttons()).toEqual(["PAY_JAZZCASH"]);
     expect(body().split(orderNumber)).toHaveLength(2);
-    expect(body().split("Rs.125")).toHaveLength(2);
+    expect(body().split(locale === "ur" ? "125 روپے" : "Rs.125")).toHaveLength(2);
     expect(body()).not.toContain("PKR");
     expect(body()).not.toContain("COD");
   });
@@ -2020,7 +2047,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(sends).toHaveLength(before + 1);
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     await inbound(tap("COD"));
-    expect(buttonTitles()[1]).toBe("COD Rs.250".replace("COD", locale === "ur" ? "COD" : "Pay COD"));
+    expect(buttonTitles()[1]).toBe(locale === "ur" ? "COD 250 روپے" : "Pay COD Rs.250");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM cod_order_details").get()).toEqual({ count: 0 });
     await inbound(tap("COD"));
     expect(conversation()?.state).toBe("COD_PENDING");
@@ -2395,7 +2422,7 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
     const { order } = await pendingPaymentFixture();
     const details = (await getLatestOrderForWaId(db, sender, order.orderId))!;
     const formatted = formatCustomerOrderStatus({ ...details, state: "PAID", paymentStatus: "PAID", paymentReviewState: "COD_PAID", codQuotedTotalPkr: 250 }, locale);
-    expect(formatted).toContain("PKR 250");
+    expect(formatted).toContain(locale === "ur" ? "250 روپے" : "PKR 250");
     expect(formatted).not.toContain("PKR 125");
     expect(formatted).not.toMatch(/packing has not started|پیکنگ شروع نہیں ہوئی/);
     expect(formatted).toContain(locale === "en" ? "Order Status: COD Paid" : "آرڈر کی حالت: COD ادا ہو گیا");

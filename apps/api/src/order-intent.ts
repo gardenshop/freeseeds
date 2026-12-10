@@ -1,3 +1,4 @@
+import { formatPkr } from "@gfs/core";
 import { resolveDueIntentWithFallback } from "./order-intent-fallback.js";
 
 export const ORDER_INTENT_VERSION = "GFS-ORDERFLOW-INTENT-030-V1";
@@ -33,8 +34,8 @@ export type OrderIntentLocale = "en" | "ur";
 // The COD button shows the exact amount, so one tap on it is complete consent. 20-character limit.
 export function orderIntentOptionRows(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number): Array<{ id: string; title: string }> {
   return [
-    { id: "PAY_ADVANCE", title: locale === "ur" ? `ایڈوانس Rs.${advanceTotalPkr}` : `Pay Advance Rs.${advanceTotalPkr}` },
-    ...(codTotalPkr === undefined ? [] : [{ id: "PAY_COD", title: locale === "ur" ? `COD Rs.${codTotalPkr}` : `Pay COD Rs.${codTotalPkr}` }])
+    { id: "PAY_ADVANCE", title: locale === "ur" ? `ایڈوانس ${formatPkr("ur", advanceTotalPkr)}` : `Pay Advance Rs.${advanceTotalPkr}` },
+    ...(codTotalPkr === undefined ? [] : [{ id: "PAY_COD", title: locale === "ur" ? `COD ${formatPkr("ur", codTotalPkr)}` : `Pay COD Rs.${codTotalPkr}` }])
   ];
 }
 
@@ -104,9 +105,9 @@ export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber
   const rule = "━━━━━━━━━━━━━━━";
   if (locale === "ur") {
     const head = `*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: ${orderNumber}\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n`;
-    const advance = `🟢 *پیشگی ادائیگی*\n*Rs.${advanceTotalPkr}*\nابھی ادائیگی کریں۔`;
+    const advance = `🟢 *پیشگی ادائیگی*\n*${formatPkr("ur", advanceTotalPkr)}*\nابھی ادائیگی کریں۔`;
     if (codTotalPkr === undefined) return `${head}${advance}\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔`;
-    return `${head}${advance}\n\n${rule}\n\n🚚 *ڈلیوری پر ادائیگی*\n*Rs.${codTotalPkr}*\n*اس میں Rs.${codFeePkr} کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n${rule}\n\n⏳ ${codFallback ? `پیشگی ادائیگی چنیں؟ 30 منٹ کے اندر ادائیگی کریں، ورنہ آپ کا آرڈر Rs.${codTotalPkr} کی ڈلیوری پر ادائیگی میں بدل جائے گا۔` : "30 منٹ کے اندر تصدیق کریں۔"}`;
+    return `${head}${advance}\n\n${rule}\n\n🚚 *ڈلیوری پر ادائیگی*\n*${formatPkr("ur", codTotalPkr)}*\n*اس میں ${formatPkr("ur", codFeePkr)} کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n${rule}\n\n⏳ ${codFallback ? `پیشگی ادائیگی چنیں؟ 30 منٹ کے اندر ادائیگی کریں، ورنہ آپ کا آرڈر ${formatPkr("ur", codTotalPkr)} کی ڈلیوری پر ادائیگی میں بدل جائے گا۔` : "30 منٹ کے اندر تصدیق کریں۔"}`;
   }
   const head = `*Order Details Confirmed!* ✅\nOrder: ${orderNumber}\n\n*Choose your payment option.*\n\n`;
   const advance = `🟢 *ADVANCE PAYMENT*\n*Rs.${advanceTotalPkr}*\nPay now.`;
@@ -116,20 +117,20 @@ export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber
 
 /** One compact status line for a reminder: time left and both amounts. */
 export function orderIntentStatusLine(locale: OrderIntentLocale, remainingTime: string, advanceTotalPkr: number, codTotalPkr?: number): string {
-  if (locale === "ur") return `⏳ ${remainingTime} باقی · پیشگی PKR ${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD PKR ${codTotalPkr}`}`;
+  if (locale === "ur") return `⏳ ${remainingTime} باقی · پیشگی ${formatPkr("ur", advanceTotalPkr)}${codTotalPkr === undefined ? "" : ` · COD ${formatPkr("ur", codTotalPkr)}`}`;
   return `⏳ ${remainingTime} left · Advance PKR ${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD PKR ${codTotalPkr}`}`;
 }
 
 export function orderIntentFallbackNotice(locale: OrderIntentLocale, codTotalPkr: number): string {
   return locale === "ur"
-    ? `ادائیگی موصول نہ ہونے پر آرڈر PKR ${codTotalPkr} کی ڈلیوری پر ادائیگی کے طور پر کنفرم ہو جائے گا۔`
+    ? `ادائیگی موصول نہ ہونے پر آرڈر ${formatPkr("ur", codTotalPkr)} کی ڈلیوری پر ادائیگی کے طور پر کنفرم ہو جائے گا۔`
     : `If payment is not received in time, your order is confirmed as Cash on Delivery for PKR ${codTotalPkr}.`;
 }
 
 /** T+30 message after an authorized fallback conversion: the exact amount to pay on delivery. */
 export function orderIntentCodFallbackConfirmedText(orderNumber: string, codTotalPkr: number, locale: OrderIntentLocale): string {
   return locale === "ur"
-    ? `✅ *آرڈر ڈلیوری پر ادائیگی (COD) کے طور پر کنفرم*\nآرڈر: ${orderNumber}\nپیشگی ادائیگی موصول نہیں ہوئی، اس لیے آپ کی منظوری کے مطابق آرڈر COD پر کنفرم ہو گیا ہے۔\nپارسل پہنچنے پر صرف Rs.${codTotalPkr} ادا کریں۔`
+    ? `✅ *آرڈر ڈلیوری پر ادائیگی (COD) کے طور پر کنفرم*\nآرڈر: ${orderNumber}\nپیشگی ادائیگی موصول نہیں ہوئی، اس لیے آپ کی منظوری کے مطابق آرڈر COD پر کنفرم ہو گیا ہے۔\nپارسل پہنچنے پر صرف ${formatPkr("ur", codTotalPkr)} ادا کریں۔`
     : `✅ *Order confirmed as Cash on Delivery*\nOrder: ${orderNumber}\nAdvance payment was not received, so as you agreed your order is confirmed as COD.\nPay only Rs.${codTotalPkr} when the parcel arrives.`;
 }
 
@@ -154,7 +155,7 @@ export function orderIntentLateReceiptText(locale: OrderIntentLocale): string {
 }
 
 export function orderIntentCodConfirmationText(orderNumber: string, totalPayablePkr: number, locale: OrderIntentLocale): string {
-  const total = `Rs.${totalPayablePkr}`;
+  const total = formatPkr(locale, totalPayablePkr);
   return locale === "ur"
     ? `✅ *آپ کا ڈلیوری پر ادائیگی والا آرڈر کنفرم ہو گیا!*\nآرڈر: ${orderNumber}\nکل قابلِ ادائیگی رقم: ${total}\nپارسل پہنچنے پر رائیڈر یا پوسٹ مین کو صرف ${total} ادا کریں۔\n${total} سے زیادہ ادائیگی نہ کریں۔\nآرڈر کرنے کا شکریہ!`
     : `✅ *COD Order Confirmed!*\nOrder: ${orderNumber}\nTotal Payable: ${total}\nPlease pay ${total} only to the rider or postman when your parcel arrives.\nDo not pay more than ${total}.\nThank you for your order!`;

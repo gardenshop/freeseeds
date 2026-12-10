@@ -91,7 +91,7 @@ export function planShipmentNotification(input: {
   // A stale event must not announce a state the parcel has already left.
   if (!copy || !unsent.some((event) => event.status === input.currentStatus)) return { send: false, reason: "NO_SENDABLE_CURRENT_STATE" };
   const cod = input.currentStatus === "OUT_FOR_DELIVERY" && input.codTotalPkr
-    ? (input.locale === "ur" ? ` وصولی پر Rs.${input.codTotalPkr} ادا کریں۔` : ` Pay Rs.${input.codTotalPkr} on receipt.`) : "";
+    ? (input.locale === "ur" ? ` وصولی پر ${input.codTotalPkr} روپے ادا کریں۔` : ` Pay Rs.${input.codTotalPkr} on receipt.`) : "";
   const reference = input.trackingNumber ? `\n${input.locale === "ur" ? "ٹریکنگ نمبر" : "Tracking number"}: ${input.trackingNumber}` : "";
   const track = input.currentStatus === "LABEL_PREPARED" ? reference : `${reference}\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${trackingLink(input.trackingNumber)}`;
   const result = { send: true as const, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };

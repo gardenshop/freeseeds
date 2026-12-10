@@ -36,7 +36,7 @@ const REASON_ACTIONS: Record<string, CancellationReasonCode> = {
 
 const REASON_ROWS: Record<Exclude<CancellationReasonCode, "UNKNOWN">, { en: string; ur: string; enDescription: string; urDescription: string }> = {
   DELIVERY_FEE_HIGH: { en: "Delivery charge high", ur: "ڈیلیوری فیس زیادہ", enDescription: "The provincial delivery charge affected my decision.", urDescription: "صوبائی ڈیلیوری فیس کی وجہ سے۔" },
-  COD_COLLECTION_FEE: { en: "COD collection fee", ur: "COD فیس", enDescription: "The PKR 125 cash collection fee affected my decision.", urDescription: "PKR 125 کیش کلیکشن فیس کی وجہ سے۔" },
+  COD_COLLECTION_FEE: { en: "COD collection fee", ur: "COD فیس", enDescription: "The PKR 125 cash collection fee affected my decision.", urDescription: "125 روپے کیش کلیکشن فیس کی وجہ سے۔" },
   ADVANCE_TRUST: { en: "Advance payment trust", ur: "ایڈوانس پر اعتماد نہیں", enDescription: "I do not want to pay in advance.", urDescription: "میں پیشگی ادائیگی نہیں کرنا چاہتا۔" },
   PRODUCT_UNSUITABLE: { en: "Seeds not suitable", ur: "بیج موزوں نہیں", enDescription: "I am not interested or the seeds are unsuitable.", urDescription: "دلچسپی نہیں یا بیج موزوں نہیں۔" },
   ORDER_LATER: { en: "Order later", ur: "بعد میں آرڈر", enDescription: "I may place the order later.", urDescription: "میں بعد میں آرڈر کر سکتا ہوں۔" },
@@ -71,12 +71,12 @@ export function cancellationReasonLabel(code: CancellationReasonCode, locale: "e
 
 export function cancellationRecovery(code: CancellationReasonCode, locale: "en" | "ur"): { code: string; text: string } | undefined {
   const copy: Partial<Record<CancellationReasonCode, { code: string; en: string; ur: string }>> = {
-    COD_COLLECTION_FEE: { code: "ADVANCE_AVOIDS_COD_FEE", en: "If suitable, Advance Payment avoids the PKR 125 COD collection fee.", ur: "اگر مناسب ہو تو پیشگی ادائیگی سے PKR 125 COD کلیکشن فیس نہیں لگتی۔" },
+    COD_COLLECTION_FEE: { code: "ADVANCE_AVOIDS_COD_FEE", en: "If suitable, Advance Payment avoids the PKR 125 COD collection fee.", ur: "اگر مناسب ہو تو پیشگی ادائیگی سے 125 روپے COD کلیکشن فیس نہیں لگتی۔" },
     FERTILIZER_COST: { code: "SEEDS_ONLY", en: "You can continue with the free seeds only and leave out the optional fertilizer.", ur: "آپ صرف مفت بیج جاری رکھ سکتے ہیں اور اختیاری کھاد چھوڑ سکتے ہیں۔" },
     DELIVERY_FEE_HIGH: { code: "PROVINCIAL_CHARGE", en: "The actual provincial delivery charge is shown before confirmation when you restart.", ur: "دوبارہ شروع کرنے پر تصدیق سے پہلے اصل صوبائی ڈیلیوری فیس دکھائی جاتی ہے۔" },
     PRODUCT_UNSUITABLE: { code: "AVAILABLE_SEEDS", en: "Reply START whenever you want to review the currently available seeds.", ur: "موجودہ دستیاب بیج دیکھنے کے لیے جب چاہیں START لکھیں۔" },
     ORDER_LATER: { code: "START_WHEN_READY", en: "Reply START whenever you are ready to order.", ur: "جب آرڈر کے لیے تیار ہوں تو START لکھیں۔" },
-    ADVANCE_TRUST: { code: "COD_WHERE_AVAILABLE", en: "Where available, COD can be selected with the disclosed PKR 125 collection fee.", ur: "جہاں دستیاب ہو، واضح PKR 125 کلیکشن فیس کے ساتھ COD منتخب کیا جا سکتا ہے۔" },
+    ADVANCE_TRUST: { code: "COD_WHERE_AVAILABLE", en: "Where available, COD can be selected with the disclosed PKR 125 collection fee.", ur: "جہاں دستیاب ہو، واضح 125 روپے کلیکشن فیس کے ساتھ COD منتخب کیا جا سکتا ہے۔" },
     OFFER_UNCLEAR: { code: "CHARGES_BEFORE_CONFIRM", en: "Reply START to review the offer and charges again before confirming.", ur: "تصدیق سے پہلے آفر اور فیس دوبارہ دیکھنے کے لیے START لکھیں۔" }
   };
   const selected = copy[code];

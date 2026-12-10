@@ -733,12 +733,12 @@ const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: st
   VALIDATION: { en: "Please choose one of the listed options.", ur: "براہ کرم دیے گئے اختیارات میں سے انتخاب کریں۔" },
   REVIEW: {
     en: "🛒 *Order Summary*\n\n______________________________\n\n{orderSummaryItems}\n\nDelivery Fee: PKR {deliveryFee}\n\n______________________________\n\n*Order Total: PKR {orderTotal}*\n\n=====================\n\nPlease select your payment method below to continue.",
-    ur: "🛒 *آرڈر کا خلاصہ*\n\n______________________________\n\n{orderSummaryItems}\n\nڈیلیوری فیس: PKR {deliveryFee}\n\n______________________________\n\n*کل آرڈر: PKR {orderTotal}*\n\n=====================\n\nجاری رکھنے کے لیے نیچے ادائیگی کا طریقہ منتخب کریں۔"
+    ur: "🛒 *آرڈر کا خلاصہ*\n\n______________________________\n\n{orderSummaryItems}\n\nڈیلیوری فیس: {deliveryFee} روپے\n\n______________________________\n\n*کل آرڈر: {orderTotal} روپے*\n\n=====================\n\nجاری رکھنے کے لیے نیچے ادائیگی کا طریقہ منتخب کریں۔"
   },
   CONFIRMATION: { en: "✅ *Your Order Has Been Received!*\n\n____________________________\n\nOrder: {orderNumber}\n*Total Payable: PKR {totalPkr}*\n\n____________________________\n\nPlease choose your payment method:\nAdvance Payment or Cash on Delivery (COD).\n\n*Note:* *COD orders include an additional PKR {codFee} Cash Collection Fee.*", ur: "✅ *آپ کا آرڈر موصول ہو گیا ہے!*\n\n____________________________\n\nآرڈر نمبر: {orderNumber}\n*کل قابلِ ادائیگی رقم: PKR {totalPkr}*\n\n____________________________\n\nبراہِ کرم ادائیگی کا طریقہ منتخب کریں:\nپیشگی ادائیگی یا کیش آن ڈیلیوری (COD)۔\n\n*نوٹ:* *کیش آن ڈیلیوری پر اضافی PKR {codFee} کیش کلیکشن فیس لاگو ہوگی۔*" },
   ORDER_STATUS: { en: "Use Check Order to see the current order and payment status.", ur: "موجودہ آرڈر اور ادائیگی کی حالت دیکھنے کے لیے آرڈر چیک کریں۔" },
   SUPPORT: { en: "Reply START to begin, STATUS to check an order, or CANCEL to stop the current order entry.", ur: "شروع کرنے کے لیے START، آرڈر دیکھنے کے لیے STATUS، یا روکنے کے لیے CANCEL لکھیں۔" },
-  PAYMENT: { en: "Your order details have been saved. To process order {orderNumber} for PKR {amount}, please choose Advance Payment or Cash on Delivery below.{codFee}", ur: "آپ کے آرڈر کی تفصیل محفوظ کر لی گئی ہے۔ آرڈر {orderNumber} کے لیے PKR {amount} ادا کرنے کے لیے پیشگی ادائیگی یا کیش آن ڈیلیوری منتخب کریں۔{codFee}" },
+  PAYMENT: { en: "Your order details have been saved. To process order {orderNumber} for PKR {amount}, please choose Advance Payment or Cash on Delivery below.{codFee}", ur: "آپ کے آرڈر کی تفصیل محفوظ کر لی گئی ہے۔ آرڈر {orderNumber} کے لیے {amount} روپے ادا کرنے کے لیے پیشگی ادائیگی یا کیش آن ڈیلیوری منتخب کریں۔{codFee}" },
   RECEIPT: { en: "Receipt received for order {orderNumber}. Reply with the transaction/reference ID shown in your payment app. This is not payment confirmation; Garden Shop will verify actual account credit. Payment remains under Admin review.", ur: "آرڈر {orderNumber} کی رسید موصول ہوئی۔ اپنی ادائیگی کی ایپ میں دکھایا گیا ٹرانزیکشن/حوالہ نمبر جواب میں بھیجیں۔ یہ ادائیگی کی تصدیق نہیں؛ گارڈن شاپ اکاؤنٹ میں اصل رقم کی تصدیق کرے گا۔ ادائیگی ایڈمن کے جائزے میں رہے گی۔" }
 };
 
@@ -876,7 +876,7 @@ function paymentChoiceMessage(locale: "en" | "ur", orderNumber: string, advanceT
 
 function paymentChoiceButtonTitles(locale: "en" | "ur", advanceTotal: number, codTotal: number): { advance: string; cod: string } {
   const titles = locale === "ur"
-    ? { advance: `ایڈوانس Rs.${advanceTotal}`, cod: `COD Rs.${codTotal}` }
+    ? { advance: `ایڈوانس ${advanceTotal} روپے`, cod: `COD ${codTotal} روپے` }
     : { advance: `Pay Advance Rs.${advanceTotal}`, cod: `Pay COD Rs.${codTotal}` };
   if (titles.advance.length > 20 || titles.cod.length > 20) throw new Error("PAYMENT_CHOICE_BUTTON_TITLE_TOO_LONG");
   return titles;
@@ -1390,11 +1390,11 @@ function checkoutItemLabel(item: { type: string; code: string; name: string }, l
 }
 
 function checkoutItemLines(items: Array<{ type: string; code: string; name: string; lineTotalPkr: number }>, locale: "en" | "ur"): string[] {
-  return [...items].sort((a, b) => Number(a.type === "FERTILIZER") - Number(b.type === "FERTILIZER")).map((item) => `${checkoutItemLabel(item, locale)}: ${item.lineTotalPkr === 0 ? (locale === "ur" ? "مفت" : "FREE") : `PKR ${item.lineTotalPkr}`}`);
+  return [...items].sort((a, b) => Number(a.type === "FERTILIZER") - Number(b.type === "FERTILIZER")).map((item) => `${checkoutItemLabel(item, locale)}: ${item.lineTotalPkr === 0 ? (locale === "ur" ? "مفت" : "FREE") : (locale === "ur" ? `${item.lineTotalPkr} روپے` : `PKR ${item.lineTotalPkr}`)}`);
 }
 
 function checkoutReviewLinesFromItems(itemLines: string[], deliveryPkr: number, totalPayablePkr: number, locale: "en" | "ur"): string[] {
-  if (locale === "ur") return ["🛒 *آرڈر کا خلاصہ*", "", "______________________________", "", ...itemLines, "", `ڈیلیوری فیس: PKR ${deliveryPkr}`, "", "______________________________", "", `*کل آرڈر: PKR ${totalPayablePkr}*`, "", "=====================", "", "جاری رکھنے کے لیے نیچے ادائیگی کا طریقہ منتخب کریں۔"];
+  if (locale === "ur") return ["🛒 *آرڈر کا خلاصہ*", "", "______________________________", "", ...itemLines, "", `ڈیلیوری فیس: ${deliveryPkr} روپے`, "", "______________________________", "", `*کل آرڈر: ${totalPayablePkr} روپے*`, "", "=====================", "", "جاری رکھنے کے لیے نیچے ادائیگی کا طریقہ منتخب کریں۔"];
   return ["🛒 *Order Summary*", "", "______________________________", "", ...itemLines, "", `Delivery Fee: PKR ${deliveryPkr}`, "", "______________________________", "", `*Order Total: PKR ${totalPayablePkr}*`, "", "=====================", "", "Please select your payment method below to continue."];
 }
 
@@ -1813,7 +1813,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const policy = codAvailable ? { feePkr: Number(codSettings!.fee_pkr), revision: codSettings!.revision, collectionPolicyHash: codSettings!.collection_policy_hash, remittancePolicyHash: codSettings!.remittance_policy_hash, testHold: codTestHoldForAdmission(codRolloutMode) } : undefined;
     const choice = normalized === "CONFIRM_COD" ? "CONFIRMED_COD" : normalized === "KEEP_ADVANCE" ? "KEPT_ADVANCE" : "CANCELLED";
     const resolved = await resolvePaymentReminderCodFallback(db, data.orderId, event.from, choice, event.id, policy);
-    if (resolved === "CONFIRMED") { nextState = "COD_PENDING"; reply = data.language === "ur" ? `آرڈر ${data.orderNumber ?? ""} COD کے لیے تصدیق ہو گیا۔ ڈیلیوری پر PKR ${Number(data.amountPkr ?? 0) + 125} ادا کریں۔` : `Order ${data.orderNumber ?? ""} is confirmed for COD. Pay PKR ${Number(data.amountPkr ?? 0) + 125} on delivery.`; }
+    if (resolved === "CONFIRMED") { nextState = "COD_PENDING"; reply = data.language === "ur" ? `آرڈر ${data.orderNumber ?? ""} COD کے لیے تصدیق ہو گیا۔ ڈیلیوری پر ${Number(data.amountPkr ?? 0) + 125} روپے ادا کریں۔` : `Order ${data.orderNumber ?? ""} is confirmed for COD. Pay PKR ${Number(data.amountPkr ?? 0) + 125} on delivery.`; }
     else if (resolved === "KEPT_ADVANCE") { nextState = "PAYMENT_PENDING"; reply = data.language === "ur" ? "ایڈوانس ادائیگی برقرار ہے۔ آرڈر زیرِ التوا رہے گا؛ آپ ادائیگی کی رسید بھیج سکتے ہیں۔" : "Advance payment is retained. The order remains unpaid and pending; you may send the payment receipt."; }
     else if (resolved === "CANCELLED") { nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = data.language === "ur" ? "آپ کا زیرِ التوا آرڈر منسوخ کر دیا گیا ہے۔" : "Your pending order has been cancelled."; }
     else reply = data.language === "ur" ? "آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD تبدیلی نہیں کی گئی۔" : "The order is no longer eligible; no COD change was applied.";
@@ -2824,7 +2824,10 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
        JOIN whatsapp_conversations wc ON wc.id=i.conversation_id
     WHERE i.intent_id=? AND s.stage_minutes=? AND s.idempotency_key=? AND o.id=?`).bind(intentId,stageMinutes,message.body.idempotencyKey,message.body.entityId)
      .first<{intent_id:string;intent_state:string;deadline_at:string|null;presented_at:string|null;locale:string|null;t10_due_at:string|null;t25_due_at:string|null;stage_status:string;due_at:string;order_id:string;order_number:string;order_state:string;payment_status:string;archived_at:string|null;cod_enabled:number;review_state:string;submitted_at:string|null;customer_transaction_reference:string|null;wa_id:string|null;state_data:string|null;chat_state:string;advance_total_pkr:number;cod_total_pkr:number|null;last_inbound_message_id:string|null;last_inbound_at:string|null;has_receipt:number;has_cod:number;opted_out:number}>();
-  if(!current||current.stage_status!=="QUEUED"||!current.wa_id||!/^\d{7,20}$/.test(current.wa_id)||!current.last_inbound_message_id){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_RECIPIENT_UNAVAILABLE");return;}
+  if(!current||current.stage_status!=="QUEUED"||!current.wa_id||!/^\d{7,20}$/.test(current.wa_id)||!current.last_inbound_message_id){
+    // Task097: the reason names which check failed (no identifiers), so a recurrence is diagnosable.
+    const detail=!current?"ROW_MISSING":current.stage_status!=="QUEUED"?"STAGE_NOT_QUEUED":!current.wa_id?"NO_WA_ID":!/^\d{7,20}$/.test(current.wa_id)?"WA_ID_FORMAT":"NO_INBOUND_REFERENCE";
+    await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,`ORDER_INTENT_RECIPIENT_UNAVAILABLE:${detail}`);return;}
   if(current.opted_out){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"WHATSAPP_OPTED_OUT");return;}
    if(!isInsideWhatsAppServiceWindow(current.last_inbound_at,now.getTime())){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"WHATSAPP_SERVICE_WINDOW_CLOSED");return;}
    const presentedAt=Date.parse(current.presented_at??"");

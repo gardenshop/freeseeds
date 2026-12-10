@@ -72,7 +72,7 @@ describe("shipment notification eligibility", () => {
   it.each(["en", "ur"] as const)("sends one combined update with the COD amount (%s)", (locale) => {
     const plan = planShipmentNotification({ ...base, locale });
     expect(plan).toMatchObject({ send: true, templateId: "U07", coveredKeys: ["k1", "k2"] });
-    expect(plan.send && plan.text).toContain("Rs.325");
+    expect(plan.send && plan.text).toContain(locale === "ur" ? "325 روپے" : "Rs.325");
     const prepaid = planShipmentNotification({ ...base, locale, codTotalPkr: undefined });
     expect(prepaid.send && prepaid.text).not.toContain("Rs.");
   });
@@ -98,7 +98,7 @@ describe("shipment notification dispatch (mock sender)", () => {
     const [first, second] = await Promise.all([run({}, send), run({}, send)]);
     expect(first.sent + second.sent).toBe(1);
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("Rs.375");
+    expect(texts[0]).toContain("375 روپے");
     expect((await run({}, send)).sent).toBe(0);
   });
 

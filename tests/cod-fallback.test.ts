@@ -64,13 +64,13 @@ describe("Task087 COD fallback on migration 0061", () => {
   it("discloses the exact amounts and the fallback in both languages, compactly", () => {
     // GFS-PAYMENT-MESSAGE-DESIGN-001: the fallback terms are the last line, only while COD fallback is active.
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125, true)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.\n\n━━━━━━━━━━━━━━━\n\n⏳ Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.375.");
-    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125, true)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*Rs.250*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*Rs.375*\n*اس میں Rs.125 کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n⏳ پیشگی ادائیگی چنیں؟ 30 منٹ کے اندر ادائیگی کریں، ورنہ آپ کا آرڈر Rs.375 کی ڈلیوری پر ادائیگی میں بدل جائے گا۔");
+    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125, true)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*250 روپے*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*375 روپے*\n*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n⏳ پیشگی ادائیگی چنیں؟ 30 منٹ کے اندر ادائیگی کریں، ورنہ آپ کا آرڈر 375 روپے کی ڈلیوری پر ادائیگی میں بدل جائے گا۔");
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.\n\n━━━━━━━━━━━━━━━\n\n⏳ Confirm within 30 minutes.");
     expect(orderIntentReminderText(20, "en", undefined, "10 minutes")).toBe("Reminder: 10 minutes left to confirm your order.");
     expect(orderIntentReminderText(20, "ur", undefined, "10 منٹ")).toContain("10 منٹ باقی");
     expect(orderIntentStatusLine("en", "5 minutes", 250, 375)).toBe("⏳ 5 minutes left · Advance PKR 250 · COD PKR 375");
     expect(orderIntentCodFallbackConfirmedText("SYN-1", 375, "en")).toContain("Pay only Rs.375");
-    expect(orderIntentCodFallbackConfirmedText("SYN-1", 375, "ur")).toContain("Rs.375");
+    expect(orderIntentCodFallbackConfirmedText("SYN-1", 375, "ur")).toContain("375 روپے");
   });
 
   it("records the authorization once, bound to the intent's own quote; refuses mismatch and missing disclosure", async () => {

@@ -34,7 +34,7 @@ describe("customer shipment picture", () => {
 
   it("uses Urdu wording, right to left, with the approved cash on delivery term", () => {
     const svg = renderCustomerLabelSvg({ ...base, locale: "ur" });
-    for (const value of ["وصول کنندہ", "Rs.625", "ڈلیوری پر ادائیگی", "پوسٹل ٹریکنگ نمبر", "VPL00000001"]) expect(svg).toContain(value);
+    for (const value of ["وصول کنندہ", "625", "روپے", "ڈلیوری پر ادائیگی", "پوسٹل ٹریکنگ نمبر", "VPL00000001"]) expect(svg).toContain(value);
     expect(svg).toContain('direction="rtl"');
     expect(svg).not.toContain("کیش آن ڈیلیوری");
   });

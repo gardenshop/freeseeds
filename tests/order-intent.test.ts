@@ -163,11 +163,11 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
   it("uses bilingual customer copy and buttons for every intent stage", () => {
     // GFS-PAYMENT-MESSAGE-DESIGN-001 (Task092): exact approved layout, bold headings, icons, separate bold Cash Collection Fee.
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.\n\n━━━━━━━━━━━━━━━\n\n⏳ Confirm within 30 minutes.");
-    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*Rs.250*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*Rs.375*\n*اس میں Rs.125 کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔");
+    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*250 روپے*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*375 روپے*\n*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔");
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, undefined, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n⏳ Confirm within 30 minutes.");
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).not.toMatch(/Order Summary|PKR|=====|save Rs|بچائیں/);
     expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }]);
-    expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس Rs.250" }, { id: "PAY_COD", title: "COD Rs.375" }]);
+    expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس 250 روپے" }, { id: "PAY_COD", title: "COD 375 روپے" }]);
     expect(formatIntentRemainingTime("2026-11-26T10:30:00.000Z", new Date("2026-11-26T10:10:30.000Z"), "en")).toBe("19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "en", undefined, "19 minutes 30 seconds")).toContain("within the remaining 19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "ur", undefined, "19 منٹ 30 سیکنڈ")).toContain("باقی 19 منٹ 30 سیکنڈ");
@@ -178,7 +178,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(orderIntentNewOrderButton("en")).toEqual({ id: "START", title: "Place a new order" });
     expect(orderIntentNewOrderButton("ur")).toEqual({ id: "START", title: "نیا آرڈر دیں" });
     expect(orderIntentCodConfirmationText("SYNTHETIC-ORDER", 375, "en")).toContain("Total Payable: Rs.375\nPlease pay Rs.375 only to the rider or postman");
-    expect(orderIntentCodConfirmationText("SYNTHETIC-ORDER", 375, "ur")).toContain("Rs.375 سے زیادہ ادائیگی نہ کریں");
+    expect(orderIntentCodConfirmationText("SYNTHETIC-ORDER", 375, "ur")).toContain("375 روپے سے زیادہ ادائیگی نہ کریں");
   });
 
   it("does not invent T0 or expire an unpresented intent when delivery webhooks are missing", async () => {
@@ -837,7 +837,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { interactive: { body: { text: string }; action: { buttons: Array<{ reply: { title: string } }> } } };
     expect(visibleWhatsAppText(request.interactive.body.text)).toContain("باقی 5 منٹ 30 سیکنڈ");
-    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس Rs.250", "COD Rs.375"]);
+    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس 250 روپے", "COD 375 روپے"]);
     expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT" });
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "AWAITING_DECISION", deadline_at: deadline });
   });
@@ -874,7 +874,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { interactive: { body: { text: string }; action: { buttons: Array<{ reply: { title: string } }> } } };
     expect(visibleWhatsAppText(request.interactive.body.text)).toContain("باقی 5 منٹ 30 سیکنڈ");
-    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس Rs.250", "COD Rs.375"]);
+    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس 250 روپے", "COD 375 روپے"]);
     expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT" });
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "AWAITING_DECISION", deadline_at: deadline });
   });
