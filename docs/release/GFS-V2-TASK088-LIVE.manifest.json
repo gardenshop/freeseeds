@@ -1,0 +1,111 @@
+{
+  "release": "GFS-V2-TASK088",
+  "status": "Live: Release A (API 0d7fd41) and Release B (Admin 1ac97f3), owner-approved Task088. Schema 0060; migration 0061 and Release C not applied.",
+  "candidateCommit": "API 0d7fd41b2f556c5ab1484aaca1654023f5a8fbca (manifest GFS-V2-TASK086-flow-repair-candidate); Admin 1ac97f3104989bfb0a233b029bd18d06e691aa1c (manifest GFS-V2-TASK085-simple-payment-candidate)",
+  "releaseCommit": "branch codex/gfs-v2-release-task080 at d436605 (configuration unchanged)",
+  "deployed": {
+    "api": "2026-12-10T08:05:16Z",
+    "admin": "2026-12-10T08:06:50Z"
+  },
+  "content": "WhatsApp content OFFER v27 (Limited Stock removed) and REVIEW v10 (Please confirm your order.) published 2026-12-10 ~08:09 UTC, owner-approved",
+  "rollback": {
+    "api": "c0f335c9-7689-404e-8646-0197183a21ca (then 1d129ee1, 128c4373)",
+    "admin": "7a13c76f-2162-4b8d-b9f1-47868e883a3a (then 9bd2de5d)",
+    "content": "Admin content Rollback to OFFER v26 / REVIEW v9",
+    "d1": "never reverse D1"
+  },
+  "servedBundles": {
+    "api": "483a549a804c9140ef36b72ba88d2aef04ec57efa7219695107103a8e4d8bcec",
+    "admin": "f4fb4521a717c57a4d1087adf876ed099a405198833c058c93137754ae99fced",
+    "note": "Uploaded with --no-bundle --keep-vars --strict; equal to the verified candidate bundles."
+  },
+  "activeSwitches": {
+    "ORDER_INTENT_AUTOMATION_ENABLED": "true",
+    "ORDER_INTENT_ROLLOUT_MODE": "PUBLIC",
+    "SHIPMENT_NOTIFICATIONS_ENABLED": "true",
+    "SHIPMENT_TEMPLATES_ENABLED": "false",
+    "PAYMENT_AUTOMATION_V2_ENABLED": "false",
+    "PAYMENT_REMINDERS_V2_ENABLED": "false",
+    "PAYMENT_CHOICE_RECOVERY_ENABLED": "true",
+    "META_CAPI_ENABLED": "false"
+  },
+  "live": {
+    "apiVersion": "c84972cd-e3b7-438d-ba4e-4f33f83e5b63",
+    "adminVersion": "22976f1d-afcc-46d6-b92f-1bd3fa7e7a50",
+    "apiSecretNames": [
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0060",
+      "tables": 69,
+      "indexes": 65,
+      "triggers": 83,
+      "testOrderSafeguards": 37,
+      "sha256": "4ac34b672b6f1d1213a1f041538d461f9dcc4cb2d04de2a3401c635c4f51a54e"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "d5495430566268089eb8eb4bdb1f6d1cd47140955e126ac28d61431bd9ce5f85"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 90,
+        "sha256": "7f0a495aa55a8e3ed541965d00749fc17ab7534e275a5eda75364172949009f9"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 127,
+        "sha256": "5f7f9953c07d5743625905a1d8ea5ab16d4c76aba53232c49478703a7c289d98"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  }
+}

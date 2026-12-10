@@ -3672,3 +3672,6 @@ Silent expiry traced to a reminder-recipient defect and a free-billing block; Ca
 
 ## 2026-12-10 Owner: COD fallback, reminder schedule and tracking lifecycle (Task087)
 Owner approved preparing and isolated testing of migration 0061 only. Fallback needs disclosed terms and an affirmative tap (GFS-COD-FALLBACK-001); unreached customers go to review; 0061 built additively instead of a table rebuild so the existing rehearsal gates hold. Raw VPLYYMMXXXX numbers wait for Pakistan Post series evidence (GFS-ARTICLE-NUMBER-001).
+
+## 2026-12-10 Owner: Releases A/B, content, conditional Release C (Task088)
+Owner approved Release A `0d7fd41` and Release B `1ac97f3` (deployed), REVIEW v10 and removing "Limited Stock" from OFFER (published as v27), Release C `230e1e6` with 0061 conditional on rehearsal and checks (gates passed, apply pending), one protected live test after deployment, and the Pay Advance tap as fallback authorization when the COD amount and conversion terms are shown before it. The "based on stock availability" sentence stays (not covered by the approval).

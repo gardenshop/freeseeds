@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task088 (2026-12-10)
+Live: API `c84972cd` (code `0d7fd41`), Admin `22976f1d` (code `1ac97f3`), schema 0060; OFFER v27 (no stock claim) and REVIEW v10 published. Release C gates passed (recovery rehearsal, live-schema check, rollback check, bundles, dry-run), but applying 0061 was refused by the agent permission system: Release C and the live test wait. NO_DRIFT 08:14:59 UTC against `GFS-V2-TASK088-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK088_PRODUCTION_RELEASE.md`.
+
 ## Task087 (2026-12-10)
 Release C candidate (this commit): migration 0061 (additive), authorized COD fallback, T+10/20/25/30 reminders, review instead of silent expiry, automatic internal VPL/RGL allocation; all switches off, not deployed. Tests 900/900, tsc, eslint, audit 0, runtime 104/104 (local webhook median 325 ms, P95 661 ms, 99 samples). NO_DRIFT 07:53 UTC. Owner: approve 0061 + commit, Pay Advance tap as confirmation, Pakistan Post series evidence. Report: `docs/GFS_ORDERFLOW_TASK087_COD_FALLBACK_POSTAL_LIFECYCLE.md`.
 

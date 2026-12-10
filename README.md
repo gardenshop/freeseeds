@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current state (Task088, 2026-12-10)
+
+Live: API `c84972cd` (`0d7fd41`), Admin `22976f1d` (`1ac97f3`), schema 0060. Release C `230e1e6` (migration 0061) ready, gates passed, not applied. See `docs/GFS_ORDERFLOW_TASK088_PRODUCTION_RELEASE.md`.
+
 ## Current state (Task074, 2026-12-08)
 
 Live stage 1 unchanged. One candidate `449b506` ready, not deployed. Acceptance 34/44. See `docs/GFS_ORDERFLOW_TASK074_FINAL_RELEASE.md` and `docs/release/GFS-V2-activation-packages.md`.

@@ -166,3 +166,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 - Task086: reminder delivery, content restoration and COD fallback acceptance need genuine orders; gates stay 35/44.
 
 - Task087: COD fallback, T+20 and review state are synthetic-tested only; live acceptance needs migration 0061, release C and genuine orders. Gates stay 35/44.
+
+- Task088: A and B live; simplified payment screens verified structurally in the live Admin; content corrected. Live acceptance still needs genuine activity; Release C and the live test pending. Gates stay 35/44.
