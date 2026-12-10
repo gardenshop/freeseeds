@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task097 (2026-12-10)
+Task097: candidate `77a4c91` (supersedes `9309219`): Urdu currency as روپے everywhere with a shared formatter and a provider guard, direct JazzCash/Easypaisa/Bank Transfer buttons, simplified payment message. Tests 930/930, runtime 120/120. NOT deployed; awaiting one exact approval. Reminder root causes recorded (COD already confirmed; no verified free-entry evidence; one unexplained case with diagnostics added). Shipment 500 cause: local D1 emulator commit-token error. Bank Transfer stays OFF. Live unchanged: API `78656543`. Report `docs/GFS_ORDERFLOW_TASK097_URDU_CURRENCY_AND_PAYMENT_RELEASE.md`.
+
 ## Task096 (2026-12-10)
 Task096: candidate `9309219` (simplified payment message, direct JazzCash/Easypaisa/Bank Transfer reply buttons, no saving sentence, no COD among Advance methods) prepared and tested (924/924, runtime 120/120), NOT deployed; awaiting exact approval. Bank Transfer stays OFF: receiving account not owner-verified. Live unchanged: API `78656543`. Report `docs/GFS_ORDERFLOW_TASK096_PAYMENT_DESIGN_AND_DIRECT_BUTTONS.md`.
 

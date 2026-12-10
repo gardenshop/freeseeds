@@ -180,3 +180,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 - Task093: `252a82e` live. S1 live and S3 live closed on genuine evidence (37/44). REL03 stays open: the protected device test (WELCOME to payment screen, restart, typed cancel) has not run; it needs the tester chat freed of its open order. Payment-message rendering is not yet observed live; verify via the stored disclosure hash of the next authorization.
 
 - Task095: 37/44 unchanged. REL03 open: live test ran through the held payment screen; the two-button Advance/COD layout and 30-minute fallback terms are unobserved on a device. It closes on a genuine authorization hash match or a device view.
+
+- Task097: 37/44 unchanged. Candidate prepared, not live. REL03 stays open until a device view of the new payment screens.

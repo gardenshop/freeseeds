@@ -3539,3 +3539,6 @@ Live API `78656543` (code `e55f314`, bundle `fd8851ff…`); release config branc
 
 ## Task096 candidate (not live)
 Commit `9309219`; API bundle sha256 `ce2213ab…f00f9`; optional Admin bundle `b5a21fe6…782f3`; manifest `docs/release/GFS-V2-TASK096-payment-buttons-candidate.manifest.json`. Rollback API `78656543`.
+
+## Task097 candidate (not live)
+Commit `77a4c91`; API bundle sha256 `e32522e6…1a128`; optional Admin bundle `9fca6141…24339`; manifest `docs/release/GFS-V2-TASK097-urdu-currency-candidate.manifest.json`. `9309219` superseded. Rollback API `78656543`.

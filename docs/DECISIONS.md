@@ -3699,3 +3699,6 @@ Owner approved API-only `e55f314` (bundle `fd8851ff…`) and one allowance-15 wi
 
 ## 2026-12-10 Owner: payment message and direct buttons (Task096)
 Owner required: no saving sentence, distinct Advance/COD blocks, simpler fallback note, direct JazzCash/Easypaisa/Bank Transfer buttons, no COD inside Advance methods. Candidate `9309219` prepared; deployment awaits exact approval. Bank Transfer needs independent receiving-account verification first.
+
+## 2026-12-10 Owner: Urdu currency and payment release (Task097)
+Owner required روپے instead of Rs./PKR in all Urdu messages, completed direct buttons and a reminder investigation, and a corrected successor to 9309219. Candidate `77a4c91` prepared; `9309219` is superseded and must never be deployed. Deployment awaits one exact approval.
