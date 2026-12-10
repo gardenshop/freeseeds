@@ -1582,6 +1582,14 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
    }
    }
   const sessionFreeMessagingEvidence = data.freeMessagingEvidence;
+  // The stored state, for the compare-and-swap save, before any closed-order reset below.
+  const storedState = state;
+  // GFS-UNIFIED-CUSTOMER-FLOW-001 (Task091): a chat whose order was cancelled or archived elsewhere (Admin) is closed, so the
+  // customer is never offered payment for a closed order and can begin again with the welcome.
+  if (["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING"].includes(state) && data.orderId) {
+    const closedOrder = await db.prepare("SELECT 1 AS yes FROM orders WHERE id=? AND (cancelled_at IS NOT NULL OR archived_at IS NOT NULL OR state='CANCELLED')").bind(data.orderId).first();
+    if (closedOrder) { state = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: data.freeMessagingEvidence }; }
+  }
   let intentRow = data.intentId ? await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(data.intentId).first<{ intent_id:string;workflow_version:string;order_id:string;state:string;advance_total_pkr:number;cod_enabled:number;cod_fee_pkr:number|null;cod_total_pkr:number|null;cod_policy_revision:string|null;collection_policy_hash:string|null;remittance_policy_hash:string|null;presentation_message_id:string|null;presented_at:string|null;deadline_at:string|null;locale:"en"|"ur"|null;order_number:string;total_payable:number }>():undefined;
   if (intentRow) {
@@ -1715,6 +1723,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       || (feedback?.phase === "SUGGESTION_DECISION" && /^(ADD_SUGGESTION|SKIP_SUGGESTION)$/.test(normalized))
       || (feedback?.phase === "SUGGESTION_TEXT" && (normalized === "SKIP_SUGGESTION" || Boolean(message.text?.body?.trim())))))
     || (["NEW", "PAYMENT_PENDING", "COMPLETE"].includes(state) && normalized === "START")
+    || (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized))
+    || (state === "COMPLETE" && normalized === "NEW_ORDER")
     || (state === "LANGUAGE" && /^(LANG_EN|LANG_UR)$/.test(normalized))
     || (["FERTILIZER", "PRODUCT"].includes(state) && /^(YES|NO|ADD_FERTILIZER|SEEDS_ONLY)$/.test(normalized))
     || (state === "PROVINCE" && normalized.startsWith("PROVINCE_"))
@@ -1829,6 +1839,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     else reply = data.language === "ur" ? "آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD تبدیلی نہیں کی گئی۔" : "The order is no longer eligible; no COD change was applied.";
   }
   else if (state === "COD_PENDING" && normalized === "ADVANCE_PAYMENT") { reply = data.language === "ur" ? "یہ آرڈر پہلے ہی COD کے لیے تصدیق ہو چکا ہے۔ حالت دیکھنے کے لیے Check Order استعمال کریں۔" : "This order is already confirmed for Cash on Delivery. Use Check Order to view its status."; }
+  else if (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = cancellationFeedbackComplete(data.language ?? "en"); feedbackOptions = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] }; }
   else if (normalized === "CANCEL") { nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = data.language === "ur" ? "یہ غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔ دوبارہ شروع کرنے کے لیے START لکھیں۔" : "This unsubmitted order entry is cancelled. No order or payment was created. Reply START to begin again."; }
   else if (normalized === "BACK" && state === "REVIEW") { nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
   else if (/^(STATUS|CHECK_ORDER)$/i.test(normalized)) { const locale = data.language ?? "en"; const order = await getLatestOrderForWaId(db, event.from, data.orderId); const status = await sessionContent("ORDER_STATUS", "Use Check Order to see the current order and payment status."); const paymentStatusCopy = order ? await paymentCopyForOrder(db, order.id, "status_copy", locale) : undefined; reply = order ? `${paymentStatusCopy ?? status.text}\n${formatCustomerOrderStatus(order, locale)}` : locale === "ur" ? "اس واٹس ایپ گفتگو کے لیے کوئی آرڈر نہیں ملا۔" : "No order was found for this WhatsApp conversation."; }
@@ -1865,7 +1876,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         if (completePaymentMethods.length === 0 && !codAvailable) {
           data.paymentUnavailable = true;
           reply = noPaymentRequest();
-          feedbackOptions = { buttons: [{ id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] };
         } else {
           const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
           data.checkoutId ??= crypto.randomUUID();
@@ -1884,7 +1894,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
             if (!intent) {
               delete data.intentId;
               reply = data.language === "ur" ? "آرڈر کے اختیارات محفوظ نہیں ہو سکے۔ براہ کرم دوبارہ کوشش کریں۔" : "The order confirmation options could not be saved. Please try again.";
-              feedbackOptions = { buttons: [{ id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] };
             } else {
               // The summary was shown and confirmed on the previous screen; this message carries only the order reference and the options.
               const summary = locale === "ur" ? `آرڈر: ${provisional.orderNumber}` : `Order: ${provisional.orderNumber}`;
@@ -2053,8 +2062,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       reply = data.language === "ur" ? "اپنی ادائیگی کی ایپ میں دکھایا گیا ٹرانزیکشن حوالہ 4 سے 80 حروف میں بھیجیں، آرڈر نمبر نہیں۔" : "Reply with the 4-80 character transaction reference shown in your payment app, not the order number.";
     }
   }
-  else if (state === "COMPLETE" && normalized === "START") { const order = await getLatestOrderForWaId(db, event.from, data.orderId); reply = order ? `${formatCustomerOrderStatus(order, data.language ?? "en")}\n${noPaymentRequest()}` : noPaymentRequest(); }
-  else if (state === "CANCELLED") { reply = cancellationFeedbackComplete(data.language ?? "en"); }
+  else if (state === "COMPLETE" && normalized === "NEW_ORDER") { nextState = "LANGUAGE"; data = { freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = LANGUAGE_SELECTION_PROMPT; }
+  else if (state === "COMPLETE" && normalized === "START") { feedbackOptions = { buttons: [{ id: "CHECK_ORDER", title: data.language === "ur" ? "آرڈر چیک کریں" : "Check Order" }, { ...orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en"), id: "NEW_ORDER" }] }; const order = await getLatestOrderForWaId(db, event.from, data.orderId); reply = order ? `${formatCustomerOrderStatus(order, data.language ?? "en")}\n${noPaymentRequest()}` : noPaymentRequest(); }
+  else if (state === "CANCELLED") { reply = cancellationFeedbackComplete(data.language ?? "en"); feedbackOptions = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] }; }
   if (!reply && state === "LANGUAGE") reply = LANGUAGE_SELECTION_PROMPT;
   // Text sent while the Advance/COD choice is still open repeats that choice.
   if (!reply && state === "PAYMENT_METHOD" && data.orderId && data.orderNumber && data.codQuote && !data.intentId && codAvailable) reply = presentPaymentChoice(data.orderNumber, Number(data.codQuote.baseAmountPkr));
@@ -2104,7 +2114,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let options: ConversationReplyOptions = feedbackOptions ?? {};
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
-  } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
+  } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (state === "COMPLETE" && normalized === "NEW_ORDER") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
      options = { buttons: [{ id: "LANG_UR", title: "اردو" }, { id: "LANG_EN", title: "English" }] };
   } else if (sessionFlowToken) {
     options = { flow: { id: flowId, token: sessionFlowToken } };
@@ -2159,7 +2169,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,state_data=excluded.state_data,last_inbound_message_id=excluded.last_inbound_message_id,updated_at=excluded.updated_at
     WHERE whatsapp_conversations.state=? AND whatsapp_conversations.state_data=?
     AND (? IS NULL OR ?='COD_PENDING' OR ?=1 OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))`)
-    .bind(conversationId, event.from, nextState, JSON.stringify(data), event.id, now, now, state, originalStateData, data.orderId ?? null, nextState, statusReply ? 1 : 0, data.orderId ?? null);
+    .bind(conversationId, event.from, nextState, JSON.stringify(data), event.id, now, now, storedState, originalStateData, data.orderId ?? null, nextState, statusReply ? 1 : 0, data.orderId ?? null);
   const statements = [conversationStatement];
   if (pendingCancellationEvent) {
     statements.push(db.prepare(`INSERT INTO checkout_cancellation_events
@@ -2210,7 +2220,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       return true;
     }
     if (delivery.textSent) return true;
-    await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID'))").bind(state, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), paymentSelection.orderId).run();
+    await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID'))").bind(storedState, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), paymentSelection.orderId).run();
     return true;
   }
   const association: ConversationOutboundAssociation = data.orderId
@@ -2220,7 +2230,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply, options, sendIdempotencyKey, association);
   const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string;last_error:string|null}>();
   const freePolicyBlocked = failedReply?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") ?? false;
-  if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(state, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
+  if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(storedState, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
   if (sent.sent && sent.messageId) {
     const promptHash = await hashSourceEvidence(sent.messageId);
     const actionIds = [...(options.buttons ?? []).map(({ id }) => id), ...(options.list?.rows ?? []).map(({ id }) => id)];

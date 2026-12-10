@@ -474,6 +474,39 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(count("orders")).toBe(0);
   });
 
+  // Task091: a chat whose order was cancelled in Admin is closed: no payment prompt for the closed order, typed CANCEL
+  // is answered, and "Place a new order" leads to the welcome and the offer.
+  it.each(["en", "ur"] as const)("Task091 route matrix: a chat whose order was cancelled in Admin restarts with the welcome (%s)", async (locale) => {
+    await reachOptions(locale);
+    const orderId = intent().order_id;
+    sqlite.prepare("UPDATE orders SET state='CANCELLED',cancelled_at=? WHERE id=?").run(new Date().toISOString(), orderId);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_METHOD',state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    publishSyntheticWelcome();
+    await inbound("Hi");
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(buttons()).toEqual(["START"]);
+    expect(body()).not.toMatch(/JazzCash|Easypaisa|payment method|ادائیگی کا طریقہ/i);
+    await inbound("CANCEL");
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(buttons()).toEqual(["START"]);
+    await inbound(tap("START"));
+    expectWelcome();
+    await expectOfferThenFertilizer(locale);
+    expect(count("orders")).toBe(1);
+  });
+
+  it.each(["en", "ur"] as const)("Task091 route matrix: a completed customer keeps order status and can place a new order (%s)", async (locale) => {
+    await inbound("START");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='COMPLETE',state_data=?").run(JSON.stringify({ language: locale }));
+    await inbound("START");
+    expect(conversation()?.state).toBe("COMPLETE");
+    expect(buttons()).toEqual(["CHECK_ORDER", "NEW_ORDER"]);
+    publishSyntheticWelcome();
+    await inbound(tap("NEW_ORDER"));
+    expectWelcome();
+    await expectOfferThenFertilizer(locale);
+  });
+
   it.each(["en", "ur"] as const)("takes one COD tap without any free window (%s)", async (locale) => {
     const { say } = await reachOptionsWithoutFreeWindow(locale);
     const deadline = intent().deadline_at;
