@@ -52,6 +52,15 @@ describe("owner-confirmed test order classification", () => {
     expect(() => sqlite.prepare("DELETE FROM orders WHERE id='test'").run()).toThrow(/HOLD/);
   });
 
+  it("classifies the owner-confirmed Task101 test order once, with one audit and a required confirmation", async () => {
+    const { sqlite, db } = database();
+    sqlite.prepare("UPDATE orders SET order_number='FS-K140-XEXQ-CDBD' WHERE id='genuine'").run();
+    expect((await classify(db, "genuine", "CLASSIFY FS-K140-XEXQ-CDBD AS TEST")).body).toEqual({ ok: true });
+    expect(sqlite.prepare("SELECT test_order,financial_fulfillment_hold AS hold FROM orders WHERE id='genuine'").get()).toEqual({ test_order: 1, hold: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='ORDER_CLASSIFIED_TEST'").get()).toEqual({ n: 1 });
+    expect((await classify(db, "test", "yes")).status).toBe(400);
+  });
+
   it("refuses other orders and a missing confirmation", async () => {
     const { sqlite, db } = database();
     expect((await classify(db, "genuine", "CLASSIFY FS-261019-000002 AS TEST")).status).toBe(409);
@@ -75,7 +84,7 @@ describe("classification button", () => {
     const { db } = database();
     const env = { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never;
     const get = async (path: string) => app.fetch(new Request(`${origin}${path}`, { headers: auth }), env);
-    expect(await (await get("/orders")).text()).toContain("order.classifiedTest||order.orderNumber!=='FS-261019-000001'");
+    expect(await (await get("/orders")).text()).toContain('order.classifiedTest||!["FS-261019-000001","FS-K140-XEXQ-CDBD"].includes(order.orderNumber)');
     const flag = async () => ((await (await get("/api/orders/test")).json()) as { order: { classifiedTest: boolean } }).order.classifiedTest;
     expect(await flag()).toBe(false);
     await classify(db, "test", "CLASSIFY FS-261019-000001 AS TEST");
