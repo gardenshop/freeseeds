@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, switchIntentAdvanceToCod, ORDER_INTENT_DURATION_MS, ORDER_INTENT_VERSION } from "../apps/api/src/order-intent.js";
+import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentPaymentMessage, orderIntentReminderText, queueDueOrderIntentReminders, switchIntentAdvanceToCod, ORDER_INTENT_DURATION_MS, ORDER_INTENT_VERSION } from "../apps/api/src/order-intent.js";
 import worker, { finalizeCodOrder } from "../apps/api/src/index.js";
 import { enqueueDuePaymentChoiceRecoveryStages } from "../apps/api/src/payment-choice-recovery.js";
 import { persistInboundLeadAccounting, reconcileFirstResponseFreeWindowStatuses } from "../packages/core/src/webhook.js";
@@ -161,13 +161,11 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
   });
 
   it("uses bilingual customer copy and buttons for every intent stage", () => {
-    const englishOptions = orderIntentOptionsText("en", 250, 375, 125);
-    const urduOptions = orderIntentOptionsText("ur", 250, 375, 125);
-    // Task090 compact options: time, Advance with the Rs.125 saving, COD with the fee, one-tap COD; same layout in Urdu.
-    expect(englishOptions).toBe("Confirm within 30 minutes.\nAdvance: PKR 250 (save PKR 125)\nCash on Delivery: PKR 375 (includes PKR 125 fee)\nTapping COD confirms now. Advance confirms your order when payment is received.");
-    expect(urduOptions).toBe("30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR 250 (PKR 125 کی بچت)\nڈلیوری پر ادائیگی: PKR 375 (PKR 125 فیس شامل)\nCOD بٹن دبانے سے آرڈر ابھی کنفرم ہو جاتا ہے۔ پیشگی ادائیگی موصول ہونے پر آرڈر کنفرم ہوتا ہے۔");
-    expect(orderIntentOptionsText("en", 250)).toBe("Confirm within 30 minutes.\nAdvance: PKR 250\nYour order is confirmed when payment is received.");
-    expect(englishOptions.split("\n")).toHaveLength(4);
+    // GFS-PAYMENT-MESSAGE-DESIGN-001 (Task092): exact approved layout, bold headings, icons, separate bold Cash Collection Fee.
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose how you want to pay.*\n\n💳 *Advance Payment: Rs.250*\nPay now and save Rs.125.\n\n🚚 *Cash on Delivery: Rs.375*\n*Cash Collection Fee: Rs.125 (included)*\nPay when your parcel arrives.\n\n⏳ Confirm within 30 minutes.");
+    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*ادائیگی کا طریقہ منتخب کریں۔*\n\n💳 *پیشگی ادائیگی: Rs.250*\nابھی ادائیگی کریں اور Rs.125 بچائیں۔\n\n🚚 *ڈلیوری پر ادائیگی: Rs.375*\n*کیش کلیکشن فیس: Rs.125 (شامل)*\nپارسل ملنے پر ادائیگی کریں۔\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔");
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, undefined, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose how you want to pay.*\n\n💳 *Advance Payment: Rs.250*\nPay now using available payment methods.\n\n⏳ Confirm within 30 minutes.");
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).not.toMatch(/Order Summary|PKR|━|=====/);
     expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }]);
     expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس Rs.250" }, { id: "PAY_COD", title: "COD Rs.375" }]);
     expect(formatIntentRemainingTime("2026-11-26T10:30:00.000Z", new Date("2026-11-26T10:10:30.000Z"), "en")).toBe("19 minutes 30 seconds");

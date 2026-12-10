@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { d1Changes } from "./helpers/d1-changes.js";
-import { anchorOrderIntentOnDelivery, expireDueOrderIntents, expireOrderIntent, orderIntentCodFallbackConfirmedText, orderIntentFallbackOptionsText, orderIntentOptionsText, orderIntentReminderText, orderIntentStatusLine, ORDER_INTENT_VERSION, queueDueOrderIntentReminders } from "../apps/api/src/order-intent.js";
+import { anchorOrderIntentOnDelivery, expireDueOrderIntents, expireOrderIntent, orderIntentCodFallbackConfirmedText, orderIntentPaymentMessage, orderIntentReminderText, orderIntentStatusLine, ORDER_INTENT_VERSION, queueDueOrderIntentReminders } from "../apps/api/src/order-intent.js";
 import { codFallbackDisclosure, recordCodFallbackAuthorization } from "../apps/api/src/order-intent-fallback.js";
 
 let sqlite: DatabaseSync;
@@ -54,7 +54,7 @@ const warned = () => sqlite.prepare("UPDATE order_confirmation_intent_stages SET
 const order = () => sqlite.prepare("SELECT state,payment_status FROM orders WHERE id='o'").get();
 const count = (sql: string) => (sqlite.prepare(`SELECT COUNT(*) n FROM ${sql}`).get() as { n: number }).n;
 async function authorize(locale: "en" | "ur" = "en", event = "wamid-consent") {
-  const disclosure = await codFallbackDisclosure(orderIntentFallbackOptionsText(locale, 250, 375, 125), locale, 250, 375, 125);
+  const disclosure = await codFallbackDisclosure(orderIntentPaymentMessage(locale, "FS-TEST-0001", 250, 375, 125, true), locale, 250, 375, 125);
   return recordCodFallbackAuthorization(makeDb(), { intentId: "i", orderId: "o", disclosure, consentAction: "PAY_ADVANCE", providerEventId: event, now: at(2) });
 }
 
@@ -62,15 +62,10 @@ describe("Task087 COD fallback on migration 0061", () => {
   beforeEach(() => { sqlite = new DatabaseSync(":memory:"); applyMigrations(); });
 
   it("discloses the exact amounts and the fallback in both languages, compactly", () => {
-    const en = orderIntentFallbackOptionsText("en", 250, 375, 125), ur = orderIntentFallbackOptionsText("ur", 250, 375, 125);
-    expect(en).toContain("Advance: PKR 250 (save PKR 125)");
-    expect(en).toContain("Cash on Delivery: PKR 375 (includes PKR 125 fee)");
-    expect(en).toContain("confirmed automatically as Cash on Delivery for PKR 375");
-    expect(ur).toContain("ڈلیوری پر ادائیگی: PKR 375");
-    expect(ur).toContain("PKR 125 کی بچت");
-    expect(en.split("\n")).toHaveLength(4);
-    expect(orderIntentOptionsText("en", 250, 375, 125, true)).toBe(en);
-    expect(orderIntentOptionsText("en", 250, 375, 125)).not.toContain("automatically");
+    // GFS-PAYMENT-MESSAGE-DESIGN-001: the fallback terms are the last line, only while COD fallback is active.
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125, true)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose how you want to pay.*\n\n💳 *Advance Payment: Rs.250*\nPay now and save Rs.125.\n\n🚚 *Cash on Delivery: Rs.375*\n*Cash Collection Fee: Rs.125 (included)*\nPay when your parcel arrives.\n\n⏳ Confirm within 30 minutes.\nBy choosing Advance, you agree to COD at Rs.375 if unpaid after 30 minutes.");
+    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125, true)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*ادائیگی کا طریقہ منتخب کریں۔*\n\n💳 *پیشگی ادائیگی: Rs.250*\nابھی ادائیگی کریں اور Rs.125 بچائیں۔\n\n🚚 *ڈلیوری پر ادائیگی: Rs.375*\n*کیش کلیکشن فیس: Rs.125 (شامل)*\nپارسل ملنے پر ادائیگی کریں۔\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی منتخب کرنے پر، 30 منٹ میں ادائیگی نہ ہونے کی صورت میں آپ Rs.375 پر ڈلیوری پر ادائیگی سے اتفاق کرتے ہیں۔");
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose how you want to pay.*\n\n💳 *Advance Payment: Rs.250*\nPay now and save Rs.125.\n\n🚚 *Cash on Delivery: Rs.375*\n*Cash Collection Fee: Rs.125 (included)*\nPay when your parcel arrives.\n\n⏳ Confirm within 30 minutes.");
     expect(orderIntentReminderText(20, "en", undefined, "10 minutes")).toBe("Reminder: 10 minutes left to confirm your order.");
     expect(orderIntentReminderText(20, "ur", undefined, "10 منٹ")).toContain("10 منٹ باقی");
     expect(orderIntentStatusLine("en", "5 minutes", 250, 375)).toBe("⏳ 5 minutes left · Advance PKR 250 · COD PKR 375");

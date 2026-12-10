@@ -10,7 +10,7 @@ import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
-import { allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentOptionsText, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { orderIntentPaymentMessage, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
@@ -60,6 +60,7 @@ type Env = {
     WHATSAPP_TEST_ORDER_ENABLED?: string;
     WHATSAPP_TEST_RECIPIENT?: string;
     WHATSAPP_TEST_WINDOW_START?: string;
+    WHATSAPP_TEST_REPLY_ALLOWANCE?: string;
     WHATSAPP_TEST_RELAY_ENABLED?: string;
     WHATSAPP_TEST_RELAY_URL?: string;
     WHATSAPP_TEST_RELAY_SECRET?: string;
@@ -121,7 +122,7 @@ function whatsappProvider(env: Env["Bindings"], kind = env.WHATSAPP_PROVIDER, en
     phoneNumberId: env.META_PHONE_NUMBER_ID,
     verifyToken: env.WEBHOOK_VERIFY_TOKEN,
     appSecret: env.META_APP_SECRET,
-    outboundGuard: testOutboundGuard ?? createRecipientAttemptBudgetGuard(env.DB, { enabled: env.WHATSAPP_TEST_ORDER_ENABLED, recipient: env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID, windowStart: env.WHATSAPP_TEST_WINDOW_START }) ?? createWhatsAppRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID)
+    outboundGuard: testOutboundGuard ?? createRecipientAttemptBudgetGuard(env.DB, { enabled: env.WHATSAPP_TEST_ORDER_ENABLED, recipient: env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID, windowStart: env.WHATSAPP_TEST_WINDOW_START, limit: env.WHATSAPP_TEST_REPLY_ALLOWANCE }) ?? createWhatsAppRelayRecipientBlocker(env.WHATSAPP_TEST_RELAY_ENABLED, env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID)
   });
 }
 
@@ -862,43 +863,8 @@ export function guidedReplyMediaKey(normalized: string, state: string, nextState
 }
 
 function paymentChoiceMessage(locale: "en" | "ur", orderNumber: string, advanceTotal: number, codFee: number, includeCod = true): string {
-  const codTotal = advanceTotal + codFee;
-  if (!includeCod) return locale === "ur"
-    ? `✅ *آرڈر کی تصدیق ہو گئی!*
-آرڈر: ${orderNumber}
-
-*اپنے آرڈر کی ادائیگی کا طریقہ منتخب کریں۔*
-
-💳 *پیشگی ادائیگی: Rs.${advanceTotal}*
-دستیاب طریقوں سے ابھی ادائیگی کریں۔`
-    : `*Order Confirmed!* ✅
-Order: ${orderNumber}
-
-*Choose how you want to pay for your order.*
-
-💳 *Advance Payment: Rs.${advanceTotal}*
-Pay now using available payment methods.`;
-  if (locale === "ur") return `✅ *آرڈر کی تصدیق ہو گئی!*
-آرڈر: ${orderNumber}
-
-*اپنے آرڈر کی ادائیگی کا طریقہ منتخب کریں۔*
-
-💳 *پیشگی ادائیگی: Rs.${advanceTotal}*
-دستیاب طریقوں سے ابھی ادائیگی کریں اور *Rs.${codFee} بچائیں۔*
-
-🚚 *ڈلیوری پر ادائیگی: Rs.${codTotal}*
-ڈیلیوری پر رائیڈر/پوسٹ مین کو ادائیگی کریں۔
-اس میں Rs.${codFee} COD کلیکشن فیس شامل ہے۔`;
-  return `*Order Confirmed!* ✅
-Order: ${orderNumber}
-
-*Choose how you want to pay for your order.*
-
-💳 *Advance Payment: Rs.${advanceTotal}*
-Pay now and save Rs.${codFee}.
-
-🚚 *Cash on Delivery: Rs.${codTotal}*
-Pay upon delivery, including Rs.${codFee} COD fee.`;
+  // One approved layout for every payment screen (GFS-PAYMENT-MESSAGE-DESIGN-001); this path never discloses COD fallback.
+  return orderIntentPaymentMessage(locale, orderNumber, advanceTotal, includeCod ? advanceTotal + codFee : undefined, codFee, false);
 }
 
 function paymentChoiceButtonTitles(locale: "en" | "ur", advanceTotal: number, codTotal: number): { advance: string; cod: string } {
@@ -1481,6 +1447,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (prior?.status === "PERMANENT_FAILURE" && (prior.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") || prior.last_error === "WHATSAPP_SERVICE_WINDOW_CLOSED")) return true;
   if (recordedCancellationInput) return true;
   let normalized = (interactionId ?? text).toUpperCase().replace(/\s+/g, "_");
+  // Typed cancel in Urdu is the same command as CANCEL (GFS-LANGUAGE-PARITY-001).
+  if (!interactionId && /^(منسوخ|منسوخ_کریں|کینسل|کینسل_کریں|آرڈر_منسوخ_کریں)[۔.!]?$/.test(normalized)) normalized = "CANCEL";
   let state = row?.state ?? "NEW";
   // A due intent expires before the input is read, so the tap is answered against the expired state.
   let expiredIntentChat = false;
@@ -1724,6 +1692,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       || (feedback?.phase === "SUGGESTION_TEXT" && (normalized === "SKIP_SUGGESTION" || Boolean(message.text?.body?.trim())))))
     || (["NEW", "PAYMENT_PENDING", "COMPLETE"].includes(state) && normalized === "START")
     || (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized))
+    || (normalized === "CANCEL" && Boolean(data.orderId) && ["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"].includes(state))
     || (state === "COMPLETE" && normalized === "NEW_ORDER")
     || (state === "LANGUAGE" && /^(LANG_EN|LANG_UR)$/.test(normalized))
     || (["FERTILIZER", "PRODUCT"].includes(state) && /^(YES|NO|ADD_FERTILIZER|SEEDS_ONLY)$/.test(normalized))
@@ -1774,7 +1743,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (intentActionState && ["REVIEW", "PAYMENT_METHOD", "PAYMENT_PENDING", "COD_CONFIRM"].includes(state) && (invalidAction && ["REVIEW", "COD_CONFIRM"].includes(state) || state === "REVIEW" && !/^(PAY_ADVANCE|PAY_COD|STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized))) {
     nextState = "REVIEW";
     repeatOrderIntentOptions = true;
-    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\n\n${orderIntentOptionsText(data.language === "ur" ? "ur" : "en", Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr)}`;
+    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\n\n${orderIntentPaymentMessage(data.language === "ur" ? "ur" : "en", String(intentRow!.order_number ?? data.orderNumber ?? ""), Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr ?? 125, Boolean(data.codFallbackDisclosure))}`;
   }
   else if (intentRow?.state === "PAYMENT_REVIEW" && /^(PAY_ADVANCE|PAY_COD|CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = underReviewNotice(); }
   else if (invalidAction) { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; }
@@ -1840,6 +1809,19 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   else if (state === "COD_PENDING" && normalized === "ADVANCE_PAYMENT") { reply = data.language === "ur" ? "یہ آرڈر پہلے ہی COD کے لیے تصدیق ہو چکا ہے۔ حالت دیکھنے کے لیے Check Order استعمال کریں۔" : "This order is already confirmed for Cash on Delivery. Use Check Order to view its status."; }
   else if (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = cancellationFeedbackComplete(data.language ?? "en"); feedbackOptions = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] }; }
+  else if (normalized === "CANCEL" && data.orderId && ["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"].includes(state)) {
+    // Task092: typed cancel for an open order outside the 30-minute workflow.
+    const locale = data.language === "ur" ? "ur" : "en";
+    const orderNumber = data.orderNumber ?? "";
+    if (await cancelOpenOrderByCustomer(db, data.orderId, event.id)) {
+      nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence };
+      reply = locale === "ur" ? `آرڈر ${orderNumber} منسوخ کر دیا گیا ہے۔ کوئی ادائیگی واجب نہیں۔` : `Order ${orderNumber} has been cancelled. No payment is due.`;
+      feedbackOptions = { buttons: [orderIntentNewOrderButton(locale)] };
+    } else {
+      reply = locale === "ur" ? `آرڈر ${orderNumber} کی تصدیق یا ادائیگی ہو چکی ہے، اس لیے یہاں منسوخ نہیں ہو سکتا۔ آپ کی درخواست ہماری ٹیم کے جائزے کے لیے درج کر لی گئی ہے۔` : `Order ${orderNumber} is already confirmed or paid, so it cannot be cancelled here. Your request has been recorded for review by our team.`;
+      feedbackOptions = { buttons: [{ id: "CHECK_ORDER", title: locale === "ur" ? "آرڈر چیک کریں" : "Check Order" }] };
+    }
+  }
   else if (normalized === "CANCEL") { nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = data.language === "ur" ? "یہ غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔ دوبارہ شروع کرنے کے لیے START لکھیں۔" : "This unsubmitted order entry is cancelled. No order or payment was created. Reply START to begin again."; }
   else if (normalized === "BACK" && state === "REVIEW") { nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
   else if (/^(STATUS|CHECK_ORDER)$/i.test(normalized)) { const locale = data.language ?? "en"; const order = await getLatestOrderForWaId(db, event.from, data.orderId); const status = await sessionContent("ORDER_STATUS", "Use Check Order to see the current order and payment status."); const paymentStatusCopy = order ? await paymentCopyForOrder(db, order.id, "status_copy", locale) : undefined; reply = order ? `${paymentStatusCopy ?? status.text}\n${formatCustomerOrderStatus(order, locale)}` : locale === "ur" ? "اس واٹس ایپ گفتگو کے لیے کوئی آرڈر نہیں ملا۔" : "No order was found for this WhatsApp conversation."; }
@@ -1895,10 +1877,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
               delete data.intentId;
               reply = data.language === "ur" ? "آرڈر کے اختیارات محفوظ نہیں ہو سکے۔ براہ کرم دوبارہ کوشش کریں۔" : "The order confirmation options could not be saved. Please try again.";
             } else {
-              // The summary was shown and confirmed on the previous screen; this message carries only the order reference and the options.
-              const summary = locale === "ur" ? `آرڈر: ${provisional.orderNumber}` : `Order: ${provisional.orderNumber}`;
+              // The summary was shown and confirmed on the previous screen; this is the approved payment message (GFS-PAYMENT-MESSAGE-DESIGN-001).
               const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
-              reply = `${summary}\n\n${orderIntentOptionsText(locale, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr, fallbackDisclosed)}`;
+              reply = orderIntentPaymentMessage(locale, provisional.orderNumber, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr ?? Number(codSettings?.fee_pkr ?? 125), fallbackDisclosed);
               // The exact text the customer sees before choosing is bound to any later fallback authorization.
               if (fallbackDisclosed && data.codQuote) data.codFallbackDisclosure = await codFallbackDisclosure(reply, locale, provisional.quote.totalPayablePkr, data.codQuote.totalPkr, data.codQuote.feePkr);
               else delete data.codFallbackDisclosure;
@@ -2143,8 +2124,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   } else if (nextState === "PAYMENT_GRACE" || state === "PAYMENT_GRACE") {
     options = { buttons: [
       { id: "CONFIRM_COD", title: data.language === "ur" ? "COD کی تصدیق" : "Confirm COD" },
-      { id: "KEEP_ADVANCE", title: data.language === "ur" ? "ایڈوانس برقرار" : "Keep Advance" },
-      { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ" : "Cancel Order" }
+      { id: "KEEP_ADVANCE", title: data.language === "ur" ? "ایڈوانس برقرار" : "Keep Advance" }
     ] };
   } else if (nextState === "PAYMENT_METHOD" && paymentOptions.length) {
     options = intentRow && orderIntentAutomationEnabled

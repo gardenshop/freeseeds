@@ -94,25 +94,21 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
   return Number(results[0]?.meta?.changes??0)>=1;
 }
 
-export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number, codFeePkr?: number, codFallback = false): string {
-  if (codFallback && codTotalPkr !== undefined) return orderIntentFallbackOptionsText(locale, advanceTotalPkr, codTotalPkr, codFeePkr ?? 125);
-  // GFS-UNIFIED-CUSTOMER-FLOW-001: the compact options, same layout as the fallback version without the fallback sentence.
-  const fee = codFeePkr ?? 125;
-  if (locale === "ur") return codTotalPkr === undefined
-    ? `30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR ${advanceTotalPkr}\nادائیگی موصول ہونے پر آرڈر کنفرم ہوتا ہے۔`
-    : `30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR ${advanceTotalPkr} (PKR ${fee} کی بچت)\nڈلیوری پر ادائیگی: PKR ${codTotalPkr} (PKR ${fee} فیس شامل)\nCOD بٹن دبانے سے آرڈر ابھی کنفرم ہو جاتا ہے۔ پیشگی ادائیگی موصول ہونے پر آرڈر کنفرم ہوتا ہے۔`;
-  return codTotalPkr === undefined
-    ? `Confirm within 30 minutes.\nAdvance: PKR ${advanceTotalPkr}\nYour order is confirmed when payment is received.`
-    : `Confirm within 30 minutes.\nAdvance: PKR ${advanceTotalPkr} (save PKR ${fee})\nCash on Delivery: PKR ${codTotalPkr} (includes PKR ${fee} fee)\nTapping COD confirms now. Advance confirms your order when payment is received.`;
-}
-
 /**
- * GFS-COD-FALLBACK-001: the compact payment options. They disclose the exact COD payable and the fallback before
- * the customer's affirmative choice, so choosing advance authorizes fallback without another click.
+ * GFS-PAYMENT-MESSAGE-DESIGN-001 (owner, Task092): the one approved payment message, shown only after the customer
+ * confirmed the order details. Every path that shows payment options renders this layout; nothing else may.
+ * The Cash Collection Fee is shown on its own bold line and is included in the COD total. The fallback line is shown
+ * only when COD fallback is active, because the customer's Advance tap then authorizes it.
  */
-export function orderIntentFallbackOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr: number, codFeePkr: number): string {
-  if (locale === "ur") return `30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR ${advanceTotalPkr} (PKR ${codFeePkr} کی بچت)\nڈلیوری پر ادائیگی: PKR ${codTotalPkr} (PKR ${codFeePkr} فیس شامل)\nCOD بٹن دبانے سے آرڈر ابھی کنفرم ہو جاتا ہے۔ اگر آپ پیشگی ادائیگی منتخب کریں اور 30 منٹ میں ادائیگی موصول نہ ہو تو آرڈر PKR ${codTotalPkr} کی ڈلیوری پر ادائیگی کے طور پر خود بخود کنفرم ہو جائے گا۔`;
-  return `Confirm within 30 minutes.\nAdvance: PKR ${advanceTotalPkr} (save PKR ${codFeePkr})\nCash on Delivery: PKR ${codTotalPkr} (includes PKR ${codFeePkr} fee)\nTapping COD confirms now. If you choose advance and payment is not received within 30 minutes, your order is confirmed automatically as Cash on Delivery for PKR ${codTotalPkr}.`;
+export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber: string, advanceTotalPkr: number, codTotalPkr: number | undefined, codFeePkr: number, codFallback = false): string {
+  if (locale === "ur") {
+    const head = `*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: ${orderNumber}\n\n*ادائیگی کا طریقہ منتخب کریں۔*\n\n`;
+    if (codTotalPkr === undefined) return `${head}💳 *پیشگی ادائیگی: Rs.${advanceTotalPkr}*\nدستیاب طریقوں سے ابھی ادائیگی کریں۔\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔`;
+    return `${head}💳 *پیشگی ادائیگی: Rs.${advanceTotalPkr}*\nابھی ادائیگی کریں اور Rs.${codFeePkr} بچائیں۔\n\n🚚 *ڈلیوری پر ادائیگی: Rs.${codTotalPkr}*\n*کیش کلیکشن فیس: Rs.${codFeePkr} (شامل)*\nپارسل ملنے پر ادائیگی کریں۔\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔${codFallback ? `\nپیشگی ادائیگی منتخب کرنے پر، 30 منٹ میں ادائیگی نہ ہونے کی صورت میں آپ Rs.${codTotalPkr} پر ڈلیوری پر ادائیگی سے اتفاق کرتے ہیں۔` : ""}`;
+  }
+  const head = `*Order Details Confirmed!* ✅\nOrder: ${orderNumber}\n\n*Choose how you want to pay.*\n\n`;
+  if (codTotalPkr === undefined) return `${head}💳 *Advance Payment: Rs.${advanceTotalPkr}*\nPay now using available payment methods.\n\n⏳ Confirm within 30 minutes.`;
+  return `${head}💳 *Advance Payment: Rs.${advanceTotalPkr}*\nPay now and save Rs.${codFeePkr}.\n\n🚚 *Cash on Delivery: Rs.${codTotalPkr}*\n*Cash Collection Fee: Rs.${codFeePkr} (included)*\nPay when your parcel arrives.\n\n⏳ Confirm within 30 minutes.${codFallback ? `\nBy choosing Advance, you agree to COD at Rs.${codTotalPkr} if unpaid after 30 minutes.` : ""}`;
 }
 
 /** One compact status line for a reminder: time left and both amounts. */
@@ -362,4 +358,35 @@ export async function queueDueOrderIntentReminders(db: D1Database, now = new Dat
     if(Number(results[0]?.meta?.changes??0)>=1)queued+=1;
   }
   return queued;
+}
+
+/**
+ * Task092: a customer's typed cancel for an open order outside the 30-minute workflow. Only a genuinely cancellable
+ * order is cancelled (unpaid, no receipt, no COD, not a test, not archived); anything else is recorded for review.
+ */
+export async function cancelOpenOrderByCustomer(db: D1Database, orderId: string, providerEventId: string, now = new Date()): Promise<boolean> {
+  const timestamp = now.toISOString();
+  const results = await db.batch([
+    db.prepare(`UPDATE orders SET state='CANCELLED',payment_status='CANCELLED',updated_at=? WHERE id=?
+      AND state IN ('DETAILS_COMPLETED','PAYMENT_PENDING') AND payment_status='PENDING' AND archived_at IS NULL AND test_order=0 AND financial_fulfillment_hold=0
+      AND NOT EXISTS(SELECT 1 FROM order_confirmation_intents i WHERE i.order_id=orders.id AND i.state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING'))
+      AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=orders.id AND (p.review_state NOT IN ('PENDING','REJECTED') OR p.approved_amount IS NOT NULL OR p.approved_by IS NOT NULL OR p.approved_at IS NOT NULL))
+      AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=orders.id)
+      AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=orders.id)`).bind(timestamp, orderId),
+    db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
+      SELECT ?,'ORDER_CUSTOMER_CANCELLED','CUSTOMER','ORDER',id,?,?,? FROM orders WHERE id=? AND changes()=1 AND state='CANCELLED'`)
+      .bind(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ source: "TYPED_CANCEL", providerEventSha256: await sha256Text(`typed-cancel:${providerEventId}`) }), timestamp, orderId),
+    db.prepare("DELETE FROM order_eligibility_locks WHERE order_id=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND state='CANCELLED')").bind(orderId, orderId)
+  ]);
+  if (Number(results[0]?.meta?.changes ?? 0) >= 1) return true;
+  // Not cancellable here (confirmed, paid, in review, held or dispatched): the request is recorded once per message for operator review.
+  await db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
+    SELECT ?,'ORDER_CANCELLATION_REVIEW_REQUESTED','CUSTOMER','ORDER',id,?,?,? FROM orders WHERE id=? AND state<>'CANCELLED'`)
+    .bind(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ source: "TYPED_CANCEL" }), timestamp, orderId).run();
+  return false;
+}
+
+async function sha256Text(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

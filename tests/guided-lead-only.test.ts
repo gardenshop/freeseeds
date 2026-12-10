@@ -304,7 +304,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     codFallbackOn = true;
     try {
       await reachOptions(locale);
-      expect(body()).toContain(locale === "ur" ? "خود بخود کنفرم" : "confirmed automatically as Cash on Delivery for PKR 250");
+      expect(body()).toContain(locale === "ur" ? "آپ Rs.250 پر ڈلیوری پر ادائیگی سے اتفاق کرتے ہیں۔" : "By choosing Advance, you agree to COD at Rs.250 if unpaid after 30 minutes.");
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
       expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
@@ -433,7 +433,10 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
   it.each(["en", "ur"] as const)("Task090 route matrix: restart after expiry shows the welcome and the offer, with one new order (%s)", async (locale) => {
     await reachOptions(locale);
     // The options message carries the order reference and the compact options, not a second copy of the summary.
-    expect(body()).toMatch(locale === "ur" ? /^آرڈر: FS-/ : /^Order: FS-/);
+    // GFS-PAYMENT-MESSAGE-DESIGN-001: the approved payment message, not a second copy of the summary.
+    expect(body()).toMatch(locale === "ur" ? /^\*آرڈر کی تفصیلات کی تصدیق ہو گئی!\* ✅\nآرڈر: FS-/ : /^\*Order Details Confirmed!\* ✅\nOrder: FS-/);
+    expect(body()).toContain(locale === "ur" ? "*کیش کلیکشن فیس: Rs.125 (شامل)*" : "*Cash Collection Fee: Rs.125 (included)*");
+    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     expect(body()).not.toContain("Order Summary");
     sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -1376,7 +1379,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).toContain("💳 *Advance Payment: Rs.125*");
     expect(body()).toContain("save Rs.125.");
     expect(body()).toContain("🚚 *Cash on Delivery: Rs.250*");
-    expect(body()).toContain("Pay upon delivery, including Rs.125 COD fee.");
+    expect(body()).toContain("*Cash Collection Fee: Rs.125 (included)*\nPay when your parcel arrives.");
+    expect(body()).toMatch(/^\*Order Details Confirmed!\* ✅\nOrder: FS-/);
+    // The held/legacy path never discloses COD fallback.
+    expect(body()).not.toContain("By choosing Advance");
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     expect(buttonTitles()).toEqual(["Pay Advance Rs.125", "Pay COD Rs.250"]);
     const order = sqlite.prepare("SELECT id,order_number FROM orders").get() as { id: string; order_number: string };
@@ -1393,6 +1399,44 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toContain("PAY_JAZZCASH");
     expect(body()).toBe("Choose your payment method.");
     expect(body()).not.toContain("Choose payment method: Advance Payment or Cash on Delivery");
+  });
+
+  // Task092: typed cancel (English or Urdu) cancels a genuinely cancellable open order once and offers a new order;
+  // a confirmed COD order is not cancelled, and the request is recorded for review.
+  it.each([["en", "CANCEL"], ["ur", "منسوخ کریں"]] as const)("Task092: typed cancel on an open order cancels it once and offers a new order (%s)", async (locale, typed) => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview(locale);
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(conversation()?.state).toBe("PAYMENT_METHOD");
+    await inbound(typed);
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "CANCELLED", payment_status: "CANCELLED" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='ORDER_CUSTOMER_CANCELLED'").get()).toEqual({ count: 1 });
+    expect(buttons()).toEqual(["START"]);
+    await inbound(typed);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='ORDER_CUSTOMER_CANCELLED'").get()).toEqual({ count: 1 });
+    expect(buttons()).toEqual(["START"]);
+  });
+
+  it("Task092: typed cancel on a confirmed COD order is recorded for review and changes nothing", async () => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview("en");
+    await inbound(tap("CONFIRM_ORDER"));
+    await inbound(tap("COD"));
+    expect(conversation()?.state).toBe("COD_PENDING");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    await inbound("CANCEL");
+    expect(conversation()?.state).toBe("COD_PENDING");
+    expect(sqlite.prepare("SELECT state FROM orders").get()).toEqual({ state: "COD_PENDING" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='ORDER_CANCELLATION_REVIEW_REQUESTED'").get()).toEqual({ count: 1 });
+    expect(body()).toContain("recorded for review");
+    expect(buttons()).toEqual(["CHECK_ORDER"]);
   });
 
   it("localizes Image1 and both dynamic payment buttons for Urdu conversations", async () => {

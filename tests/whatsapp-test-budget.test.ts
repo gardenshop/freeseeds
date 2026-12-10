@@ -2,7 +2,7 @@ import { d1Changes } from "./helpers/d1-changes.js";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import apiWorker from "../apps/api/src/index.js";
-import { createMetaActivationService, createRecipientAttemptBudgetGuard, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, WHATSAPP_TEST_MESSAGE_LIMIT, WHATSAPP_TEST_WINDOW_MS } from "../packages/core/src/index.js";
+import { recipientAttemptLimit, createMetaActivationService, createRecipientAttemptBudgetGuard, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, WHATSAPP_TEST_MESSAGE_LIMIT, WHATSAPP_TEST_WINDOW_MS } from "../packages/core/src/index.js";
 
 function fixture(start = "2026-11-27T13:00:00.000Z") {
   const sqlite = new DatabaseSync(":memory:");
@@ -63,6 +63,18 @@ describe("isolated WhatsApp test budget", () => {
     await expect(guard.send(tester, { index: 11 }, async () => "never")).rejects.toThrow("WHATSAPP_TEST_BUDGET_EXHAUSTED");
     await expect(guard.send(other, {}, async () => "sent")).resolves.toBe("sent");
     expect(test.sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get()).toEqual({ n: WHATSAPP_TEST_MESSAGE_LIMIT });
+  });
+
+  it("Task092: a tester window may allow at most 15 attempts; the default and any other value stay 10", async () => {
+    for (const [value, expected] of [[undefined, 10], ["10", 10], ["12", 12], ["15", 15], ["16", 10], ["9", 10], ["1e1", 10], ["15.0", 10], ["", 10], ["999", 10]] as const) expect(recipientAttemptLimit(value)).toBe(expected);
+    const test = fixture();
+    const guard = createRecipientAttemptBudgetGuard(test.db, { enabled: "true", recipient: test.settings.recipient, windowStart: test.settings.windowStart, limit: "15" }, () => test.now)!;
+    const send = (body: string, to = test.settings.recipient) => guard.send(to!, { type: "text", text: { body } }, async () => ({ providerMessageId: body }));
+    for (let index = 1; index <= 15; index += 1) await send(`synthetic-${index}`);
+    await expect(send("synthetic-16")).rejects.toThrow("WHATSAPP_TEST_BUDGET_EXHAUSTED");
+    // Ordinary customers are never counted or blocked.
+    await expect(send("synthetic-customer", "+15555550124")).resolves.toEqual({ providerMessageId: "synthetic-customer" });
+    expect(test.sqlite.prepare("SELECT SUM(attempt_count) AS total FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET'").get()).toEqual({ total: 15 });
   });
 
   it("holds the recipient window on unknown provider acceptance", async () => {

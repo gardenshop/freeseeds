@@ -12,7 +12,13 @@ export type WhatsAppTestBudgetSettings = {
 
 export const RECIPIENT_ATTEMPT_WINDOW_MS = WHATSAPP_TEST_WINDOW_MS;
 export const RECIPIENT_ATTEMPT_LIMIT = WHATSAPP_TEST_MESSAGE_LIMIT;
-export type RecipientAttemptBudgetSettings = { enabled?: string; recipient?: string; windowStart?: string };
+export type RecipientAttemptBudgetSettings = { enabled?: string; recipient?: string; windowStart?: string; limit?: string };
+/** Owner (Task092): one tester window may allow up to 15 attempts; anything else keeps the default 10. */
+export const RECIPIENT_ATTEMPT_MAX_ALLOWANCE = 15;
+export function recipientAttemptLimit(value: string | undefined): number {
+  const limit = Number(value);
+  return value !== undefined && /^\d{1,2}$/.test(value) && limit >= RECIPIENT_ATTEMPT_LIMIT && limit <= RECIPIENT_ATTEMPT_MAX_ALLOWANCE ? limit : RECIPIENT_ATTEMPT_LIMIT;
+}
 
 function normalizedPhone(value: string): string {
   return value.replace(/\D/g, "");
@@ -28,6 +34,7 @@ export function createRecipientAttemptBudgetGuard(db: D1Database, settings: Reci
   const recipient = normalizedPhone(settings.recipient);
   const prefix = `whatsapp_test_budget:${recipient}:${startMs}:`;
   const legacyPrefix = `whatsapp_test_budget:${startMs}:`;
+  const attemptLimit = recipientAttemptLimit(settings.limit);
   // The window and budget restrict only the configured tester. Ordinary customers are not
   // test traffic, so an open, expired or malformed window must not stop their replies.
   const assertWindow = () => {
@@ -49,7 +56,7 @@ export function createRecipientAttemptBudgetGuard(db: D1Database, settings: Reci
           SELECT ?,?,'WHATSAPP_TEST_BUDGET','SENDING',1,?,? WHERE
           (SELECT COALESCE(SUM(attempt_count),0) FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%')) < ?
           AND NOT EXISTS(SELECT 1 FROM outbound_messages WHERE kind='WHATSAPP_TEST_BUDGET' AND status IN ('UNKNOWN','SENDING') AND (idempotency_key LIKE ? || '%' OR idempotency_key LIKE ? || '%'))
-          ON CONFLICT(idempotency_key) DO NOTHING`).bind(crypto.randomUUID(), key, now, now, prefix, legacyPrefix, RECIPIENT_ATTEMPT_LIMIT, prefix, legacyPrefix).run();
+          ON CONFLICT(idempotency_key) DO NOTHING`).bind(crypto.randomUUID(), key, now, now, prefix, legacyPrefix, attemptLimit, prefix, legacyPrefix).run();
       } catch { throw new Error("WHATSAPP_TEST_BUDGET_UNAVAILABLE"); }
       if (Number(reservation.meta?.changes ?? 0) < 1) {
         const existing = await db.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=? AND kind='WHATSAPP_TEST_BUDGET'").bind(key).first<{ status: string }>();
