@@ -10,7 +10,7 @@
     "preBookmarkTakenAt": "2026-12-10T08:20:29Z"
   },
   "deployed": {
-    "api": "2026-12-10T20:08:20Z (d14704b0, 77a4c91); rollback 78656543-9981-46bb-b741-db259852557c",
+    "api": "2026-12-10T20:08:20Z (d14704b0, 77a4c91); rollback 78656543-9981-46bb-b741-db259852557c; Task100 configuration-only redeploys: window opened 3bfbef4d (21:17Z), closed 90f42503 (21:21Z), same bundle, flag false, allowance 10",
     "admin": "2026-12-10T20:11:00Z (c8cd4ef6, 77a4c91); rollback d2d8e8ba",
     "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
   },
@@ -40,7 +40,7 @@
     "WHATSAPP_TEST_REPLY_ALLOWANCE": "10"
   },
   "live": {
-    "apiVersion": "d14704b0-a481-4259-b14f-367e4ad821d8",
+    "apiVersion": "90f42503-933e-4240-9de6-077faf5b0e7f",
     "adminVersion": "c8cd4ef6-fc09-4746-9079-1f9c9a2d41ff",
     "apiSecretNames": [
       "COD_TESTER_WA_ID",
