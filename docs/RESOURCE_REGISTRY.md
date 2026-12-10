@@ -3530,3 +3530,6 @@ Candidate `252a82e`, manifest `docs/release/GFS-V2-TASK092-payment-design-candid
 
 ## Task093 (2026-12-10)
 Live API `f96c22e7` (code `252a82e`, bundle `fafe0461…`); release config `codex/gfs-v2-release-task080` at `6648600`; live manifest `docs/release/GFS-V2-TASK093-LIVE.manifest.json`, private baseline `.audit-local/gfs-v2-task093-private.json`. Verified before actions: GitHub `gardenshop`, Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, Meta business `568026370701542` / ad account `1198439777611633` (Chrome, read only). Rollback: API `36f080cb`, then `c5af1505`. Protocol: before every WhatsApp Web send, confirm the open chat header is `@FreeSeeds`; abort otherwise.
+
+## Task094 (2026-12-10)
+Live API `e5e0bb60` (code `252a82e`, config-only redeploys; rollback `36f080cb`). Candidate bundle `api-e55f314` sha256 `fd8851ff4d320ef46571bd38d0ace7432b32ec088c24e56c300d32c031d3c054` (not deployed). Live manifest `docs/release/GFS-V2-TASK094-LIVE.manifest.json`.

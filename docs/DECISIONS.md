@@ -3690,3 +3690,6 @@ Owner rejected the compact payment text of `6720303`/`ebdd100`, ordered the appr
 
 ## 2026-12-10 Owner: final release and operational acceptance (Task093)
 Owner approved API-only `252a82e` (bundle `fafe0461…`), one tester window with allowance 15, resetting afterwards; `6720303` superseded and never to be deployed. Done: `252a82e` live, window opened and closed unused. Acceptance reassessed on genuine evidence: S1 live and S3 live closed. Open decision: how to free the tester chat of its open order before the protected test (operator expiry in Admin, or payment).
+
+## 2026-12-10 Owner: tester order expiry and final live test (Task094)
+Owner approved audited expiry of the tester order and one allowance-15 window. Expiry done; window run and closed after a live defect (operator expiry does not release the chat). Fix candidate `e55f314` needs separate exact approval before deployment.

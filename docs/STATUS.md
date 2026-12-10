@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task094 (2026-12-10)
+Task094: tester order FS-4YT1-0GG4-BM1R expired by operator (audited); defect: operator expiry leaves the chat stuck; candidate `e55f314` (API bundle `fd8851ff…`) awaiting approval, NOT deployed. Live API `e5e0bb60` (code `252a82e`), flag false, allowance 10, NO_DRIFT vs `GFS-V2-TASK094-LIVE.manifest.json`. Acceptance 37/44. Report `docs/GFS_ORDERFLOW_TASK094_FINAL_LIVE_TEST.md`.
+
 ## Task093 (2026-12-10)
 Live: API `f96c22e7` serving `252a82e` (approved payment message, typed cancel, bounded tester allowance; script equal to the approved upload), Admin `d2d8e8ba`, schema 0061. Gates 37/44: S1 and S3 live closed on genuine evidence (full COD-fallback lifecycle of one real order; 4 real payments through the one-TID screen). Protected live test not run: tester chat holds an open unheld order (review item, owner decision pending); one message was sent to a wrong WhatsApp chat by my error (disclosed). Test flag `false`, allowance `10`. NO_DRIFT 13:40 UTC against `GFS-V2-TASK093-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK093_FINAL_RELEASE.md`.
 
