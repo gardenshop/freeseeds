@@ -13,8 +13,9 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
 - Since 2026-12-09 live production is **GFS V2 operational freeze** (Task084; API `c0f335c9`, Admin `7a13c76f`, schema 0060, API code `4aa9835`, Admin code `5a0f9fa`; `docs/release/GFS-V2-TASK084-LIVE.manifest.json`; checkpoint tag `GFS-V2-OPERATIONAL-CHECKPOINT-1`). Rollback: Admin `9bd2de5d`, API `1d129ee1` then `128c4373` (never reverse D1).
-- Since 2026-12-10 (Task088): API `c84972cd` (code `0d7fd41`), Admin `22976f1d` (code `1ac97f3`), schema 0060, OFFER v27, REVIEW v10; `docs/release/GFS-V2-TASK088-LIVE.manifest.json`. Rollback: API `c0f335c9`, Admin `7a13c76f`; content via Admin Rollback.
-- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK088-LIVE.manifest.json --private ../.audit-local/gfs-v2-task088-private.json`.
+- Since 2026-12-10 (Task089): API `c5af1505`, Admin `d2d8e8ba` (code `230e1e6`), schema 0061, OFFER v27, REVIEW v10; `docs/release/GFS-V2-TASK089-LIVE.manifest.json`. Rollback: API `c84972cd` then `c0f335c9`, Admin `22976f1d` then `7a13c76f`; never reverse D1.
+- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK089-LIVE.manifest.json --private ../.audit-local/gfs-v2-task089-private.json`.
+- Under `--keep-vars` a variable removed from the config stays live: switch off by setting `"false"`.
 - History: **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
 
 ## GFS-V2-ISOLATION-001

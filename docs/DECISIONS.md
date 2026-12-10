@@ -3675,3 +3675,6 @@ Owner approved preparing and isolated testing of migration 0061 only. Fallback n
 
 ## 2026-12-10 Owner: Releases A/B, content, conditional Release C (Task088)
 Owner approved Release A `0d7fd41` and Release B `1ac97f3` (deployed), REVIEW v10 and removing "Limited Stock" from OFFER (published as v27), Release C `230e1e6` with 0061 conditional on rehearsal and checks (gates passed, apply pending), one protected live test after deployment, and the Pay Advance tap as fallback authorization when the COD amount and conversion terms are shown before it. The "based on stock availability" sentence stays (not covered by the approval).
+
+## 2026-12-10 Owner: migration 0061 and Release C (Task089)
+Owner approved applying 0061, deploying Release C `230e1e6` with the new switches off, and one protected live test. Done; the test window was opened for the tester only and closed with `WHATSAPP_TEST_ORDER_ENABLED=false` (removing a variable is not enough under `--keep-vars`).

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current state (Task089, 2026-12-10)
+
+Live: API `c5af1505`, Admin `d2d8e8ba` (Release C `230e1e6`), schema 0061; COD fallback and auto-allocation off. One protected live test: checkout to the compact summary PASS; restart shows a plain language prompt and skips OFFER (with Cancel Order) - code findings for owner decision. NO_DRIFT 08:38 UTC against `GFS-V2-TASK089-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK089_MIGRATION0061_RELEASE_C.md`.
+
 ## Current state (Task088, 2026-12-10)
 
 Live: API `c84972cd` (`0d7fd41`), Admin `22976f1d` (`1ac97f3`), schema 0060. Release C `230e1e6` (migration 0061) ready, gates passed, not applied. See `docs/GFS_ORDERFLOW_TASK088_PRODUCTION_RELEASE.md`.

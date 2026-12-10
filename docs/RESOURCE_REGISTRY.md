@@ -1,5 +1,8 @@
 # Resource Registry
 
+## Task089 Verification (2026-12-10)
+- Verified before actions: GitHub `gardenshop`; Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; D1 `getfreeseeds-staging` `17b7e9f6-e08b-4bff-a756-10de30b49ab1`. Changed: D1 schema 0061; Workers API `c5af1505`, Admin `d2d8e8ba`; release branch `92115be`. Live test used the registered sender only; WhatsApp tester identity proven by the test-budget row. No Meta asset, payment setting, Label Printer, MO Printing or Hoja resource touched.
+
 ## Task088 Verification (2026-12-10)
 - Verified before actions: GitHub `gardenshop`; Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` (wrangler); Meta business `568026370701542`, ad account `1198439777611633` (Chrome, read only). Changed: Workers `getfreeseeds-api-staging` (`c84972cd`) and `getfreeseeds-admin-staging` (`22976f1d`); WhatsApp content OFFER v27, REVIEW v10. D1 `getfreeseeds-staging` unchanged (schema 0060). No Meta, payment, Label Printer, MO Printing or Hoja resource touched.
 
