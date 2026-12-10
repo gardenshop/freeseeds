@@ -1,0 +1,41 @@
+{
+  "candidate": "GFS-NEXT-V2 Release C (Task087)",
+  "status": "NOT APPROVED - no migration, deployment or switch change without owner approval of this commit, migration 0061 and each switch",
+  "commit": "230e1e67767f3de42e659fd815f782479bbed244",
+  "tree": "80fdcc40d94e79be19513022ac9fb2efb283da6c",
+  "bundles": "NOT BUILT - built and hashed at release from a clean tree",
+  "migrations": {
+    "0054_internal_tracking_references.sql": "5d06b363cdb82a2a333e59424a81bec98e212e49b8cd48aa9916fa241145b148",
+    "0055_financial_audit_append_only.sql": "947e47f222c55c460ada99bb7df1f3d17d645639aba78bbb8cade5ca0df4a3ad",
+    "0056_chat_turns.sql": "4c83b1b9df6bbc339c2019db998517d17a17f7cca974a90bcec165e945a19e10",
+    "0057_unique_tracking_numbers.sql": "3caa57582db447a42218a19f777b336a2e2263389a13bde804b3e565c174b2a3",
+    "0058_postal_tracking.sql": "7e64fa67687685b5a8c5afc35bc2ee2083086b844c110119ee3e9c45eedf5b8d",
+    "0059_historical_owner_confirmations.sql": "ab3bdd7b6401e2729f8e6ded6e8cb2b911cc6777a76bb9d9bfeabeb06360a9d0",
+    "0060_cod_mo_net_settlement.sql": "df03af9ef0cf23b41e68d7b955deeac3c5bb4360d64fdcebdb10d9c58a4e5dc2",
+    "0061_order_intent_cod_fallback_and_t20.sql": "65a4575c1aa06e60d41aba3d67bc45e9be4748dd70adb4715e110a475335e447"
+  },
+  "packageLockSha256": "adcee47f029265ec4bf7964f8f195a492095d50ce6b58d443cc48cb7423b8185",
+  "switchesDefaultOff": [
+    "ORDER_INTENT_COD_FALLBACK_ENABLED",
+    "TRACKING_AUTO_ALLOCATION_ENABLED",
+    "TRACKING_AUTO_ALLOCATION_FROM"
+  ],
+  "includes": {
+    "apiRepair": "0d7fd41",
+    "adminSimplePayment": "1ac97f3"
+  },
+  "replaces": {
+    "api": "c0f335c9",
+    "admin": "7a13c76f",
+    "schema": "0060"
+  },
+  "verification": {
+    "tests": "900/900",
+    "runtime": "104/104",
+    "tsc": "pass",
+    "eslint": "pass",
+    "npmAudit": 0,
+    "recoveryRehearsal0061": "BLOCKED - owner passphrase",
+    "wranglerDryRun": "NOT RUN"
+  }
+}
