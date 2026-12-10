@@ -1,0 +1,121 @@
+{
+  "release": "GFS-V2-TASK098",
+  "status": "Live: API 77a4c91 (Urdu currency, direct Advance buttons, revised payment message, reminder diagnostics), Admin 77a4c91 (Urdu label wording, sanitized 500 diagnostic), schema 0061. Test flag false, allowance 10, Bank Transfer disabled.",
+  "candidateCommit": "77a4c91 (manifest GFS-V2-TASK097-urdu-currency-candidate)",
+  "releaseCommit": "codex/gfs-v2-release-task080 (5d808a6 plus the closed test-window variables; WHATSAPP_TEST_ORDER_ENABLED=false, WHATSAPP_TEST_REPLY_ALLOWANCE=10, WHATSAPP_TEST_WINDOW_START inert)",
+  "migration": {
+    "name": "0061_order_intent_cod_fallback_and_t20.sql",
+    "sha256": "65a4575c1aa06e60d41aba3d67bc45e9be4748dd70adb4715e110a475335e447",
+    "appliedAt": "2026-12-10T08:21:26Z",
+    "preBookmarkTakenAt": "2026-12-10T08:20:29Z"
+  },
+  "deployed": {
+    "api": "2026-12-10T20:08:20Z (d14704b0, 77a4c91); rollback 78656543-9981-46bb-b741-db259852557c",
+    "admin": "2026-12-10T20:11:00Z (c8cd4ef6, 77a4c91); rollback d2d8e8ba",
+    "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
+  },
+  "servedBundles": {
+    "api": "e32522e6ad60a05836d41a754b4aae3bb96ef1050b3d28ec0ebdc4211b21a128",
+    "admin": "9fca61412f2c75c14799228a2c6d8307a4a672bdc2fd47c99d8c75875b24339b",
+    "note": "Uploaded 2026-12-10T15:11Z (67fbea19) with --no-bundle --keep-vars --strict from the e55f314 build; Task095 window 15:15:30Z opened (39a2252d) and closed 15:21:48Z (78656543), configuration-only; Admin bundle identical to Release C."
+  },
+  "rollback": {
+    "api": "78656543 (e55f314), then e5e0bb60",
+    "admin": "d2d8e8ba, then 22976f1d",
+    "d1": "never reverse D1; no migration in this release"
+  },
+  "activeSwitches": {
+    "ORDER_INTENT_AUTOMATION_ENABLED": "true",
+    "ORDER_INTENT_ROLLOUT_MODE": "PUBLIC",
+    "SHIPMENT_NOTIFICATIONS_ENABLED": "true",
+    "SHIPMENT_TEMPLATES_ENABLED": "false",
+    "PAYMENT_AUTOMATION_V2_ENABLED": "false",
+    "PAYMENT_REMINDERS_V2_ENABLED": "false",
+    "PAYMENT_CHOICE_RECOVERY_ENABLED": "true",
+    "META_CAPI_ENABLED": "false",
+    "TRACKING_AUTO_ALLOCATION_ENABLED": "true",
+    "TRACKING_AUTO_ALLOCATION_FROM": "2026-12-10T09:46:00.000Z",
+    "ORDER_INTENT_COD_FALLBACK_ENABLED": "true",
+    "WHATSAPP_TEST_ORDER_ENABLED": "false",
+    "WHATSAPP_TEST_REPLY_ALLOWANCE": "10"
+  },
+  "live": {
+    "apiVersion": "d14704b0-a481-4259-b14f-367e4ad821d8",
+    "adminVersion": "c8cd4ef6-fc09-4746-9079-1f9c9a2d41ff",
+    "apiSecretNames": [
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0061",
+      "tables": 73,
+      "indexes": 67,
+      "triggers": 93,
+      "testOrderSafeguards": 37,
+      "sha256": "6183f1e4b778a3a67f2ce7701b3f05dcf0ec25bda5d120695278941b88dc5054"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "d5495430566268089eb8eb4bdb1f6d1cd47140955e126ac28d61431bd9ce5f85"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 90,
+        "sha256": "7f0a495aa55a8e3ed541965d00749fc17ab7534e275a5eda75364172949009f9"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 127,
+        "sha256": "5f7f9953c07d5743625905a1d8ea5ab16d4c76aba53232c49478703a7c289d98"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  }
+}
