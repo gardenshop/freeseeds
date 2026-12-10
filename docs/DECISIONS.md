@@ -3666,3 +3666,6 @@ Released in Task084. Development frozen except defect repairs, safety correction
 
 ## 2026-12-09 Owner: simplified payment confirmation (Task085)
 One TID field and one Confirm Payment action; click is admin attestation, not bank verification. Candidate `1ac97f3`, Admin-only, awaiting exact approval (GFS-SIMPLE-PAYMENT-001).
+
+## 2026-12-10 Owner: critical WhatsApp flow repair (Task086)
+Silent expiry traced to a reminder-recipient defect and a free-billing block; Cancel buttons caused 9 of 15 cancellations. API candidate `0d7fd41` ready, not deployed. T+20, manual review and COD fallback consent wait for migration 0061 approval.

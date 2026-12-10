@@ -3509,3 +3509,6 @@ No secrets are stored in this registry.
 
 ## Task085 (2026-12-09)
 Simplified advance confirmation candidate `1ac97f3` (Admin-only, no migration) built and tested; not deployed. See `docs/GFS_ORDERFLOW_TASK085_SIMPLE_PAYMENT.md`. Gates 35/44 unchanged.
+
+## Task086 (2026-12-10)
+API candidate `0d7fd41` (reminder recipient fix, no routine Cancel, unwarned-expiry audit); Task085 Admin candidate `1ac97f3`. Tests 876/876, runtime 104/104. Not deployed. See `docs/GFS_ORDERFLOW_TASK086_FLOW_REPAIR.md`.

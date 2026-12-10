@@ -293,3 +293,15 @@ No production test runs during the freeze. Before any future authorized producti
 - The click is the signed-in admin's attestation. It is recorded as `PAYMENT_ADMIN_ATTESTATION` (`bankVerifiedByProvider:false`); never claim automatic bank verification and never fabricate bank evidence.
 - The server still enforces: authenticated admin, eligible order, bound receipt, verified destination, exact payable, method, genuine TID with leading zeros kept, no duplicate TID across orders or providers, idempotent concurrent clicks. COD never uses it. Database settlement guards are unchanged.
 - Candidate `1ac97f3` is Admin-only, no migration; not live until the owner approves that exact commit.
+
+## GFS-APPROVED-CONTENT-001 (owner, Task086, 2026-12-10; permanent)
+- The published Admin content registry (`/whatsapp-content`) is the only source of customer wording; no code path may compete with it. The approved welcome, offer, language, fertilizer, province, delivery and payment content is restored, never reworded, without owner approval. Code fallbacks apply only when no published version exists.
+- Routine screens carry no Cancel Order button. Cancellation and opt-out stay available as typed text and supported commands.
+- Order Summary is compact (seeds FREE, fertilizer, delivery, total, Confirm Order); the next message shows the order reference, Advance Rs.X (save Rs.125) and COD Rs.Y (includes the Rs.125 fee), from the actual order.
+
+## GFS-REMINDER-DELIVERY-001 (owner, Task086, 2026-12-10; permanent)
+- A reminder uses the verified conversation's WhatsApp identity; a returning customer's order row may have none. Owner target schedule T+10, T+20, T+25 reminders and a T+30 final message, each with actual remaining minutes, both amounts, pinned language, free-only; never after confirmation, receipt review, payment or cancellation.
+- An order must not expire silently: an expiry with no delivered reminder is audited (`ORDER_INTENT_EXPIRED_WITHOUT_REMINDER`) and a manual-review state is required. T+20 and the review state need migration 0061 (not yet approved).
+
+## GFS-COD-FALLBACK-CONSENT-001 (owner, Task086, 2026-12-10; permanent)
+- At T+30 an order converts to COD only if the customer previously agreed to the exact COD payable and fallback terms; otherwise the final message offers Confirm COD. Silence never converts. Receipt-review and paid orders never convert. Quote, Rs.125 fee, atomicity, duplicate protection and audit are unchanged. Not implemented yet (needs migration 0061).

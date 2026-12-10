@@ -162,3 +162,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 35/44 unchanged; the 9 open gates, evidence, dependency and state are in `docs/GFS_ORDERFLOW_TASK084_FREEZE.md`. S6 LABEL01-06 DEFERRED; the rest BLOCKED on genuine activity or outside parties.
 
 - Task085: simplified payment confirmation candidate `1ac97f3`; live acceptance requires a genuine advance payment (gates 35/44).
+
+- Task086: reminder delivery, content restoration and COD fallback acceptance need genuine orders; gates stay 35/44.

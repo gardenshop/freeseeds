@@ -243,3 +243,5 @@ Admin approval and MO settlement use conditional D1 statement chains plus migrat
 
 
 **Task085:** one-field payment confirmation candidate `1ac97f3` (not live; GFS-SIMPLE-PAYMENT-001).
+
+**Task086:** reminder-recipient fix and no routine Cancel button (API candidate `0d7fd41`, not live).

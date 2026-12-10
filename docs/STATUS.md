@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task086 (2026-12-10)
+API candidate `0d7fd41` and Admin candidate `1ac97f3` ready, not deployed; 876/876, runtime 104/104. Migration 0061 approval needed for T+20, manual review, COD fallback consent.
+
 ## Task085 (2026-12-09)
 Simplified payment confirmation candidate `1ac97f3` (Admin-only) ready, not deployed; tests 875/875, tsc/eslint/audit clean. Awaiting exact approval.
 
