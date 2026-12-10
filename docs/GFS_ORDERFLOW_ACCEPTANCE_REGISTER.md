@@ -9,9 +9,9 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task06
 | Stage | Passed | Done | Remaining | Evidence | Exact remaining work |
 |---|---|---|---|---|---|
 | S0 Audit and isolation | 10/10 | 100% | 0% | Live | None (A06 closed in Task071). |
-| S1 30-minute confirmation | 5/6 | 83% | 17% | V2 local | Live acceptance and enablement (automation is OFF). |
+| S1 30-minute confirmation | 6/6 | 100% | 0% | Live (genuine, Task093) | None: workflow ON/PUBLIC; complete genuine lifecycle with T+10/20/25/30 delivered, exact authorized COD conversion, one reference, no duplicates. |
 | S2 History reconciliation | 3/4 | 75% | 25% | V2 + live read | Release of the V2 reconciliation view and owner confirmation (incident order decided: test order). |
-| S3 Receipt/TID approval | 3/4 | 75% | 25% | Local, code live | Live receipt/TID approval acceptance with real funds. |
+| S3 Receipt/TID approval | 4/4 | 100% | 0% | Live (genuine, Task093) | None: 4 real payments approved 2026-12-10 through the V2 one-TID screen, each exact, receipt-bound, with a distinct TID. |
 | S4 Free-only messaging | 5/5 | 100% | 0% | Live | None (live gate closed in Task073). |
 | S5 VPL/RGL references | 2/3 | 67% | 33% | V2 local | Pakistan Post registration (external) and migration 0054 release. |
 | S6 Labels and amounts | 1/3 | 33% | 67% | RUNTIME_PASS / PARTIAL | Amounts and net settlement pass. Remaining: physical print and live use; owner confirmation of the commission basis. |
@@ -19,7 +19,7 @@ Current register for S0–S9 and O01–O23. Assessed 2026-12-08 after the Task06
 | S8 Customer shipment updates | 1/2 | 50% | 50% | LOCAL_PASS (mock) | Live: owner billing decision, approved templates, release. The send path is built and disabled. |
 | S9 Release | 4/5 | 80% | 20% | PARTIAL | REL02 closed 2026-12-09 (owner accepted the deployed Admin screens). Remaining: REL03 controlled tests (monitored rollout live, needs genuine activity). |
 
-**Total: 35/44 gates = 79.5%; 20.5% remaining (REL02 closed Task083). Stages fully accepted: 2/10 (S0, S4).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
+**Total: 37/44 gates = 84.1%; 15.9% remaining (S1 and S3 live closed Task093). Stages fully accepted: 4/10 (S0, S1, S3, S4).** LOCAL_PASS: S1, S3–S5, S7, S8 evidence. LIVE_PASS: S0 and the read-only part of S2.
 
 ## Gate by gate (Task064)
 
@@ -30,13 +30,13 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S0 audit units A01–A05, A07–A10 (9) | LIVE_PASS | — |
 | S0 A06 free-window and pricing evidence | LIVE_PASS | — (Task071: 10 of 10 ad chats since the release stored proof) |
 | S1 INT01-04, INT05-08, INT09-12, INT13-18, INT19-21 (5) | LOCAL_PASS | — |
-| S1 live acceptance | BLOCKED | Automation OFF; needs release and authorized test |
+| S1 live acceptance | LIVE_PASS (Task093) | Genuine order, 2026-12-10: options READ; T+10/20/25/30 each DELIVERED once; one authorization; one conversion at PKR 375 = quote; one reference |
 | S2 HIST01-06 | RUNTIME_PASS | — |
 | S2 HIST07-08 rates with denominators | LOCAL_PASS (new) | Return rate stays UNKNOWN without postal events |
 | S2 live read-only partition | LIVE_PASS | — |
 | S2 released reconciliation and owner confirmation | BLOCKED | View is live (Task069); owner confirmations |
 | S3 PAY01-05, PAY06-10, PAY11-14 (3) | LOCAL_PASS | — |
-| S3 live approval with real funds | BLOCKED | Release and a real payment |
+| S3 live approval with real funds | LIVE_PASS (Task093) | 4 payments approved 2026-12-10 via PAYMENT_ADMIN_ATTESTATION: exact, receipt, TID, genuine; 37 distinct TIDs |
 | S4 FEP01-05, 06-10, 11-15, 16-19 (4) | LOCAL_PASS | — |
 | S4 live pricing evidence and metrics | LIVE_PASS | — (Task073: per-contact proof stored, delivery states recorded, 0 paid incidents) |
 | S5 ALLOC01-07, ALLOC08-09 (2) | RUNTIME_PASS | — |
@@ -51,7 +51,7 @@ States: LIVE_PASS (production or real-world evidence), RUNTIME_PASS (local Worke
 | S9 SEC01-06 | LOCAL_PASS | — |
 | S9 REL01 source/build/live parity | LIVE_PASS | — (served code equals the manifest, Task069) |
 | S9 REL02 approved staging visual acceptance | LIVE_PASS (Task083) | Owner: "Accept the deployed Admin screens as REL02" (2026-12-09); deployed Admin `9bd2de5d`, `/postal` verified, no console error; earlier screens approved 2026-12-08 |
-| S9 REL03 authorized controlled tests | BLOCKED | No authorization during the freeze |
+| S9 REL03 authorized controlled tests | BLOCKED | Protected device test not yet run: the tester chat holds an open unheld order (owner decision pending, Task093) |
 | S9 REL04 rollback and no failing-gate release | LOCAL_PASS (rehearsal on real data, owner run) | — |
 
 ## The 10 open gates
@@ -176,3 +176,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 - Task091: restored flow live; genuine OFFER, compact options and COD confirmation observed (aggregate); tracking allocation verified live on one genuine COD order; COD fallback on, no live conversion yet; protected test blocked. Gates stay 35/44.
 
 - Task092: first genuine COD fallback conversion verified live (authorization recorded, 3 reminders delivered, exact amount, one COD row, one reference); 4 tracking references, no duplicates; 1 review item open (FALLBACK_NOT_DELIVERABLE, no silent expiry). Payment-message design, typed cancel and allowance are synthetic PASS in candidate `252a82e`, not live. Gates stay 35/44.
+
+- Task093: `252a82e` live. S1 live and S3 live closed on genuine evidence (37/44). REL03 stays open: the protected device test (WELCOME to payment screen, restart, typed cancel) has not run; it needs the tester chat freed of its open order. Payment-message rendering is not yet observed live; verify via the stored disclosure hash of the next authorization.

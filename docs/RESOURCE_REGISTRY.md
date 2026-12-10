@@ -3527,3 +3527,6 @@ Live API `36f080cb` (bundle `22192560…`, code `ebdd100`); release config `code
 
 ## Task092 (2026-12-10)
 Candidate `252a82e`, manifest `docs/release/GFS-V2-TASK092-payment-design-candidate.manifest.json` (API bundle `fafe0461…`, Admin bundle `2042f773…` = live). Content mapping: WELCOME v13, OFFER v27, FERTILIZER v15, REVIEW v10 from the registry; the payment message is the single code layout `orderIntentPaymentMessage` (not registry-managed). New variable `WHATSAPP_TEST_REPLY_ALLOWANCE` (absent = 10). Not live.
+
+## Task093 (2026-12-10)
+Live API `f96c22e7` (code `252a82e`, bundle `fafe0461…`); release config `codex/gfs-v2-release-task080` at `6648600`; live manifest `docs/release/GFS-V2-TASK093-LIVE.manifest.json`, private baseline `.audit-local/gfs-v2-task093-private.json`. Verified before actions: GitHub `gardenshop`, Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, Meta business `568026370701542` / ad account `1198439777611633` (Chrome, read only). Rollback: API `36f080cb`, then `c5af1505`. Protocol: before every WhatsApp Web send, confirm the open chat header is `@FreeSeeds`; abort otherwise.

@@ -3687,3 +3687,6 @@ Owner approved the API-only release of `ebdd100`, one protected test window of a
 
 ## 2026-12-10 Owner: payment message design and successor candidate (Task092)
 Owner rejected the compact payment text of `6720303`/`ebdd100`, ordered the approved layout restored (permanent rule GFS-PAYMENT-MESSAGE-DESIGN-001), approved developing successor candidate `252a82e`, typed cancel for cancellable open orders, and one tester allowance of at most 15 replies for one 30-minute window. `6720303` must not be deployed. Deployment of `252a82e` and the protected test need exact approval of that commit.
+
+## 2026-12-10 Owner: final release and operational acceptance (Task093)
+Owner approved API-only `252a82e` (bundle `fafe0461…`), one tester window with allowance 15, resetting afterwards; `6720303` superseded and never to be deployed. Done: `252a82e` live, window opened and closed unused. Acceptance reassessed on genuine evidence: S1 live and S3 live closed. Open decision: how to free the tester chat of its open order before the protected test (operator expiry in Admin, or payment).

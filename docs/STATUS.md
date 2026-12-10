@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task093 (2026-12-10)
+Live: API `f96c22e7` serving `252a82e` (approved payment message, typed cancel, bounded tester allowance; script equal to the approved upload), Admin `d2d8e8ba`, schema 0061. Gates 37/44: S1 and S3 live closed on genuine evidence (full COD-fallback lifecycle of one real order; 4 real payments through the one-TID screen). Protected live test not run: tester chat holds an open unheld order (review item, owner decision pending); one message was sent to a wrong WhatsApp chat by my error (disclosed). Test flag `false`, allowance `10`. NO_DRIFT 13:40 UTC against `GFS-V2-TASK093-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK093_FINAL_RELEASE.md`.
+
 ## Task092 (2026-12-10)
 Candidate `252a82e` (API only, no migration, Admin unchanged; supersedes `6720303`) restores the approved payment message on every path (bold headings, icons, separate bold Rs.125 Cash Collection Fee, fallback terms only while fallback is active; EN/UR exact-payload tests), adds typed cancel (EN/UR) for cancellable open orders and a bounded tester allowance (10–15). Tests 915/915, runtime 120/120, manifest verified, dry-run PASS, NO_DRIFT 13:05 UTC; awaiting exact approval, not deployed. Live unchanged: API `36f080cb`, Admin `d2d8e8ba`, schema 0061. Genuine activity since activation: first live COD fallback conversion (authorized, 3 reminders delivered, amount exact), 4 tracking references, 1 open review item. Report: `docs/GFS_ORDERFLOW_TASK092_PAYMENT_DESIGN_CANDIDATE.md`.
 
