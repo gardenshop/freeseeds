@@ -3684,3 +3684,6 @@ Owner approved restoring WELCOME v13 and OFFER v27 on every entry route and remo
 
 ## 2026-12-10 Owner: restored-flow release and activations (Task091)
 Owner approved the API-only release of `ebdd100`, one protected test window of at most 12 replies, COD fallback after the restored checkout and authorization checks pass, and tracking auto-allocation from the actual activation time. Done: `ebdd100` live; tracking from 09:46:00Z; COD fallback from 10:01:58Z after a genuine checkout through the restored flow. The 12-reply limit needs code (constant 10), so it was not applied; the test stopped on a stale-chat defect, fixed in candidate `6720303` awaiting approval.
+
+## 2026-12-10 Owner: payment message design and successor candidate (Task092)
+Owner rejected the compact payment text of `6720303`/`ebdd100`, ordered the approved layout restored (permanent rule GFS-PAYMENT-MESSAGE-DESIGN-001), approved developing successor candidate `252a82e`, typed cancel for cancellable open orders, and one tester allowance of at most 15 replies for one 30-minute window. `6720303` must not be deployed. Deployment of `252a82e` and the protected test need exact approval of that commit.

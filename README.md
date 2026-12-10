@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current state (Task092, 2026-12-10)
+
+Candidate `252a82e` (API only, no migration, Admin unchanged; supersedes `6720303`) restores the approved payment message on every path (bold headings, icons, separate bold Rs.125 Cash Collection Fee, fallback terms only while fallback is active; EN/UR exact-payload tests), adds typed cancel (EN/UR) for cancellable open orders and a bounded tester allowance (10–15). Tests 915/915, runtime 120/120, manifest verified, dry-run PASS, NO_DRIFT 13:05 UTC; awaiting exact approval, not deployed. Live unchanged: API `36f080cb`, Admin `d2d8e8ba`, schema 0061. Genuine activity since activation: first live COD fallback conversion (authorized, 3 reminders delivered, amount exact), 4 tracking references, 1 open review item. Report: `docs/GFS_ORDERFLOW_TASK092_PAYMENT_DESIGN_CANDIDATE.md`.
+
 ## Current state (Task091, 2026-12-10)
 
 Live: API `36f080cb` (code `ebdd100`, unified customer flow), Admin `d2d8e8ba`, schema 0061. Tracking auto-allocation ON from 09:46:00Z (first live reference `GFS-VPL-2612-0001`); COD fallback ON from 10:01:58Z. Genuine customers received OFFER and the compact options. Protected live test stopped after 2 of 10 attempts: the tester chat was stuck on the payment step of an order cancelled in Admin; fixed in candidate `6720303` (911/911, runtime 120/120, not deployed). NO_DRIFT 10:04 UTC against `GFS-V2-TASK091-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK091_RESTORED_FLOW_RELEASE.md`.
