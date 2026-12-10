@@ -285,3 +285,6 @@ Admin approval and MO settlement use conditional D1 statement chains plus migrat
 **Task085:** one-field payment confirmation candidate `1ac97f3` (not live; GFS-SIMPLE-PAYMENT-001).
 
 **Task086:** reminder-recipient fix and no routine Cancel button (API candidate `0d7fd41`, not live).
+
+## Task101 (2026-12-10)
+Live: API `89104d92` and Admin `c8cd4ef6` (code `77a4c91`), schema 0061. Operational scope (WhatsApp leads, 30 gates) 30/30; original 44 gates 38/44. Report: `docs/GFS_ORDERFLOW_TASK101_FINAL_CLOSURE.md`.

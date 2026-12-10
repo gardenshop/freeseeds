@@ -3702,3 +3702,6 @@ Owner required: no saving sentence, distinct Advance/COD blocks, simpler fallbac
 
 ## 2026-12-10 Owner: Urdu currency and payment release (Task097)
 Owner required روپے instead of Rs./PKR in all Urdu messages, completed direct buttons and a reminder investigation, and a corrected successor to 9309219. Candidate `77a4c91` prepared; `9309219` is superseded and must never be deployed. Deployment awaits one exact approval.
+
+## Task101 (owner, 2026-12-10)
+`FS-K140-XEXQ-CDBD` is an owner-confirmed test order; `FS-ASEW-39BJ-P38F` and it were expired through the audited review action. Classification in the database needs Admin candidate `e9095dc` (not approved yet). Operational scope for the WhatsApp leads launch is S0, S1, S3, S4 and S9; postal, historical reconciliation, physical printing and Bank Transfer stay separate and unfinished.

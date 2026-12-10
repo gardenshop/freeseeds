@@ -3542,3 +3542,6 @@ Commit `9309219`; API bundle sha256 `ce2213ab…f00f9`; optional Admin bundle `b
 
 ## Task097 candidate (not live)
 Commit `77a4c91`; API bundle sha256 `e32522e6…1a128`; optional Admin bundle `9fca6141…24339`; manifest `docs/release/GFS-V2-TASK097-urdu-currency-candidate.manifest.json`. `9309219` superseded. Rollback API `78656543`.
+
+## Task101 live set
+API Worker `getfreeseeds-api-staging` version `89104d92` (code `77a4c91`, bundle sha256 `e32522e6ad60a05836d41a754b4aae3bb96ef1050b3d28ec0ebdc4211b21a128`); Admin `getfreeseeds-admin-staging` version `c8cd4ef6` (bundle `9fca61412f2c75c14799228a2c6d8307a4a672bdc2fd47c99d8c75875b24339b`). Queue `getfreeseeds-events-staging` (consumer: API Worker), dead-letter `getfreeseeds-events-staging-dlq`. Rollback API `78656543`, Admin `d2d8e8ba`.
