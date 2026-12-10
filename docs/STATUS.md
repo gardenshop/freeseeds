@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task091 (2026-12-10)
+Live: API `36f080cb` (code `ebdd100`, unified customer flow), Admin `d2d8e8ba`, schema 0061. Tracking auto-allocation ON from 09:46:00Z (first live reference `GFS-VPL-2612-0001`); COD fallback ON from 10:01:58Z. Genuine customers received OFFER and the compact options. Protected live test stopped after 2 of 10 attempts: the tester chat was stuck on the payment step of an order cancelled in Admin; fixed in candidate `6720303` (911/911, runtime 120/120, not deployed). NO_DRIFT 10:04 UTC against `GFS-V2-TASK091-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK091_RESTORED_FLOW_RELEASE.md`.
+
 ## Task090 (2026-12-10)
 Candidate `ebdd100` (API only, no migration; Admin bundle unchanged): WELCOME text and image on every entry route, OFFER after language, no routine Cancel Order, REVIEW from the registry, compact payment options. Tests 907/907, runtime 120/120, tsc/eslint/audit clean, manifest verified, dry-run PASS, NO_DRIFT. Not deployed; live unchanged (API `c5af1505`, Admin `d2d8e8ba`, schema 0061). Report: `docs/GFS_ORDERFLOW_TASK090_UNIFIED_CUSTOMER_FLOW.md`.
 

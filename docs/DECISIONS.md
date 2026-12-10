@@ -3681,3 +3681,6 @@ Owner approved applying 0061, deploying Release C `230e1e6` with the new switche
 
 ## 2026-12-10 Owner: restore the complete approved flow (Task090)
 Owner approved restoring WELCOME v13 and OFFER v27 on every entry route and removing routine Cancel Order buttons; supersedes the Task048 OFFER/FERTILIZER merge. New permanent rule GFS-UNIFIED-CUSTOMER-FLOW-001. Candidate `ebdd100` prepared; release, the protected live test and the switch activations each need their own approval.
+
+## 2026-12-10 Owner: restored-flow release and activations (Task091)
+Owner approved the API-only release of `ebdd100`, one protected test window of at most 12 replies, COD fallback after the restored checkout and authorization checks pass, and tracking auto-allocation from the actual activation time. Done: `ebdd100` live; tracking from 09:46:00Z; COD fallback from 10:01:58Z after a genuine checkout through the restored flow. The 12-reply limit needs code (constant 10), so it was not applied; the test stopped on a stale-chat defect, fixed in candidate `6720303` awaiting approval.

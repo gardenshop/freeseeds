@@ -3521,3 +3521,6 @@ API candidate `0d7fd41` (reminder recipient fix, no routine Cancel, unwarned-exp
 
 ## Task090 (2026-12-10)
 Candidate `ebdd100`, manifest `docs/release/GFS-V2-TASK090-restart-flow-candidate.manifest.json` (API bundle `22192560…`, Admin bundle `2042f773…` = live). Content used: WELCOME v13, OFFER v27, FERTILIZER v15, REVIEW v10; none changed.
+
+## Task091 (2026-12-10)
+Live API `36f080cb` (bundle `22192560…`, code `ebdd100`); release config `codex/gfs-v2-release-task080` at `5d808a6`; live manifest `docs/release/GFS-V2-TASK091-LIVE.manifest.json`, private baseline `.audit-local/gfs-v2-task091-private.json`. Verified before actions: GitHub `gardenshop`, Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, Meta business `568026370701542` / WABA `2616648355452496` (Chrome, read only). Candidate `6720303`: manifest `docs/release/GFS-V2-TASK091-closed-chat-candidate.manifest.json`.

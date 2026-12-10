@@ -172,3 +172,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 - Task089: 0061 and Release C live; protected live checkout reached the compact summary; amounts, fallback disclosure and reminders not live-tested (held-order design, 10-reply budget). Gates stay 35/44.
 
 - Task090: unified-flow candidate `ebdd100` synthetic PASS on every entry route (EN/UR) and runtime 120/120; no live evidence yet. Gates stay 35/44.
+
+- Task091: restored flow live; genuine OFFER, compact options and COD confirmation observed (aggregate); tracking allocation verified live on one genuine COD order; COD fallback on, no live conversion yet; protected test blocked. Gates stay 35/44.
