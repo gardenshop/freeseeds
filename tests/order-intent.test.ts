@@ -165,8 +165,8 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     const urduOptions = orderIntentOptionsText("ur", 250, 375, 125);
     expect(englishOptions).toContain("Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD)");
     expect(urduOptions).toContain("30 منٹ کے اندر");
-    expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }, { id: "CANCEL_ORDER", title: "Cancel Order" }]);
-    expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس Rs.250" }, { id: "PAY_COD", title: "COD Rs.375" }, { id: "CANCEL_ORDER", title: "آرڈر منسوخ کریں" }]);
+    expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }]);
+    expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس Rs.250" }, { id: "PAY_COD", title: "COD Rs.375" }]);
     expect(formatIntentRemainingTime("2026-11-26T10:30:00.000Z", new Date("2026-11-26T10:10:30.000Z"), "en")).toBe("19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "en", undefined, "19 minutes 30 seconds")).toContain("within the remaining 19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "ur", undefined, "19 منٹ 30 سیکنڈ")).toContain("باقی 19 منٹ 30 سیکنڈ");
@@ -836,7 +836,44 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { interactive: { body: { text: string }; action: { buttons: Array<{ reply: { title: string } }> } } };
     expect(visibleWhatsAppText(request.interactive.body.text)).toContain("باقی 5 منٹ 30 سیکنڈ");
-    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس Rs.250", "COD Rs.375", "آرڈر منسوخ کریں"]);
+    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس Rs.250", "COD Rs.375"]);
+    expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT" });
+    expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "AWAITING_DECISION", deadline_at: deadline });
+  });
+
+  it("sends the reminder to the verified conversation when the returning customer row has no WhatsApp identity (Task086 silent-expiry repair)", async () => {
+    const start = Date.parse("2026-11-25T10:00:00.000Z");
+    const deadline = new Date(start + ORDER_INTENT_DURATION_MS).toISOString();
+    const freeMessagingEvidence = {
+      fep: { sourceType: "CTWA_AD", platform: "IOS", clickIdHash: "e".repeat(64), referralAt: new Date(start - 5 * 60_000).toISOString(), firstBusinessResponseAt: new Date(start - 4 * 60_000).toISOString(), expiryVerified: true, verifiedAt: new Date(start - 3 * 60_000).toISOString(), verifiedExpiresAt: new Date(start + 6 * 24 * 60 * 60_000).toISOString(), expiryEvidenceRef: "synthetic-delayed-expiry" },
+      pricing: { verified: true, billable: false, basis: "FEP", type: "free_entry_point", category: "REFERRAL_CONVERSION", messageCategory: "SERVICE", pricingModel: "PMP", form: "FREEFORM", evidenceRef: "synthetic-delayed-pricing", observedAt: new Date(start - 4 * 60_000).toISOString(), verifiedAt: new Date(start - 3 * 60_000).toISOString(), validUntil: new Date(start + 60 * 60_000).toISOString() }
+    };
+    seedIntent(new Date(start).toISOString(), "ur");
+    presentIntent(start);
+    sqlite.prepare("UPDATE order_confirmation_intents SET cod_enabled=1,cod_fee_pkr=125,cod_total_pkr=375,cod_policy_revision='synthetic-policy',collection_policy_hash='synthetic-collection',remittance_policy_hash='synthetic-remittance' WHERE intent_id='intent-synthetic'").run();
+    sqlite.prepare("UPDATE customers SET wa_id=NULL WHERE id='customer-synthetic'").run();
+    sqlite.prepare("UPDATE whatsapp_conversations SET wa_id='00000000000',state_data=? WHERE id='conversation-synthetic'").run(JSON.stringify({ language: "en", freeMessagingEvidence }));
+    sqlite.prepare("INSERT INTO whatsapp_events(provider_event_id,created_at) VALUES('message:inbound-synthetic',?)").run(new Date(start).toISOString());
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='QUEUED' WHERE intent_id='intent-synthetic' AND stage_minutes=10").run();
+    sqlite.prepare(`INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at)
+      VALUES('outbox-delayed-t10','intent-stage-10','WHATSAPP_ORDER_INTENT_STAGE','order-synthetic',?,'QUEUED',0,?,?,?)`)
+      .run(JSON.stringify({ intentId: "intent-synthetic", stageMinutes: 10, workflowVersion: ORDER_INTENT_VERSION, locale: "ur" }), new Date(start).toISOString(), new Date(start).toISOString(), new Date(start).toISOString());
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ messages: [{ id: "wamid-synthetic-delayed" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.useFakeTimers();
+    vi.setSystemTime(start + 24 * 60_000 + 30_000);
+    const message = { body: { kind: "WHATSAPP_ORDER_INTENT_STAGE", idempotencyKey: "intent-stage-10", entityId: "order-synthetic", schemaVersion: 1 }, ack: vi.fn(), retry: vi.fn() };
+    const db = makeDb();
+    const env = { DB: db, DEPLOYMENT_STATE: "READY", META_PROVIDER_ENABLED: "true", META_ACCESS_TOKEN: "synthetic-token", META_PHONE_NUMBER_ID: "synthetic-phone-id", ORDER_INTENT_AUTOMATION_ENABLED: "true", META_GRAPH_VERSION: "v26.0" } as never;
+    await worker.queue({ messages: [message] } as never, env);
+
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT", last_error: null });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { interactive: { body: { text: string }; action: { buttons: Array<{ reply: { title: string } }> } } };
+    expect(visibleWhatsAppText(request.interactive.body.text)).toContain("باقی 5 منٹ 30 سیکنڈ");
+    expect(request.interactive.action.buttons.map((button) => button.reply.title)).toEqual(["ایڈوانس Rs.250", "COD Rs.375"]);
     expect(sqlite.prepare("SELECT status FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT" });
     expect(sqlite.prepare("SELECT state,deadline_at FROM order_confirmation_intents WHERE intent_id='intent-synthetic'").get()).toEqual({ state: "AWAITING_DECISION", deadline_at: deadline });
   });

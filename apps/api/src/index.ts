@@ -2097,9 +2097,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   } else if (showOrderIntentOptions || repeatOrderIntentOptions) {
     options = { buttons: orderIntentOptionRows(data.language === "ur" ? "ur" : "en", Number(intentRow?.advance_total_pkr ?? data.amountPkr), data.codQuote?.totalPkr) };
   } else if (nextState === "REVIEW" && data.language === "ur") {
-    options = { buttons: [{ id: "CONFIRM_ORDER", title: "آرڈر کی تصدیق" }, { id: "CANCEL_ORDER", title: "آرڈر منسوخ کریں." }] };
+    options = { buttons: [{ id: "CONFIRM_ORDER", title: "آرڈر کی تصدیق" }] };
   } else if (nextState === "REVIEW") {
-    options = { buttons: [{ id: "CONFIRM_ORDER", title: data.language === "ur" ? "\u0622\u0631\u0688\u0631 \u06a9\u06cc \u062a\u0635\u062f\u06cc\u0642" : "Confirm Order" }, { id: "CANCEL_ORDER", title: data.language === "ur" ? "\u0622\u0631\u0688\u0631 \u0645\u0646\u0633\u0648\u062e" : "Cancel Order" }] };
+    options = { buttons: [{ id: "CONFIRM_ORDER", title: data.language === "ur" ? "\u0622\u0631\u0688\u0631 \u06a9\u06cc \u062a\u0635\u062f\u06cc\u0642" : "Confirm Order" }] };
   } else if (showPaymentChoice) {
     // Meta reply-button titles are limited to 20 characters. Keep the COD
     // abbreviation in the payment notice while using the valid button label.
@@ -2113,7 +2113,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     ] };
   } else if (nextState === "PAYMENT_METHOD" && paymentOptions.length) {
     options = intentRow && orderIntentAutomationEnabled
-      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? `COD Rs.${intentRow.cod_total_pkr}` : `Pay COD Rs.${intentRow.cod_total_pkr}` }] : []), { id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] } }
+      ? { list: { buttonText: data.language === "ur" ? "ادائیگی کا طریقہ" : "Payment options", rows: [...paymentOptions, ...(Number(intentRow.cod_enabled) === 1 ? [{ id: "PAY_COD", title: data.language === "ur" ? `COD Rs.${intentRow.cod_total_pkr}` : `Pay COD Rs.${intentRow.cod_total_pkr}` }] : []) ] } }
       : { buttons: paymentOptions };
   } else if (showStatusButton) {
     options = { buttons: [{ id: "CHECK_ORDER", title: whatsAppActionLabel(status!, "CHECK_ORDER") }] };
@@ -2786,11 +2786,11 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
       (SELECT t10.due_at FROM order_confirmation_intent_stages t10 WHERE t10.intent_id=i.intent_id AND t10.stage_minutes=10) AS t10_due_at,
       (SELECT t25.due_at FROM order_confirmation_intent_stages t25 WHERE t25.intent_id=i.intent_id AND t25.stage_minutes=25) AS t25_due_at,
        s.status AS stage_status,s.due_at,o.id AS order_id,o.order_number,o.state AS order_state,o.payment_status,o.archived_at,i.cod_enabled,
-       p.review_state,p.submitted_at,p.customer_transaction_reference,c.wa_id,wc.state AS chat_state,wc.state_data,wc.last_inbound_message_id,wc.last_inbound_at,
+       p.review_state,p.submitted_at,p.customer_transaction_reference,COALESCE(c.wa_id,wc.wa_id) AS wa_id,wc.state AS chat_state,wc.state_data,wc.last_inbound_message_id,wc.last_inbound_at,
       i.advance_total_pkr,i.cod_total_pkr,
       EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
       EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS has_cod,
-      EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=c.wa_id OR x.customer_id=c.id) AS opted_out
+      EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=COALESCE(c.wa_id,wc.wa_id) OR x.customer_id=c.id) AS opted_out
     FROM order_confirmation_intents i JOIN order_confirmation_intent_stages s ON s.intent_id=i.intent_id
        JOIN orders o ON o.id=i.order_id JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id
        LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id

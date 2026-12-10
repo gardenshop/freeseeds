@@ -325,7 +325,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     await say(tap("SEEDS_ONLY"));
     await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
     for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
-    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD", "CANCEL_ORDER"]);
+    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     const status = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: intent().presentation_message_id, recipient_id: sender, status: "delivered", timestamp: String(Math.ceil(Date.now() / 1000)) }] } };
     expect((await callback([], [status], runtime as never)).status).toBe(200);
     expect(intent().deadline_at).not.toBeNull();
@@ -383,6 +383,8 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     vi.setSystemTime(started + 31 * 60_000);
     expect(await expireDueOrderIntents(db, new Date())).toBe(1);
     expect(intent().state).toBe("EXPIRED");
+    // Task086: an expiry nobody was warned about is recorded for the operator, never silent.
+    expect(count("audit_log WHERE action='ORDER_INTENT_EXPIRED_WITHOUT_REMINDER'")).toBe(1);
     await say(tap("PAY_COD"));
     expect(count("cod_order_details")).toBe(0);
     expect(sends.length).toBeGreaterThan(sentBefore);
@@ -394,7 +396,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     await callback([{ from: sender, id: "synthetic-foreign-tap", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: "synthetic-unknown-message" }, interactive: tap("PAY_COD") }]);
     expect(count("cod_order_details")).toBe(0);
     expect(conversation()?.state).toBe("REVIEW");
-    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD", "CANCEL_ORDER"]);
+    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     expect(body()).toContain("Nothing was changed");
   });
 
@@ -463,7 +465,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
 
   it("does not confirm after the customer cancels", async () => {
     await reachOptions("en");
-    await inbound(tap("CANCEL_ORDER"));
+    await inbound("CANCEL");
     await inbound(tap("PAY_COD"));
     expect(count("cod_order_details")).toBe(0);
     expect(sqlite.prepare("SELECT state FROM orders").get()).toEqual({ state: "CANCELLED" });
@@ -1203,7 +1205,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     codRolloutMode = "PUBLIC";
     await reachReview("en");
-    expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
     const before = Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count);
     await inbound(tap("CONFIRM_ORDER"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
@@ -1246,8 +1248,8 @@ describe("GFS-221 additive V1-compatible COD path", () => {
 
   it("cancels from review without creating an order or payment", async () => {
     await reachReview("en");
-    expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
-    await inbound(tap("CANCEL_ORDER"));
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
+    await inbound("CANCEL");
     expect(conversation()?.state).toBe("CANCELLED");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
@@ -1258,7 +1260,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     codEnabled = true;
     codRolloutMode = "PUBLIC";
     await reachReview("en", true);
-    expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
     expect(body()).toContain("🛒 *Order Summary*");
     expect(body()).toContain("Free Vegetables Seeds (5 Packs): FREE");
     expect(body()).toContain("Micro Nutrients (25g): PKR 75");
@@ -1946,7 +1948,7 @@ describe("GFS-474 interrupted checkout resume", () => {
     for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await inbound(value);
     const reviewResume = await inbound("resume review", `gfs474-review-resume-${locale}`);
     expect(conversation()).toMatchObject({ state: "REVIEW", data: { language: locale, province: "Synthetic Province", contactNumber: "03001234567" } });
-    expect(buttons()).toEqual(["CONFIRM_ORDER", "CANCEL_ORDER"]);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
 
     const sendsAfterResume = sends.length;
@@ -2880,8 +2882,8 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
 
     const reviewWa = "923001234568";
     await reachReview("en", false, reviewWa);
-    expect(buttonTitles().at(-1)).toBe("Cancel Order");
-    await inbound(tap("CANCEL_ORDER"), "gfs403-review", reviewWa);
+    expect(buttonTitles()).toEqual(["Confirm Order"]);
+    await inbound("CANCEL", "gfs403-review", reviewWa);
     expect(sqlite.prepare("SELECT original_stage,order_id FROM checkout_cancellation_events WHERE provider_event_id='message:gfs403-review'").get()).toEqual({ original_stage: "REVIEW", order_id: null });
 
     const otherWa = "923001234569";

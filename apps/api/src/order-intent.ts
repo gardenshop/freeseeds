@@ -9,8 +9,7 @@ export type OrderIntentLocale = "en" | "ur";
 export function orderIntentOptionRows(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number): Array<{ id: string; title: string }> {
   return [
     { id: "PAY_ADVANCE", title: locale === "ur" ? `ایڈوانس Rs.${advanceTotalPkr}` : `Pay Advance Rs.${advanceTotalPkr}` },
-    ...(codTotalPkr === undefined ? [] : [{ id: "PAY_COD", title: locale === "ur" ? `COD Rs.${codTotalPkr}` : `Pay COD Rs.${codTotalPkr}` }]),
-    { id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }
+    ...(codTotalPkr === undefined ? [] : [{ id: "PAY_COD", title: locale === "ur" ? `COD Rs.${codTotalPkr}` : `Pay COD Rs.${codTotalPkr}` }])
   ];
 }
 
@@ -232,6 +231,17 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
       SELECT ?,?,'SYSTEM','ORDER',?,?,?,? WHERE changes()=1`).bind(crypto.randomUUID(),'ORDER_INTENT_EXPIRED',current.order_id,crypto.randomUUID(),JSON.stringify({intentId,workflowVersion:ORDER_INTENT_VERSION,deadlineAt:current.deadline_at}),nowIso)
   ]);
   const after = await db.prepare("SELECT state FROM order_confirmation_intents WHERE intent_id=?").bind(intentId).first<{state:string}>();
+  if(after?.state==="EXPIRED"){
+    // An expiry the customer was never warned about must be visible to the operator, never silent.
+    const reminders=await db.prepare("SELECT stage_minutes,status,last_error FROM order_confirmation_intent_stages WHERE intent_id=? AND stage_minutes IN (10,25)").bind(intentId).all<{stage_minutes:number;status:string;last_error:string|null}>();
+    const rows=reminders.results??[];
+    const delivered=rows.filter((row)=>row.status==="SENT").length;
+    if(delivered===0){
+      await db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
+        SELECT ?,'ORDER_INTENT_EXPIRED_WITHOUT_REMINDER','SYSTEM','ORDER',?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM audit_log WHERE action='ORDER_INTENT_EXPIRED_WITHOUT_REMINDER' AND entity_id=?)`)
+        .bind(crypto.randomUUID(),current.order_id,crypto.randomUUID(),JSON.stringify({intentId,workflowVersion:ORDER_INTENT_VERSION,remindersDelivered:0,reasons:rows.map((row)=>({stageMinutes:row.stage_minutes,status:row.status,reason:row.last_error}))}),nowIso,current.order_id).run();
+    }
+  }
   return after?.state === "EXPIRED" ? "EXPIRED" : "ALREADY_RESOLVED";
 }
 
