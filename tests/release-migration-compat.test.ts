@@ -213,8 +213,11 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
   });
   it("pins the reviewed migration bytes and preserves all pre-0049 rows and old schema definitions", () => {
     const hashes = ["01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4", "900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a", "2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0", "2c5e307bc56a8fa46deca340829ec891e4805dd2b67539f095d891b1c12683fb", "5d06b363cdb82a2a333e59424a81bec98e212e49b8cd48aa9916fa241145b148", "947e47f222c55c460ada99bb7df1f3d17d645639aba78bbb8cade5ca0df4a3ad", "4c83b1b9df6bbc339c2019db998517d17a17f7cca974a90bcec165e945a19e10", "3caa57582db447a42218a19f777b336a2e2263389a13bde804b3e565c174b2a3", "7e64fa67687685b5a8c5afc35bc2ee2083086b844c110119ee3e9c45eedf5b8d", "ab3bdd7b6401e2729f8e6ded6e8cb2b911cc6777a76bb9d9bfeabeb06360a9d0", "df03af9ef0cf23b41e68d7b955deeac3c5bb4360d64fdcebdb10d9c58a4e5dc2", "65a4575c1aa06e60d41aba3d67bc45e9be4748dd70adb4715e110a475335e447"];
-    expect(releaseFiles).toHaveLength(13);
-    releaseFiles.forEach((file, index) => expect(createHash("sha256").update(readFileSync(`migrations/${file}`, "utf8").replace(/\r\n/g, "\n")).digest("hex")).toBe(hashes[index]));
+    // Inventory, not a bare count: every release migration (0049 onward) must be reviewed and pinned by name and hash.
+    // An unreviewed, missing or renamed file fails here and names itself.
+    const inventory = Object.fromEntries(releaseFiles.map((file) => [file, createHash("sha256").update(readFileSync(`migrations/${file}`, "utf8").replace(/\r\n/g, "\n")).digest("hex")]));
+    expect(Object.keys(inventory).map((file) => file.slice(0, 4))).toEqual(["0049", "0050", "0051", "0052", "0053", "0054", "0055", "0056", "0057", "0058", "0059", "0060", "0061"]);
+    expect(Object.values(inventory)).toEqual(hashes);
     const before = snapshot();
     const schema = sqlite.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();
     migrateThrough(60);

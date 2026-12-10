@@ -656,6 +656,19 @@ async function verifyFlowToken(token: string, secret: string): Promise<string | 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
 type ConversationData = { codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
+// GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
+async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
+  try {
+    const [en, ur] = await Promise.all([publishedWhatsAppContent(db, "WELCOME", "en"), publishedWhatsAppContent(db, "WELCOME", "ur")]);
+    const english = en?.text?.trim();
+    const urdu = ur?.text?.trim();
+    // Without both published texts the neutral prompt is used, so a missing version never sends an empty message.
+    if (!english || !urdu) return formatNeutralLanguagePrompt();
+    return `${formatWhatsAppText(english, "en")}\n\n${formatWhatsAppText(urdu, "ur")}`;
+  } catch {
+    return formatNeutralLanguagePrompt();
+  }
+}
 
 type PendingCancellationEvent = { id: string; conversationId: string; maskedRef: string; stage: CancellationStage; language: "en" | "ur" | "UNKNOWN"; providerEventId: string; occurredAt: string };
 type PendingCancellationFeedback = { cancellationEventId: string; eventType: "REASON" | "SUGGESTION" | "SKIPPED" | "OUTCOME" | "RESTARTED"; reasonCode?: CancellationReasonCode; suggestion?: string; recoveryCode?: string; responseOutcome: "REASON_SELECTED" | "FEEDBACK_SKIPPED" | "SUGGESTION_REQUESTED" | "SUGGESTION_PROVIDED" | "SUGGESTION_SKIPPED" | "RESTARTED"; providerEventId: string; occurredAt: string; suggestionExpiresAt?: string };
@@ -745,10 +758,8 @@ async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: st
     }).filter((line): line is string => line !== null).join("\n")
     : confirmationTemplate;
   const renderedText = renderWhatsAppContent(codSafeTemplate, values);
-  const reviewText = key === "REVIEW"
-    ? renderedText.replace("Please select your payment method below to continue.", "Please confirm or cancel your order.")
-      .replace("\u062c\u0627\u0631\u06cc \u0631\u06a9\u06be\u0646\u06d2 \u06a9\u06d2 \u0644\u06cc\u06d2 \u0646\u06cc\u0686\u06d2 \u0627\u062f\u0627\u0626\u06cc\u06af\u06cc \u06a9\u0627 \u0637\u0631\u06cc\u0642\u06c1 \u0645\u0646\u062a\u062e\u0628 \u06a9\u0631\u06cc\u06ba\u06d4", "\u0627\u067e\u0646\u06d2 \u0622\u0631\u0688\u0631 \u06a9\u06cc \u062a\u0635\u062f\u06cc\u0642 \u06a9\u0631\u06cc\u06ba \u06cc\u0627 \u0627\u0633\u06d2 \u0645\u0646\u0633\u0648\u062e \u06a9\u0631\u06cc\u06ba\u06d4")
-    : renderedText;
+  // REVIEW wording comes only from the published registry (GFS-APPROVED-CONTENT-001).
+  const reviewText = renderedText;
   return {
     text: reviewText,
     buttonLabel: content?.buttonLabel,
@@ -838,7 +849,7 @@ async function contentImageFor(db: D1Database, bucket: R2Bucket, key: WhatsAppTe
 }
 
 export function guidedReplyMediaKey(normalized: string, state: string, nextState: string): WhatsAppTemplateKey | undefined {
-  if (normalized === "CANCEL" || (state === "NEW" && nextState === "LANGUAGE")) return "WELCOME";
+  if (normalized === "CANCEL" || (nextState === "LANGUAGE" && state !== "LANGUAGE")) return "WELCOME";
   if (/^(STATUS|CHECK_ORDER)$/i.test(normalized)) return "ORDER_STATUS";
   if (/^(HELP|SUPPORT)$/i.test(normalized)) return "SUPPORT";
   if (normalized === "PAYMENT_HELP") return "PAYMENT";
@@ -1061,7 +1072,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? "REACTIVE_SERVICE_WINDOW" : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=association.kind==="LANGUAGE_SELECTION"?formatNeutralLanguagePrompt():formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const formattedBody=association.kind==="LANGUAGE_SELECTION"?await welcomeLanguagePrompt(db):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   try {
     sent = options.list ? await provider.sendList(to, formattedBody, options.list.buttonText, options.list.rows, options.image) : options.buttons?.length ? await provider.sendInteractive(to, formattedBody, options.buttons, options.image) : options.image ? await provider.sendImage(to, formattedBody, options.image) : await provider.sendText(to, formattedBody);
   } catch (error) {
@@ -1721,7 +1732,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let showAdvanceMethods = false;
   let showOrderIntentOptions = false;
   let repeatOrderIntentOptions = false;
-  let mergedOfferFertilizer = false;
   let paymentChoiceAdvancePkr: number | undefined;
   let paymentChoiceCodPkr: number | undefined;
   let feedbackOptions: ConversationReplyOptions | undefined;
@@ -1754,7 +1764,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (intentActionState && ["REVIEW", "PAYMENT_METHOD", "PAYMENT_PENDING", "COD_CONFIRM"].includes(state) && (invalidAction && ["REVIEW", "COD_CONFIRM"].includes(state) || state === "REVIEW" && !/^(PAY_ADVANCE|PAY_COD|STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized))) {
     nextState = "REVIEW";
     repeatOrderIntentOptions = true;
-    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\\n\\n${orderIntentOptionsText(data.language === "ur" ? "ur" : "en", Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr)}`;
+    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\n\n${orderIntentOptionsText(data.language === "ur" ? "ur" : "en", Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr)}`;
   }
   else if (intentRow?.state === "PAYMENT_REVIEW" && /^(PAY_ADVANCE|PAY_COD|CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = underReviewNotice(); }
   else if (invalidAction) { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; }
@@ -1832,7 +1842,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   else if (state === "CANCELLED" && normalized === "START") { nextState = "LANGUAGE"; data = { freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = LANGUAGE_SELECTION_PROMPT; }
   else if (state === "NEW" && (normalized === "START" || Boolean(text))) { nextState = "LANGUAGE"; reply = LANGUAGE_SELECTION_PROMPT; }
-  else if (state === "LANGUAGE" && (normalized === "LANG_EN" || normalized === "LANG_UR")) { data.language = normalized === "LANG_UR" ? "ur" : "en"; nextState = "FERTILIZER"; mergedOfferFertilizer = true; reply = (await sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?")).text; }
+  else if (state === "LANGUAGE" && (normalized === "LANG_EN" || normalized === "LANG_UR")) { data.language = normalized === "LANG_UR" ? "ur" : "en"; nextState = "OFFER"; reply = (await sessionContent("OFFER", "Choose whether to continue your free seed order or cancel this unsubmitted request.")).text; }
   else if (state === "LANGUAGE") { reply = LANGUAGE_SELECTION_PROMPT; }
   else if ((state === "OFFER" || state === "FERTILIZER") && normalized === "CONTINUE_ORDER") { if (state === "OFFER" && orderIntentAutomationEnabled && checkoutMode === "guided") data.checkoutId ??= crypto.randomUUID(); nextState = checkoutMode === "guided" ? "FERTILIZER" : "FLOW_ACTIVE"; reply = (await sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?")).text; }
   else if (state === "OFFER" && normalized === "CANCEL_ORDER") { nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = data.language === "ur" ? "یہ غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔ دوبارہ شروع کرنے کے لیے START لکھیں۔" : "This unsubmitted order entry is cancelled. No order or payment was created. Reply START to begin again."; }
@@ -1876,8 +1886,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
               reply = data.language === "ur" ? "آرڈر کے اختیارات محفوظ نہیں ہو سکے۔ براہ کرم دوبارہ کوشش کریں۔" : "The order confirmation options could not be saved. Please try again.";
               feedbackOptions = { buttons: [{ id: "CANCEL_ORDER", title: locale === "ur" ? "آرڈر منسوخ کریں" : "Cancel Order" }] };
             } else {
-              const itemLines = checkoutItemLines(quote.items, locale);
-              const summary = checkoutReviewLinesFromItems(itemLines, quote.deliveryFeePkr, provisional.quote.totalPayablePkr, locale).join("\n");
+              // The summary was shown and confirmed on the previous screen; this message carries only the order reference and the options.
+              const summary = locale === "ur" ? `آرڈر: ${provisional.orderNumber}` : `Order: ${provisional.orderNumber}`;
               const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
               reply = `${summary}\n\n${orderIntentOptionsText(locale, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr, fallbackDisclosed)}`;
               // The exact text the customer sees before choosing is bound to any later fallback authorization.
@@ -2104,7 +2114,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       { id: "CANCEL_OFFER", title: data.language === "ur" ? "آفر منسوخ کریں." : "Cancel Offer" }
     ] };
   } else if (nextState === "FERTILIZER") {
-    options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer!, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer!, "SEEDS_ONLY") }, ...(mergedOfferFertilizer ? [{ id: "CANCEL_ORDER", title: data.language === "ur" ? "آرڈر منسوخ کریں." : "Cancel Order" }] : [])] };
+    options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer!, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer!, "SEEDS_ONLY") }] };
   } else if (nextState === "PROVINCE" && provinceRows.length) {
     options = { list: { buttonText: province!.listButtonLabel!, rows: provinceRows } };
   } else if (nextState === "EXPIRED") {
@@ -2552,7 +2562,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, guided)) { handledEvents += 1; continue; }
     const activeConversation = c.env.DB ? await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>() : null;
     if (activeConversation) { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNHANDLED_INPUT", "ACTIVE_CONVERSATION_NO_HANDLER"); handledEvents += 1; continue; }
-    const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS,reactiveBudget});
+    const sent=await sendConversationReply(c.env.DB,provider,event.from,event.id,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}],image:await contentImageFor(c.env.DB,c.env.RECEIPTS,"WELCOME",`CHAT:${event.from}`)},`welcome_reply:${event.id}`,{kind:"LANGUAGE_SELECTION",locale:"en",events:c.env.EVENTS,reactiveBudget});
     if(sent.sent)autoReplies+=1;
     handledEvents+=1;
   }
@@ -3135,7 +3145,7 @@ export default {
             continue;
           }
           const provider=whatsappProvider(env,"meta");
-          const result=await sendConversationReply(env.DB,provider,conversation.wa_id,payload.inboundId,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}]},message.body.idempotencyKey,{kind:"LANGUAGE_SELECTION",locale:payload.locale,reactiveBudget:parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>)});
+          const result=await sendConversationReply(env.DB,provider,conversation.wa_id,payload.inboundId,formatNeutralLanguagePrompt(),{buttons:[{id:"LANG_EN",title:"English"},{id:"LANG_UR",title:"اردو"}],image:await contentImageFor(env.DB,env.RECEIPTS,"WELCOME",`CHAT:${conversation.wa_id}`)},message.body.idempotencyKey,{kind:"LANGUAGE_SELECTION",locale:payload.locale,reactiveBudget:parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>)});
           if(result.sent){await recordInboundLeadOutcome(env.DB,payload.inboundId,"RESPONSE_ACCEPTED",undefined,result.messageId);message.ack();continue;}
           const failed=await env.DB.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{status:string;last_error:string|null}>();
           if(failed?.status==="FAILED"&&failed.last_error==="META_MESSAGE_SEND_429"){

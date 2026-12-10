@@ -96,13 +96,14 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
 
 export function orderIntentOptionsText(locale: OrderIntentLocale, advanceTotalPkr: number, codTotalPkr?: number, codFeePkr?: number, codFallback = false): string {
   if (codFallback && codTotalPkr !== undefined) return orderIntentFallbackOptionsText(locale, advanceTotalPkr, codTotalPkr, codFeePkr ?? 125);
-  if (locale === "ur") {
-    const advance = `PKR ${advanceTotalPkr}`;
-    const cod = codTotalPkr === undefined ? "" : `\nڈلیوری پر ادائیگی: PKR ${codTotalPkr}، جس میں PKR ${codFeePkr ?? 0} کیش کلیکشن فیس شامل ہے۔ مکمل رقم پارسل وصول کرتے وقت ادا کریں؛ پیشگی ادائیگی کی ضرورت نہیں۔`;
-    return `پیشگی ادائیگی یا ڈلیوری پر ادائیگی (COD) کے ذریعے 30 منٹ کے اندر اپنے آرڈر کی تصدیق کریں۔\nپیشگی ادائیگی: ${advance}۔${cod}\n${cod ? "رقم والا COD بٹن دبانے سے آرڈر کی تصدیق ہو جاتی ہے۔ " : ""}پیشگی ادائیگی منتخب کرنے سے آرڈر کی تصدیق نہیں ہوتی۔`;
-  }
-  const cod = codTotalPkr === undefined ? "" : `\nCash on Delivery: PKR ${codTotalPkr}, including the PKR ${codFeePkr ?? 0} collection fee. Pay the complete amount in cash when the parcel arrives; no advance payment is required.`;
-  return `Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD).\nAdvance payment: PKR ${advanceTotalPkr}.${cod}\n${cod ? "Tapping the COD amount button confirms your order. " : ""}Choosing advance payment does not confirm it.`;
+  // GFS-UNIFIED-CUSTOMER-FLOW-001: the compact options, same layout as the fallback version without the fallback sentence.
+  const fee = codFeePkr ?? 125;
+  if (locale === "ur") return codTotalPkr === undefined
+    ? `30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR ${advanceTotalPkr}\nادائیگی موصول ہونے پر آرڈر کنفرم ہوتا ہے۔`
+    : `30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR ${advanceTotalPkr} (PKR ${fee} کی بچت)\nڈلیوری پر ادائیگی: PKR ${codTotalPkr} (PKR ${fee} فیس شامل)\nCOD بٹن دبانے سے آرڈر ابھی کنفرم ہو جاتا ہے۔ پیشگی ادائیگی موصول ہونے پر آرڈر کنفرم ہوتا ہے۔`;
+  return codTotalPkr === undefined
+    ? `Confirm within 30 minutes.\nAdvance: PKR ${advanceTotalPkr}\nYour order is confirmed when payment is received.`
+    : `Confirm within 30 minutes.\nAdvance: PKR ${advanceTotalPkr} (save PKR ${fee})\nCash on Delivery: PKR ${codTotalPkr} (includes PKR ${fee} fee)\nTapping COD confirms now. Advance confirms your order when payment is received.`;
 }
 
 /**

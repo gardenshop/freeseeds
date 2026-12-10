@@ -163,8 +163,11 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
   it("uses bilingual customer copy and buttons for every intent stage", () => {
     const englishOptions = orderIntentOptionsText("en", 250, 375, 125);
     const urduOptions = orderIntentOptionsText("ur", 250, 375, 125);
-    expect(englishOptions).toContain("Confirm your order within 30 minutes through advance payment or Cash on Delivery (COD)");
-    expect(urduOptions).toContain("30 منٹ کے اندر");
+    // Task090 compact options: time, Advance with the Rs.125 saving, COD with the fee, one-tap COD; same layout in Urdu.
+    expect(englishOptions).toBe("Confirm within 30 minutes.\nAdvance: PKR 250 (save PKR 125)\nCash on Delivery: PKR 375 (includes PKR 125 fee)\nTapping COD confirms now. Advance confirms your order when payment is received.");
+    expect(urduOptions).toBe("30 منٹ کے اندر تصدیق کریں۔\nپیشگی ادائیگی: PKR 250 (PKR 125 کی بچت)\nڈلیوری پر ادائیگی: PKR 375 (PKR 125 فیس شامل)\nCOD بٹن دبانے سے آرڈر ابھی کنفرم ہو جاتا ہے۔ پیشگی ادائیگی موصول ہونے پر آرڈر کنفرم ہوتا ہے۔");
+    expect(orderIntentOptionsText("en", 250)).toBe("Confirm within 30 minutes.\nAdvance: PKR 250\nYour order is confirmed when payment is received.");
+    expect(englishOptions.split("\n")).toHaveLength(4);
     expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }]);
     expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس Rs.250" }, { id: "PAY_COD", title: "COD Rs.375" }]);
     expect(formatIntentRemainingTime("2026-11-26T10:30:00.000Z", new Date("2026-11-26T10:10:30.000Z"), "en")).toBe("19 minutes 30 seconds");

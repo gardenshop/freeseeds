@@ -92,6 +92,10 @@ const button = (id) => ({ type: "button_reply", button_reply: { id, title: id } 
 async function reachReview(from, language, beforeContact) {
   await say(from, "START");
   await say(from, button(language === "ur" ? "LANG_UR" : "LANG_EN"));
+  // GFS-UNIFIED-CUSTOMER-FLOW-001: the offer follows the language choice, then the fertilizer choice.
+  check(`journey ${language.toUpperCase()}: offer follows language`, conversation(from)?.state === "OFFER", `state=${conversation(from)?.state}`);
+  await say(from, button("CONTINUE_ORDER"));
+  check(`journey ${language.toUpperCase()}: fertilizer follows offer`, conversation(from)?.state === "FERTILIZER", `state=${conversation(from)?.state}`);
   await say(from, button("SEEDS_ONLY"));
   await say(from, { type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
   // Distinct details per customer, or the repeat-order protection refuses the second order.
@@ -154,6 +158,7 @@ try {
   const third = "923000000203";
   await say(third, "START");
   await say(third, button("LANG_EN"));
+  await say(third, button("CONTINUE_ORDER"));
   await say(third, button("SEEDS_ONLY"));
   await say(third, { type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
   const typed = await say(third, "Synthetic Customer");
