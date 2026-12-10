@@ -178,3 +178,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 - Task092: first genuine COD fallback conversion verified live (authorization recorded, 3 reminders delivered, exact amount, one COD row, one reference); 4 tracking references, no duplicates; 1 review item open (FALLBACK_NOT_DELIVERABLE, no silent expiry). Payment-message design, typed cancel and allowance are synthetic PASS in candidate `252a82e`, not live. Gates stay 35/44.
 
 - Task093: `252a82e` live. S1 live and S3 live closed on genuine evidence (37/44). REL03 stays open: the protected device test (WELCOME to payment screen, restart, typed cancel) has not run; it needs the tester chat freed of its open order. Payment-message rendering is not yet observed live; verify via the stored disclosure hash of the next authorization.
+
+- Task095: 37/44 unchanged. REL03 open: live test ran through the held payment screen; the two-button Advance/COD layout and 30-minute fallback terms are unobserved on a device. It closes on a genuine authorization hash match or a device view.

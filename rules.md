@@ -14,9 +14,9 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
 - Since 2026-12-09 live production is **GFS V2 operational freeze** (Task084; API `c0f335c9`, Admin `7a13c76f`, schema 0060, API code `4aa9835`, Admin code `5a0f9fa`; `docs/release/GFS-V2-TASK084-LIVE.manifest.json`; checkpoint tag `GFS-V2-OPERATIONAL-CHECKPOINT-1`). Rollback: Admin `9bd2de5d`, API `1d129ee1` then `128c4373` (never reverse D1).
 - Since 2026-12-10 (Task089): API `c5af1505`, Admin `d2d8e8ba` (code `230e1e6`), schema 0061, OFFER v27, REVIEW v10; `docs/release/GFS-V2-TASK089-LIVE.manifest.json`. Rollback: API `c84972cd` then `c0f335c9`, Admin `22976f1d` then `7a13c76f`; never reverse D1.
-- Task094 (latest): live API `e5e0bb60` (same code `252a82e`; config-only); manifest `GFS-V2-TASK094-LIVE.manifest.json` supersedes the Task093 one for drift. Candidate `e55f314` not live.
+- Task095 (latest): live API `78656543` (code `e55f314`, operator-expiry chat reset); manifest `GFS-V2-TASK095-LIVE.manifest.json` supersedes the Task093/094 ones for drift. Rollback API `e5e0bb60`.
 - Since 2026-12-10 (Task093): API `f96c22e7` (code `252a82e`: approved payment message, typed cancel, tester allowance), Admin `d2d8e8ba`, schema 0061; tracking auto-allocation ON from `2026-12-10T09:46:00.000Z`; COD fallback ON from `2026-12-10T10:01:58Z`; test order flag `false`, allowance `10`; `docs/release/GFS-V2-TASK093-LIVE.manifest.json`. Rollback: API `36f080cb` then `c5af1505`; one feature alone: set its switch `"false"` (references and conversions stay); never reverse D1. Acceptance 37/44 (S1, S3 live closed).
-- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK094-LIVE.manifest.json --private ../.audit-local/gfs-v2-task093-private.json`.
+- Check drift read-only, from `.task049-rendering-release`: `node scripts/verify-gfs-stable-v1.mjs --manifest ../.gfs-next-v2/docs/release/GFS-V2-TASK095-LIVE.manifest.json --private ../.audit-local/gfs-v2-task093-private.json`.
 - Under `--keep-vars` a variable removed from the config stays live: switch off by setting `"false"`.
 - History: **GFS-STABLE-V1.1**: V1 plus the one owner-approved Admin Packing repair (Task063). That approval is used up. The V1 tag and manifest stay unchanged.
 
@@ -355,3 +355,12 @@ No production test runs during the freeze. Before any future authorized producti
 - A protected test needs the tester chat free of any open order; an open unheld order of the tester is resolved by the owner or operator first, never by the agent.
 
 - WhatsApp Web screenshots (Task094): capture only the open `@FreeSeeds` pane (element screenshot); never the chat list.
+
+## GFS-OPERATIONAL-FREEZE-001 (reinstated Task095)
+- Production is frozen at the Task095 live set. Only genuine defect repairs, safety corrections and owner-approved operational changes; each needs an exact manifest and approval. GFS-STABLE-V2.0 is reserved until mandatory acceptance passes (REL03 and the other open gates).
+
+## Task095 permanent protocols
+- Chat reset: an order that is CANCELLED, EXPIRED (by operator or automatically) or archived closes the customer chat; the customer is offered a new order. Never work around a stuck chat with archiving.
+- Test window timing: send nothing before the server-side window start plus 10 seconds; the start is set about 3 minutes after deploy.
+- Privacy: WhatsApp Web work uses DOM text of the open `@FreeSeeds` pane; never screenshot or read the chat list; hide the side pane first.
+- Deterministic regression: runtime acceptance runs one at a time (lock file; ports 8791/8792); never run two at once or start background loops; a 5xx is retried with printed evidence, never hidden.

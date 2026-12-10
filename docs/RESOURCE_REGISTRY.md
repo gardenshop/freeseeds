@@ -3533,3 +3533,6 @@ Live API `f96c22e7` (code `252a82e`, bundle `fafe0461…`); release config `code
 
 ## Task094 (2026-12-10)
 Live API `e5e0bb60` (code `252a82e`, config-only redeploys; rollback `36f080cb`). Candidate bundle `api-e55f314` sha256 `fd8851ff4d320ef46571bd38d0ace7432b32ec088c24e56c300d32c031d3c054` (not deployed). Live manifest `docs/release/GFS-V2-TASK094-LIVE.manifest.json`.
+
+## Task095 (2026-12-10)
+Live API `78656543` (code `e55f314`, bundle `fd8851ff…`); release config branch `codex/gfs-v2-release-task080`; manifest `docs/release/GFS-V2-TASK095-LIVE.manifest.json`. Rollback API `e5e0bb60`, then `36f080cb`. Runtime acceptance now needs exclusive ports 8791/8792 (lock file).

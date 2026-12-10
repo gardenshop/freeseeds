@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task095 (2026-12-10)
+Task095: expiry repair `e55f314` LIVE (API `78656543`; Admin `d2d8e8ba`; schema 0061); protected live test run (WELCOME to held payment screen, restart, typed cancel, Admin cancel, cleanup); dual payment layout not observed (held order). Runtime flake: shared fixed ports, run lock added. Tests 920/920, runtime 120/120. Acceptance 37/44 (REL03 open). Flag false, allowance 10, NO_DRIFT vs `GFS-V2-TASK095-LIVE.manifest.json`. Checkpoint `GFS-V2-OPERATIONAL-CHECKPOINT-2`. Report `docs/GFS_ORDERFLOW_TASK095_EXPIRY_REPAIR_AND_LIVE_ACCEPTANCE.md`.
+
 ## Task094 (2026-12-10)
 Task094: tester order FS-4YT1-0GG4-BM1R expired by operator (audited); defect: operator expiry leaves the chat stuck; candidate `e55f314` (API bundle `fd8851ff…`) awaiting approval, NOT deployed. Live API `e5e0bb60` (code `252a82e`), flag false, allowance 10, NO_DRIFT vs `GFS-V2-TASK094-LIVE.manifest.json`. Acceptance 37/44. Report `docs/GFS_ORDERFLOW_TASK094_FINAL_LIVE_TEST.md`.
 

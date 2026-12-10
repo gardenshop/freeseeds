@@ -3693,3 +3693,6 @@ Owner approved API-only `252a82e` (bundle `fafe0461…`), one tester window with
 
 ## 2026-12-10 Owner: tester order expiry and final live test (Task094)
 Owner approved audited expiry of the tester order and one allowance-15 window. Expiry done; window run and closed after a live defect (operator expiry does not release the chat). Fix candidate `e55f314` needs separate exact approval before deployment.
+
+## 2026-12-10 Owner: expiry repair and final live acceptance (Task095)
+Owner approved API-only `e55f314` (bundle `fd8851ff…`) and one allowance-15 window. Deployed and tested. REL03 kept open (dual payment layout unobserved). Development frozen again under GFS-OPERATIONAL-FREEZE-001; GFS-STABLE-V2.0 reserved.
