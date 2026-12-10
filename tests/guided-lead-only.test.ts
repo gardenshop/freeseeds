@@ -498,6 +498,24 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(count("orders")).toBe(1);
   });
 
+  // Task094: an order expired by an operator in Admin (EXPIRED_BY_OPERATOR) also closes the chat; it must not stay on a status loop.
+  it.each(["en", "ur"] as const)("Task094: a chat whose order an operator expired in Admin restarts with the welcome (%s)", async (locale) => {
+    await reachOptions(locale);
+    const orderId = intent().order_id;
+    sqlite.prepare("UPDATE orders SET state='EXPIRED',payment_status='EXPIRED' WHERE id=?").run(orderId);
+    sqlite.prepare("UPDATE order_confirmation_intents SET state='EXPIRED' WHERE order_id=?").run(orderId);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_PENDING',state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    publishSyntheticWelcome();
+    await inbound("Hi");
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(buttons()).toEqual(["START"]);
+    expect(body()).not.toMatch(/JazzCash|Easypaisa|payment method|ادائیگی کا طریقہ/i);
+    await inbound(tap("START"));
+    expectWelcome();
+    await expectOfferThenFertilizer(locale);
+    expect(count("orders")).toBe(1);
+  });
+
   it.each(["en", "ur"] as const)("Task091 route matrix: a completed customer keeps order status and can place a new order (%s)", async (locale) => {
     await inbound("START");
     sqlite.prepare("UPDATE whatsapp_conversations SET state='COMPLETE',state_data=?").run(JSON.stringify({ language: locale }));

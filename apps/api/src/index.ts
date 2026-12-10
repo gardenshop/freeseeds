@@ -1552,10 +1552,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const sessionFreeMessagingEvidence = data.freeMessagingEvidence;
   // The stored state, for the compare-and-swap save, before any closed-order reset below.
   const storedState = state;
-  // GFS-UNIFIED-CUSTOMER-FLOW-001 (Task091): a chat whose order was cancelled or archived elsewhere (Admin) is closed, so the
+  // GFS-UNIFIED-CUSTOMER-FLOW-001 (Task091): a chat whose order was cancelled, archived or expired by an operator (Admin) is closed, so the
   // customer is never offered payment for a closed order and can begin again with the welcome.
   if (["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING"].includes(state) && data.orderId) {
-    const closedOrder = await db.prepare("SELECT 1 AS yes FROM orders WHERE id=? AND (cancelled_at IS NOT NULL OR archived_at IS NOT NULL OR state='CANCELLED')").bind(data.orderId).first();
+    const closedOrder = await db.prepare("SELECT 1 AS yes FROM orders WHERE id=? AND (cancelled_at IS NOT NULL OR archived_at IS NOT NULL OR state IN ('CANCELLED','EXPIRED'))").bind(data.orderId).first();
     if (closedOrder) { state = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: data.freeMessagingEvidence }; }
   }
   let intentRow = data.intentId ? await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
