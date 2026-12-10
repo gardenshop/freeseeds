@@ -3536,3 +3536,6 @@ Live API `e5e0bb60` (code `252a82e`, config-only redeploys; rollback `36f080cb`)
 
 ## Task095 (2026-12-10)
 Live API `78656543` (code `e55f314`, bundle `fd8851ff…`); release config branch `codex/gfs-v2-release-task080`; manifest `docs/release/GFS-V2-TASK095-LIVE.manifest.json`. Rollback API `e5e0bb60`, then `36f080cb`. Runtime acceptance now needs exclusive ports 8791/8792 (lock file).
+
+## Task096 candidate (not live)
+Commit `9309219`; API bundle sha256 `ce2213ab…f00f9`; optional Admin bundle `b5a21fe6…782f3`; manifest `docs/release/GFS-V2-TASK096-payment-buttons-candidate.manifest.json`. Rollback API `78656543`.

@@ -3696,3 +3696,6 @@ Owner approved audited expiry of the tester order and one allowance-15 window. E
 
 ## 2026-12-10 Owner: expiry repair and final live acceptance (Task095)
 Owner approved API-only `e55f314` (bundle `fd8851ff…`) and one allowance-15 window. Deployed and tested. REL03 kept open (dual payment layout unobserved). Development frozen again under GFS-OPERATIONAL-FREEZE-001; GFS-STABLE-V2.0 reserved.
+
+## 2026-12-10 Owner: payment message and direct buttons (Task096)
+Owner required: no saving sentence, distinct Advance/COD blocks, simpler fallback note, direct JazzCash/Easypaisa/Bank Transfer buttons, no COD inside Advance methods. Candidate `9309219` prepared; deployment awaits exact approval. Bank Transfer needs independent receiving-account verification first.

@@ -1,0 +1,29 @@
+{
+  "candidate": "GFS-NEXT-V2",
+  "status": "NOT APPROVED - no deployment without the owner's approval of this commit and scope",
+  "commit": "93092190e4f7fbbac7123349741db93209a2d720",
+  "tree": "1dcbfb823290cbd6efb4c6a9457d71c7fea94470",
+  "bundles": {
+    "api": "ce2213abecfcbc695427be2bcb04df8b02374c31e080a1af5c1438d77f5f00f9",
+    "admin": "b5a21fe694408ff08a6e1dd0ca2a15f6a86ba2ae3c51c3c8aa6231db060782f3"
+  },
+  "releaseConfigSha256": {
+    "api": "dcd8ef763ab0f18c7a0a437405b2830daf65ba775109ff6e017b87f5de84cf3a",
+    "admin": "23f024f4fa7c2ec64771cc9a19f51127f35c3caad176b7d2bb1683fef51e7e13"
+  },
+  "migrations": {
+    "0054_internal_tracking_references.sql": "5d06b363cdb82a2a333e59424a81bec98e212e49b8cd48aa9916fa241145b148",
+    "0055_financial_audit_append_only.sql": "947e47f222c55c460ada99bb7df1f3d17d645639aba78bbb8cade5ca0df4a3ad",
+    "0056_chat_turns.sql": "4c83b1b9df6bbc339c2019db998517d17a17f7cca974a90bcec165e945a19e10",
+    "0057_unique_tracking_numbers.sql": "3caa57582db447a42218a19f777b336a2e2263389a13bde804b3e565c174b2a3",
+    "0058_postal_tracking.sql": "7e64fa67687685b5a8c5afc35bc2ee2083086b844c110119ee3e9c45eedf5b8d",
+    "0059_historical_owner_confirmations.sql": "ab3bdd7b6401e2729f8e6ded6e8cb2b911cc6777a76bb9d9bfeabeb06360a9d0",
+    "0060_cod_mo_net_settlement.sql": "df03af9ef0cf23b41e68d7b955deeac3c5bb4360d64fdcebdb10d9c58a4e5dc2",
+    "0061_order_intent_cod_fallback_and_t20.sql": "65a4575c1aa06e60d41aba3d67bc45e9be4748dd70adb4715e110a475335e447"
+  },
+  "packageLockSha256": "cf38a8b5c18db5acf9870b7a8a50b283b76b0e5050064b453b209d4aabaea3c1",
+  "replaces": {
+    "api": "78656543 (code e55f314)",
+    "admin": "d2d8e8ba (code 230e1e6)"
+  }
+}

@@ -1,5 +1,9 @@
 # GFS ORDERFLOW (Get Free Seeds)
 
+## Current state (Task096, 2026-12-10)
+
+Task096: candidate `9309219` (simplified payment message, direct JazzCash/Easypaisa/Bank Transfer reply buttons, no saving sentence, no COD among Advance methods) prepared and tested (924/924, runtime 120/120), NOT deployed; awaiting exact approval. Bank Transfer stays OFF: receiving account not owner-verified. Live unchanged: API `78656543`. Report `docs/GFS_ORDERFLOW_TASK096_PAYMENT_DESIGN_AND_DIRECT_BUTTONS.md`.
+
 ## Current state (Task095, 2026-12-10)
 
 Task095: expiry repair `e55f314` LIVE (API `78656543`; Admin `d2d8e8ba`; schema 0061); protected live test run (WELCOME to held payment screen, restart, typed cancel, Admin cancel, cleanup); dual payment layout not observed (held order). Runtime flake: shared fixed ports, run lock added. Tests 920/920, runtime 120/120. Acceptance 37/44 (REL03 open). Flag false, allowance 10, NO_DRIFT vs `GFS-V2-TASK095-LIVE.manifest.json`. Checkpoint `GFS-V2-OPERATIONAL-CHECKPOINT-2`. Report `docs/GFS_ORDERFLOW_TASK095_EXPIRY_REPAIR_AND_LIVE_ACCEPTANCE.md`.
