@@ -516,6 +516,31 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(count("orders")).toBe(1);
   });
 
+  // Task095 state matrix: an archived order closes the chat too, and a receipt under review never does.
+  it.each(["en", "ur"] as const)("Task095: a chat whose order was archived in Admin restarts with the welcome (%s)", async (locale) => {
+    await reachOptions(locale);
+    sqlite.prepare("UPDATE orders SET archived_at=? WHERE id=?").run(new Date().toISOString(), intent().order_id);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_PENDING',state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    publishSyntheticWelcome();
+    await inbound("Hi");
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(buttons()).toEqual(["START"]);
+    await inbound(tap("START"));
+    expectWelcome();
+    await expectOfferThenFertilizer(locale);
+    expect(count("orders")).toBe(1);
+  });
+
+  it("Task095: an order in payment review is never treated as closed by an expiry reset", async () => {
+    await reachOptions("en");
+    sqlite.prepare("UPDATE orders SET state='PAYMENT_REVIEW' WHERE id=?").run(intent().order_id);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='PAYMENT_REVIEW',state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    await inbound("Hi");
+    expect(conversation()?.state).toBe("PAYMENT_REVIEW");
+    expect(sqlite.prepare("SELECT state FROM orders").get()).toMatchObject({ state: "PAYMENT_REVIEW" });
+    expect(count("orders")).toBe(1);
+  });
+
   it.each(["en", "ur"] as const)("Task091 route matrix: a completed customer keeps order status and can place a new order (%s)", async (locale) => {
     await inbound("START");
     sqlite.prepare("UPDATE whatsapp_conversations SET state='COMPLETE',state_data=?").run(JSON.stringify({ language: locale }));

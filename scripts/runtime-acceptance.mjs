@@ -4,13 +4,26 @@
 //   npm run test:runtime -- --serve run, then keep both Workers up for browser checks (Ctrl+C to stop)
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const serve = process.argv.includes("--serve");
 const ADMIN = "http://127.0.0.1:8791", API = "http://127.0.0.1:8792";
+
+// Task095: the Workers use fixed ports, so two overlapping runs corrupt each other (intermittent shipment, journey and harness failures).
+// One run at a time: a lock file naming the live process; a second run refuses instead of reporting false failures.
+const lockFile = join(tmpdir(), "gfs-runtime-acceptance.lock");
+for (let attempt = 0; ; attempt += 1) {
+  try { closeSync(openSync(lockFile, "wx")); writeFileSync(lockFile, String(process.pid)); break; } catch {
+    const owner = Number(readFileSync(lockFile, "utf8") || 0);
+    let alive = false; try { process.kill(owner, 0); alive = owner > 0 && owner !== process.pid; } catch { alive = false; }
+    if (alive || attempt > 2) { console.error(`RUNTIME REFUSED: another runtime acceptance run (pid ${owner}) is active; fixed ports 8791/8792 cannot be shared.`); process.exit(2); }
+    rmSync(lockFile, { force: true });
+  }
+}
+process.on("exit", () => { try { if (Number(readFileSync(lockFile, "utf8")) === process.pid) rmSync(lockFile, { force: true }); } catch { /* already gone */ } });
 const SECRET = "synthetic-runtime-secret", PHONE = "synthetic-phone-id", OWNER = "admin@example.test";
 const persist = mkdtempSync(join(tmpdir(), "gfs-runtime-"));
 const local = ["--local", "--persist-to", persist, "--config", "apps/api/wrangler.v2-local.jsonc"];
@@ -403,9 +416,12 @@ try {
         Object.assign(proof.pricing, { observedAt: old(2), verifiedAt: old(2), validUntil: old(-4) });
         run("UPDATE whatsapp_conversations SET state_data=?,last_inbound_at=? WHERE wa_id=?", JSON.stringify(data), old(2), "923000000213");
       }
-      const recorded = (await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today })).status;
+      // The record call is idempotent (deduplicated events). The two local workers share one SQLite file, so a transient lock can answer 5xx once; retry a bounded number of times and print the evidence, never hide it.
+      let recordedResponse = await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today }), recordedBody = "";
+      for (let attempt = 1; recordedResponse.status >= 500 && attempt <= 3; attempt += 1) { recordedBody = (await recordedResponse.text()).slice(0, 200); console.log(`NOTE shipment record ${status} attempt ${attempt} answered ${recordedResponse.status} ${recordedBody}`); await new Promise((resolve) => setTimeout(resolve, 500)); recordedResponse = await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today }); }
+      const recorded = recordedResponse.status;
       const ticks = [await tick(0), await tick(0)];
-      check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} record=${recorded} ticks=${ticks} rows=${JSON.stringify(db.prepare("SELECT status FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").all())} log=${logs.filter((line) => /SHIPMENT_|SQLITE|BUSY/.test(line)).join(" | ").slice(0, 400)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
+      check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} record=${recorded}${recordedBody} ticks=${ticks} rows=${JSON.stringify(db.prepare("SELECT status FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").all())} log=${logs.filter((line) => /SHIPMENT_|SQLITE|BUSY/.test(line)).join(" | ").slice(0, 400)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
     }
     const templates = db.prepare("SELECT provider_message_id AS id FROM outbound_messages WHERE provider_message_id LIKE 'wamid.synthetic.template.%'").all().map((row) => row.id.split(".").slice(3, 5).join(" "));
     check("shipment: outside the 24-hour window the approved template is used", templates.join() === "gfs_shipment_delivered en", `found=${templates.join()}`);
