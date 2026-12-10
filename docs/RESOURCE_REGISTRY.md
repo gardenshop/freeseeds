@@ -3518,3 +3518,6 @@ Simplified advance confirmation candidate `1ac97f3` (Admin-only, no migration) b
 
 ## Task086 (2026-12-10)
 API candidate `0d7fd41` (reminder recipient fix, no routine Cancel, unwarned-expiry audit); Task085 Admin candidate `1ac97f3`. Tests 876/876, runtime 104/104. Not deployed. See `docs/GFS_ORDERFLOW_TASK086_FLOW_REPAIR.md`.
+
+## Task090 (2026-12-10)
+Candidate `ebdd100`, manifest `docs/release/GFS-V2-TASK090-restart-flow-candidate.manifest.json` (API bundle `22192560…`, Admin bundle `2042f773…` = live). Content used: WELCOME v13, OFFER v27, FERTILIZER v15, REVIEW v10; none changed.

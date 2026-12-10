@@ -3678,3 +3678,6 @@ Owner approved Release A `0d7fd41` and Release B `1ac97f3` (deployed), REVIEW v1
 
 ## 2026-12-10 Owner: migration 0061 and Release C (Task089)
 Owner approved applying 0061, deploying Release C `230e1e6` with the new switches off, and one protected live test. Done; the test window was opened for the tester only and closed with `WHATSAPP_TEST_ORDER_ENABLED=false` (removing a variable is not enough under `--keep-vars`).
+
+## 2026-12-10 Owner: restore the complete approved flow (Task090)
+Owner approved restoring WELCOME v13 and OFFER v27 on every entry route and removing routine Cancel Order buttons; supersedes the Task048 OFFER/FERTILIZER merge. New permanent rule GFS-UNIFIED-CUSTOMER-FLOW-001. Candidate `ebdd100` prepared; release, the protected live test and the switch activations each need their own approval.

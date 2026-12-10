@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## Task090 (2026-12-10)
+Candidate `ebdd100` (API only, no migration; Admin bundle unchanged): WELCOME text and image on every entry route, OFFER after language, no routine Cancel Order, REVIEW from the registry, compact payment options. Tests 907/907, runtime 120/120, tsc/eslint/audit clean, manifest verified, dry-run PASS, NO_DRIFT. Not deployed; live unchanged (API `c5af1505`, Admin `d2d8e8ba`, schema 0061). Report: `docs/GFS_ORDERFLOW_TASK090_UNIFIED_CUSTOMER_FLOW.md`.
+
 ## Task089 (2026-12-10)
 Live: API `c5af1505`, Admin `d2d8e8ba` (Release C `230e1e6`), schema 0061; COD fallback and auto-allocation off. One protected live test: checkout to the compact summary PASS; restart shows a plain language prompt and skips OFFER (with Cancel Order) - code findings for owner decision. NO_DRIFT 08:38 UTC against `GFS-V2-TASK089-LIVE.manifest.json`. Report: `docs/GFS_ORDERFLOW_TASK089_MIGRATION0061_RELEASE_C.md`.
 

@@ -330,3 +330,9 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-FEP-ELIGIBILITY-001 (Task087)
 - A click-to-WhatsApp free entry point lasts up to seven days after the first reply, only where provider data proves it for that recipient; never assume 168 hours. The 24-hour service window governs message format, not billing. Outside it only approved templates, and only when free.
+
+## GFS-UNIFIED-CUSTOMER-FLOW-001 (owner, Task090, 2026-12-10; permanent; supersedes the Task048 OFFER/FERTILIZER merge)
+- Every entry to a purchase (new customer, returning, restart after expiry, restart after cancellation) follows one sequence: WELCOME (published text and image) → Language → OFFER → Fertilizer → Province → Details → compact Order Summary → Confirm Order → payment options. No path skips WELCOME or OFFER.
+- Routine screens carry no Cancel Order button; OFFER keeps its pre-order Cancel Offer; typed cancel and opt-out keep working. An abandoned checkout resumes at its step. A completed order answered with START gets its status, not a new purchase.
+- The payment options message is compact: order reference, Advance Rs.X (save Rs.125), COD Rs.Y (includes the Rs.125 fee), the confirmation terms and the 30-minute limit; it does not repeat the summary. Wording comes from the published registry where a version exists (GFS-APPROVED-CONTENT-001).
+- Every entry route is covered in English and Urdu by `tests/guided-lead-only.test.ts` and the runtime acceptance journeys; a change to any route updates both.
