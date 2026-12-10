@@ -11,17 +11,17 @@
   },
   "deployed": {
     "api": "2026-12-10T20:08:20Z (d14704b0, 77a4c91); rollback 78656543-9981-46bb-b741-db259852557c; Task100 configuration-only redeploys: window opened 3bfbef4d (21:17Z), closed 90f42503 (21:21Z), same bundle, flag false, allowance 10; Task101 second window opened 86f8c2e9 (21:36Z), closed 89104d92 (21:43Z), same bundle, flag false, allowance 10",
-    "admin": "2026-12-10T20:11:00Z (c8cd4ef6, 77a4c91); rollback d2d8e8ba",
+    "admin": "2026-12-10T21:57Z (f54f7c84, e9095dc: scoped test-classification allowlist); rollback c8cd4ef6",
     "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
   },
   "servedBundles": {
     "api": "e32522e6ad60a05836d41a754b4aae3bb96ef1050b3d28ec0ebdc4211b21a128",
-    "admin": "9fca61412f2c75c14799228a2c6d8307a4a672bdc2fd47c99d8c75875b24339b",
+    "admin": "d80a095e81652e63ab2f1e854daf48da8e0188c3220363a87694efd01723651a",
     "note": "Uploaded 2026-12-10T15:11Z (67fbea19) with --no-bundle --keep-vars --strict from the e55f314 build; Task095 window 15:15:30Z opened (39a2252d) and closed 15:21:48Z (78656543), configuration-only; Admin bundle identical to Release C."
   },
   "rollback": {
     "api": "78656543 (e55f314), then e5e0bb60",
-    "admin": "d2d8e8ba, then 22976f1d",
+    "admin": "c8cd4ef6, then d2d8e8ba",
     "d1": "never reverse D1; no migration in this release"
   },
   "activeSwitches": {
@@ -41,7 +41,7 @@
   },
   "live": {
     "apiVersion": "89104d92-4566-4fe7-9b15-7304be78db34",
-    "adminVersion": "c8cd4ef6-fc09-4746-9079-1f9c9a2d41ff",
+    "adminVersion": "f54f7c84-c5d1-4842-a32e-f4fd0632de0c",
     "apiSecretNames": [
       "COD_TESTER_WA_ID",
       "FLOW_PRIVATE_KEY",
