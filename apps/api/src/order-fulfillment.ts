@@ -5,7 +5,7 @@
 // durable, idempotent record; a failure here never touches the payment, the COD record or the article number.
 import { evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type CustomerLabel, type WhatsAppProvider } from "@gfs/core";
 import { historicallyConfirmedSql } from "../../../packages/core/src/historical-lock";
-import { isArticleNumber, PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
+import { isArticleNumber, isQuarantinedArticle, PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
 import { renderCustomerLabelPng } from "./label-render";
 
 export const FULFILLMENT_KIND = "ORDER_FULFILLMENT_NOTICE";
@@ -65,6 +65,8 @@ async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsApp
   // The current article is authoritative; a job for a different number is never used.
   const current = await db.prepare(`SELECT ${PUBLIC_ARTICLE_SQL("t")} AS article FROM tracking_references t WHERE t.order_id=?`).bind(orderId).first<{ article: string }>();
   if (!current || !isArticleNumber(current.article) || current.article !== payload.article) { await finish("PERMANENT_FAILURE", "ARTICLE_MISMATCH"); summary.failed += 1; return; }
+  // GFS-POSTAL-SERIES-002: a pre-series article may collide with an external parcel, so no label or notice is made for it.
+  if (isQuarantinedArticle(current.article)) { await finish("SUPPRESSED", "ARTICLE_SERIES_QUARANTINED"); await audit(db, "ORDER_FULFILLMENT_NOTICE_SUPPRESSED", orderId, { reason: "ARTICLE_SERIES_QUARANTINED", article: current.article }, now); summary.suppressed += 1; return; }
   try {
     if (!payload.sha256) {
       const label = await labelInput(db, orderId, current.article, sender);
@@ -136,4 +138,38 @@ export async function runOrderFulfillment(db: D1Database, bucket: R2Bucket, prov
     await process(db, bucket, provider, job, options.sender, nowDate, summary, options.evaluate ?? ((d, wa, locale, at) => evaluateStoredFreeWhatsAppOutbound(d, wa, locale, at)), options.noticeFrom);
   }
   return summary;
+}
+
+/**
+ * GFS-LABEL-RETENTION-001 (owner, Task117): the generated customer label image is temporary. It is deleted only after
+ * the provider reports the notice DELIVERED or READ (never on SENT, suppression or an unknown result), unless a retention
+ * hold is recorded. The article number, image hash, audit trail, message id and delivery evidence are kept. Idempotent:
+ * a deleted label is never regenerated (the job row exists) and never sent twice. Receipts and settlements are untouched.
+ */
+export async function purgeDeliveredLabels(db: D1Database, bucket: R2Bucket, options: { now?: Date; limit?: number } = {}): Promise<{ deleted: number; skipped: number }> {
+  const now = (options.now ?? new Date()).toISOString();
+  const rows = await db.prepare(`SELECT j.id,j.entity_id AS order_id,j.payload_json,m.id AS message_id,m.provider_message_id,m.status AS delivery FROM outbox_jobs j
+    JOIN outbound_messages m ON m.idempotency_key='order_article_notice:'||j.entity_id
+    WHERE j.kind=? AND j.status='SENT' AND m.status IN ('DELIVERED','READ') AND json_extract(j.payload_json,'$.labelDeletedAt') IS NULL AND json_extract(j.payload_json,'$.sha256') IS NOT NULL
+    ORDER BY j.updated_at LIMIT ?`).bind(FULFILLMENT_KIND, Math.min(Math.max(options.limit ?? 10, 1), 20)).all<{ id: string; order_id: string; payload_json: string; message_id: string; provider_message_id: string | null; delivery: string }>();
+  let deleted = 0, skipped = 0;
+  for (const row of rows.results ?? []) {
+    const hold = await db.prepare("SELECT (SELECT action FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action IN ('ORDER_LABEL_RETENTION_HOLD','ORDER_LABEL_RETENTION_RELEASE') ORDER BY created_at DESC,rowid DESC LIMIT 1) AS last").bind(row.order_id).first<{ last: string | null }>();
+    if (hold?.last === "ORDER_LABEL_RETENTION_HOLD") { skipped += 1; continue; }
+    let payload: { article?: string; sha256?: string; r2Key?: string } = {};
+    try { payload = JSON.parse(row.payload_json); } catch { skipped += 1; continue; }
+    if (!payload.r2Key || !payload.r2Key.startsWith(`labels/${row.order_id}/`) || !payload.sha256) { skipped += 1; continue; }
+    // The temporary label copies of this order only: the generated PNG plus any stored customer-picture copy.
+    const keys = new Set<string>([payload.r2Key]);
+    const listed = await bucket.list({ prefix: `labels/${row.order_id}/`, limit: 20 });
+    for (const object of listed.objects) keys.add(object.key);
+    await bucket.delete([...keys]);
+    let remaining = 0;
+    for (const key of keys) if (await bucket.head(key)) remaining += 1;
+    if (remaining) { skipped += 1; continue; }
+    await db.prepare("UPDATE outbox_jobs SET payload_json=?,updated_at=? WHERE id=? AND status='SENT'").bind(JSON.stringify({ ...payload, labelDeletedAt: now }), now, row.id).run();
+    await audit(db, "ORDER_LABEL_DELETED", row.order_id, { article: payload.article, sha256: payload.sha256, messageId: row.message_id, providerMessageId: row.provider_message_id, delivery: row.delivery, objects: keys.size }, now);
+    deleted += 1;
+  }
+  return { deleted, skipped };
 }

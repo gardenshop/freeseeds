@@ -38,7 +38,7 @@ function order(sqlite: DatabaseSync, id: string, kind: "COD" | "ADVANCE", option
   sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at) VALUES(?,?,'DONE',?,?,?)").run(`w-${id}`, wa, JSON.stringify({ language: options.language ?? "en" }), at, at);
   return wa;
 }
-let sequence = 0;
+let sequence = 999;
 // Allocation and its eligibility are covered by tracking-auto-allocation.test.ts; here the allocated reference is the input.
 async function allocate(sqlite: DatabaseSync, id: string, prefix: "VPL" | "RGL", at = NOW.toISOString()) {
   sequence += 1;
@@ -58,7 +58,7 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     expect(first).toMatchObject({ queued: 2, generated: 2, sent: 2 });
     expect(sent.map((item) => item.mime)).toEqual(["image/png", "image/png"]);
     expect(sent.every((item) => item.size > 8_000)).toBe(true);
-    expect(sent.map((item) => item.body)).toContain(fulfillmentNoticeText("en", "FS-o1", "VPL26120001"));
+    expect(sent.map((item) => item.body)).toContain(fulfillmentNoticeText("en", "FS-o1", "VPL26121000"));
     expect(sent.find((item) => /پارسل نمبر/.test(item.body))).toBeTruthy();
     expect(count(sqlite, "audit_log WHERE action='ORDER_LABEL_GENERATED'")).toBe(2);
     expect(r2.writes.filter((key) => key.endsWith(".png"))).toHaveLength(2);

@@ -31,7 +31,8 @@ export function createMemoryR2() {
       writes.push(key);
       return metadata(key, value);
     },
-    delete: async (key: string) => { objects.delete(key); }
+    delete: async (key: string | string[]) => { for (const item of Array.isArray(key) ? key : [key]) objects.delete(item); },
+    list: async (options?: { prefix?: string; limit?: number }) => ({ objects: [...objects.keys()].filter((key) => key.startsWith(options?.prefix ?? "")).slice(0, options?.limit ?? 1000).map((key) => metadata(key, objects.get(key)!)), truncated: false })
   } as unknown as R2Bucket;
   return { bucket, objects, writes };
 }

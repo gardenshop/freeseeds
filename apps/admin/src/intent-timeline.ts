@@ -25,7 +25,8 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
       (SELECT t.prefix||t.month||printf('%04d',t.sequence) FROM tracking_references t WHERE t.order_id=o.id) AS tracking_reference,
       EXISTS(SELECT 1 FROM postal_shipments s WHERE s.order_id=o.id AND s.tracking_number IS NOT NULL) AS official_article,
       (SELECT j.status||COALESCE(':'||j.last_error,'') FROM outbox_jobs j WHERE j.idempotency_key='order_fulfillment:'||o.id) AS fulfillment,
-      (SELECT a.created_at FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='ORDER_LABEL_GENERATED' ORDER BY a.created_at DESC LIMIT 1) AS label_generated_at
+      (SELECT a.created_at FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='ORDER_LABEL_GENERATED' ORDER BY a.created_at DESC LIMIT 1) AS label_generated_at,
+      (SELECT 1 FROM audit_log d WHERE d.entity_type='ORDER' AND d.entity_id=o.id AND d.action='ORDER_LABEL_DELETED' LIMIT 1) AS label_deleted
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id ORDER BY i.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
   if (!intents.length) return [];
   const ids = intents.map((r) => String(r.intent_id)), orderIds = intents.map((r) => String(r.order_id));
@@ -45,7 +46,7 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
   messages.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
   // Task108: label states from authoritative records: generated (audit), the durable job (queued/suppressed/failed) and the provider-reported message state.
   const labelView = (r: Row, m: Row | undefined) => {
-    const parts = [r.label_generated_at ? "generated" : r.tracking_reference ? "not generated" : "", text(r.fulfillment) ? `job ${String(r.fulfillment).toLowerCase()}` : "", m ? `message ${String(m.status).toLowerCase()}` : ""].filter(Boolean);
+    const parts = [r.label_generated_at ? (r.label_deleted ? "generated · delivered, image deleted" : "generated") : r.tracking_reference ? "not generated" : "", text(r.fulfillment) ? `job ${String(r.fulfillment).toLowerCase()}` : "", m ? `message ${String(m.status).toLowerCase()}` : ""].filter(Boolean);
     return parts.length ? { status: parts.join(" · "), at: String(m?.created_at ?? r.label_generated_at ?? r.created_at) } : null;
   };
   return intents.map((r) => {
@@ -58,7 +59,7 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
       return { stage, dueAt: text(row?.due_at), status: row ? String(row.status) : "NOT_SCHEDULED", reason: text(row?.last_error), message: view(message) };
     });
     return {
-      intentId, orderId: String(r.order_id), labelGenerated: Boolean(r.label_generated_at), orderNumber: String(r.order_number), testOrder: Number(r.test_order) === 1, orderState: String(r.order_state), paymentStatus: String(r.payment_status),
+      intentId, orderId: String(r.order_id), labelGenerated: Boolean(r.label_generated_at) && !r.label_deleted, orderNumber: String(r.order_number), testOrder: Number(r.test_order) === 1, orderState: String(r.order_state), paymentStatus: String(r.payment_status),
       intentState: String(r.intent_state), t0: text(r.presented_at), deadlineAt: text(r.deadline_at), createdAt: String(r.created_at),
       advanceTotalPkr: r.advance_total_pkr == null ? null : Number(r.advance_total_pkr), codTotalPkr: r.cod_total_pkr == null ? null : Number(r.cod_total_pkr),
       optionsMessage: view([...mine].reverse().find((m) => String(m.kind) === "ORDER_INTENT_OPTIONS")), stages: stageViews,

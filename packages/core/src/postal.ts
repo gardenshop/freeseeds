@@ -109,11 +109,23 @@ export function pakistanPostProvider(authorizationRef: string, fetcher: typeof f
 }
 
 /** Appends events once and moves the shipment status forward only. */
-export async function recordPostalEvents(db: D1Database, shipment: { orderId: string; trackingNumber: string; status: PostalStatus },
+/** An event older than the article's GFS allocation (minus this tolerance) belongs to another parcel's history. */
+export const POSTAL_CHRONOLOGY_TOLERANCE_MS = 3_600_000;
+
+export async function recordPostalEvents(db: D1Database, shipment: { orderId: string; trackingNumber: string; status: PostalStatus; allocatedAt?: string | null; quarantined?: boolean },
   events: PostalEvent[], provider: Pick<PostalProvider, "source" | "statusMap">, now: Date) {
-  let status = shipment.status, needsReview = 0, added = 0;
-  const ordered = events.filter((event) => Number.isFinite(Date.parse(event.occurredAt)) && Date.parse(event.occurredAt) <= now.getTime() + 300_000)
-    .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
+  let status = shipment.status, needsReview = 0, added = 0, rejected = 0;
+  // GFS-POSTAL-SERIES-002: a quarantined (pre-series) article never binds postal history.
+  if (shipment.quarantined) return { status, needsReview: 1, added: 0, rejected: events.length };
+  const notBefore = Date.parse(shipment.allocatedAt ?? "");
+  const valid = events.filter((event) => Number.isFinite(Date.parse(event.occurredAt)) && Date.parse(event.occurredAt) <= now.getTime() + 300_000);
+  // Booking chronology: history that predates the allocation is another parcel's, so none of it is bound or announced.
+  if (Number.isFinite(notBefore) && valid.some((event) => Date.parse(event.occurredAt) < notBefore - POSTAL_CHRONOLOGY_TOLERANCE_MS)) {
+    await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'POSTAL_HISTORY_PREDATES_ALLOCATION','SYSTEM','postal-sync','ORDER',?,?,?,?)")
+      .bind(crypto.randomUUID(), shipment.orderId, crypto.randomUUID(), JSON.stringify({ allocatedAt: shipment.allocatedAt, events: valid.length }), now.toISOString()).run();
+    return { status, needsReview: 1, added: 0, rejected: valid.length };
+  }
+  const ordered = valid.sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
   for (const event of ordered) {
     const providerStatus = event.status.trim().toUpperCase();
     const normalized = provider.statusMap[providerStatus] ?? "EXCEPTION";
@@ -126,7 +138,13 @@ export async function recordPostalEvents(db: D1Database, shipment: { orderId: st
     // Late, older movements enrich history but never move the status backwards.
     else if (!POSTAL_TERMINAL.includes(status) && POSTAL_RANK[normalized] >= POSTAL_RANK[status]) status = normalized;
   }
-  return { status, needsReview, added };
+  // Verified booking is recorded once, separately from the owner's assumption made at enrollment.
+  if (added > 0) {
+    await db.prepare(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
+      SELECT ?,'POSTAL_BOOKING_VERIFIED','SYSTEM','postal-sync','ORDER',?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=? AND a.action='POSTAL_BOOKING_VERIFIED')`)
+      .bind(crypto.randomUUID(), shipment.orderId, crypto.randomUUID(), JSON.stringify({ article: shipment.trackingNumber, source: provider.source, firstEventAt: ordered[0] ? new Date(ordered[0].occurredAt).toISOString() : null }), now.toISOString(), shipment.orderId).run();
+  }
+  return { status, needsReview, added, rejected };
 }
 
 /**

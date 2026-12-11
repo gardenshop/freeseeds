@@ -1,6 +1,7 @@
 // Internal GFS postal tracking screen. Nothing here contacts Pakistan Post: the operator opens the official
 // page by hand and pastes what it shows, or records a status they verified another way.
 import type { Context, Hono } from "hono";
+import { isQuarantinedSequence } from "../../../packages/core/src/tracking-allocation";
 import { postalFollowUp, normalizeArticleId, pakistanPostViewUrl, parsePakistanPostText, PAKISTAN_POST_STATUS_MAP, POSTAL_MANUAL_TRACKING_URL, POSTAL_TERMINAL, recordPostalEvents, type PostalEvent, type PostalStatus } from "../../../packages/core/src/postal";
 
 const MANUAL_STATUSES: PostalStatus[] = ["BOOKED", "DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_ATTEMPTED", "AVAILABLE_FOR_COLLECTION", "RETURN_INITIATED", "DELIVERED", "RETURNED"];
@@ -19,11 +20,13 @@ export function registerPostalRoutes<E extends PostalEnv>(app: Hono<E>, deps: { 
   const record = async (db: D1Database, shipment: { orderId: string; trackingNumber: string; status: PostalStatus }, events: PostalEvent[], source: string, statusMap: Record<string, PostalStatus>, actor: string) => {
     const now = new Date();
     await db.prepare("INSERT INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING").bind(shipment.orderId, shipment.trackingNumber, now.toISOString()).run();
-    const result = await recordPostalEvents(db, shipment, events, { source, statusMap }, now);
+    // Chronology and quarantine bind to GFS's own allocated article only; an official article supplied by the owner is judged by the page itself.
+    const ref = await db.prepare("SELECT allocated_at,sequence FROM tracking_references WHERE order_id=? AND prefix||month||printf('%04d',sequence)=?").bind(shipment.orderId, shipment.trackingNumber).first<{ allocated_at: string; sequence: number }>();
+    const result = await recordPostalEvents(db, { ...shipment, allocatedAt: ref?.allocated_at ?? null, quarantined: Boolean(ref && isQuarantinedSequence(Number(ref.sequence))) }, events, { source, statusMap }, now);
     await db.prepare("UPDATE postal_shipments SET status=?,needs_review=MAX(needs_review,?),stopped=? WHERE order_id=?").bind(result.status, result.needsReview, POSTAL_TERMINAL.includes(result.status) ? 1 : 0, shipment.orderId).run();
     if (result.added) await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'POSTAL_EVENTS_RECORDED','ADMIN',?,'ORDER',?,?,?,?)")
       .bind(crypto.randomUUID(), actor, shipment.orderId, crypto.randomUUID(), JSON.stringify({ source, added: result.added, status: result.status }), now.toISOString()).run();
-    return { ok: true, added: result.added, status: result.status, needsReview: Boolean(result.needsReview) };
+    return { ok: true, added: result.added, rejected: result.rejected, status: result.status, needsReview: Boolean(result.needsReview) };
   };
 
   app.get("/postal", (c) => c.html(POSTAL_PAGE));

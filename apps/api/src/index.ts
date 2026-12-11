@@ -17,7 +17,9 @@ import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessageP
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
 import { runShipmentNotifications } from "./shipment-notifications";
-import { runOrderFulfillment } from "./order-fulfillment";
+import { purgeDeliveredLabels, runOrderFulfillment } from "./order-fulfillment";
+import { enrollPostalShipments, syncDuePostalShipments } from "./postal-sync";
+import { pakistanPostProvider } from "../../../packages/core/src/postal";
 import { prepareLabelRenderer } from "./label-render";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
@@ -79,6 +81,8 @@ type Env = {
     TRACKING_AUTO_ALLOCATION_FROM?: string;
     /** GFS-SERVER-LABEL-001 (Task108): renders the customer label and sends the article notice where free. */
     ORDER_FULFILLMENT_AUTOMATION_ENABLED?: string;
+    /** Recorded written permission to read the Pakistan Post tracking site. Unset = no retrieval. */
+    POSTAL_PROVIDER_AUTHORIZATION_REF?: string;
     LABEL_SENDER?: string;
     /** Customers are messaged only for articles allocated at or after this time; earlier orders get a label only. */
     ORDER_FULFILLMENT_NOTICE_FROM?: string;
@@ -3056,10 +3060,19 @@ export default {
            const fulfilled=await runOrderFulfillment(env.DB,env.RECEIPTS,whatsappProvider(env),{from:env.TRACKING_AUTO_ALLOCATION_FROM,sender:env.LABEL_SENDER,noticeFrom:env.ORDER_FULFILLMENT_NOTICE_FROM,now:intentNow});
            // eslint-disable-next-line no-console -- counts only
            if(fulfilled.failed||fulfilled.retry)console.error("ORDER_FULFILLMENT_ATTENTION",fulfilled.failed,fulfilled.retry);
+           await purgeDeliveredLabels(env.DB,env.RECEIPTS,{now:intentNow});
          }
          // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
          catch{console.error("ORDER_FULFILLMENT_RUN_FAILED");}
        }
+       // Postal scheduler: enroll assigned live-series articles (no receipt upload). Retrieval from the Pakistan Post site stays
+       // off unless a recorded written authorization reference is configured; with none, nothing is requested.
+       try{
+         await enrollPostalShipments(env.DB,{now:intentNow});
+         if(env.POSTAL_PROVIDER_AUTHORIZATION_REF?.trim())await syncDuePostalShipments(env.DB,pakistanPostProvider(env.POSTAL_PROVIDER_AUTHORIZATION_REF,fetch),{now:intentNow});
+       }
+       // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+       catch{console.error("POSTAL_SCHEDULER_FAILED");}
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
          try{
            const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true"});

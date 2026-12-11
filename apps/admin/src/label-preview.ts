@@ -4,7 +4,7 @@ import { PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocati
 
 export type LabelPreviewResult =
   | { ok: true; body: Uint8Array; sha256: string; article: string }
-  | { ok: false; status: 404 | 409 | 503; error: string };
+  | { ok: false; status: 404 | 409 | 410 | 503; error: string };
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -22,6 +22,9 @@ export async function readStoredLabel(db: D1Database | undefined, bucket: R2Buck
   if (!audit?.article || !audit.sha256 || audit.mime !== "image/png" || !/^[0-9a-f]{64}$/.test(audit.sha256)) return { ok: false, status: 404, error: "LABEL_NOT_GENERATED" };
   const current = await db.prepare(`SELECT ${PUBLIC_ARTICLE_SQL("t")} AS article FROM tracking_references t WHERE t.order_id=?`).bind(orderId).first<{ article: string }>();
   if (!current || current.article !== audit.article) return { ok: false, status: 409, error: "LABEL_ARTICLE_MISMATCH" };
+  // GFS-LABEL-RETENTION-001: after verified delivery the temporary image is deleted; the audit keeps the hash and message evidence.
+  const removed = await db.prepare("SELECT 1 AS yes FROM audit_log WHERE entity_type='ORDER' AND entity_id=? AND action='ORDER_LABEL_DELETED' LIMIT 1").bind(orderId).first();
+  if (removed) return { ok: false, status: 410, error: "LABEL_DELETED_AFTER_DELIVERY" };
   const object = await bucket.get(`labels/${orderId}/${audit.article}-${audit.sha256}.png`);
   if (!object) return { ok: false, status: 404, error: "LABEL_IMAGE_MISSING" };
   const body = new Uint8Array(await object.arrayBuffer());

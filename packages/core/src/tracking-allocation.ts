@@ -29,6 +29,18 @@ export const TRACKING_ELIGIBILITY_SQL = {
 
 export type TrackingPrefix = "VPL" | "RGL";
 
+/**
+ * GFS-POSTAL-SERIES-002 (owner, Task117). Pakistan Post numbers issued outside GFS already use the low sequence range
+ * (VPL26120004 had postal history before GFS allocation began; the owner reports VPL26120335 and RGL26110033 in use).
+ * GFS therefore allocates only from sequence 1000 upward, and an RGL (Advance) reference stays in the 2611 series
+ * (RGL26111000 onward) until the owner changes it. An earlier GFS allocation (sequence below 1000) is quarantined:
+ * never enrolled for postal tracking, never used to bind or announce postal history, never silently renumbered.
+ */
+export const ARTICLE_SERIES_START = 1000;
+export const PINNED_SERIES_MONTH: Partial<Record<TrackingPrefix, string>> = { RGL: "2611" };
+export const isQuarantinedSequence = (sequence: number) => sequence < ARTICLE_SERIES_START;
+export const isQuarantinedArticle = (article: string) => isArticleNumber(article) && isQuarantinedSequence(Number(article.slice(7)));
+
 /** GFS-POSTAL-SERIAL-001: the one public 11-character article number, e.g. VPL26120001 (prefix + YYMM + 4-digit sequence). */
 export const ARTICLE_NUMBER_PATTERN = /^(VPL|RGL)[0-9]{2}(0[1-9]|1[0-2])(?!0000)[0-9]{4}$/;
 export function publicArticleNumber(prefix: TrackingPrefix, month: string, sequence: number): string {
@@ -54,14 +66,14 @@ export async function allocateTrackingReference(
   input: { orderId: string; prefix: TrackingPrefix; actor: string; eligibilitySql: string; now?: Date },
 ): Promise<TrackingAllocation> {
   const now = input.now ?? new Date();
-  const month = karachiOrderDate(now).slice(2, 6);
+  const month = PINNED_SERIES_MONTH[input.prefix] ?? karachiOrderDate(now).slice(2, 6);
   const eligible = `EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND ${input.eligibilitySql}) AND NOT EXISTS(SELECT 1 FROM tracking_references t WHERE t.order_id=?)`;
   const read = () => db.prepare(`SELECT ${PUBLIC_ARTICLE_SQL("t")} AS reference,t.prefix AS prefix FROM tracking_references t WHERE t.order_id=?`).bind(input.orderId).first<{ reference: string; prefix: TrackingPrefix }>();
   const existing = await read();
   if (existing) return existing.prefix === input.prefix ? { status: "EXISTING", reference: existing.reference } : { status: "NOT_ELIGIBLE" };
   const results: unknown = await db.batch([
-    db.prepare(`INSERT INTO tracking_reference_sequences(prefix,month,next_sequence) SELECT ?,?,2 WHERE ${eligible}
-      ON CONFLICT(prefix,month) DO UPDATE SET next_sequence=next_sequence+1 WHERE next_sequence<=9999`)
+    db.prepare(`INSERT INTO tracking_reference_sequences(prefix,month,next_sequence) SELECT ?,?,${ARTICLE_SERIES_START + 1} WHERE ${eligible}
+      ON CONFLICT(prefix,month) DO UPDATE SET next_sequence=MAX(next_sequence,${ARTICLE_SERIES_START})+1 WHERE next_sequence<=9999`)
       .bind(input.prefix, month, input.orderId, input.orderId),
     db.prepare(`INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at)
       SELECT ?,prefix||month||printf('%04d',next_sequence-1),prefix,month,next_sequence-1,?,?

@@ -1,6 +1,7 @@
 // Postal tracking core (docs/GFS_ORDER_001_TRACKING_CONTRACT.md). Not wired to any schedule: it runs only
 // when a provider with recorded authorization is passed in. Unauthorized website automation is prohibited.
 import { orderChatWaIdSql } from "@gfs/core";
+import { ARTICLE_SERIES_START } from "../../../packages/core/src/tracking-allocation";
 import { normalizeArticleId, pakistanPostViewUrl, POSTAL_MANUAL_TRACKING_URL, POSTAL_RANK, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
 
 export { POSTAL_MANUAL_TRACKING_URL, type PostalProvider, type PostalStatus };
@@ -14,8 +15,10 @@ export function nextCheckDelayMs(failures: number, intervalHours: number, jitter
 export async function syncDuePostalShipments(db: D1Database, provider: PostalProvider, options: { now?: Date; limit?: number; intervalHours?: number } = {}) {
   if (!provider.authorizationRef.trim()) throw new Error("POSTAL_PROVIDER_NOT_AUTHORIZED");
   const now = options.now ?? new Date(), nowIso = now.toISOString(), interval = options.intervalHours ?? 5;
-  const due = await db.prepare("SELECT order_id,tracking_number,status,failures FROM postal_shipments WHERE stopped=0 AND next_check_at<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY next_check_at LIMIT ?")
-    .bind(nowIso, nowIso, Math.min(Math.max(options.limit ?? 20, 1), 50)).all<{ order_id: string; tracking_number: string; status: PostalStatus; failures: number }>();
+  // Indexed next-due read (postal_shipments_due); a quarantined article (sequence below 1000) is never polled.
+  const due = await db.prepare(`SELECT s.order_id,s.tracking_number,s.status,s.failures,t.allocated_at FROM postal_shipments s LEFT JOIN tracking_references t ON t.order_id=s.order_id AND t.prefix||t.month||printf('%04d',t.sequence)=s.tracking_number
+    WHERE s.stopped=0 AND s.next_check_at<=? AND (s.lease_until IS NULL OR s.lease_until<=?) AND COALESCE(t.sequence,${ARTICLE_SERIES_START})>=${ARTICLE_SERIES_START} ORDER BY s.next_check_at LIMIT ?`)
+    .bind(nowIso, nowIso, Math.min(Math.max(options.limit ?? 20, 1), 50)).all<{ order_id: string; tracking_number: string; status: PostalStatus; failures: number; allocated_at: string | null }>();
   const summary = { checked: 0, newEvents: 0, failed: 0 };
   for (const shipment of due.results ?? []) {
     const lease = await db.prepare("UPDATE postal_shipments SET lease_until=? WHERE order_id=? AND stopped=0 AND (lease_until IS NULL OR lease_until<=?)")
@@ -31,7 +34,7 @@ export async function syncDuePostalShipments(db: D1Database, provider: PostalPro
       continue;
     }
     summary.checked += 1;
-    const { status, needsReview, added } = await recordPostalEvents(db, { orderId: shipment.order_id, trackingNumber: shipment.tracking_number, status: shipment.status }, events, provider, now);
+    const { status, needsReview, added } = await recordPostalEvents(db, { orderId: shipment.order_id, trackingNumber: shipment.tracking_number, status: shipment.status, allocatedAt: shipment.allocated_at }, events, provider, now);
     summary.newEvents += added;
     await db.prepare("UPDATE postal_shipments SET status=?,failures=0,lease_until=NULL,next_check_at=?,needs_review=MAX(needs_review,?),stopped=? WHERE order_id=?")
       .bind(status, new Date(now.getTime() + nextCheckDelayMs(0, interval)).toISOString(), needsReview, POSTAL_TERMINAL.includes(status) ? 1 : 0, shipment.order_id).run();
@@ -128,7 +131,7 @@ export class NoticeNotSent extends Error {}
 
 // A skipped shipment is looked at again only after something changed: its status, an event, its label or the chat.
 const PENDING_NOTICES = `SELECT s.order_id,s.status,s.tracking_number FROM postal_shipments s
-  WHERE s.needs_review=0 AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL)
+  WHERE s.needs_review=0 AND NOT EXISTS(SELECT 1 FROM tracking_references q WHERE q.order_id=s.order_id AND q.sequence<${ARTICLE_SERIES_START} AND q.prefix||q.month||printf('%04d',q.sequence)=s.tracking_number) AND EXISTS(SELECT 1 FROM postal_events e WHERE e.order_id=s.order_id AND e.notified_at IS NULL)
   AND NOT EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=s.order_id AND a.action='SHIPMENT_NOTICE_SKIPPED'
     AND json_extract(a.metadata_json,'$.status')=s.status
     AND a.created_at>=(SELECT MAX(e.observed_at) FROM postal_events e WHERE e.order_id=s.order_id)
@@ -177,4 +180,26 @@ export async function dispatchShipmentNotifications(db: D1Database, deps: {
     }
   }
   return summary;
+}
+
+/**
+ * GFS-TRACKING-SCHEDULER-001: every assigned article of the live series (sequence 1000 or higher) of an order that is still
+ * dispatchable is enrolled for tracking without any receipt upload. Enrollment records only the owner's assumed booking
+ * (never a verified one), creates no event and sends nothing. Quarantined (pre-series) articles are never enrolled.
+ */
+export async function enrollPostalShipments(db: D1Database, options: { now?: Date; limit?: number } = {}): Promise<{ enrolled: number }> {
+  const now = (options.now ?? new Date()).toISOString();
+  const rows = await db.prepare(`SELECT t.order_id,t.prefix||t.month||printf('%04d',t.sequence) AS article FROM tracking_references t JOIN orders o ON o.id=t.order_id
+    WHERE t.sequence>=? AND o.cancelled_at IS NULL AND o.archived_at IS NULL AND o.test_order=0 AND o.financial_fulfillment_hold=0
+    AND NOT EXISTS(SELECT 1 FROM postal_shipments s WHERE s.order_id=t.order_id) ORDER BY t.allocated_at,t.order_id LIMIT ?`)
+    .bind(ARTICLE_SERIES_START, Math.min(Math.max(options.limit ?? 50, 1), 50)).all<{ order_id: string; article: string }>();
+  let enrolled = 0;
+  for (const row of rows.results ?? []) {
+    const result = await db.prepare("INSERT OR IGNORE INTO postal_shipments(order_id,tracking_number,next_check_at) VALUES(?,?,?)").bind(row.order_id, row.article, now).run();
+    if (Number(result.meta?.changes ?? 0) < 1) continue;
+    enrolled += 1;
+    await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'POSTAL_ENROLLED','SYSTEM','postal-scheduler','ORDER',?,?,?,?)")
+      .bind(crypto.randomUUID(), row.order_id, crypto.randomUUID(), JSON.stringify({ article: row.article, bookingAssumedByOwner: true, bookingVerified: false }), now).run();
+  }
+  return { enrolled };
 }

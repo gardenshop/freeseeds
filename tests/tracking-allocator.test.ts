@@ -68,18 +68,18 @@ describe("S5 internal tracking reference allocation (ALLOC01-09)", () => {
     codOrder("cod-1");
     codOrder("cod-2");
     advanceOrder("adv-1");
-    expect(await allocate("cod-1", "VPL")).toEqual({ status: "ALLOCATED", reference: "VPL26120001" });
-    expect(await allocate("cod-2", "VPL")).toEqual({ status: "ALLOCATED", reference: "VPL26120002" });
-    expect(await allocate("adv-1", "RGL")).toEqual({ status: "ALLOCATED", reference: "RGL26120001" });
-    expect(await allocate("cod-1", "VPL")).toEqual({ status: "EXISTING", reference: "VPL26120001" });
+    expect(await allocate("cod-1", "VPL")).toEqual({ status: "ALLOCATED", reference: "VPL26121000" });
+    expect(await allocate("cod-2", "VPL")).toEqual({ status: "ALLOCATED", reference: "VPL26121001" });
+    expect(await allocate("adv-1", "RGL")).toEqual({ status: "ALLOCATED", reference: "RGL26111000" });
+    expect(await allocate("cod-1", "VPL")).toEqual({ status: "EXISTING", reference: "VPL26121000" });
     expect(await allocate("cod-1", "RGL")).toEqual({ status: "NOT_ELIGIBLE" });
   });
 
   it("rolls the month over on Karachi time", async () => {
     codOrder("cod-1");
     codOrder("cod-2");
-    expect(await allocate("cod-1", "VPL", new Date("2026-12-31T18:59:59.000Z"))).toMatchObject({ reference: "VPL26120001" });
-    expect(await allocate("cod-2", "VPL", new Date("2026-12-31T19:00:00.000Z"))).toMatchObject({ reference: "VPL27010001" });
+    expect(await allocate("cod-1", "VPL", new Date("2026-12-31T18:59:59.000Z"))).toMatchObject({ reference: "VPL26121000" });
+    expect(await allocate("cod-2", "VPL", new Date("2026-12-31T19:00:00.000Z"))).toMatchObject({ reference: "VPL27011000" });
   });
 
   it("gives concurrent requests unique numbers and one number per order", async () => {
@@ -88,7 +88,7 @@ describe("S5 internal tracking reference allocation (ALLOC01-09)", () => {
     const references = results.map((result) => "reference" in result ? result.reference : result.status);
     expect(new Set(references.slice(0, 3)).size).toBe(3);
     expect(references[3]).toBe(references[0]);
-    expect(sqlite.prepare("SELECT next_sequence FROM tracking_reference_sequences").get()).toEqual({ next_sequence: 4 });
+    expect(sqlite.prepare("SELECT next_sequence FROM tracking_reference_sequences").get()).toEqual({ next_sequence: 1003 });
   });
 
   it("stops at 9999 without wrapping", async () => {
