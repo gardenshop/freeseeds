@@ -303,3 +303,6 @@ Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 (ledger row added). Candidat
 
 ## Task111 (2026-12-11)
 Server-side label automation is live (API `ae2f5491`); backlog labelled without notices. Report: `docs/GFS_ORDERFLOW_TASK111_ACTIVATION_AND_CLOSURE.md`.
+
+## Task113 (2026-12-11)
+Admin PNG label preview candidate `8cdb77d` (not live). Live: API `ae2f5491`, Admin `ac67bbfe`, ledger 0062. Acceptance 38/44. Closure: `docs/GFS_ORDERFLOW_TASK113_FINAL_CLOSURE.md`.

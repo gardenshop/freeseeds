@@ -3726,3 +3726,6 @@ Approved 15aa529 deployed with fulfillment off. Activation held: it would messag
 
 ## Task111 (2026-12-11)
 867705f deployed and activated with owner approval; backlog labelled without messages. Routine development closed; remaining acceptance depends on genuine customer activity and external evidence.
+
+## Task113 (2026-12-11)
+Approved the Admin-only PNG label preview/download for allocated, unbooked orders (candidate `8cdb77d`; deploy needs exact-artifact approval). Physical printing stays owner-deferred outside GFS development, never PASS. Provider READ is not device acceptance. Historical reconciliation is owner-selected, never bulk.

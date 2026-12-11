@@ -4384,3 +4384,9 @@ Live: API `a878be96` (15aa529, fulfillment switch false), Admin `ac67bbfe`, sche
 
 ## Task111 (2026-12-11)
 Live: API `ae2f5491` (867705f, fulfillment ON, notice cutoff 2026-12-11T12:30Z), Admin `ac67bbfe`, ledger 0062, NO_DRIFT. 17 backlog labels generated, 0 customer messages. Awaiting genuine new orders for delivery acceptance. See the Task111 report.
+
+## Task112 (2026-12-11)
+No production change. 960/960, runtime 120/120; identities, queues, DLQ, R2 privacy, NO_DRIFT verified. Two genuine COD orders ran through fulfillment. See the Task112 report.
+
+## Task113 (2026-12-11)
+Production unchanged (API `ae2f5491`, Admin `ac67bbfe`, 0062). Admin PNG label preview implemented as candidate `8cdb77d` (not live); 964/964, runtime 120/120. Automatic-COD notice sent once, provider READ; device view pending. Gates 38/44. See `docs/GFS_ORDERFLOW_TASK113_FINAL_CLOSURE.md`.

@@ -427,3 +427,7 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-FULFILLMENT-CHECKPOINT-001 (Task111)
 - Fulfillment checkpoint: API `ae2f5491` (code `867705f`, bundle `d9cd510e…`), Admin `ac67bbfe`, schema/ledger 0062, `ORDER_FULFILLMENT_AUTOMATION_ENABLED=true`, notice cutoff `2026-12-11T12:30:00.000Z`, tracking cutoff `2026-12-10T09:46:00.000Z`. Never reset or move a cutoff earlier; rollback API `a878be96`. Checkout content and operational freezes stay; GFS-STABLE-V2.0 stays reserved.
+
+## GFS-LABEL-PREVIEW-001 (owner, Task113; candidate `8cdb77d`, live only after exact approval)
+- Admin may preview/download the audited private label PNG for allocated, unbooked orders: order-bound, article- and SHA-256-verified, `private, no-store`, no public R2, no change to booking or shipment eligibility. Physical printing is owner-deferred outside GFS development; it is never a PASS. A provider READ receipt is not device acceptance; the S6 live-label gate needs the owner's device confirmation.
+- Historical reconciliation is evidence-based and owner-selected through the audited screen; never classify the 1,470 COD or 1,186 unconfirmed orders as paid or delivered; invent no TID, receipt, postal movement or bank credit.

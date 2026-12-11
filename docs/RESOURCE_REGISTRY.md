@@ -3564,3 +3564,8 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 ## Task111 additions
 - API config: `ORDER_FULFILLMENT_NOTICE_FROM=2026-12-11T12:30:00.000Z`; R2 bucket `getfreeseeds-receipts-staging` has no public domain and r2.dev disabled.
 - Time Travel bookmark before the 867705f deploy: `00000455-00001baa-0000513e-8098d7235a5d8a71602723beb555026a`.
+
+## Task113 additions
+- Meta pricing analytics (WhatsApp Manager > Insights > Message pricing) 2026-12-05 to 12-11: 5,799 delivered, all free, $0.00. Business `568026370701542`, asset `2616648355452496`.
+- Queues: live `getfreeseeds-events-staging` (`7cf7cec6…`) with DLQ `4e0ec324…`; both read 2026-12-11, DLQ empty. Wrangler must pin `CLOUDFLARE_ACCOUNT_ID=cb5066a6d71ecdee0bd7ed8aacb4d3c2` (a second account is visible).
+- Release config on remote: `codex/gfs-v2-release-task080` `948a42a`.
