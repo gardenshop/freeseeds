@@ -627,8 +627,12 @@ async function recordWebhookRuntimeObservation(db: D1Database | undefined, versi
   try {
     const correlationHash = await customerTransactionReferenceHash(correlationId);
     const now = new Date().toISOString();
-    await db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
-      .bind(crypto.randomUUID(), "WHATSAPP_WEBHOOK_RUNTIME_OBSERVED", "SYSTEM", "WORKER_VERSION", version.id, correlationHash, JSON.stringify({ workerVersion: version.id, resultCode: "ACCEPTED", eventCount, handledEvents, autoReplies }), now).run();
+    // GFS-DATABASE-PERFORMANCE-001 (Task119): one bounded aggregate row per worker version and hour (id is deterministic), updated in place:
+    // no new row or index entry per webhook. created_at stays the first observation, so the entity index is never rewritten.
+    const hour = now.slice(0, 13);
+    await db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET metadata_json=json_set(metadata_json,'$.eventCount',COALESCE(json_extract(metadata_json,'$.eventCount'),0)+?,'$.handledEvents',COALESCE(json_extract(metadata_json,'$.handledEvents'),0)+?,'$.autoReplies',COALESCE(json_extract(metadata_json,'$.autoReplies'),0)+?,'$.webhooks',COALESCE(json_extract(metadata_json,'$.webhooks'),1)+1,'$.lastAt',?)`)
+      .bind(`wrt:${version.id}:${hour}`, "WHATSAPP_WEBHOOK_RUNTIME_OBSERVED", "SYSTEM", "WORKER_VERSION", version.id, correlationHash, JSON.stringify({ workerVersion: version.id, resultCode: "ACCEPTED", eventCount, handledEvents, autoReplies, webhooks: 1, window: `${hour}:00Z`, lastAt: now }), now, eventCount, handledEvents, autoReplies, now).run();
   } catch {
     // Release diagnostics must never alter webhook success or expose request data.
   }

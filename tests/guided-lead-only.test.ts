@@ -3109,9 +3109,19 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     const metadata = JSON.parse(row.metadata_json) as Record<string, unknown>;
     expect(row.entity_id).toBe("synthetic-worker-version");
     expect(row.correlation_id).toMatch(/^[0-9a-f]{64}$/);
-    expect(metadata).toEqual({ workerVersion: "synthetic-worker-version", resultCode: "ACCEPTED", eventCount: 1, handledEvents: 1, autoReplies: 0 });
+    expect(metadata).toMatchObject({ workerVersion: "synthetic-worker-version", resultCode: "ACCEPTED", eventCount: 1, handledEvents: 1, autoReplies: 0, webhooks: 1 });
     expect(JSON.stringify(row)).not.toContain(sender);
     expect(JSON.stringify(row)).not.toContain("synthetic-version-observation");
+  });
+
+  it("Task119: webhook runtime observations are one bounded aggregate row per version and hour, with exact totals", async () => {
+    for (let index = 0; index < 4; index += 1) await inbound("START", `synthetic-aggregate-${index}`, `92300555000${index}`);
+    const rows = sqlite.prepare("SELECT id,created_at,metadata_json FROM audit_log WHERE action='WHATSAPP_WEBHOOK_RUNTIME_OBSERVED'").all() as Array<{ id: string; created_at: string; metadata_json: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.id).toMatch(/^wrt:synthetic-worker-version:\d{4}-\d{2}-\d{2}T\d{2}$/);
+    const metadata = JSON.parse(rows[0]!.metadata_json) as { webhooks: number; eventCount: number; handledEvents: number; lastAt: string };
+    expect(metadata).toMatchObject({ webhooks: 4, eventCount: 4, handledEvents: 4 });
+    expect(Date.parse(metadata.lastAt)).toBeGreaterThanOrEqual(Date.parse(rows[0]!.created_at));
   });
 
   it("keeps invalid contact input and stale review buttons from advancing the entry", async () => {
