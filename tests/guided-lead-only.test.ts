@@ -303,15 +303,18 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(intent()).toMatchObject({ state: "CONFIRMED_COD", deadline_at: deadline });
   };
 
-  it.each(["en", "ur"] as const)("Task087: discloses the fallback, records the advance tap as authorization and converts at T+30 with one notice (%s)", async (locale) => {
+  it.each(["en", "ur"] as const)("Task087: discloses the fallback, authorizes only at the method tap after the separate consent and converts at T+30 with one notice (%s)", async (locale) => {
     codFallbackOn = true;
     try {
       await reachOptions(locale);
       expect(body()).not.toContain(locale === "ur" ? "30 منٹ" : "30 minutes"); // GFS-CHECKOUT-CONTENT-FREEZE-001: no 30-minute paragraph on the payment options
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
-      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "CONFIRM_ORDER", locale }]);
+      // Task120: the Advance prompt carries the separate concise consent; nothing is authorized until a method is tapped.
+      expect(body()).toContain(locale === "ur" ? "30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: 250 روپے، بشمول 125 روپے فیس۔" : "Unpaid after 30 minutes: COD Rs.250, including Rs.125 fee.");
+      expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
       await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
       expect(conversation()?.state).toBe("PAYMENT_PENDING");
       const deadline = intent().deadline_at;
       await sendReminder();
@@ -382,7 +385,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     return { runtime, say };
   }
 
-  it.each(["en", "ur"] as const)("Task105: the summary discloses the exact COD amount and the 30-minute terms, and Confirm Order authorizes the fallback with no method chosen (%s)", async (locale) => {
+  it.each(["en", "ur"] as const)("Task120: the summary carries no COD paragraph; consent is a separate prompt and the method tap authorizes (%s)", async (locale) => {
     codFallbackOn = true;
     try {
       await enableAuditedCodPolicy();
@@ -391,17 +394,20 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       intentEnabled = true;
       await reachReview(locale);
       expect(buttons()).toEqual(["CONFIRM_ORDER"]);
-      expect(body()).toContain(locale === "ur" ? "30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: 250 روپے، بشمول 125 روپے فیس۔" : "Unpaid after 30 minutes: COD Rs.250, including Rs.125 fee.");
-      expect(body()).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
+      expect(body()).not.toContain(locale === "ur" ? "30 منٹ" : "30 minutes");
+      expect(body()).not.toContain(locale === "ur" ? "کیش آن ڈیلیوری" : "COD");
       // Nothing is created or authorized before Confirm Order; typed text never confirms.
       expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([0, 0]);
       await inbound("hello");
       expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([0, 0]);
       await inbound(tap("CONFIRM_ORDER"));
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
-      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale,terms_version FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "CONFIRM_ORDER", locale, terms_version: "GFS-COD-FALLBACK-001-V1" }]);
+      expect(count("order_intent_cod_fallback_authorizations")).toBe(0); // Confirm Order never authorizes COD
+      await inbound(tap("PAY_ADVANCE"));
+      expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
+      await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale,terms_version FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale, terms_version: "GFS-COD-FALLBACK-001-V1" }]);
       expect(String((sqlite.prepare("SELECT disclosure_sha256 AS h FROM order_intent_cod_fallback_authorizations").get() as { h: string }).h)).toMatch(/^[0-9a-f]{64}$/);
-      // A repeated Confirm tap neither creates a second order nor a second authorization.
       await inbound(tap("CONFIRM_ORDER"));
       expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([1, 1]);
       // A reminder was delivered, no method was ever chosen, and the order converts at T+30.

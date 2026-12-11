@@ -1672,10 +1672,21 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let nextState = state;
   let reply: string | null = null;
   const noPaymentRequest = () => data.language === "ur" ? "فی الحال کوئی تصدیق شدہ ادائیگی کا طریقہ دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "No verified payment method is currently available; no payment request was sent.";
-  const advanceMethodPrompt = () => {
+  const advanceMethodBase = () => {
     const amount = Number(intentRow?.advance_total_pkr ?? data.amountPkr);
     if (!Number.isFinite(amount) || amount <= 0) return data.language === "ur" ? "اپنا ادائیگی کا طریقہ منتخب کریں۔" : "Choose your payment method.";
     return data.language === "ur" ? `💳 *پیشگی ادائیگی*\n*رقم: ${amount} روپے*\nادائیگی کا طریقہ منتخب کریں۔` : `💳 *Advance Payment*\n*Amount: Rs.${amount}*\nSelect your payment method.`;
+  };
+  // Task120: a separate concise consent line, shown before the payment-method tap that authorizes COD fallback; its exact text is hashed.
+  const advanceMethodPrompt = async (): Promise<string> => {
+    const base = advanceMethodBase();
+    delete data.codFallbackDisclosure;
+    if (!(codFallbackEnabled && data.codQuote && data.intentId && await orderIntentSchema0061(db))) return base;
+    const locale = data.language === "ur" ? "ur" : "en";
+    const text = `${base}\n\n${codConfirmationTerms(locale, data.codQuote.totalPkr, data.codQuote.feePkr)}`;
+    const amount = Number(intentRow?.advance_total_pkr ?? data.amountPkr);
+    data.codFallbackDisclosure = await codFallbackDisclosure(text, locale, amount, data.codQuote.totalPkr, data.codQuote.feePkr);
+    return text;
   };
   const underReviewNotice = () => data.language === "ur" ? "آپ کی رسید ایڈمن کے جائزے میں ہے۔ ادائیگی کی تصدیق تک آرڈر نہیں بھیجا جائے گا۔" : "Your receipt is under Admin review. The order will not be dispatched until payment is verified.";
   const quoteChangedNotice = () => data.language === "ur" ? "کوٹ یا آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD آرڈر جمع نہیں ہوا۔ نیا کوٹ دیکھ کر دوبارہ تصدیق کریں۔" : "The quote or order eligibility changed; no COD confirmation was applied. Check the fresh quote and confirm it again.";
@@ -1798,10 +1809,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
           } else {
             // The summary was shown and confirmed on the previous screen; this is the approved payment message (GFS-PAYMENT-MESSAGE-DESIGN-001).
             const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
-            reply = orderIntentPaymentMessage(locale, provisional.orderNumber, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr ?? Number(codSettings?.fee_pkr ?? 125), fallbackDisclosed);
+            void fallbackDisclosed;
+            reply = orderIntentPaymentMessage(locale, provisional.orderNumber, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr ?? Number(codSettings?.fee_pkr ?? 125), false);
             // The exact text the customer sees before choosing is bound to any later fallback authorization.
-            if (fallbackDisclosed && data.codQuote) data.codFallbackDisclosure = await codFallbackDisclosure(reply, locale, provisional.quote.totalPayablePkr, data.codQuote.totalPkr, data.codQuote.feePkr);
-            else delete data.codFallbackDisclosure;
+            delete data.codFallbackDisclosure; // set only by the Advance method prompt that discloses the terms
             showOrderIntentOptions = true;
           }
         } catch (error) {
@@ -1819,12 +1830,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const itemLines = checkoutItemLines(quote.items, locale);
     let text = (await sessionContent("REVIEW", checkoutReviewLinesFromItems(itemLines, quote.deliveryFeePkr, quote.totalPayablePkr, locale).join("\n"), { orderSummaryItems: itemLines.join("\n"), deliveryFee: quote.deliveryFeePkr, orderTotal: quote.totalPayablePkr })).text;
     delete data.codReviewDisclosure;
-    if (withCodTerms && codFallbackEnabled && codAvailable && codSettings && await orderIntentSchema0061(db)) {
-      const fee = Number(codSettings.fee_pkr);
-      const codTotal = codQuote(quote.totalPayablePkr, fee);
-      text = `${text}\n\n${codConfirmationTerms(locale, codTotal, fee)}`;
-      data.codReviewDisclosure = await codFallbackDisclosure(text, locale, quote.totalPayablePkr, codTotal, fee);
-    }
+    void withCodTerms; // Task120: the Order Summary carries no COD terms; consent is a separate step before the authorizing tap.
     reply = text;
   };
   if (intentExpiredChoice) {
@@ -2000,10 +2006,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   else if (orderIntentAutomationEnabled && intentActionState && data.orderId && ["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && normalized === "PAY_ADVANCE") {
-    if (structuredAction && structuredContextValid && data.intentId) await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: data.orderId, disclosure: data.codFallbackDisclosure, consentAction: "PAY_ADVANCE", providerEventId: event.id });
     nextState = "PAYMENT_METHOD";
     showAdvanceMethods = true;
-    reply = advanceMethodPrompt();
+    reply = await advanceMethodPrompt();
   }
   else if (state === "REVIEW" && /^(PAY_ADVANCE|PAY_COD)$/.test(normalized)) {
     if (!data.fullName || !data.deliveryAddress || !data.nearbyPlace || !data.city || !data.contactNumber || !data.province) { nextState = "FULL_NAME"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
@@ -2017,17 +2022,15 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         try {
           const result = await ensureProvisionalOrder();
           data.orderId = result.orderId;
-          // GFS-COD-FALLBACK-001: a tap on the live disclosed prompt is the customer's fallback authorization.
-          if (structuredAction && structuredContextValid) await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: result.orderId, disclosure: data.codFallbackDisclosure, consentAction: "PAY_ADVANCE", providerEventId: event.id });
           nextState = "PAYMENT_METHOD";
           showAdvanceMethods = true;
-          reply = advanceMethodPrompt();
+          reply = await advanceMethodPrompt();
         } catch (error) { if (error instanceof OrderCooldownError) { nextState = "PAYMENT_PENDING"; data.orderNumber = error.orderNumber; reply = `You already have order ${error.orderNumber}.`; } else throw error; }
       }
     } else {
       try {
         const result = await ensureProvisionalOrder();
-        if (normalized === "PAY_ADVANCE") { nextState = "PAYMENT_METHOD"; showAdvanceMethods = true; reply = advanceMethodPrompt(); }
+        if (normalized === "PAY_ADVANCE") { nextState = "PAYMENT_METHOD"; showAdvanceMethods = true; reply = await advanceMethodPrompt(); }
         else reply = presentPaymentChoice(result.orderNumber, Number(result.quote.totalPayablePkr));
       } catch (error) { if (error instanceof OrderCooldownError) { nextState = "PAYMENT_PENDING"; data.orderNumber = error.orderNumber; reply = `You already have order ${error.orderNumber}.`; } else throw error; }
     }
@@ -2041,9 +2044,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       // Order Summary -> Confirm Order: the order and the 30-minute intent are created now, and a valid Confirm tap on the
       // summary that disclosed the COD terms is the recorded fallback authorization (GFS-CONFIRMATION-FALLBACK-001).
       await presentOrderIntentOptions(data.language ?? "en");
-      if (showOrderIntentOptions && data.intentId && data.orderId && structuredAction && structuredContextValid && data.codReviewDisclosure) {
-        await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: data.orderId, disclosure: data.codReviewDisclosure, consentAction: "CONFIRM_ORDER", providerEventId: event.id });
-      }
     } else if (codAvailable) {
       const submission = { fullName: data.fullName, deliveryAddress: data.deliveryAddress, nearbyPlace: data.nearbyPlace, city: data.city, contactNumber: data.contactNumber, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };
       try {
@@ -2084,7 +2084,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     nextState = "PAYMENT_METHOD";
     showAdvanceMethods = true;
     if (!data.intentId) delete data.codQuote;
-    reply = advanceMethodPrompt();
+    reply = await advanceMethodPrompt();
   }
   else if (state === "PAYMENT_METHOD" && normalized === "COD" && data.orderId && codAvailable) {
     // Only a tap on the live Image1 button confirms COD. Typed text, or a prompt without a
@@ -2104,7 +2104,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       }
     }
   }
-  else if (["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && paymentMethodFromAction(normalized) && data.orderId) { const selectedMethod = paymentMethodFromAction(normalized)!; try { const selected = await selectPaymentMethod(db, data.orderId, selectedMethod, data.language ?? "en", event.from, event.id, orderIntentAutomationEnabled ? data.intentId : undefined); if (paymentRemindersV2Enabled && paymentAutomationV2Enabled && !data.intentId) { const payment = await db.prepare("SELECT id FROM payments WHERE order_id=?").bind(data.orderId).first<{ id: string }>(); if (payment) await createPaymentV2Schedule(db, data.orderId, payment.id, new Date()); } nextState = "PAYMENT_PENDING"; reply = selected.message; paymentSelection = { orderId: data.orderId, orderNumber: selected.orderNumber, amount: selected.amount, method: selectedMethod, locale: data.language ?? "en", message: selected.message, idempotencyKey: selected.idempotencyKey, config: selected.config }; } catch { reply = data.language === "ur" ? "یہ ادائیگی کا طریقہ فی الحال دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "That payment method is not currently available; no payment request was sent."; } }
+  else if (["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && paymentMethodFromAction(normalized) && data.orderId) { const selectedMethod = paymentMethodFromAction(normalized)!; try { if (structuredAction && structuredContextValid && data.intentId && data.codFallbackDisclosure) await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: data.orderId, disclosure: data.codFallbackDisclosure, consentAction: "PAY_ADVANCE", providerEventId: event.id }); const selected = await selectPaymentMethod(db, data.orderId, selectedMethod, data.language ?? "en", event.from, event.id, orderIntentAutomationEnabled ? data.intentId : undefined); if (paymentRemindersV2Enabled && paymentAutomationV2Enabled && !data.intentId) { const payment = await db.prepare("SELECT id FROM payments WHERE order_id=?").bind(data.orderId).first<{ id: string }>(); if (payment) await createPaymentV2Schedule(db, data.orderId, payment.id, new Date()); } nextState = "PAYMENT_PENDING"; reply = selected.message; paymentSelection = { orderId: data.orderId, orderNumber: selected.orderNumber, amount: selected.amount, method: selectedMethod, locale: data.language ?? "en", message: selected.message, idempotencyKey: selected.idempotencyKey, config: selected.config }; } catch { reply = data.language === "ur" ? "یہ ادائیگی کا طریقہ فی الحال دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "That payment method is not currently available; no payment request was sent."; } }
   else if (state === "PAYMENT_PENDING" && /^(HELP|PAYMENT_HELP)$/i.test(normalized)) { reply = (await sessionContent("ORDER_STATUS", "Upload your payment receipt here after payment. Garden Shop will review it manually.", { orderNumber: data.orderNumber ?? "" })).text; }
   else if (state === "PAYMENT_PENDING" && normalized === "START") { const order = await getLatestOrderForWaId(db, event.from, data.orderId); const locale = data.language ?? "en"; reply = order ? formatCustomerOrderStatus(order, locale) : (await sessionContent("ORDER_STATUS", "Your order is still in progress. Upload the receipt or use Check Order.")).text; }
   else if (state === "PAYMENT_REFERENCE" || state === "PAYMENT_REVIEW") {
@@ -2129,7 +2129,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (!reply && state === "LANGUAGE") reply = LANGUAGE_SELECTION_PROMPT;
   // Text sent while the Advance/COD choice is still open repeats that choice.
   if (!reply && state === "PAYMENT_METHOD" && data.orderId && data.orderNumber && data.codQuote && !data.intentId && codAvailable) reply = presentPaymentChoice(data.orderNumber, Number(data.codQuote.baseAmountPkr));
-  if (!reply && state === "PAYMENT_METHOD") reply = advanceMethodPrompt();
+  if (!reply && state === "PAYMENT_METHOD") reply = await advanceMethodPrompt();
   if (!reply) {
     const invalidKey: WhatsAppTemplateKey = state === "PAYMENT_PENDING" ? "ORDER_STATUS" : state === "LANGUAGE" ? "WELCOME" : "VALIDATION";
     reply = (await sessionContent(invalidKey, "Please choose one of the listed options.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
