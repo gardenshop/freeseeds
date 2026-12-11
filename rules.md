@@ -387,3 +387,10 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-CONFIRMATION-FULFILLMENT-001 (owner requirement, Task104; NOT implemented; needs owner decisions in `docs/GFS_ORDERFLOW_TASK104_LIFECYCLE_AND_DISPATCH_AUTOMATION.md` section 6)
 - Target: one idempotent pipeline after verified Advance, direct COD or authorized fallback COD allocates the internal reference once (RGL for Advance, VPL for COD), generates the customer label and enqueues it without waiting for dispatch, through a durable outbox; a label failure never rolls back a valid financial confirmation; free-only; no historical replay. Until the owner approves the label wording and layout, an internal reference never reaches a customer as tracking; only a verified official article number does (GFS-TRACKING-NUMBER-001, GFS-DIRECT-TRACKING-001).
+
+## GFS-POSTAL-SERIAL-001 (owner, Task105; candidate `dacbea0`, live only after approval)
+- The public article number is exactly 11 characters: `VPL` (COD) or `RGL` (verified Advance) + YYMM (Asia/Karachi) + 4-digit sequence 0001-9999 (`^(VPL|RGL)[0-9]{8}$`). No `GFS` prefix, spaces or hyphens. Atomic, never reused, no wraparound; the existing 14 references map to the same format by derivation.
+- Allocated is not booked: an assigned number is never treated as proof of a Pakistan Post booking.
+
+## GFS-CONFIRMATION-FALLBACK-001 (owner, Task105; candidate `dacbea0`, live only after approval)
+- The Order Summary discloses the exact COD amount and the 30-minute consequence; a valid Confirm Order tap creates the order and records the fallback authorization (text hash, amounts, terms version). Typed text never authorizes. Unpaid authorized orders convert at T+30 even if no method was chosen; protected states never convert; no retrospective conversion.
