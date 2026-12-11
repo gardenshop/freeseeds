@@ -30,10 +30,19 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
   if (!intents.length) return [];
   const ids = intents.map((r) => String(r.intent_id)), orderIds = intents.map((r) => String(r.order_id));
   const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
-  const stages = (await db.prepare(`SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_stages WHERE intent_id IN (${marks(ids.length)})
-      UNION ALL SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_followup_stages WHERE intent_id IN (${marks(ids.length)})`).bind(...ids, ...ids).all<Row>()).results ?? [];
-  const messages = (await db.prepare(`SELECT order_id,kind,status,created_at FROM outbound_messages WHERE order_id IN (${marks(orderIds.length)})
-      AND kind IN ('ORDER_INTENT_OPTIONS','ORDER_INTENT_T10','ORDER_INTENT_T20','ORDER_INTENT_T25','ORDER_INTENT_T30','SHIPMENT_NOTICE','ORDER_ARTICLE_NOTICE') ORDER BY created_at`).bind(...orderIds).all<Row>()).results ?? [];
+  // D1 allows at most 100 bound parameters per statement: read in small chunks (stages bind each id twice).
+  const chunks = <T,>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+  const stages: Row[] = [];
+  for (const part of chunks(ids, 40)) {
+    stages.push(...((await db.prepare(`SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_stages WHERE intent_id IN (${marks(part.length)})
+      UNION ALL SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_followup_stages WHERE intent_id IN (${marks(part.length)})`).bind(...part, ...part).all<Row>()).results ?? []));
+  }
+  const messages: Row[] = [];
+  for (const part of chunks(orderIds, 60)) {
+    messages.push(...((await db.prepare(`SELECT order_id,kind,status,created_at FROM outbound_messages WHERE order_id IN (${marks(part.length)})
+      AND kind IN ('ORDER_INTENT_OPTIONS','ORDER_INTENT_T10','ORDER_INTENT_T20','ORDER_INTENT_T25','ORDER_INTENT_T30','SHIPMENT_NOTICE','ORDER_ARTICLE_NOTICE') ORDER BY created_at`).bind(...part).all<Row>()).results ?? []));
+  }
+  messages.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
   // Task108: label states from authoritative records: generated (audit), the durable job (queued/suppressed/failed) and the provider-reported message state.
   const labelView = (r: Row, m: Row | undefined) => {
     const parts = [r.label_generated_at ? "generated" : r.tracking_reference ? "not generated" : "", text(r.fulfillment) ? `job ${String(r.fulfillment).toLowerCase()}` : "", m ? `message ${String(m.status).toLowerCase()}` : ""].filter(Boolean);

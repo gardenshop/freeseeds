@@ -2604,7 +2604,7 @@ app.get("/api/orders/changes", async (c) => {
       UNION ALL SELECT order_id AS id,updated_at FROM cod_order_details WHERE updated_at>? OR (updated_at=? AND order_id>?)
       UNION ALL SELECT order_id AS id,updated_at FROM outbound_messages WHERE order_id IS NOT NULL AND (updated_at>? OR (updated_at=? AND order_id>?))
       UNION ALL SELECT entity_id AS id,updated_at FROM outbox_jobs WHERE entity_id IS NOT NULL AND (updated_at>? OR (updated_at=? AND entity_id>?))
-    ) sync_events GROUP BY id ORDER BY updated_at ASC,id ASC LIMIT 101`).bind(
+    ) sync_events GROUP BY id ORDER BY updated_at ASC,id ASC LIMIT 51`).bind(
       cursor.updatedAt,cursor.updatedAt,cursor.id,
       cursor.updatedAt,cursor.updatedAt,cursor.id,
       cursor.updatedAt,cursor.updatedAt,cursor.id,
@@ -2613,7 +2613,7 @@ app.get("/api/orders/changes", async (c) => {
     ).all<{ id: string; updated_at: string }>();
     const changedRows = changed.results ?? [];
     if (changedRows.length === 0) return c.json({ changed: [], removedIds: [], requiresFullReload: false, syncCursor: await readOrderSyncCursor(c.env.DB) });
-    const limited = changedRows.slice(0, 100);
+    const limited = changedRows.slice(0, 50); // ids plus filter bindings must stay within D1's 100 bound parameters
     const ids = limited.map((row) => String(row.id));
     const placeholders = ids.map(() => "?").join(",");
     const visible = await c.env.DB.prepare(`${ORDER_ADMIN_LIST_SELECT} WHERE o.id IN (${placeholders}) AND ${[...plan.commonWhere, ORDER_TAB_SQL[plan.tab]].join(" AND ")}`).bind(...ids, ...plan.commonBindings).all<Record<string, unknown>>();
@@ -2628,7 +2628,7 @@ app.get("/api/orders/changes", async (c) => {
       }),
       removedIds,
       requiresFullReload: true,
-      hasMore: changedRows.length > 100,
+      hasMore: changedRows.length > 50,
       syncCursor: next ? { updatedAt: String(next.updated_at), id: String(next.id) } : await readOrderSyncCursor(c.env.DB)
     });
   } catch {

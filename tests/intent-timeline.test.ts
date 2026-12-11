@@ -12,7 +12,7 @@ function database() {
   for (const name of readdirSync("migrations").filter((file) => /^\d{4}_.*\.sql$/.test(file)).sort()) sqlite.exec(readFileSync(`migrations/${name}`, "utf8"));
   sqlite.exec("PRAGMA foreign_keys=OFF");
   const statement = (sql: string, args: unknown[] = []): Statement => ({
-    bind: (...next) => statement(sql, next),
+    bind: (...next) => { if (next.length > 100) throw new Error("D1: too many bound parameters (limit 100)"); return statement(sql, next); },
     first: async () => sqlite.prepare(sql).get(...(args as never[])) ?? null,
     all: async () => ({ results: sqlite.prepare(sql).all(...(args as never[])) }),
     run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...(args as never[])).changes) } })
@@ -35,6 +35,14 @@ function seed(sqlite: DatabaseSync, number: string, intentState: string, test = 
 }
 
 describe("30-minute order lifecycle on the reminders page", () => {
+  it("stays within D1's 100 bound-parameter limit and returns the 60 newest intents with their stages", async () => {
+    const { sqlite, db } = database();
+    for (let n = 1; n <= 70; n++) seed(sqlite, `FS-TEST-TL-${String(n).padStart(3, "0")}`, "EXPIRED");
+    const body = (await (await call(db, "/api/payment-reminders")).json()) as { intentTimeline: Array<{ stages: Array<{ stage: number; status: string }> }> };
+    expect(body.intentTimeline).toHaveLength(60);
+    expect(body.intentTimeline.every((row) => row.stages.find((s) => s.stage === 10)?.status === "SENT")).toBe(true);
+  });
+
   it("returns authoritative stages, messages, deadline and states, with no message bodies", async () => {
     const { sqlite, db } = database();
     seed(sqlite, "FS-TEST-TIMELINE-A", "ADVANCE_PENDING");
