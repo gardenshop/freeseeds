@@ -3717,3 +3717,6 @@ Owner requires a current 30-minute Admin timeline and automatic label after conf
 
 ## Task108 (2026-12-11)
 Admin `2ebfbd3` released (Admin `1997a4ae`). Server-side label renderer and fulfillment job built as a candidate (no migration; 959 tests, runtime 120/120); 0062 ledger row prepared, not applied. Approval for the exact API/Admin artifacts and the ledger row pending. Report: `docs/GFS_ORDERFLOW_TASK108_SERVER_SIDE_LABEL_AND_FULFILLMENT.md`.
+
+## Task109 (2026-12-11)
+Owner: remove the 30-minute paragraphs from the payment options (EN/UR) and shorten the Order Summary disclosure; all other checkout content frozen. Owner approved label release from `6916c27` and the 0062 ledger row. Ledger row applied. API changed, so the successor `15aa529` needs approval of its exact hash before deploy.

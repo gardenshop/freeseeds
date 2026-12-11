@@ -50,7 +50,7 @@
       "META_ACCESS_TOKEN"
     ],
     "schema": {
-      "latest": "0061",
+      "latest": "0062",
       "tables": 74,
       "indexes": 69,
       "triggers": 93,

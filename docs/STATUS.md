@@ -4375,3 +4375,6 @@ Admin timeline candidate `a600bb2` tested (934/934, runtime 120/120), not deploy
 
 ## Task108 (2026-12-11)
 Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 (ledger max 0061). Candidate: server-side label and fulfillment automation; awaiting approval. See the Task108 report.
+
+## Task109 (2026-12-11)
+Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 with ledger 0062 (NO_DRIFT). Candidate `15aa529` (message correction plus server-side label) awaiting exact-hash approval. Report: Task109 file.

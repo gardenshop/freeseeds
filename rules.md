@@ -413,3 +413,11 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-MIGRATION-LEDGER-001 (owner, Task108)
 - A migration is applied once, from its approved file. If its file writes no ledger row, a separate audited ledger-only row is added with approval (`docs/release/ledger-0062-reconciliation.sql`, prepared, not applied); history is never fabricated and the migration is never rerun to fix the ledger.
+
+## GFS-CHECKOUT-CONTENT-FREEZE-001 (owner, Task109; permanent)
+- Checkout content is frozen. Only two messages carry 30-minute wording, nothing else: the Order Summary has one line, EN `Unpaid after 30 minutes: COD Rs.{cod}, including Rs.{fee} fee.` / UR `30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: {cod} روپے، بشمول {fee} روپے فیس۔`; the payment options message has no 30-minute note. Exact tests: `tests/order-intent.test.ts`, `tests/cod-fallback.test.ts`, `tests/guided-lead-only.test.ts`. Any other change needs owner approval.
+- Automatic COD is never authorized from undisclosed terms, typed text or silence; the Confirm Order tap authorizes it with the hash of the exact text shown.
+- Label protocol: the server renders one PNG per order after verified Advance, direct COD or authorized automatic COD; `ORDER_FULFILLMENT_AUTOMATION_ENABLED` stays `false` at deploy and is switched on only after the post-deploy safety checks; sent only where free messaging is verified; never replayed to historical customers.
+
+## GFS-MIGRATION-LEDGER-001 addendum (Task109)
+- The 0062 ledger row was added once on 2026-12-11 (owner-approved, ledger-only; migration not rerun): ledger 23→24, orders/approved payments/amounts unchanged, `quick_check` ok, no foreign-key violations; Time Travel bookmark taken first.

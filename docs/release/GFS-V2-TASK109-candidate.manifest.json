@@ -1,0 +1,12 @@
+{
+  "task": "Task109",
+  "status": "CANDIDATE_NOT_LIVE",
+  "commit": "15aa529",
+  "supersedes": "6916c27 (API hash 916c4b98…54f7 is NOT to be deployed)",
+  "api": { "sha256": "f09233c1daf2e2d5e7f2acab770e1c4c048ac59325dbe5ee267feaabd57b7126", "wasm": "dd4dd8881e2df4e64203b5c0ae65e1648ab55207-index_bg.wasm", "wasmSha256": "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70", "uploadKiB": 6281.34, "gzipKiB": 2285.48 },
+  "admin": { "sha256": "ab6474dcc937eb63a516506d9a45715466ccf61f1eba3fa3742e7acc36b99418", "note": "unchanged since 6916c27" },
+  "migration": "none",
+  "config": { "ORDER_FULFILLMENT_AUTOMATION_ENABLED": "false at deploy, then \"true\" by a configuration-only redeploy after safety checks", "LABEL_SENDER": "Garden Shop, C/o City Post Office, Sahiwal" },
+  "rollback": { "api": "d47c708f-8254-4d0e-981c-d5f3ee2de8e2", "admin": "1997a4ae-cf00-43ba-8386-43e48896ee40" },
+  "tests": { "vitest": "959/959", "runtime": "120/120", "dryRun": "PASS (api and admin)" }
+}

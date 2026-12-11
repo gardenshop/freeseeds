@@ -3554,3 +3554,9 @@ No resource change. Meta billing evidence sources: WhatsApp Manager pricing anal
 
 ## Task104 candidate (not live)
 Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031d5ae2afd0f88c200b54cc2a0e0`; manifest `GFS-V2-TASK104-timeline-candidate.manifest.json`; API unchanged. Live set unchanged (API `89104d92`, Admin `f54f7c84`).
+
+## Task109 additions (2026-12-11)
+- Label renderer dependency `@resvg/resvg-wasm` 2.6.2 (wasm `22bf6e9f…2d70`); bundled fonts Noto Sans and Noto Naskh Arabic (OFL), in `packages/core/src/label-fonts.ts`.
+- R2 `RECEIPTS` bucket prefix `labels/<order>/<article>-<sha256>.png` (private, no public URL).
+- API config: `ORDER_FULFILLMENT_AUTOMATION_ENABLED`, `LABEL_SENDER`.
+- D1 Time Travel bookmark before the 0062 ledger row: `00000455-000016c4-0000513e-527baa1f1ee7edb2eef0c9fb0bc9965a`.
