@@ -4372,3 +4372,6 @@ Nine blocked reminders explained (6 tester chats, 3 with no stored referral evid
 
 ## Task104 (2026-12-11)
 Admin timeline candidate `a600bb2` tested (934/934, runtime 120/120), not deployed. 7 genuine expiries explained (5 no method chosen, 2 tester orders); tracking 14/14 allocated, labels 0/14 (no trigger for internal references by design). Label automation awaits owner decisions. Report: `docs/GFS_ORDERFLOW_TASK104_LIFECYCLE_AND_DISPATCH_AUTOMATION.md`.
+
+## Task108 (2026-12-11)
+Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 (ledger max 0061). Candidate: server-side label and fulfillment automation; awaiting approval. See the Task108 report.

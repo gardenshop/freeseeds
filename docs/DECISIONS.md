@@ -3714,3 +3714,6 @@ No global 1,000-message cap; eligibility is account- and recipient-specific from
 
 ## Task104 (owner, 2026-12-11)
 Owner requires a current 30-minute Admin timeline and automatic label after confirmation. Timeline built as Admin-only candidate `a600bb2`. Label automation needs the owner's wording/layout and the confirmation that an internal reference may be shown (section 6 of the Task104 report).
+
+## Task108 (2026-12-11)
+Admin `2ebfbd3` released (Admin `1997a4ae`). Server-side label renderer and fulfillment job built as a candidate (no migration; 959 tests, runtime 120/120); 0062 ledger row prepared, not applied. Approval for the exact API/Admin artifacts and the ledger row pending. Report: `docs/GFS_ORDERFLOW_TASK108_SERVER_SIDE_LABEL_AND_FULFILLMENT.md`.

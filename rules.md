@@ -405,3 +405,11 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-RECEIPT-ATTACH-001 (owner, Task107; Admin candidate `2ebfbd3`, live only after approval)
 - An operator attaches a retained receipt to one order only with typed order-number confirmation, a sender-ownership match, an unpaid non-COD Advance order that is not test, held, archived or cancelled, and a file not attached elsewhere. It sets payment review only; PAID still needs one TID and verified actual credit.
 - An assigned VPL/RGL number becomes the verified postal article only for its own order with recorded booking evidence; never for another order.
+
+## GFS-SERVER-LABEL-001 (owner, Task108; candidate, live only after approval)
+- The customer label is rendered on the Worker (resvg-wasm with bundled OFL Noto fonts) from the approved GFS-CUSTOMER-LABEL-001 layout and data model; no browser, operator action or external service. It is stored privately in R2 (`labels/<order>/<article>-<sha256>.png`, digest in the `ORDER_LABEL_GENERATED` audit). It shows only customer-facing fields, the exact payable amount and the Garden Shop footer; never the money-order split or financial data.
+- One article number, one label and one notice per order. Generation does not depend on messaging eligibility; the notice is sent only where messaging is free and permitted, otherwise it is recorded as suppressed with the reason. A label failure never reverses payment, COD or the article number; retries are bounded and an unknown provider result is never repeated.
+- The article number is assigned, not a postal booking, until booking evidence is recorded. Barcode caption reads "Article number" (not "tracking") until then.
+
+## GFS-MIGRATION-LEDGER-001 (owner, Task108)
+- A migration is applied once, from its approved file. If its file writes no ledger row, a separate audited ledger-only row is added with approval (`docs/release/ledger-0062-reconciliation.sql`, prepared, not applied); history is never fabricated and the migration is never rerun to fix the ledger.
