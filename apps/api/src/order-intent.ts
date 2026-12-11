@@ -101,6 +101,13 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
  * The Cash Collection Fee is shown on its own bold line and is included in the COD total. The fallback line is shown
  * only when COD fallback is active, because the customer's Advance tap then authorizes it.
  */
+/** GFS-CONFIRMATION-FALLBACK-001: the exact COD amount and 30-minute consequence disclosed on the Order Summary before Confirm Order. */
+export function codConfirmationTerms(locale: OrderIntentLocale, codTotalPkr: number, codFeePkr: number): string {
+  return locale === "ur"
+    ? `تصدیق کے بعد 30 منٹ میں ادائیگی کا طریقہ منتخب نہ کرنے پر آپ کا آرڈر ${formatPkr("ur", codTotalPkr)} (کیش کلیکشن فیس ${formatPkr("ur", codFeePkr)} شامل) کے ساتھ ڈلیوری پر ادائیگی کے طور پر تصدیق ہو جائے گا۔`
+    : `If you choose no payment method within 30 minutes of confirming, your order will be confirmed as Cash on Delivery for Rs.${codTotalPkr} (includes Rs.${codFeePkr} Cash Collection Fee).`;
+}
+
 export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber: string, advanceTotalPkr: number, codTotalPkr: number | undefined, codFeePkr: number, codFallback = false): string {
   const rule = "━━━━━━━━━━━━━━━";
   if (locale === "ur") {

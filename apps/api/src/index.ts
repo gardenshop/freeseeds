@@ -10,7 +10,7 @@ import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
-import { orderIntentPaymentMessage, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { orderIntentPaymentMessage, codConfirmationTerms, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
@@ -655,7 +655,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 // GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
 async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
@@ -1727,6 +1727,61 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let feedbackOptions: ConversationReplyOptions | undefined;
   let pendingCancellationEvent: PendingCancellationEvent | undefined;
   let pendingCancellationFeedback: PendingCancellationFeedback | undefined;
+  const presentOrderIntentOptions = async (locale: "en" | "ur") => {
+      completePaymentMethods = await completeEnabledPaymentMethods(db, locale);
+      if (completePaymentMethods.length === 0 && !codAvailable) {
+        data.paymentUnavailable = true;
+        reply = noPaymentRequest();
+      } else {
+        const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
+        data.checkoutId ??= crypto.randomUUID();
+        data.intentId = data.checkoutId;
+        data.codQuote = codAvailable ? {
+          baseAmountPkr: quote.totalPayablePkr,
+          feePkr: Number(codSettings!.fee_pkr),
+          totalPkr: codQuote(quote.totalPayablePkr, Number(codSettings!.fee_pkr)),
+          policyRevision: codSettings!.revision,
+          collectionPolicyHash: codSettings!.collection_policy_hash,
+          remittancePolicyHash: codSettings!.remittance_policy_hash
+        } : undefined;
+        try {
+          const provisional = await ensureProvisionalOrder();
+          const intent = await db.prepare("SELECT intent_id FROM order_confirmation_intents WHERE intent_id=? AND order_id=? AND workflow_version=? AND state='PRESENTATION_PENDING'").bind(data.intentId, provisional.orderId, ORDER_INTENT_VERSION).first<{ intent_id: string }>();
+          if (!intent) {
+            delete data.intentId;
+            reply = data.language === "ur" ? "آرڈر کے اختیارات محفوظ نہیں ہو سکے۔ براہ کرم دوبارہ کوشش کریں۔" : "The order confirmation options could not be saved. Please try again.";
+          } else {
+            // The summary was shown and confirmed on the previous screen; this is the approved payment message (GFS-PAYMENT-MESSAGE-DESIGN-001).
+            const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
+            reply = orderIntentPaymentMessage(locale, provisional.orderNumber, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr ?? Number(codSettings?.fee_pkr ?? 125), fallbackDisclosed);
+            // The exact text the customer sees before choosing is bound to any later fallback authorization.
+            if (fallbackDisclosed && data.codQuote) data.codFallbackDisclosure = await codFallbackDisclosure(reply, locale, provisional.quote.totalPayablePkr, data.codQuote.totalPkr, data.codQuote.feePkr);
+            else delete data.codFallbackDisclosure;
+            showOrderIntentOptions = true;
+          }
+        } catch (error) {
+          if (!(error instanceof OrderCooldownError)) throw error;
+          delete data.intentId;
+          delete data.codQuote;
+          data = { language: locale, freeMessagingEvidence: sessionFreeMessagingEvidence };
+          nextState = "OFFER";
+          reply = locale === "ur" ? "اس گھرانے کے لیے ایک حالیہ آرڈر موجود ہے۔ نیا مفت بیج آرڈر دستیابی اور اہلیت کے بعد دیا جا سکتا ہے۔" : "A recent order exists for this household. A new free-seed request is subject to availability and eligibility.";
+        }
+      }
+  };
+  const presentOrderReview = async (locale: "en" | "ur", withCodTerms: boolean) => {
+    const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
+    const itemLines = checkoutItemLines(quote.items, locale);
+    let text = (await sessionContent("REVIEW", checkoutReviewLinesFromItems(itemLines, quote.deliveryFeePkr, quote.totalPayablePkr, locale).join("\n"), { orderSummaryItems: itemLines.join("\n"), deliveryFee: quote.deliveryFeePkr, orderTotal: quote.totalPayablePkr })).text;
+    delete data.codReviewDisclosure;
+    if (withCodTerms && codFallbackEnabled && codAvailable && codSettings && await orderIntentSchema0061(db)) {
+      const fee = Number(codSettings.fee_pkr);
+      const codTotal = codQuote(quote.totalPayablePkr, fee);
+      text = `${text}\n\n${codConfirmationTerms(locale, codTotal, fee)}`;
+      data.codReviewDisclosure = await codFallbackDisclosure(text, locale, quote.totalPayablePkr, codTotal, fee);
+    }
+    reply = text;
+  };
   if (intentExpiredChoice) {
     nextState = "EXPIRED";
     reply = orderIntentReminderText(30, data.language ?? "en", data.orderNumber);
@@ -1864,51 +1919,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       const locale = data.language ?? "en";
       // The options are a reply, so every customer gets them and the 30-minute deadline. Only the later reminders
       // need verified free delivery; expiry never depends on any message.
-      if (orderIntentAutomationEnabled && checkoutMode === "guided" && row?.id) {
+      const intentFlow = orderIntentAutomationEnabled && checkoutMode === "guided" && Boolean(row?.id);
+      if (intentFlow) {
         completePaymentMethods = await completeEnabledPaymentMethods(db, locale);
-        if (completePaymentMethods.length === 0 && !codAvailable) {
-          data.paymentUnavailable = true;
-          reply = noPaymentRequest();
-        } else {
-          const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
-          data.checkoutId ??= crypto.randomUUID();
-          data.intentId = data.checkoutId;
-          data.codQuote = codAvailable ? {
-            baseAmountPkr: quote.totalPayablePkr,
-            feePkr: Number(codSettings!.fee_pkr),
-            totalPkr: codQuote(quote.totalPayablePkr, Number(codSettings!.fee_pkr)),
-            policyRevision: codSettings!.revision,
-            collectionPolicyHash: codSettings!.collection_policy_hash,
-            remittancePolicyHash: codSettings!.remittance_policy_hash
-          } : undefined;
-          try {
-            const provisional = await ensureProvisionalOrder();
-            const intent = await db.prepare("SELECT intent_id FROM order_confirmation_intents WHERE intent_id=? AND order_id=? AND workflow_version=? AND state='PRESENTATION_PENDING'").bind(data.intentId, provisional.orderId, ORDER_INTENT_VERSION).first<{ intent_id: string }>();
-            if (!intent) {
-              delete data.intentId;
-              reply = data.language === "ur" ? "آرڈر کے اختیارات محفوظ نہیں ہو سکے۔ براہ کرم دوبارہ کوشش کریں۔" : "The order confirmation options could not be saved. Please try again.";
-            } else {
-              // The summary was shown and confirmed on the previous screen; this is the approved payment message (GFS-PAYMENT-MESSAGE-DESIGN-001).
-              const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
-              reply = orderIntentPaymentMessage(locale, provisional.orderNumber, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr ?? Number(codSettings?.fee_pkr ?? 125), fallbackDisclosed);
-              // The exact text the customer sees before choosing is bound to any later fallback authorization.
-              if (fallbackDisclosed && data.codQuote) data.codFallbackDisclosure = await codFallbackDisclosure(reply, locale, provisional.quote.totalPayablePkr, data.codQuote.totalPkr, data.codQuote.feePkr);
-              else delete data.codFallbackDisclosure;
-              showOrderIntentOptions = true;
-            }
-          } catch (error) {
-            if (!(error instanceof OrderCooldownError)) throw error;
-            delete data.intentId;
-            delete data.codQuote;
-            data = { language: locale, freeMessagingEvidence: sessionFreeMessagingEvidence };
-            nextState = "OFFER";
-            reply = locale === "ur" ? "اس گھرانے کے لیے ایک حالیہ آرڈر موجود ہے۔ نیا مفت بیج آرڈر دستیابی اور اہلیت کے بعد دیا جا سکتا ہے۔" : "A recent order exists for this household. A new free-seed request is subject to availability and eligibility.";
-          }
-        }
+        if (completePaymentMethods.length === 0 && !codAvailable) { data.paymentUnavailable = true; reply = noPaymentRequest(); }
+        else await presentOrderReview(locale, true);
       } else {
-        const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
-        const itemLines = checkoutItemLines(quote.items, locale);
-        reply = (await sessionContent("REVIEW", checkoutReviewLinesFromItems(itemLines, quote.deliveryFeePkr, quote.totalPayablePkr, locale).join("\n"), { orderSummaryItems: itemLines.join("\n"), deliveryFee: quote.deliveryFeePkr, orderTotal: quote.totalPayablePkr })).text;
+        await presentOrderReview(locale, false);
       }
     }
   }
@@ -1975,6 +1992,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     else if (!data.fullName || !data.deliveryAddress || !data.nearbyPlace || !data.city || !data.contactNumber || !data.province) {
       nextState = "FULL_NAME"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence };
       reply = (await sessionContent("FIELD_FULL_NAME", "I need to restart safely. Please reply with your full name.")).text;
+    } else if (orderIntentAutomationEnabled && checkoutMode === "guided" && row?.id) {
+      // Order Summary -> Confirm Order: the order and the 30-minute intent are created now, and a valid Confirm tap on the
+      // summary that disclosed the COD terms is the recorded fallback authorization (GFS-CONFIRMATION-FALLBACK-001).
+      await presentOrderIntentOptions(data.language ?? "en");
+      if (showOrderIntentOptions && data.intentId && data.orderId && structuredAction && structuredContextValid && data.codReviewDisclosure) {
+        await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: data.orderId, disclosure: data.codReviewDisclosure, consentAction: "CONFIRM_ORDER", providerEventId: event.id });
+      }
     } else if (codAvailable) {
       const submission = { fullName: data.fullName, deliveryAddress: data.deliveryAddress, nearbyPlace: data.nearbyPlace, city: data.city, contactNumber: data.contactNumber, productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province, fertilizerSelected: data.fertilizerSelected ?? false, whatsappNumber: event.from };
       try {

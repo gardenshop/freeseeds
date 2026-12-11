@@ -276,6 +276,8 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     codEnabled = true;
     intentEnabled = true;
     await reachReview(locale);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
+    await inbound(tap("CONFIRM_ORDER"));
     const status = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: intent().presentation_message_id, recipient_id: sender, status: "delivered", timestamp: String(Math.ceil(Date.now() / 1000)) }] } };
     expect((await callback([], [status])).status).toBe(200);
     expect(intent().deadline_at).not.toBeNull();
@@ -307,7 +309,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       expect(body()).toContain(locale === "ur" ? "ورنہ آپ کا آرڈر 250 روپے کی ڈلیوری پر ادائیگی میں بدل جائے گا۔" : "Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.250.");
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
-      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
+      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "CONFIRM_ORDER", locale }]);
       await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
       expect(conversation()?.state).toBe("PAYMENT_PENDING");
       const deadline = intent().deadline_at;
@@ -370,12 +372,61 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     await say(tap("SEEDS_ONLY"));
     await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
     for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
+    await say(tap("CONFIRM_ORDER"));
     expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     const status = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: intent().presentation_message_id, recipient_id: sender, status: "delivered", timestamp: String(Math.ceil(Date.now() / 1000)) }] } };
     expect((await callback([], [status], runtime as never)).status).toBe(200);
     expect(intent().deadline_at).not.toBeNull();
     return { runtime, say };
   }
+
+  it.each(["en", "ur"] as const)("Task105: the summary discloses the exact COD amount and the 30-minute terms, and Confirm Order authorizes the fallback with no method chosen (%s)", async (locale) => {
+    codFallbackOn = true;
+    try {
+      await enableAuditedCodPolicy();
+      await enableSyntheticPaymentMethod();
+      codEnabled = true;
+      intentEnabled = true;
+      await reachReview(locale);
+      expect(buttons()).toEqual(["CONFIRM_ORDER"]);
+      expect(body()).toContain(locale === "ur" ? "30 منٹ میں ادائیگی کا طریقہ منتخب نہ کرنے پر" : "If you choose no payment method within 30 minutes of confirming");
+      expect(body()).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
+      // Nothing is created or authorized before Confirm Order; typed text never confirms.
+      expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([0, 0]);
+      await inbound("hello");
+      expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([0, 0]);
+      await inbound(tap("CONFIRM_ORDER"));
+      expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
+      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale,terms_version FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "CONFIRM_ORDER", locale, terms_version: "GFS-COD-FALLBACK-001-V1" }]);
+      expect(String((sqlite.prepare("SELECT disclosure_sha256 AS h FROM order_intent_cod_fallback_authorizations").get() as { h: string }).h)).toMatch(/^[0-9a-f]{64}$/);
+      // A repeated Confirm tap neither creates a second order nor a second authorization.
+      await inbound(tap("CONFIRM_ORDER"));
+      expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([1, 1]);
+      // A reminder was delivered, no method was ever chosen, and the order converts at T+30.
+      const status = { field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id: intent().presentation_message_id, recipient_id: sender, status: "delivered", timestamp: String(Math.ceil(Date.now() / 1000)) }] } };
+      expect((await callback([], [status])).status).toBe(200);
+      sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 31 * 60_000);
+      expect(await expireDueOrderIntents(db, new Date(), { codFallbackEnabled: true })).toBe(1);
+      expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
+      expect(intent().state).toBe("CONFIRMED_COD");
+    } finally {
+      codFallbackOn = false;
+    }
+  });
+
+  it("Task105: with the fallback switch off the summary carries no COD terms and nothing is authorized", async () => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    intentEnabled = true;
+    await reachReview("en");
+    expect(body()).not.toContain("If you choose no payment method");
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
+  });
 
   it.each(["en", "ur"] as const)("starts again after expiry with a fresh quote and consent, and one new order (%s)", async (locale) => {
     await reachOptions(locale);
@@ -390,6 +441,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(buttons()).toEqual(["START"]);
     expect([count("orders"), count("cod_order_details")]).toEqual([1, 0]);
     await reachReview(locale);
+    await inbound(tap("CONFIRM_ORDER"));
     expect(buttons().slice(0, 2)).toEqual(["PAY_ADVANCE", "PAY_COD"]);
     expect([count("orders"), count("cod_order_details")]).toEqual([2, 0]);
     const event = await inbound(tap("PAY_COD"));
@@ -3639,6 +3691,7 @@ describe("Task074 tester-only rollout and the language of earlier orders", () =>
     await say("START"); await say(tap("LANG_EN")); await say(tap("CONTINUE_ORDER")); await say(tap("SEEDS_ONLY"));
     await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
     for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value);
+    await say(tap("CONFIRM_ORDER"));
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_confirmation_intents").get()).toEqual({ count: expected });
   });
 
