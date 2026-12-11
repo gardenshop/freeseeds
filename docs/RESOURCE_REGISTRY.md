@@ -3581,3 +3581,4 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - Admin Worker live version 22b17e71-3aef-46ba-b9f3-84b9e79df49a (Task117); rollback bc3b4932.
 - API Worker live version 50a4c57e-409d-47c8-bcc7-076313643301, Admin 736cdf5a-ce11-4870-9f15-acfbeb30061b (Task118); rollback API ae2f5491, Admin 22b17e71.
 - API Worker live version 7fa8451b-ed10-4c9f-9f94-0b5f3a2b7a94 (Task119); rollback 50a4c57e.
+- API Worker live version fd3a5cdb-79ca-4f8c-8feb-9de0a98d880f (Task121, code 84904bb, `VISUAL_CHECKOUT_ENABLED=true`); rollback 1e81cd32 then 7fa8451b. Admin 736cdf5a unchanged.

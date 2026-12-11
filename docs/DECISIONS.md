@@ -3740,3 +3740,4 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task117: Admin b64d5ea live (22b17e71); candidate 6b5bf07 (series 1000+, quarantine, postal scheduler, label retention) awaits approval; low GFS articles quarantined. Report: docs/GFS_ORDERFLOW_TASK117_POSTAL_SERIES_AND_RETENTION.md
 - Task118: RGL2611 confirmed intentional; 6b5bf07 deployed as successor 5ed0b2e (never deletes quarantined labels); visual checkout implemented as candidate c0aa95a, off by default.
 - Task119: c0aa95a deployed dark as approved; live visual test needs a tester-only mode (candidate 4faaf52, new hash, own approval); legacy low-number articles closed.
+- Task120/121: Order Summary free of fallback text; Advance Special Note plus method-tap authorization; OFFER and SUMMARY text-only; PAYMENT card public (owner). Task122: final design frozen under GFS-CHECKOUT-CONTENT-FREEZE-001; audit only, no new features; GFS-STABLE-V2.0 stays reserved.

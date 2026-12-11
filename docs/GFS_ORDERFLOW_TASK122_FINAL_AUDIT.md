@@ -1,0 +1,26 @@
+# Task122 final production audit
+
+Live: API `fd3a5cdb` (code `84904bb`, bundle `3d17f862...34e2`), Admin `736cdf5a`, schema/ledger 0062, `NO_DRIFT` (`GFS-V2-TASK121-LIVE.manifest.json`). Remote `2bd1808` before this commit. Tests 999/999, runtime 120/120. No code or deployment change in Task122.
+Switches: `VISUAL_CHECKOUT_ENABLED=true`; test flag false; allowance 10; Bank Transfer, legacy reminders, shipment templates, CAPI, Meta Business Agent off. Cutoffs unchanged. Rollback API `1e81cd32`, then `7fa8451b`; never reverse D1.
+
+## 1. Genuine customer acceptance (since activation 2026-12-11 19:14Z)
+One genuine order was created (21:37Z, Advance 500, COD 625, fee 125). Evidence: options message READ; payment-choice message READ; intent ADVANCE_PENDING; zero fallback authorizations (the Advance tap authorized nothing); deadline 22:07:15Z preserved; T+10/25/30 stages pending.
+PENDING EVIDENCE (not awaited): the actual transmitted Advance consent and authorization hash need the customer to tap a method; the no-method deadline outcome (no auto-conversion without authorization) is observable only after 22:07:15Z. Card image, Urdu rendering on a customer device and rendering latency cannot be inspected (customer chats are private; render failures are silent by design, so a fallback count is not measurable). No material defect found; graphics stay on.
+
+## 2. D1 optimization (bounded, indexed, provider metrics)
+- Hourly aggregate rows verified: one `WHATSAPP_WEBHOOK_RUNTIME_OBSERVED` row per worker version and hour (id `wrt:<version>:<hour>`, 216 bytes), e.g. 38 events / 78 webhooks counted in one row for the 21:00 hour; nine such rows read for 11 rows_read, 0 written. Before: about 937 of the newest 1,000 audit rows were per-webhook rows.
+- Storage reduction is separate from write reduction: stored rows fall from about one per webhook to one per hour; each webhook still performs one upsert write (one row, no index change), so billable writes fall only by the avoided index writes (about 3 rows per insert to 1). Total audit inserts last 24 h: 2,589 statements, 7,767 rows written (3 per insert incl. indexes).
+- Database size 399 MB (396.6 MB at Task118). Observation, not changed: `INSERT OR IGNORE INTO outbound_messages` read about 2.24M rows in 24 h (843 runs); recorded for owner review, no change in this task. No full-table counts or action scans were run.
+
+## 3. Infrastructure
+GitHub principal `gardenshop`; Cloudflare `cb5066a6...` "Get Free Seeds" (account pinned); Meta tab business `568026370701542`, WhatsApp asset `2616648355452496` (registry values). API `/health` ok (PRODUCTION_INTEGRATION_READY, whatsapp enabled); Admin answers 302 to Cloudflare Access; API unauthenticated order route 404. Queue `getfreeseeds-events-staging` consumer present, DLQ `...-dlq` 0. R2 `getfreeseeds-receipts-staging`: no custom domain, r2.dev disabled. Scheduler: reminder stages SENT for earlier orders, new stages pending on schedule. Financial integrity: 10 APPROVED payments, 0 approved-amount mismatches; payment states APPROVED 10 / COD_PENDING 1,485 / PENDING 1,221 / REJECTED 6 / REVIEW 68. Article allocation: VPL2612 counter 1005, RGL2612 counter 4; the first genuine reserved allocations VPL26121000-26121004 exist (five real COD orders, unique and sequential; label generated for 1000; notice SENT for 1000, SUPPRESSED `FREE_MESSAGE_BLOCKED:SERVICE_WINDOW_CLOSED_OR_MARGIN` for 1001; CAPI quarantined off). Legacy quarantine (sequence below 1000, 25 references) and retention holds intact; no label deleted. Admin timeline and visible-tab refresh not re-browsed in this task (verified Task116/117).
+
+## 4. Acceptance
+39/44 = 88.6% unchanged. S0 100, S1 100, S2 75, S3 100, S4 100, S5 66.7, S6 66.7, S7 50, S8 50, S9 100. Actionable software gates 39/39; the five open gates require external or owner evidence and are not marked PASS: S2 owner reconciliation, S5 postal registration, S6 LABEL01-06 physical printing (owner-deferred), S7 live tracking (website retrieval stays OFF), S8 live shipment notices (needs a genuine movement).
+O01-O23 (register): done/live O01, O02, O11, O17, O18, O21, O22, plus O03 live (Task073); built and off O04, O05, O08, O09, O10, O13, O14, O15; partial O06, O07, O12, O19, O20, O23; blocked O16. No item changed in Task122.
+
+## 5. Task105-122
+105 serial/fallback PASS (superseded by 120); 106 receipt ingestion PASS; 107 receipt attach PASS; 108 server label PASS; 109 content freeze PASS (summary wording superseded by 121); 110 no-replay cutoffs PASS; 111 fulfillment checkpoint PASS; 112 blocker resolution PASS; 113 label preview PASS; 114-116 database performance and timeline PASS; 117-118 safe article series, scheduler, retention PASS; 119 visual dark deploy PASS; 120 payment note PASS (live Urdu BLOCKED then covered by 121); 121 simplification PASS (graphical PAYMENT card device capture BLOCKED: held protection, customer privacy); 122 audit PASS with pending evidence above.
+
+## 6. Freeze
+`GFS-CHECKOUT-CONTENT-FREEZE-001` (rules.md) protects OFFER/SUMMARY text-only, PAYMENT card, Special Note, one-TID, 30-minute authorization, reserved series, fulfillment and retention. GFS-STABLE-V2.0 stays reserved; no protected tag moved. Checkpoint: this commit.

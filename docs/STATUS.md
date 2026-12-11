@@ -4408,3 +4408,6 @@ API 50a4c57e (5ed0b2e) and Admin 736cdf5a live, NO_DRIFT; six notified low-numbe
 
 ## Task119 (2026-12-11)
 API 7fa8451b (c0aa95a, visual cards off) live, NO_DRIFT. Candidate 4faaf52 (TESTER_ONLY switch + aggregated webhook telemetry, API 434486f3...c98c) awaits approval; protected live test blocked on it. Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK119_VISUAL_RELEASE_AND_ACCEPTANCE.md
+
+## Task122 (2026-12-12)
+API `fd3a5cdb` (84904bb, bundle `3d17f862...34e2`) and Admin `736cdf5a` live, ledger 0062, NO_DRIFT (`GFS-V2-TASK121-LIVE.manifest.json`). Final audit: `docs/GFS_ORDERFLOW_TASK122_FINAL_AUDIT.md`. Acceptance 39/44 unchanged; first genuine VPL allocations 26121000-26121004 verified.

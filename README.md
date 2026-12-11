@@ -312,3 +312,6 @@ Admin `6413067d` (8cdb77d) live: PNG label preview verified. S6 live label close
 
 ## Task115 (2026-12-11)
 Admin `9ed12309` (3cbce3a) live: timeline query 14.4 s/29M rows to 4 ms/962 rows. Second defect (D1 100-parameter limit) repaired in candidate `e83c7d5` (not live). Visual checkout blocked: design files not found. Acceptance 39/44. See `docs/GFS_ORDERFLOW_TASK115_DATABASE_PERFORMANCE.md`.
+
+## Task120-122 (2026-12-11/12)
+API `fd3a5cdb` (code `84904bb`) live, Admin `736cdf5a`, schema 0062, NO_DRIFT. OFFER and SUMMARY are text-only; PAYMENT OPTIONS carries the approved card (`VISUAL_CHECKOUT_ENABLED=true`); Advance Special Note with method-tap authorization. Acceptance 39/44 (88.6%). See `docs/GFS_ORDERFLOW_TASK122_FINAL_AUDIT.md`.
