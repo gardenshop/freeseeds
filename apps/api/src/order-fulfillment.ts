@@ -5,7 +5,7 @@
 // durable, idempotent record; a failure here never touches the payment, the COD record or the article number.
 import { evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type CustomerLabel, type WhatsAppProvider } from "@gfs/core";
 import { historicallyConfirmedSql } from "../../../packages/core/src/historical-lock";
-import { isArticleNumber, isQuarantinedArticle, PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
+import { ARTICLE_SERIES_START, isArticleNumber, isQuarantinedArticle, PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
 import { renderCustomerLabelPng } from "./label-render";
 
 export const FULFILLMENT_KIND = "ORDER_FULFILLMENT_NOTICE";
@@ -143,13 +143,15 @@ export async function runOrderFulfillment(db: D1Database, bucket: R2Bucket, prov
 /**
  * GFS-LABEL-RETENTION-001 (owner, Task117): the generated customer label image is temporary. It is deleted only after
  * the provider reports the notice DELIVERED or READ (never on SENT, suppression or an unknown result), unless a retention
- * hold is recorded. The article number, image hash, audit trail, message id and delivery evidence are kept. Idempotent:
+ * hold is recorded. Labels of quarantined (pre-series, sequence below 1000) articles are evidence for the collision
+ * reconciliation and are never deleted by this job. The article number, image hash, audit trail, message id and delivery evidence are kept. Idempotent:
  * a deleted label is never regenerated (the job row exists) and never sent twice. Receipts and settlements are untouched.
  */
 export async function purgeDeliveredLabels(db: D1Database, bucket: R2Bucket, options: { now?: Date; limit?: number } = {}): Promise<{ deleted: number; skipped: number }> {
   const now = (options.now ?? new Date()).toISOString();
   const rows = await db.prepare(`SELECT j.id,j.entity_id AS order_id,j.payload_json,m.id AS message_id,m.provider_message_id,m.status AS delivery FROM outbox_jobs j
     JOIN outbound_messages m ON m.idempotency_key='order_article_notice:'||j.entity_id
+    JOIN tracking_references t ON t.order_id=j.entity_id AND t.sequence>=${ARTICLE_SERIES_START}
     WHERE j.kind=? AND j.status='SENT' AND m.status IN ('DELIVERED','READ') AND json_extract(j.payload_json,'$.labelDeletedAt') IS NULL AND json_extract(j.payload_json,'$.sha256') IS NOT NULL
     ORDER BY j.updated_at LIMIT ?`).bind(FULFILLMENT_KIND, Math.min(Math.max(options.limit ?? 10, 1), 20)).all<{ id: string; order_id: string; payload_json: string; message_id: string; provider_message_id: string | null; delivery: string }>();
   let deleted = 0, skipped = 0;

@@ -118,10 +118,10 @@ describe("GFS-TRACKING-SCHEDULER-001", () => {
 });
 
 describe("GFS-LABEL-RETENTION-001", () => {
-  async function labelled(status: string, jobStatus = "SENT") {
+  async function labelled(status: string, jobStatus = "SENT", sequence = 1000) {
     const { sqlite, db } = database(), r2 = createMemoryR2();
     order(sqlite, "o1");
-    sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o1','x','VPL','2612',1000,'t',?)").run(AT);
+    sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o1','x','VPL','2612',?,'t',?)").run(sequence, AT);
     const sha = "a".repeat(64), key = `labels/o1/VPL26121000-${sha}.png`;
     await r2.bucket.put(key, new Uint8Array([1, 2, 3]).buffer, { httpMetadata: { contentType: "image/png" } });
     await r2.bucket.put(`labels/o1/${"b".repeat(64)}.jpg`, new Uint8Array([4]).buffer, { httpMetadata: { contentType: "image/jpeg" } });
@@ -150,6 +150,12 @@ describe("GFS-LABEL-RETENTION-001", () => {
     const { db, r2, key } = await labelled(status);
     expect(await purgeDeliveredLabels(db, r2.bucket, { now: NOW })).toEqual({ deleted: 0, skipped: 0 });
     expect(await r2.bucket.head(key)).not.toBeNull();
+  });
+  it("keeps every label of a quarantined (collision-risk) article, even after READ", async () => {
+    const { sqlite, db, r2, key } = await labelled("READ", "SENT", 16);
+    expect(await purgeDeliveredLabels(db, r2.bucket, { now: NOW })).toEqual({ deleted: 0, skipped: 0 });
+    expect(await r2.bucket.head(key)).not.toBeNull();
+    expect(sqlite.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='ORDER_LABEL_DELETED'").get()).toEqual({ n: 0 });
   });
   it("never deletes while the job is unresolved, and honours a retention hold until released", async () => {
     const pending = await labelled("DELIVERED", "RETRY");
