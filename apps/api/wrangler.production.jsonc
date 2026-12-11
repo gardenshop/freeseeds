@@ -17,6 +17,8 @@
   },
   "vars": {
     "SHIPMENT_NOTIFICATIONS_ENABLED": "true",
+    "ORDER_FULFILLMENT_AUTOMATION_ENABLED": "false",
+    "LABEL_SENDER": "Garden Shop, C/o City Post Office, Sahiwal",
     "SHIPMENT_TEMPLATES_ENABLED": "false",
     "DEPLOYMENT_STATE": "PRODUCTION_INTEGRATION_READY",
     "RECOVERY_MODE": "false",
