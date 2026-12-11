@@ -5,18 +5,18 @@
   "releaseCommit": "codex/gfs-v2-release-task080 (5d808a6 plus the closed test-window variables; WHATSAPP_TEST_ORDER_ENABLED=false, WHATSAPP_TEST_REPLY_ALLOWANCE=10, WHATSAPP_TEST_WINDOW_START inert)",
   "migration": "0062 (unmatched_payment_receipts) applied 2026-12-11T09:20Z from the approved file; it writes no cod_schema_migrations ledger row, so the ledger maximum stays 0061",
   "deployed": {
-    "api": "2026-12-11T09:21Z (d47c708f, 214ec6c: receipt retention, COD terms at Confirm Order, 11-character article); migration 0062 applied 09:20Z; rollback 89104d92",
-    "admin": "2026-12-11T10:01Z (1997a4ae, 2ebfbd3: audited Attach Receipt to Order, booking-evidence transition); rollback 3638dbdb",
+    "api": "2026-12-11T11:35Z (a878be96, 15aa529: server-side label job deployed with ORDER_FULFILLMENT_AUTOMATION_ENABLED=false, short checkout disclosure); rollback d47c708f",
+    "admin": "2026-12-11T11:35Z (ac67bbfe, 15aa529: article and label status in the timeline); rollback 1997a4ae",
     "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
   },
   "servedBundles": {
-    "api": "20ea7245d4970b3f0a6bbe3a521908618cd4813b73d9e167330a84049f813327",
-    "admin": "254729c5ebc360eb159e1c2b6e5afe08a78ea22d3ce490f9e1171d550f5664db",
+    "api": "f09233c1daf2e2d5e7f2acab770e1c4c048ac59325dbe5ee267feaabd57b7126",
+    "admin": "ab6474dcc937eb63a516506d9a45715466ccf61f1eba3fa3742e7acc36b99418",
     "note": "Uploaded 2026-12-10T15:11Z (67fbea19) with --no-bundle --keep-vars --strict from the e55f314 build; Task095 window 15:15:30Z opened (39a2252d) and closed 15:21:48Z (78656543), configuration-only; Admin bundle identical to Release C."
   },
   "rollback": {
-    "api": "89104d92, then 78656543",
-    "admin": "3638dbdb, then 55cd5d8a",
+    "api": "d47c708f, then 89104d92",
+    "admin": "1997a4ae, then 3638dbdb",
     "d1": "never reverse D1; no migration in this release"
   },
   "activeSwitches": {
@@ -35,8 +35,8 @@
     "WHATSAPP_TEST_REPLY_ALLOWANCE": "10"
   },
   "live": {
-    "apiVersion": "d47c708f-8254-4d0e-981c-d5f3ee2de8e2",
-    "adminVersion": "1997a4ae-cf00-43ba-8386-43e48896ee40",
+    "apiVersion": "a878be96-920d-4729-8bbb-e97b05de65ca",
+    "adminVersion": "ac67bbfe-6658-40e7-9509-ab6d86b0cd32",
     "apiSecretNames": [
       "COD_TESTER_WA_ID",
       "FLOW_PRIVATE_KEY",

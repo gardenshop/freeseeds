@@ -4378,3 +4378,6 @@ Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 (ledger max 0061). Candidate
 
 ## Task109 (2026-12-11)
 Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 with ledger 0062 (NO_DRIFT). Candidate `15aa529` (message correction plus server-side label) awaiting exact-hash approval. Report: Task109 file.
+
+## Task110 (2026-12-11)
+Live: API `a878be96` (15aa529, fulfillment switch false), Admin `ac67bbfe`, schema/ledger 0062, NO_DRIFT. Activation blocked on successor `867705f` (backlog no-replay cutoff), awaiting approval. See the Task110 report.

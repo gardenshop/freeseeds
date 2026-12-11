@@ -421,3 +421,6 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-MIGRATION-LEDGER-001 addendum (Task109)
 - The 0062 ledger row was added once on 2026-12-11 (owner-approved, ledger-only; migration not rerun): ledger 23→24, orders/approved payments/amounts unchanged, `quick_check` ok, no foreign-key violations; Time Travel bookmark taken first.
+
+## GFS-FULFILLMENT-NO-REPLAY-001 (owner, Task110)
+- Fulfillment makes a label for every eligible confirmed order but messages a customer only for an article allocated at or after `ORDER_FULFILLMENT_NOTICE_FROM` (the activation time); an unset cutoff sends nothing. No historical notification replay. Task109 checkpoint: API `a878be96`, Admin `ac67bbfe`, switch `false`.

@@ -3720,3 +3720,6 @@ Admin `2ebfbd3` released (Admin `1997a4ae`). Server-side label renderer and fulf
 
 ## Task109 (2026-12-11)
 Owner: remove the 30-minute paragraphs from the payment options (EN/UR) and shorten the Order Summary disclosure; all other checkout content frozen. Owner approved label release from `6916c27` and the 0062 ledger row. Ledger row applied. API changed, so the successor `15aa529` needs approval of its exact hash before deploy.
+
+## Task110 (2026-12-11)
+Approved 15aa529 deployed with fulfillment off. Activation held: it would message 17 backlog customers; successor 867705f adds a notice cutoff and needs exact-hash approval.

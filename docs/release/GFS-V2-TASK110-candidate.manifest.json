@@ -1,0 +1,12 @@
+{
+  "task": "Task110",
+  "status": "CANDIDATE_NOT_LIVE",
+  "commit": "867705f",
+  "supersedes": "15aa529 API (live, switch off). Reason: activating 15aa529 would also message the 17 backlog orders wherever free messaging is verified.",
+  "api": { "sha256": "d9cd510e7109d90965e1fc023cea01ab2caa21465dfd75724097b1f072c1fe01", "wasmSha256": "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70", "uploadKiB": 6281.70, "gzipKiB": 2285.60 },
+  "admin": "unchanged: live ac67bbfe (ab6474dc…9418)",
+  "migration": "none",
+  "config": { "ORDER_FULFILLMENT_AUTOMATION_ENABLED": "false at deploy; \"true\" by a configuration-only redeploy after checks", "ORDER_FULFILLMENT_NOTICE_FROM": "set to the activation time; earlier articles get a label but never a customer message; unset fails closed" },
+  "rollback": { "api": "a878be96-920d-4729-8bbb-e97b05de65ca then d47c708f", "admin": "ac67bbfe then 1997a4ae" },
+  "tests": { "vitest": "960/960", "runtime": "120/120 (first run 119/120: one local SQLITE_BUSY on the postal manual route, rerun clean)", "dryRun": "PASS" }
+}
