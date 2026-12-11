@@ -1,0 +1,70 @@
+// GFS-INTENT-TIMELINE-001: the current 30-minute order lifecycle for the Admin reminders page.
+// Read-only. Every value comes from D1 rows (intents, stages, outbound messages, audit, tracking); nothing is inferred
+// and no message body is shown. The legacy +15/+210 recovery history stays a separate section.
+
+export type IntentStageView = { stage: 10 | 20 | 25 | 30; dueAt: string | null; status: string; reason: string | null; message: { status: string; at: string } | null };
+export type IntentTimelineRow = {
+  intentId: string; orderNumber: string; testOrder: boolean; orderState: string; paymentStatus: string; intentState: string;
+  t0: string | null; deadlineAt: string | null; createdAt: string; advanceTotalPkr: number | null; codTotalPkr: number | null;
+  optionsMessage: { status: string; at: string } | null; stages: IntentStageView[];
+  advanceAuthorized: boolean; codConverted: boolean; codConfirmed: boolean; reviewReason: string | null;
+  trackingReference: string | null; officialArticle: boolean; label: { status: string; at: string } | null;
+};
+
+type Row = Record<string, unknown>;
+const text = (v: unknown) => (v == null ? null : String(v));
+const KIND_STAGE: Record<string, 10 | 20 | 25 | 30> = { ORDER_INTENT_T10: 10, ORDER_INTENT_T20: 20, ORDER_INTENT_T25: 25, ORDER_INTENT_T30: 30 };
+
+export async function readIntentTimeline(db: D1Database, limit = 60): Promise<IntentTimelineRow[]> {
+  const intents = (await db.prepare(`SELECT i.intent_id,o.id AS order_id,o.order_number,o.test_order,o.state AS order_state,o.payment_status,i.state AS intent_state,
+      i.presented_at,i.deadline_at,i.created_at,i.advance_total_pkr,i.cod_total_pkr,
+      EXISTS(SELECT 1 FROM audit_log a WHERE a.action='COD_FALLBACK_AUTHORIZED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS authorized,
+      EXISTS(SELECT 1 FROM audit_log a WHERE a.action='COD_FALLBACK_CONVERTED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS converted,
+      EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id) AS cod_confirmed,
+      (SELECT r.reason FROM order_intent_reviews r WHERE r.intent_id=i.intent_id AND r.resolved_at IS NULL LIMIT 1) AS review_reason,
+      (SELECT t.reference FROM tracking_references t WHERE t.order_id=o.id) AS tracking_reference,
+      EXISTS(SELECT 1 FROM postal_shipments s WHERE s.order_id=o.id AND s.tracking_number IS NOT NULL) AS official_article
+    FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id ORDER BY i.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
+  if (!intents.length) return [];
+  const ids = intents.map((r) => String(r.intent_id)), orderIds = intents.map((r) => String(r.order_id));
+  const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
+  const stages = (await db.prepare(`SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_stages WHERE intent_id IN (${marks(ids.length)})
+      UNION ALL SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_followup_stages WHERE intent_id IN (${marks(ids.length)})`).bind(...ids, ...ids).all<Row>()).results ?? [];
+  const messages = (await db.prepare(`SELECT order_id,kind,status,created_at FROM outbound_messages WHERE order_id IN (${marks(orderIds.length)})
+      AND kind IN ('ORDER_INTENT_OPTIONS','ORDER_INTENT_T10','ORDER_INTENT_T20','ORDER_INTENT_T25','ORDER_INTENT_T30','SHIPMENT_NOTICE') ORDER BY created_at`).bind(...orderIds).all<Row>()).results ?? [];
+  return intents.map((r) => {
+    const orderId = String(r.order_id), intentId = String(r.intent_id);
+    const mine = messages.filter((m) => String(m.order_id) === orderId);
+    const view = (m: Row | undefined) => (m ? { status: String(m.status), at: String(m.created_at) } : null);
+    const stageViews = ([10, 20, 25, 30] as const).map((stage): IntentStageView => {
+      const row = stages.find((s) => String(s.intent_id) === intentId && Number(s.stage_minutes) === stage);
+      const message = [...mine].reverse().find((m) => KIND_STAGE[String(m.kind)] === stage);
+      return { stage, dueAt: text(row?.due_at), status: row ? String(row.status) : "NOT_SCHEDULED", reason: text(row?.last_error), message: view(message) };
+    });
+    return {
+      intentId, orderNumber: String(r.order_number), testOrder: Number(r.test_order) === 1, orderState: String(r.order_state), paymentStatus: String(r.payment_status),
+      intentState: String(r.intent_state), t0: text(r.presented_at), deadlineAt: text(r.deadline_at), createdAt: String(r.created_at),
+      advanceTotalPkr: r.advance_total_pkr == null ? null : Number(r.advance_total_pkr), codTotalPkr: r.cod_total_pkr == null ? null : Number(r.cod_total_pkr),
+      optionsMessage: view([...mine].reverse().find((m) => String(m.kind) === "ORDER_INTENT_OPTIONS")), stages: stageViews,
+      advanceAuthorized: Number(r.authorized) === 1, codConverted: Number(r.converted) === 1, codConfirmed: Number(r.cod_confirmed) === 1, reviewReason: text(r.review_reason),
+      trackingReference: text(r.tracking_reference), officialArticle: Number(r.official_article) === 1, label: view([...mine].reverse().find((m) => String(m.kind) === "SHIPMENT_NOTICE"))
+    };
+  });
+}
+
+export const INTENT_TIMELINE_MARKUP = '<section class="card" id="intent-card"><h2>30-minute order lifecycle (current)</h2><p class="muted">T0 to deadline, reminders at +10/+20/+25 and the +30 final action, from authoritative D1 records. Times are Pakistan time (PKT). Test orders are labelled. No message bodies are shown.</p><button id="intent-refresh" type="button" style="width:auto">Refresh</button> <span id="intent-status" class="muted"></span><div id="intent-timeline">Loading…</div></section>';
+
+// Plain string concatenation only: this is embedded in a template literal.
+export const INTENT_TIMELINE_SCRIPT = [
+  "(function(){var box=document.querySelector('#intent-timeline'),stat=document.querySelector('#intent-status'),rows=[];",
+  "function e(v){return String(v==null?'':v).replace(/[&<>\"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]})}",
+  "function pkt(v){if(!v)return '—';var d=new Date(v);if(isNaN(d))return e(v);return e(d.toLocaleString('en-GB',{timeZone:'Asia/Karachi',hour12:false,day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'}))+' PKT'}",
+  "function left(r){if(!r.deadlineAt||r.intentState!=='ADVANCE_PENDING')return r.intentState==='ADVANCE_PENDING'?'—':'ended';var ms=Date.parse(r.deadlineAt)-Date.now();if(ms<=0)return 'due now';var s=Math.floor(ms/1000);return Math.floor(s/60)+'m '+('0'+(s%60)).slice(-2)+'s'}",
+  "function msg(m){return m?e(m.status)+' '+pkt(m.at):'not sent'}",
+  "function stage(s){return '<td>'+e(s.status)+(s.reason?'<br><span class=\"muted\">'+e(s.reason)+'</span>':'')+'<br>due '+pkt(s.dueAt)+'<br>'+msg(s.message)+'</td>'}",
+  "function outcome(r){if(r.codConverted)return 'COD by authorized fallback';if(r.codConfirmed)return 'COD confirmed';if(r.paymentStatus==='PAID')return 'Advance verified';if(r.reviewReason)return 'Operator review: '+e(r.reviewReason);if(r.intentState==='CANCELLED')return 'Customer cancelled';if(r.intentState==='EXPIRED')return 'Expired, no method confirmed';return 'Open'}",
+  "function draw(){if(!rows.length){box.innerHTML='<p class=\"muted\">No 30-minute orders recorded.</p>';return}box.innerHTML='<table><tr><th>Order</th><th>T0 / deadline</th><th>Remaining</th><th>Options</th><th>+10</th><th>+20</th><th>+25</th><th>+30 final</th><th>Authorization</th><th>Outcome</th><th>Tracking</th><th>Label</th></tr>'+rows.map(function(r){return '<tr><td><a href=\"/orders?q='+encodeURIComponent(r.orderNumber)+'\">'+e(r.orderNumber)+'</a>'+(r.testOrder?' <strong>(test)</strong>':'')+'<br>'+e(r.intentState)+'</td><td>'+pkt(r.t0)+'<br>'+pkt(r.deadlineAt)+'</td><td data-left=\"'+e(r.intentId)+'\">'+left(r)+'</td><td>'+msg(r.optionsMessage)+'</td>'+r.stages.map(stage).join('')+'<td>'+(r.advanceAuthorized?'Advance authorized (fallback terms)':'none')+'</td><td>'+outcome(r)+'</td><td>'+(r.trackingReference?e(r.trackingReference)+' (internal'+(r.officialArticle?', official article on file':', not a postal tracking number')+')':'not allocated')+'</td><td>'+(r.label?e(r.label.status)+' '+pkt(r.label.at):'none')+'</td></tr>'}).join('')+'</table>'}",
+  "function tick(){rows.forEach(function(r){var c=box.querySelector('[data-left=\"'+r.intentId+'\"]');if(c)c.textContent=left(r)})}",
+  "async function load(){stat.textContent='Loading…';try{var r=await fetch('/api/payment-reminders',{cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Unavailable');rows=d.intentTimeline||[];draw();stat.textContent='Updated '+pkt(new Date().toISOString())}catch(x){box.innerHTML='<p class=\"error\">'+e(x.message)+'</p>';stat.textContent=''}}",
+  "document.querySelector('#intent-refresh').onclick=load;load();setInterval(tick,1000);setInterval(load,60000)})();"
+].join("\n");
