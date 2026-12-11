@@ -15,6 +15,7 @@ import { advanceFulfillmentEvidenceSql, codConfirmationEvidenceSql, paymentAppro
 import { code128Svg } from "./code128";
 import { renderShippingLabelSvg } from "./label-image";
 import { renderCustomerLabelSvg } from "./customer-label";
+import { labelPreviewResponse, readStoredLabel } from "./label-preview";
 import { historicallyConfirmedSql, notHistoricallyConfirmedSql, registerHistoricalRoutes } from "./historical";
 import { registerPostalRoutes } from "./postal-admin";
 import { LABEL_PDF_SCRIPT } from "./label-pdf";
@@ -3305,6 +3306,9 @@ async function customerLabel(c: AdminContext, orderId: string): Promise<{ svg: s
   const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return { svg, sha256, tracking };
 }
+
+// Task113: stored server-rendered PNG; viewable for allocated, unbooked orders. Booking and shipment eligibility are unchanged.
+app.get("/api/orders/:id/label-png", async (c) => labelPreviewResponse(await readStoredLabel(c.env.DB, c.env.RECEIPTS, c.req.param("id")), c.req.query("download") === "1"));
 
 app.get("/api/orders/:id/customer-label", async (c) => {
   const label = await customerLabel(c, c.req.param("id"));
