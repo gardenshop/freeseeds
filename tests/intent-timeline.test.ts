@@ -59,7 +59,7 @@ describe("30-minute order lifecycle on the reminders page", () => {
       .run(JSON.stringify({ intentId: "i-FS-TEST-TIMELINE-C" }), JSON.stringify({ intentId: "i-FS-TEST-TIMELINE-C" }));
     sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o-FS-TEST-TIMELINE-C','VPL26120001','VPL','2612',1,'SYSTEM','2026-12-10T10:30:00.000Z')").run();
     const row = ((await (await call(db, "/api/payment-reminders")).json()) as { intentTimeline: Array<Record<string, unknown> & { orderNumber: string; stages: Array<{ stage: number; status: string; reason: string | null; message: unknown }> }> }).intentTimeline[0]!;
-    expect(row).toMatchObject({ advanceAuthorized: true, codConverted: true, trackingReference: "VPL26120001", officialArticle: false });
+    expect(row).toMatchObject({ advanceAuthorized: true, codConverted: true, trackingReference: "VPL26120001", officialArticle: false, orderId: "o-FS-TEST-TIMELINE-C", labelGenerated: false });
   });
 
   it("renders the current section above a separately labelled legacy history, in Pakistan time", async () => {

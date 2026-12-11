@@ -18,8 +18,8 @@ const KIND_STAGE: Record<string, 10 | 20 | 25 | 30> = { ORDER_INTENT_T10: 10, OR
 export async function readIntentTimeline(db: D1Database, limit = 60): Promise<IntentTimelineRow[]> {
   const intents = (await db.prepare(`SELECT i.intent_id,o.id AS order_id,o.order_number,o.test_order,o.state AS order_state,o.payment_status,i.state AS intent_state,
       i.presented_at,i.deadline_at,i.created_at,i.advance_total_pkr,i.cod_total_pkr,
-      EXISTS(SELECT 1 FROM audit_log a WHERE a.action='COD_FALLBACK_AUTHORIZED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS authorized,
-      EXISTS(SELECT 1 FROM audit_log a WHERE a.action='COD_FALLBACK_CONVERTED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS converted,
+      EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='COD_FALLBACK_AUTHORIZED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS authorized,
+      EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='COD_FALLBACK_CONVERTED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS converted,
       EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id) AS cod_confirmed,
       (SELECT r.reason FROM order_intent_reviews r WHERE r.intent_id=i.intent_id AND r.resolved_at IS NULL LIMIT 1) AS review_reason,
       (SELECT t.prefix||t.month||printf('%04d',t.sequence) FROM tracking_references t WHERE t.order_id=o.id) AS tracking_reference,
