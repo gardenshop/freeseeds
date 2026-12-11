@@ -6,6 +6,16 @@ export function validateReceipt(mimeType: string, size: number): void {
   if (!Number.isInteger(size) || size <= 0 || size > MAX_RECEIPT_BYTES) throw new Error("RECEIPT_SIZE_NOT_ALLOWED");
 }
 
+/** True when the bytes begin with the signature of the declared receipt type (GFS-RECEIPT-INGESTION-001). */
+export function receiptSignatureMatches(mime: string, body: ArrayBuffer): boolean {
+  const b = new Uint8Array(body.slice(0, 12));
+  if (mime === "image/jpeg") return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (mime === "image/png") return b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  if (mime === "image/webp") return String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP";
+  if (mime === "application/pdf") return String.fromCharCode(...b.slice(0, 5)) === "%PDF-";
+  return false;
+}
+
 export async function sha256Hex(body: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", body);
   return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");

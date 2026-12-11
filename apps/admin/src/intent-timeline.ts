@@ -68,3 +68,23 @@ export const INTENT_TIMELINE_SCRIPT = [
   "async function load(){stat.textContent='Loading…';try{var r=await fetch('/api/payment-reminders',{cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Unavailable');rows=d.intentTimeline||[];draw();stat.textContent='Updated '+pkt(new Date().toISOString())}catch(x){box.innerHTML='<p class=\"error\">'+e(x.message)+'</p>';stat.textContent=''}}",
   "document.querySelector('#intent-refresh').onclick=load;load();setInterval(tick,1000);setInterval(load,60000)})();"
 ].join("\n");
+
+// GFS-RECEIPT-INGESTION-001 (Task106): receipt files that could not be bound to exactly one receivable order.
+export type UnmatchedReceiptView = { id: string; at: string; reason: string; conflict: string | null; status: string; mime: string; sizeBytes: number; orderNumber: string | null; orderState: string | null; fileKey: string };
+
+export async function readUnmatchedReceipts(db: D1Database, limit = 50): Promise<UnmatchedReceiptView[]> {
+  if (!await db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='unmatched_payment_receipts'").first()) return [];
+  const rows = (await db.prepare(`SELECT u.id,u.created_at,u.reason,u.conflict,u.status,u.mime_type,u.size_bytes,u.r2_object_key,o.order_number,o.state AS order_state
+    FROM unmatched_payment_receipts u LEFT JOIN orders o ON o.id=u.candidate_order_id ORDER BY (u.status='OPEN') DESC,u.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
+  return rows.map((r) => ({ id: String(r.id), at: String(r.created_at), reason: String(r.reason), conflict: text(r.conflict), status: String(r.status), mime: String(r.mime_type), sizeBytes: Number(r.size_bytes), orderNumber: text(r.order_number), orderState: text(r.order_state), fileKey: String(r.r2_object_key) }));
+}
+
+export const UNMATCHED_RECEIPTS_MARKUP = '<section class="card" id="unmatched-card"><h2>Receipts needing review</h2><p class="muted">Payment files received but not attached to one receivable order. Open the file, check the actual receiving-account credit, and do not collect again if the order is COD. A file here never approves a payment. No customer number is shown.</p><div id="unmatched-list">Loading…</div></section>';
+export const UNMATCHED_RECEIPTS_SCRIPT = [
+  "(function(){var box=document.querySelector('#unmatched-list');",
+  "function e(v){return String(v==null?'':v).replace(/[&<>\"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]})}",
+  "async function load(){try{var r=await fetch('/api/payment-reminders',{cache:'no-store'}),d=await r.json();var rows=d.unmatchedReceipts||[];",
+  "if(!rows.length){box.innerHTML='<p class=\"muted\">No unmatched receipts.</p>';return}",
+  "box.innerHTML='<table><tr><th>Received (PKT)</th><th>Order</th><th>Why held</th><th>Conflict</th><th>Status</th><th>File</th></tr>'+rows.map(function(x){var t=new Date(x.at).toLocaleString('en-GB',{timeZone:'Asia/Karachi',hour12:false});return '<tr><td>'+e(t)+'</td><td>'+(x.orderNumber?e(x.orderNumber)+'<br><span class=\"muted\">'+e(x.orderState)+'</span>':'ambiguous / unknown')+'</td><td>'+e(x.reason)+'</td><td>'+e(x.conflict||'—')+'</td><td>'+e(x.status)+'</td><td><a href=\"/api/receipts/'+encodeURIComponent(x.fileKey).replace(/%2F/g,'/')+'\" target=\"_blank\" rel=\"noopener\">Open '+e(x.mime)+'</a></td></tr>'}).join('')+'</table>'}catch(err){box.textContent='Receipts list unavailable'}}",
+  "load();setInterval(load,60000)})();"
+].join("\n");

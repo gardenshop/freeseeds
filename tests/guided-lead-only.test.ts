@@ -428,6 +428,30 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
   });
 
+  function stubReceiptMedia(files: Record<string, string>) {
+    const send = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      const id = Object.keys(files).find((key) => url.includes(key));
+      if (!id) return send(input, init);
+      return url.startsWith("https://synthetic-media.test/") ? new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": files[id] } }) : Response.json({ url: `https://synthetic-media.test/${id}`, mime_type: files[id], file_size: 3 });
+    }));
+  }
+  const receiptMedia = (id: string, kind: "image" | "document", mime: string, context?: string) => ({ from: sender, id: `wamid-${id}`, timestamp: String(Math.floor(Date.now() / 1000)), type: kind, [kind]: { id, mime_type: mime }, ...(context ? { context: { id: context } } : {}) });
+
+  it.each([["image", "image/png", false], ["image", "image/png", true], ["document", "application/pdf", false], ["document", "application/pdf", true]] as const)("Task106: a %s %s receipt inside the 30-minute workflow is stored (reply context: %s)", async (kind, mime, reply) => {
+    await reachOptions("en");
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+    expect(conversation()?.state).toBe("PAYMENT_PENDING");
+    const instruction = sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE kind='WHATSAPP_PAYMENT_TEXT'").get() as { provider_message_id: string } | undefined;
+    stubReceiptMedia({ "synthetic-intent-receipt": mime });
+    expect((await callback([receiptMedia("synthetic-intent-receipt", kind, mime, reply ? instruction?.provider_message_id : undefined)])).status).toBe(200);
+    expect(count("payment_receipts")).toBe(1);
+    expect(sqlite.prepare("SELECT o.state,p.review_state FROM orders o JOIN payments p ON p.order_id=o.id").get()).toEqual({ state: "PAYMENT_REVIEW", review_state: "REVIEW" });
+    vi.unstubAllGlobals();
+  });
+
   it.each(["en", "ur"] as const)("starts again after expiry with a fresh quote and consent, and one new order (%s)", async (locale) => {
     await reachOptions(locale);
     // Task087: the customer received a reminder, so expiry (not operator review) applies.
@@ -1448,8 +1472,8 @@ describe("frozen V1 receipt hotfix", () => {
     const sendFetch=globalThis.fetch;
     vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL,init:RequestInit={})=>{
       const url=String(input);
-      if(url.includes("synthetic-wamid-media-id"))return Response.json({url:"https://synthetic-media.test/non-payment.png",mime_type:"image/png",file_size:3});
-      if(url==="https://synthetic-media.test/non-payment.png")return new Response(new Uint8Array([7,8,9]),{headers:{"content-type":"image/png"}});
+      if(url.includes("synthetic-wamid-media-id")||url.includes("synthetic-unassociated-media-id"))return Response.json({url:"https://synthetic-media.test/non-payment.png",mime_type:"image/png",file_size:4});
+      if(url==="https://synthetic-media.test/non-payment.png")return new Response(new Uint8Array([0x89,0x50,0x4e,0x47]),{headers:{"content-type":"image/png"}});
       return sendFetch(input,init);
     }));
     const image={from:waId,id:`synthetic-image-event-${language}`,timestamp:String(Math.floor(Date.now()/1000)),type:"image",image:{id:`synthetic-wamid-media-id-${language}`,mime_type:"image/png"},context:{id:paymentMessageId}};
@@ -1477,8 +1501,10 @@ describe("frozen V1 receipt hotfix", () => {
     sqlite.prepare("UPDATE payments SET review_state='PENDING' WHERE id=?").run(secondPayment.id);
     const unassociatedImage={from:waId,id:`synthetic-ambiguous-image-event-${language}`,timestamp:String(Math.floor(Date.now()/1000)),type:"image",image:{id:`synthetic-unassociated-media-id-${language}`,mime_type:"image/png"}};
     expect((await callback([unassociatedImage])).status).toBe(200);
-    expect(sends).toHaveLength(outboundCount);
-    expect(receiptPuts).toBe(1);
+    // Task106: an ambiguous file is retained privately and the customer is asked for the order number; nothing is attached or approved.
+    expect(sends).toHaveLength(outboundCount + 1);
+    expect(receiptPuts).toBe(2);
+    expect(sqlite.prepare("SELECT status,conflict,candidate_order_id FROM unmatched_payment_receipts").all()).toEqual([{ status: "OPEN", conflict: "AMBIGUOUS_ORDERS", candidate_order_id: null }]);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(ambiguousOrder.orderId)).toEqual({count:0});
   });
 });
@@ -2006,9 +2032,19 @@ describe("GFS-221 additive V1-compatible COD path", () => {
 
     const image = { from: sender, id: "synthetic-cod-receipt-image", timestamp: String(Math.floor(Date.now()/1000)), type: "image", image: { id: "synthetic-cod-media-id", mime_type: "image/png" } };
     const sentBeforeImage = sends.length;
+    const sendFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes("synthetic-cod-media-id")) return Response.json({ url: "https://synthetic-media.test/cod.png", mime_type: "image/png", file_size: 4 });
+      if (url === "https://synthetic-media.test/cod.png") return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { headers: { "content-type": "image/png" } });
+      return sendFetch(input, init);
+    }));
     expect((await callback([image])).status).toBe(200);
-    expect(sends).toHaveLength(sentBeforeImage);
-    expect(receiptPuts).toBe(0);
+    // Task106: a receipt after COD was confirmed is retained and flagged as a payment conflict; it is never attached or approved.
+    expect(sends).toHaveLength(sentBeforeImage + 1);
+    expect(receiptPuts).toBe(1);
+    expect(sqlite.prepare("SELECT status,conflict FROM unmatched_payment_receipts").all()).toEqual([{ status: "OPEN", conflict: "COD_ALREADY_CONFIRMED" }]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_CONFLICT_RECEIPT_AFTER_COD'").get()).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(confirmedData.orderId)).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT state,payment_status FROM orders WHERE id=?").get(confirmedData.orderId)).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
 

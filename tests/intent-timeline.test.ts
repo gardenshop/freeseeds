@@ -71,4 +71,17 @@ describe("30-minute order lifecycle on the reminders page", () => {
     expect(html).toContain("No 30-minute orders recorded.");
     expect(html).toContain("not a postal tracking number");
   });
+
+  it("lists a retained receipt file for review without any customer number, ahead of the timeline", async () => {
+    const { sqlite, db } = database();
+    seed(sqlite, "FS-TEST-RCPT-A", "AWAITING_DECISION");
+    sqlite.prepare("INSERT INTO unmatched_payment_receipts(id,event_id_hash,wa_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,reason,candidate_order_id,conflict,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("u1", "h".repeat(64), "923000000000", "media-1", "receipts/UNMATCHED/2026-12-11/x", "a".repeat(64), "application/pdf", 10, "NO_ELIGIBLE_PAYMENT_ORDER", "o-FS-TEST-RCPT-A", "COD_ALREADY_CONFIRMED", "OPEN", "2026-12-11T08:00:00.000Z");
+    const body = await (await call(db, "/api/payment-reminders")).json() as { unmatchedReceipts: Array<Record<string, unknown>> };
+    expect(body.unmatchedReceipts).toEqual([{ id: "u1", at: "2026-12-11T08:00:00.000Z", reason: "NO_ELIGIBLE_PAYMENT_ORDER", conflict: "COD_ALREADY_CONFIRMED", status: "OPEN", mime: "application/pdf", sizeBytes: 10, orderNumber: "FS-TEST-RCPT-A", orderState: expect.any(String), fileKey: "receipts/UNMATCHED/2026-12-11/x" }]);
+    expect(JSON.stringify(body.unmatchedReceipts)).not.toContain("923000000000");
+    const html = await (await call(db, "/payment-reminders")).text();
+    expect(html.indexOf("Receipts needing review")).toBeGreaterThan(-1);
+    expect(html.indexOf("Receipts needing review")).toBeLessThan(html.indexOf("30-minute order lifecycle (current)"));
+  });
 });

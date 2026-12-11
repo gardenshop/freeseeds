@@ -2,14 +2,14 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
 import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
-import { codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
+import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, codConfirmationTerms, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
@@ -2261,6 +2261,57 @@ async function recordReceiptMediaDiagnostic(db:D1Database,eventId:string,mediaId
     .bind(crypto.randomUUID(),"RECEIPT_INGESTION_BLOCKED","SYSTEM","WHATSAPP_RECEIPT_EVENT",messageIdHash,messageIdHash,JSON.stringify({messageIdHash,mediaIdHash,reason,stage,candidateCount}),now).run();
 }
 
+/**
+ * Task106 (GFS-RECEIPT-INGESTION-001): a receipt image/PDF from a verified sender that cannot be bound to exactly one
+ * receivable order is kept privately for the operator instead of being dropped. It never approves a payment. When the
+ * sender has a recent order the 30-minute reminders and COD fallback of that order are paused for review, and a receipt
+ * that arrives after COD was confirmed is flagged as a payment conflict so the parcel is not collected twice.
+ * Returns true when the file was retained (the event is accounted for), false when nothing was retained.
+ */
+async function retainUnmatchedReceipt(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string }, mediaId: string, reason: string, suppressReply: boolean, reactiveBudget?: ConversationOutboundAssociation["reactiveBudget"]): Promise<boolean> {
+  if (!await db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='unmatched_payment_receipts'").first()) return false;
+  const eventHash = await customerTransactionReferenceHash(event.id);
+  if (await db.prepare("SELECT 1 AS yes FROM unmatched_payment_receipts WHERE event_id_hash=?").bind(eventHash).first()) return true;
+  const digits = event.from.startsWith("+") ? event.from.slice(1) : event.from;
+  const numbers = [digits, `+${digits}`, digits, `+${digits}`, digits, `+${digits}`];
+  const recent = await db.prepare(`SELECT o.id,o.state,o.payment_status,EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id) AS cod,
+      (SELECT i.intent_id FROM order_confirmation_intents i WHERE i.order_id=o.id AND i.state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING')) AS intent_id
+    FROM orders o JOIN customers c ON c.id=o.customer_id
+    WHERE (c.wa_id IN (?,?) OR (c.wa_id IS NULL AND (c.normalized_whatsapp_number IN (?,?) OR c.whatsapp_number IN (?,?))))
+      AND o.test_order=0 AND o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.payment_status<>'PAID' AND o.created_at>=?
+    ORDER BY o.created_at DESC LIMIT 3`).bind(...numbers, new Date(Date.now() - 14 * 86_400_000).toISOString()).all<{ id: string; state: string; payment_status: string; cod: number; intent_id: string | null }>();
+  const orders = recent.results ?? [];
+  if (orders.length === 0) return false;
+  let media: Awaited<ReturnType<typeof provider.downloadMedia>>;
+  try { media = await provider.downloadMedia(mediaId); } catch { await recordReceiptMediaDiagnostic(db, event.id, mediaId, "META_MEDIA_DOWNLOAD_FAILED", "MEDIA_DOWNLOAD"); throw new Error("RECEIPT_MEDIA_DOWNLOAD_FAILED"); }
+  try { validateReceipt(media.mimeType, media.size); } catch { await recordReceiptMediaDiagnostic(db, event.id, mediaId, "RECEIPT_FILE_NOT_ALLOWED", "MEDIA_DOWNLOAD"); return false; }
+  if (media.size !== media.body.byteLength || !receiptSignatureMatches(media.mimeType, media.body)) { await recordReceiptMediaDiagnostic(db, event.id, mediaId, "RECEIPT_SIGNATURE_MISMATCH", "MEDIA_DOWNLOAD"); return false; }
+  const candidate = orders.length === 1 ? orders[0] : undefined;
+  const conflict = !candidate ? "AMBIGUOUS_ORDERS" : candidate.cod || candidate.state === "COD_PENDING" ? "COD_ALREADY_CONFIRMED" : candidate.state === "EXPIRED" ? "ORDER_EXPIRED" : ["PAYMENT_PENDING", "PAYMENT_REVIEW"].includes(candidate.state) ? null : "ORDER_NOT_RECEIVABLE";
+  let stored: { objectKey: string; sha256: string };
+  try { stored = await storeReceipt(bucket, "UNMATCHED", media); } catch { await recordReceiptMediaDiagnostic(db, event.id, mediaId, "PRIVATE_R2_WRITE_FAILED", "R2_WRITE"); throw new Error("RECEIPT_R2_WRITE_FAILED"); }
+  const now = new Date().toISOString();
+  const mediaHash = await customerTransactionReferenceHash(mediaId);
+  try {
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO unmatched_payment_receipts(id,event_id_hash,wa_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,reason,candidate_order_id,conflict,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'OPEN',?)")
+        .bind(crypto.randomUUID(), eventHash, digits, mediaId, stored.objectKey, stored.sha256, media.mimeType, media.size, reason, candidate?.id ?? null, conflict, now),
+      db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+        .bind(crypto.randomUUID(), conflict === "COD_ALREADY_CONFIRMED" ? "PAYMENT_CONFLICT_RECEIPT_AFTER_COD" : "RECEIPT_RETAINED_FOR_REVIEW", "CUSTOMER", candidate ? "ORDER" : "WHATSAPP_RECEIPT_EVENT", candidate?.id ?? eventHash, eventHash, JSON.stringify({ messageIdHash: eventHash, providerMediaIdHash: mediaHash, reason, conflict, candidateOrders: orders.length }), now)
+    ]);
+  } catch { try { await bucket.delete(stored.objectKey); } catch { /* orphan is reported by the next diagnostic */ } throw new Error("RECEIPT_D1_COMMIT_FAILED"); }
+  // Pause the 30-minute reminders and COD fallback of the one candidate order until the operator has looked.
+  if (candidate?.intent_id && await orderIntentSchema0061(db)) await openOrderIntentReview(db, candidate.intent_id, candidate.id, "LATE_PAYMENT_EVIDENCE", { receiptRetained: true, reason }, new Date());
+  if (suppressReply) return true;
+  const conversation = await db.prepare("SELECT state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state_data: string }>();
+  const ur = /"language":"ur"/.test(conversation?.state_data ?? "");
+  const text = candidate
+    ? (ur ? "آپ کی رسید موصول ہو گئی ہے اور جائزے میں ہے۔ براہ کرم دوبارہ ادائیگی نہ کریں۔ تصدیق کے بعد ہم آپ کو بتائیں گے۔" : "We received your file and it is under review. Please do not pay again. We will update you after checking.")
+    : (ur ? "آپ کی فائل موصول ہو گئی ہے۔ براہ کرم اس آرڈر کا نمبر لکھ کر بھیجیں جس کی یہ ادائیگی ہے۔" : "We received your file. Please reply with the order number it is for.");
+  await sendConversationReply(db, provider, event.from, event.id, text, {}, `conversation_reply:${event.id}`, { orderId: candidate?.id, kind: "PAYMENT_RECEIPT_ACKNOWLEDGEMENT", locale: ur ? "ur" : "en", reactiveBudget });
+  return true;
+}
+
 async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, suppressReply = false, reactiveBudget?: ConversationOutboundAssociation["reactiveBudget"]): Promise<boolean | "REQUEST_EXPIRED" | "FILE_NOT_ACCEPTED"> {
   const message = event.payload && typeof event.payload === "object" ? event.payload as { image?: { id?: string }; document?: { id?: string }; context?: { id?: string } } : {};
   const mediaId = message.image?.id ?? message.document?.id;
@@ -2279,7 +2330,7 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
     }
   }
   const paymentStates=["PAYMENT_PENDING","PAYMENT_REFERENCE","PAYMENT_REVIEW"];
-  if(!message.context?.id&&conversation&&conversation.state!=="NEW"&&!paymentStates.includes(conversation.state))return false;
+  if(!message.context?.id&&conversation&&conversation.state!=="NEW"&&!paymentStates.includes(conversation.state))return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,"CONVERSATION_STATE_NOT_PAYMENT",suppressReply,reactiveBudget);
   let data:ConversationData={};
   try{if(conversation)data=JSON.parse(conversation.state_data) as ConversationData}catch{if(!message.context?.id)return false}
   const select=`SELECT o.id,o.order_number,o.state,p.id AS payment_id,p.method,p.review_state,p.customer_transaction_reference
@@ -2294,13 +2345,13 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   const paymentReplyMatched = Boolean(record);
   if(!record){
     const candidates=await db.prepare(`${select} WHERE ${senderMatch} AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND p.review_state IN ('PENDING','REJECTED','REVIEW') AND ${notHistoricallyConfirmedSql("o")} ORDER BY o.created_at DESC,o.id DESC LIMIT 2`).bind(...senderNumbers).all<{id:string}>();
-    if(candidates.results?.length!==1){await recordReceiptMediaDiagnostic(db,event.id,mediaId,candidates.results?.length?"MULTIPLE_ELIGIBLE_PAYMENT_ORDERS":"NO_ELIGIBLE_PAYMENT_ORDER","ORDER_ASSOCIATION",candidates.results?.length??0);return false}
-    if(data.orderId&&candidates.results[0].id!==data.orderId){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ACTIVE_CONVERSATION_ORDER_MISMATCH","ORDER_ASSOCIATION",1);return false}
+    if(candidates.results?.length!==1){await recordReceiptMediaDiagnostic(db,event.id,mediaId,candidates.results?.length?"MULTIPLE_ELIGIBLE_PAYMENT_ORDERS":"NO_ELIGIBLE_PAYMENT_ORDER","ORDER_ASSOCIATION",candidates.results?.length??0);return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,candidates.results?.length?"MULTIPLE_ELIGIBLE_PAYMENT_ORDERS":"NO_ELIGIBLE_PAYMENT_ORDER",suppressReply,reactiveBudget)}
+    if(data.orderId&&candidates.results[0].id!==data.orderId){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ACTIVE_CONVERSATION_ORDER_MISMATCH","ORDER_ASSOCIATION",1);return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,"ACTIVE_CONVERSATION_ORDER_MISMATCH",suppressReply,reactiveBudget)}
     record=await db.prepare(`${select} WHERE o.id=? AND ${senderMatch}`).bind(data.orderId??candidates.results[0].id,...senderNumbers)
       .first<{id:string;order_number:string;state:string;payment_id:string;method:string|null;review_state:string;customer_transaction_reference:string|null}>();
   }
   if(!record)return false;
-  if(record.state!=="PAYMENT_PENDING"&&record.state!=="PAYMENT_REVIEW"){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ORDER_STATE_NOT_RECEIVABLE","ORDER_ASSOCIATION");return false}
+  if(record.state!=="PAYMENT_PENDING"&&record.state!=="PAYMENT_REVIEW"){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ORDER_STATE_NOT_RECEIVABLE","ORDER_ASSOCIATION");return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,"ORDER_STATE_NOT_RECEIVABLE",suppressReply,reactiveBudget)}
   if(!record.method || !["JAZZCASH","EASYPAISA","BANK_TRANSFER"].includes(record.method)){await recordReceiptMediaDiagnostic(db,event.id,mediaId,record.method === "COD" ? "COD_RECEIPT_REJECTED" : "NON_ADVANCE_RECEIPT_REJECTED","ORDER_ASSOCIATION");return false}
   const associationEvidence=paymentReplyMatched?"PAYMENT_REPLY_WAMID":message.context?.id?"UNMATCHED_REPLY_UNIQUE_SENDER_PAYMENT":data.orderId?"ACTIVE_CONVERSATION_ORDER":"UNIQUE_SENDER_PAYMENT";
   const existing=await db.prepare("SELECT id,order_id FROM payment_receipts WHERE provider_media_id=? LIMIT 1").bind(mediaId).first<{id:string;order_id:string}>();
