@@ -3560,3 +3560,7 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - R2 `RECEIPTS` bucket prefix `labels/<order>/<article>-<sha256>.png` (private, no public URL).
 - API config: `ORDER_FULFILLMENT_AUTOMATION_ENABLED`, `LABEL_SENDER`.
 - D1 Time Travel bookmark before the 0062 ledger row: `00000455-000016c4-0000513e-527baa1f1ee7edb2eef0c9fb0bc9965a`.
+
+## Task111 additions
+- API config: `ORDER_FULFILLMENT_NOTICE_FROM=2026-12-11T12:30:00.000Z`; R2 bucket `getfreeseeds-receipts-staging` has no public domain and r2.dev disabled.
+- Time Travel bookmark before the 867705f deploy: `00000455-00001baa-0000513e-8098d7235a5d8a71602723beb555026a`.

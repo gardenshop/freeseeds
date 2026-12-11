@@ -4381,3 +4381,6 @@ Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 with ledger 0062 (NO_DRIFT).
 
 ## Task110 (2026-12-11)
 Live: API `a878be96` (15aa529, fulfillment switch false), Admin `ac67bbfe`, schema/ledger 0062, NO_DRIFT. Activation blocked on successor `867705f` (backlog no-replay cutoff), awaiting approval. See the Task110 report.
+
+## Task111 (2026-12-11)
+Live: API `ae2f5491` (867705f, fulfillment ON, notice cutoff 2026-12-11T12:30Z), Admin `ac67bbfe`, ledger 0062, NO_DRIFT. 17 backlog labels generated, 0 customer messages. Awaiting genuine new orders for delivery acceptance. See the Task111 report.

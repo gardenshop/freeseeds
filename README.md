@@ -300,3 +300,6 @@ Admin timeline candidate `a600bb2` (not deployed), expiry and label audits, labe
 
 ## Task105-109 (2026-12-11)
 Live: API `d47c708f`, Admin `1997a4ae`, schema 0062 (ledger row added). Candidate `15aa529`: server-side label renderer, fulfillment job, payment-message correction (awaiting approval). See `docs/GFS_ORDERFLOW_TASK108_SERVER_SIDE_LABEL_AND_FULFILLMENT.md` and `docs/GFS_ORDERFLOW_TASK109_FINAL_MESSAGE_CORRECTION_AND_LABEL_RELEASE.md`.
+
+## Task111 (2026-12-11)
+Server-side label automation is live (API `ae2f5491`); backlog labelled without notices. Report: `docs/GFS_ORDERFLOW_TASK111_ACTIVATION_AND_CLOSURE.md`.

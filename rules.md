@@ -424,3 +424,6 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-FULFILLMENT-NO-REPLAY-001 (owner, Task110)
 - Fulfillment makes a label for every eligible confirmed order but messages a customer only for an article allocated at or after `ORDER_FULFILLMENT_NOTICE_FROM` (the activation time); an unset cutoff sends nothing. No historical notification replay. Task109 checkpoint: API `a878be96`, Admin `ac67bbfe`, switch `false`.
+
+## GFS-FULFILLMENT-CHECKPOINT-001 (Task111)
+- Fulfillment checkpoint: API `ae2f5491` (code `867705f`, bundle `d9cd510e…`), Admin `ac67bbfe`, schema/ledger 0062, `ORDER_FULFILLMENT_AUTOMATION_ENABLED=true`, notice cutoff `2026-12-11T12:30:00.000Z`, tracking cutoff `2026-12-10T09:46:00.000Z`. Never reset or move a cutoff earlier; rollback API `a878be96`. Checkout content and operational freezes stay; GFS-STABLE-V2.0 stays reserved.

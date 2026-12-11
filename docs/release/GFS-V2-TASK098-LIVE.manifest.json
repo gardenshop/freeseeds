@@ -5,17 +5,17 @@
   "releaseCommit": "codex/gfs-v2-release-task080 (5d808a6 plus the closed test-window variables; WHATSAPP_TEST_ORDER_ENABLED=false, WHATSAPP_TEST_REPLY_ALLOWANCE=10, WHATSAPP_TEST_WINDOW_START inert)",
   "migration": "0062 (unmatched_payment_receipts) applied 2026-12-11T09:20Z from the approved file; it writes no cod_schema_migrations ledger row, so the ledger maximum stays 0061",
   "deployed": {
-    "api": "2026-12-11T11:35Z (a878be96, 15aa529: server-side label job deployed with ORDER_FULFILLMENT_AUTOMATION_ENABLED=false, short checkout disclosure); rollback d47c708f",
+    "api": "2026-12-11T12:31Z (ae2f5491, 867705f: server-side label job ACTIVE, ORDER_FULFILLMENT_NOTICE_FROM=2026-12-11T12:30:00.000Z; first deploy a86c397e at 12:30Z with the switch off); rollback a878be96",
     "admin": "2026-12-11T11:35Z (ac67bbfe, 15aa529: article and label status in the timeline); rollback 1997a4ae",
     "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
   },
   "servedBundles": {
-    "api": "f09233c1daf2e2d5e7f2acab770e1c4c048ac59325dbe5ee267feaabd57b7126",
+    "api": "d9cd510e7109d90965e1fc023cea01ab2caa21465dfd75724097b1f072c1fe01",
     "admin": "ab6474dcc937eb63a516506d9a45715466ccf61f1eba3fa3742e7acc36b99418",
     "note": "Uploaded 2026-12-10T15:11Z (67fbea19) with --no-bundle --keep-vars --strict from the e55f314 build; Task095 window 15:15:30Z opened (39a2252d) and closed 15:21:48Z (78656543), configuration-only; Admin bundle identical to Release C."
   },
   "rollback": {
-    "api": "d47c708f, then 89104d92",
+    "api": "a878be96, then d47c708f",
     "admin": "1997a4ae, then 3638dbdb",
     "d1": "never reverse D1; no migration in this release"
   },
@@ -35,7 +35,7 @@
     "WHATSAPP_TEST_REPLY_ALLOWANCE": "10"
   },
   "live": {
-    "apiVersion": "a878be96-920d-4729-8bbb-e97b05de65ca",
+    "apiVersion": "ae2f5491-2208-407e-b23e-4a5126cb4366",
     "adminVersion": "ac67bbfe-6658-40e7-9509-ab6d86b0cd32",
     "apiSecretNames": [
       "COD_TESTER_WA_ID",
