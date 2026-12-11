@@ -1,0 +1,30 @@
+{
+  "task": "Task115",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "e83c7d5",
+  "change": "Admin-only: the 30-minute timeline bound 120 parameters (60 ids twice), above D1's limit of 100, so the error was swallowed and the timeline returned []. Reads are now chunked (40 ids per stage query, 60 per message query). The orders change-poll batch is capped at 50 ids so ids plus filter bindings stay within 100. New test enforces the 100-parameter limit and 70 intents.",
+  "admin": {
+    "sha256": "efe2708898ae5da23903cca251038bb1fc43f628c5e52952636141afe49d023a",
+    "uploadBytes": 1577858,
+    "build": "wrangler deploy --dry-run from a clean git-archive of e83c7d5 with release config 948a42a; PASS"
+  },
+  "api": "unchanged: ae2f5491",
+  "migration": "none",
+  "config": "unchanged",
+  "liveBefore": {
+    "admin": "9ed12309 (3cbce3a)",
+    "api": "ae2f5491",
+    "schema": "0062"
+  },
+  "rollback": {
+    "admin": "9ed12309, then 6413067d, then ac67bbfe",
+    "d1": "never reverse"
+  },
+  "tests": {
+    "vitest": "965/965",
+    "runtime": "120/120",
+    "tsc": "0",
+    "eslint": "0",
+    "dryRun": "PASS"
+  }
+}

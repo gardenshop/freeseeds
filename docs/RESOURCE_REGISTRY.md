@@ -3573,3 +3573,6 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 ## Task114 additions
 - Admin live `6413067d` (bundle `95aba279…c763c`). Time Travel bookmark before the release: `00000456-00001056-0000513e-01c2152edc715412e5b879740ff01f9b`.
 - Candidate Admin `3cbce3a` bundle `64f47188…5bcd` (manifest `GFS-V2-TASK114-candidate`).
+
+## Task115 additions
+- Admin live `9ed12309` (bundle `64f47188…5bcd`); candidate `e83c7d5` bundle `efe27088…d49d023a`.

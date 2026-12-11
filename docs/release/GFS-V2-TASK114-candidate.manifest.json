@@ -1,6 +1,6 @@
 {
   "task": "Task114",
-  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "status": "LIVE (Task115, Admin 9ed12309, 2026-12-11T14:08Z)",
   "commit": "3cbce3a",
   "change": "Admin-only defect repair: the 30-minute timeline looked up COD_FALLBACK_AUTHORIZED/CONVERTED audit rows without an order scope, so each load of /api/payment-reminders scanned the audit table (measured on production D1, read-only: 14,382 ms, 29,121,281 rows read; it timed out and showed an empty timeline, and repeated loads triggered a D1 overload). Scoped to entity_type=ORDER and entity_id=order, using the existing index: 4 ms, 962 rows. Same results, no schema change.",
   "admin": {

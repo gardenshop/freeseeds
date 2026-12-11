@@ -309,3 +309,6 @@ Admin PNG label preview candidate `8cdb77d` (not live). Live: API `ae2f5491`, Ad
 
 ## Task114 (2026-12-11)
 Admin `6413067d` (8cdb77d) live: PNG label preview verified. S6 live label closed (39/44). Timeline defect found, repair candidate `3cbce3a` awaiting approval. Visual checkout blocked on mockup images. See `docs/GFS_ORDERFLOW_TASK114_CLOSURE.md`.
+
+## Task115 (2026-12-11)
+Admin `9ed12309` (3cbce3a) live: timeline query 14.4 s/29M rows to 4 ms/962 rows. Second defect (D1 100-parameter limit) repaired in candidate `e83c7d5` (not live). Visual checkout blocked: design files not found. Acceptance 39/44. See `docs/GFS_ORDERFLOW_TASK115_DATABASE_PERFORMANCE.md`.
