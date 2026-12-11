@@ -22,7 +22,7 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
       EXISTS(SELECT 1 FROM audit_log a WHERE a.action='COD_FALLBACK_CONVERTED' AND json_extract(a.metadata_json,'$.intentId')=i.intent_id) AS converted,
       EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id) AS cod_confirmed,
       (SELECT r.reason FROM order_intent_reviews r WHERE r.intent_id=i.intent_id AND r.resolved_at IS NULL LIMIT 1) AS review_reason,
-      (SELECT t.reference FROM tracking_references t WHERE t.order_id=o.id) AS tracking_reference,
+      (SELECT t.prefix||t.month||printf('%04d',t.sequence) FROM tracking_references t WHERE t.order_id=o.id) AS tracking_reference,
       EXISTS(SELECT 1 FROM postal_shipments s WHERE s.order_id=o.id AND s.tracking_number IS NOT NULL) AS official_article
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id ORDER BY i.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
   if (!intents.length) return [];

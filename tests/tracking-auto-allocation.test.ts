@@ -64,9 +64,9 @@ describe("Task087 automatic VPL/RGL allocation", () => {
     advanceOrder("adv-1");
     expect(await allocatePendingTrackingReferences(db, { fromIso: FROM, actor: "SYSTEM:AUTO_ALLOCATION", now })).toEqual({ allocated: 3, skipped: 0 });
     expect(references()).toEqual([
-      { order_id: "adv-1", reference: "GFS-RGL-2612-0001" },
-      { order_id: "cod-1", reference: "GFS-VPL-2612-0001" },
-      { order_id: "cod-fallback", reference: "GFS-VPL-2612-0002" }
+      { order_id: "adv-1", reference: "RGL26120001" },
+      { order_id: "cod-1", reference: "VPL26120001" },
+      { order_id: "cod-fallback", reference: "VPL26120002" }
     ]);
     expect(sqlite.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='TRACKING_REFERENCE_ALLOCATED' AND json_extract(metadata_json,'$.postalBooking')=0").get()).toEqual({ n: 3 });
     expect(await allocatePendingTrackingReferences(db, { fromIso: FROM, actor: "SYSTEM:AUTO_ALLOCATION", now })).toEqual({ allocated: 0, skipped: 0 });
@@ -92,10 +92,10 @@ describe("Task087 automatic VPL/RGL allocation", () => {
     expect(results.filter((result) => result.status === "EXISTING")).toHaveLength(1);
     expect(sqlite.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='TRACKING_REFERENCE_ALLOCATED' AND entity_id='jan-1'").get()).toEqual({ n: 1 });
     expect(references()).toEqual([
-      { order_id: "jan-1", reference: "GFS-VPL-2701-0001" },
-      { order_id: "jan-2", reference: "GFS-VPL-2701-0002" },
-      { order_id: "jan-3", reference: "GFS-VPL-2701-0003" },
-      { order_id: "dec", reference: "GFS-VPL-2612-0001" }
+      { order_id: "jan-1", reference: "VPL27010001" },
+      { order_id: "jan-2", reference: "VPL27010002" },
+      { order_id: "jan-3", reference: "VPL27010003" },
+      { order_id: "dec", reference: "VPL26120001" }
     ].sort((a, b) => a.reference.localeCompare(b.reference)));
   });
 

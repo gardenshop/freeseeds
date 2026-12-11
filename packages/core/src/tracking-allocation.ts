@@ -28,13 +28,24 @@ export const TRACKING_ELIGIBILITY_SQL = {
 } as const;
 
 export type TrackingPrefix = "VPL" | "RGL";
+
+/** GFS-POSTAL-SERIAL-001: the one public 11-character article number, e.g. VPL26120001 (prefix + YYMM + 4-digit sequence). */
+export const ARTICLE_NUMBER_PATTERN = /^(VPL|RGL)[0-9]{2}(0[1-9]|1[0-2])(?!0000)[0-9]{4}$/;
+export function publicArticleNumber(prefix: TrackingPrefix, month: string, sequence: number): string {
+  if (!/^[0-9]{2}(0[1-9]|1[0-2])$/.test(month)) throw new Error("INVALID_ARTICLE_MONTH");
+  if (!Number.isInteger(sequence) || sequence < 1 || sequence > 9999) throw new Error("INVALID_ARTICLE_SEQUENCE");
+  return `${prefix}${month}${String(sequence).padStart(4, "0")}`;
+}
+export function isArticleNumber(value: string): boolean { return ARTICLE_NUMBER_PATTERN.test(value); }
+/** SQL expression for the public number of a tracking_references row; legacy GFS- strings are immutable, so it is derived. */
+export const PUBLIC_ARTICLE_SQL = (alias: string) => `${alias}.prefix||${alias}.month||printf('%04d',${alias}.sequence)`;
 export type TrackingAllocation =
   | { status: "ALLOCATED" | "EXISTING"; reference: string }
   | { status: "NOT_ELIGIBLE" | "SEQUENCE_EXHAUSTED" };
 
 /**
- * Allocates one internal shipment reference per order, atomically and idempotently. The `GFS-` form is
- * deliberately unlike a Pakistan Post article number so it cannot be mistaken for, or collide with, one.
+ * Allocates one internal shipment reference per order, atomically and idempotently. The public form is the 11-character
+ * article number (Task105); an assigned number is not an official postal booking.
  * `eligibilitySql` is a predicate over `orders o` for this prefix; it is checked in the
  * same transaction that takes the number, so an ineligible order consumes nothing.
  */
@@ -45,7 +56,7 @@ export async function allocateTrackingReference(
   const now = input.now ?? new Date();
   const month = karachiOrderDate(now).slice(2, 6);
   const eligible = `EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND ${input.eligibilitySql}) AND NOT EXISTS(SELECT 1 FROM tracking_references t WHERE t.order_id=?)`;
-  const read = () => db.prepare("SELECT reference,prefix FROM tracking_references WHERE order_id=?").bind(input.orderId).first<{ reference: string; prefix: TrackingPrefix }>();
+  const read = () => db.prepare(`SELECT ${PUBLIC_ARTICLE_SQL("t")} AS reference,t.prefix AS prefix FROM tracking_references t WHERE t.order_id=?`).bind(input.orderId).first<{ reference: string; prefix: TrackingPrefix }>();
   const existing = await read();
   if (existing) return existing.prefix === input.prefix ? { status: "EXISTING", reference: existing.reference } : { status: "NOT_ELIGIBLE" };
   const results: unknown = await db.batch([
@@ -53,7 +64,7 @@ export async function allocateTrackingReference(
       ON CONFLICT(prefix,month) DO UPDATE SET next_sequence=next_sequence+1 WHERE next_sequence<=9999`)
       .bind(input.prefix, month, input.orderId, input.orderId),
     db.prepare(`INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at)
-      SELECT ?,'GFS-'||prefix||'-'||month||'-'||printf('%04d',next_sequence-1),prefix,month,next_sequence-1,?,?
+      SELECT ?,prefix||month||printf('%04d',next_sequence-1),prefix,month,next_sequence-1,?,?
       FROM tracking_reference_sequences WHERE changes()=1 AND prefix=? AND month=?`)
       .bind(input.orderId, input.actor, now.toISOString(), input.prefix, month),
   ]);

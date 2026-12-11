@@ -783,7 +783,7 @@ describe("Task056 Admin groups, internal references and labels", () => {
     const allocate = async () => (await (await adminPost("/api/tracking-references", { orderIds: [orderId, orderId, "missing-order"], confirmation: "ALLOCATE 2" })).json()) as { postalBooking: boolean; results: Array<{ status: string; reference?: string }> };
     const first = await allocate();
     expect(first.postalBooking).toBe(false);
-    expect(first.results).toMatchObject([{ status: "ALLOCATED", reference: expect.stringMatching(/^GFS-VPL-[0-9]{4}-[0-9]{4}$/) }, { status: "NOT_ELIGIBLE" }]);
+    expect(first.results).toMatchObject([{ status: "ALLOCATED", reference: expect.stringMatching(/^VPL[0-9]{8}$/) }, { status: "NOT_ELIGIBLE" }]);
     expect((await allocate()).results[0]).toMatchObject({ status: "EXISTING", reference: first.results[0]!.reference });
 
     const move = (from: string, to: string) => adminPost(`/api/orders/${orderId}/transition`, { from, to, confirmation: orderNumber });

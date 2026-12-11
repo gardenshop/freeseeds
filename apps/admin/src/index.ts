@@ -202,7 +202,7 @@ export function renderShippingLabelHtml(order: Record<string, unknown>, format: 
 
 async function internalTrackingReference(db: D1Database, orderId: string): Promise<string | undefined> {
   if (!await db.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0054'").first()) return undefined;
-  const row = await db.prepare("SELECT reference FROM tracking_references WHERE order_id=?").bind(orderId).first<{ reference: string }>();
+  const row = await db.prepare("SELECT prefix||month||printf('%04d',sequence) AS reference FROM tracking_references WHERE order_id=?").bind(orderId).first<{ reference: string }>();
   return row?.reference ?? undefined;
 }
 

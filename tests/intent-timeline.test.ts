@@ -56,9 +56,9 @@ describe("30-minute order lifecycle on the reminders page", () => {
     seed(sqlite, "FS-TEST-TIMELINE-C", "CONFIRMED_COD");
     sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('a1','COD_FALLBACK_AUTHORIZED','CUSTOMER','x','ORDER','o-FS-TEST-TIMELINE-C','c1',?,'2026-12-10T10:01:00.000Z'),('a2','COD_FALLBACK_CONVERTED','SYSTEM','x','ORDER','o-FS-TEST-TIMELINE-C','c2',?,'2026-12-10T10:30:00.000Z')")
       .run(JSON.stringify({ intentId: "i-FS-TEST-TIMELINE-C" }), JSON.stringify({ intentId: "i-FS-TEST-TIMELINE-C" }));
-    sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o-FS-TEST-TIMELINE-C','VPL00000001','VPL','2026-12',1,'SYSTEM','2026-12-10T10:30:00.000Z')").run();
+    sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o-FS-TEST-TIMELINE-C','VPL26120001','VPL','2612',1,'SYSTEM','2026-12-10T10:30:00.000Z')").run();
     const row = ((await (await call(db, "/api/payment-reminders")).json()) as { intentTimeline: Array<Record<string, unknown> & { orderNumber: string; stages: Array<{ stage: number; status: string; reason: string | null; message: unknown }> }> }).intentTimeline[0]!;
-    expect(row).toMatchObject({ advanceAuthorized: true, codConverted: true, trackingReference: "VPL00000001", officialArticle: false });
+    expect(row).toMatchObject({ advanceAuthorized: true, codConverted: true, trackingReference: "VPL26120001", officialArticle: false });
   });
 
   it("renders the current section above a separately labelled legacy history, in Pakistan time", async () => {

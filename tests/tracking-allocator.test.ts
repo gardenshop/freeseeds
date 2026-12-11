@@ -68,18 +68,18 @@ describe("S5 internal tracking reference allocation (ALLOC01-09)", () => {
     codOrder("cod-1");
     codOrder("cod-2");
     advanceOrder("adv-1");
-    expect(await allocate("cod-1", "VPL")).toEqual({ status: "ALLOCATED", reference: "GFS-VPL-2612-0001" });
-    expect(await allocate("cod-2", "VPL")).toEqual({ status: "ALLOCATED", reference: "GFS-VPL-2612-0002" });
-    expect(await allocate("adv-1", "RGL")).toEqual({ status: "ALLOCATED", reference: "GFS-RGL-2612-0001" });
-    expect(await allocate("cod-1", "VPL")).toEqual({ status: "EXISTING", reference: "GFS-VPL-2612-0001" });
+    expect(await allocate("cod-1", "VPL")).toEqual({ status: "ALLOCATED", reference: "VPL26120001" });
+    expect(await allocate("cod-2", "VPL")).toEqual({ status: "ALLOCATED", reference: "VPL26120002" });
+    expect(await allocate("adv-1", "RGL")).toEqual({ status: "ALLOCATED", reference: "RGL26120001" });
+    expect(await allocate("cod-1", "VPL")).toEqual({ status: "EXISTING", reference: "VPL26120001" });
     expect(await allocate("cod-1", "RGL")).toEqual({ status: "NOT_ELIGIBLE" });
   });
 
   it("rolls the month over on Karachi time", async () => {
     codOrder("cod-1");
     codOrder("cod-2");
-    expect(await allocate("cod-1", "VPL", new Date("2026-12-31T18:59:59.000Z"))).toMatchObject({ reference: "GFS-VPL-2612-0001" });
-    expect(await allocate("cod-2", "VPL", new Date("2026-12-31T19:00:00.000Z"))).toMatchObject({ reference: "GFS-VPL-2701-0001" });
+    expect(await allocate("cod-1", "VPL", new Date("2026-12-31T18:59:59.000Z"))).toMatchObject({ reference: "VPL26120001" });
+    expect(await allocate("cod-2", "VPL", new Date("2026-12-31T19:00:00.000Z"))).toMatchObject({ reference: "VPL27010001" });
   });
 
   it("gives concurrent requests unique numbers and one number per order", async () => {
@@ -95,7 +95,7 @@ describe("S5 internal tracking reference allocation (ALLOC01-09)", () => {
     codOrder("last");
     codOrder("over");
     sqlite.exec("INSERT INTO tracking_reference_sequences VALUES('VPL','2612',9999)");
-    expect(await allocate("last", "VPL")).toMatchObject({ reference: "GFS-VPL-2612-9999" });
+    expect(await allocate("last", "VPL")).toMatchObject({ reference: "VPL26129999" });
     expect(await allocate("over", "VPL")).toEqual({ status: "SEQUENCE_EXHAUSTED" });
   });
 
@@ -113,7 +113,7 @@ describe("S5 internal tracking reference allocation (ALLOC01-09)", () => {
   it("never changes or deletes an issued reference", async () => {
     codOrder("cod-1");
     await allocate("cod-1", "VPL");
-    expect(() => sqlite.exec("UPDATE tracking_references SET reference='GFS-VPL-2612-9999'")).toThrow(/TRACKING_REFERENCE_IMMUTABLE/);
+    expect(() => sqlite.exec("UPDATE tracking_references SET reference='VPL26129999'")).toThrow(/TRACKING_REFERENCE_IMMUTABLE/);
     expect(() => sqlite.exec("DELETE FROM tracking_references")).toThrow(/TRACKING_REFERENCE_IMMUTABLE/);
   });
 });
