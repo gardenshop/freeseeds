@@ -448,3 +448,15 @@ No production test runs during the freeze. Before any future authorized producti
 - Live Admin `bc3b4932` (code `e83c7d5`); `GFS-V2-TASK116-LIVE.manifest.json` supersedes Task115 for drift. The timeline is populated (supersedes "stays empty"). Rollback `9ed12309`, then `6413067d`.
 - A page route never turns a database error into an empty success: it returns an error code the page shows. Chunk id lists to 40-60 per statement. Background refresh runs only while the tab is visible. Candidate `b64d5ea` (error reporting) awaits exact approval.
 - Visual checkout stays blocked until the three approved design files are placed in `.audit-local\designs\`.
+
+## GFS-POSTAL-SERIES-002 (owner, Task117; permanent; candidate `6b5bf07`, live only after approval)
+- Live Admin `22b17e71` (code `b64d5ea`); `GFS-V2-TASK117-LIVE.manifest.json` supersedes Task116 for drift. Rollback `bc3b4932`, then `9ed12309`; never reverse D1.
+- External Pakistan Post numbers already use low sequences (VPL26120004 had history from 2026-12-02, before GFS allocation began; the owner reports VPL26120335 and RGL26110033). GFS allocates only from sequence 1000: COD `VPL26121000`, Advance `RGL26111000` (RGL stays pinned to the 2611 series until the owner changes it). Counters are atomic, monotonic, unique per prefix/month/sequence and fail closed at 9999.
+- Every GFS article below sequence 1000 is quarantined: never enrolled, polled, bound to postal history or announced, and never silently renumbered. Reconciling the six customers who already received a notice (VPL26120016 and 0018 to 0022) needs the owner's decision.
+- An assigned number is not a booking. Owner-assumed booking (`POSTAL_ENROLLED`) is recorded apart from verified booking (`POSTAL_BOOKING_VERIFIED`, from a matching postal result). History older than the allocation is another parcel's and is rejected (`POSTAL_HISTORY_PREDATES_ALLOCATION`). A mandatory receipt upload is not required.
+
+## GFS-TRACKING-SCHEDULER-001 (owner, Task117)
+- The minute job enrolls live-series articles in `postal_shipments` and polls only through the indexed next-due path with leases, backoff, deduplication and terminal-state stop (reusing 0058). Retrieval from the Pakistan Post site stays OFF until written permission is recorded in `POSTAL_PROVIDER_AUTHORIZATION_REF`; owner-pasted pages use the same parser. Notices follow the existing free-only rules; never from another parcel's history.
+
+## GFS-LABEL-RETENTION-001 (owner, Task117)
+- The generated customer label image (private R2) is deleted only after the provider reports the notice DELIVERED or READ, never on SENT, suppression or an unknown result, and not while an `ORDER_LABEL_RETENTION_HOLD` is unreleased. Article number, image SHA-256, audit, message id and delivery status are kept; receipts and settlement records are never touched. The job row prevents regeneration or a second send. Admin preview answers 410 `LABEL_DELETED_AFTER_DELIVERY`.

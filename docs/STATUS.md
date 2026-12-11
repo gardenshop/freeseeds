@@ -4399,3 +4399,6 @@ Admin `9ed12309` (3cbce3a) live: timeline query 14.4 s/29M rows to 4 ms/962 rows
 
 ## Task116 (2026-12-11)
 Admin bc3b4932 (e83c7d5) live; timeline populated (52 rows); NO_DRIFT. Candidate b64d5ea (bundle e72002a6...fe8c) awaits approval. Visual checkout blocked: design files absent. Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK116_TIMELINE_AND_VISUAL.md
+
+## Task117 (2026-12-11)
+Admin 22b17e71 (b64d5ea) live, NO_DRIFT. Candidate 6b5bf07 API+Admin awaiting approval (api 1178fabaf6d1...a355, admin b67c1d24a94c...88e3). Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK117_POSTAL_SERIES_AND_RETENTION.md

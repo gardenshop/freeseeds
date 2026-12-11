@@ -3737,3 +3737,4 @@ Owner approved Admin 8cdb77d (deployed) and the three-window visual checkout (no
 Owner approved Admin 3cbce3a (deployed) and the three-window visual design (files not found, not built). GFS-DATABASE-PERFORMANCE-001 is permanent. e83c7d5 needs its own exact approval.
 
 - Task116: e83c7d5 approved and deployed; DB errors must never display as an empty timeline (candidate b64d5ea); visual checkout deferred until design files exist.
+- Task117: Admin b64d5ea live (22b17e71); candidate 6b5bf07 (series 1000+, quarantine, postal scheduler, label retention) awaits approval; low GFS articles quarantined. Report: docs/GFS_ORDERFLOW_TASK117_POSTAL_SERIES_AND_RETENTION.md

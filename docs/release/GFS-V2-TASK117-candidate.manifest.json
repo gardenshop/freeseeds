@@ -1,0 +1,35 @@
+{
+  "task": "Task117",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "6b5bf07",
+  "change": "API + Admin, no migration. (1) GFS-POSTAL-SERIES-002: new allocations start at sequence 1000 (VPL26121000, RGL26111000 pinned to 2611); existing counters jump to 1000 on the next allocation; sequences below 1000 are quarantined (never enrolled, polled, bound to postal history or announced). (2) GFS-TRACKING-SCHEDULER-001: minute job enrolls live-series articles into postal_shipments without a receipt (assumed booking audited separately from verified booking), chronology check rejects history older than the allocation, indexed next-due polling; retrieval from the Pakistan Post site stays off unless POSTAL_PROVIDER_AUTHORIZATION_REF is set (it is not). (3) GFS-LABEL-RETENTION-001: generated label images are deleted from private R2 only after provider DELIVERED/READ, evidence kept, holds honoured; Admin preview returns 410 LABEL_DELETED_AFTER_DELIVERY.",
+  "api": {
+    "sha256": "1178fabaf6d189ee9e1db327a532c7e9d1e0a8da6aaef8f252ee5da79405a355",
+    "uploadBytes": 3968720
+  },
+  "admin": {
+    "sha256": "b67c1d24a94ca49ad36faea6e9002157b3f25907df1856017469f18f2e2688e3",
+    "uploadBytes": 1580936
+  },
+  "build": "wrangler deploy --dry-run from a clean git-archive of 6b5bf07 with release config; PASS",
+  "migration": "none",
+  "config": "unchanged (POSTAL_PROVIDER_AUTHORIZATION_REF stays unset)",
+  "liveBefore": {
+    "admin": "22b17e71 (b64d5ea)",
+    "api": "ae2f5491",
+    "schema": "0062"
+  },
+  "rollback": {
+    "api": "ae2f5491 (a878be96 before it)",
+    "admin": "22b17e71, then bc3b4932",
+    "d1": "never reverse; counters and audit rows written by the candidate stay"
+  },
+  "tests": {
+    "vitest": "983/983",
+    "runtime": "120/120 (serialized clean rerun; one overlapped run 115/120 = local emulator D1 session-token error)",
+    "tsc": "0",
+    "eslint": "0",
+    "audit": "0 vulnerabilities",
+    "dryRun": "PASS"
+  }
+}
