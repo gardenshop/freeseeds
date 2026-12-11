@@ -24,15 +24,20 @@ Chrome DevTools MCP connected to the existing owner profile (`list_pages` first,
 
 ## 3. Live fulfillment acceptance
 - Backlog: 17 jobs SUPPRESSED (`HISTORICAL_BACKLOG_NO_NOTICE`), 17 `ORDER_LABEL_GENERATED`, 17 notice-suppressed audits, 0 `ORDER_ARTICLE_NOTICE` messages, 0 failures. No historical leakage.
-- Orders since activation: 2 (total 2771). Both unpaid and not test/held/archived (`PAYMENT_PENDING`, `DETAILS_COMPLETED`). No verified Advance, direct COD or authorized automatic COD exists yet.
-- Missing evidence for all three paths: article, job, label, R2 object, Admin visibility, customer notice, provider delivery/read, device view. Nothing created or simulated.
+- Orders since activation, re-read at 13:11Z: 3 (total 2772). Two reached COD; the third is still unpaid pending.
+- Genuine evidence (aggregates only; no customer data read):
+  - Direct COD, order created 13:00:09Z: article allocated (11 characters, VPL prefix), one job, label generated 13:01:15Z (Urdu, sha256 in audit), notice SUPPRESSED `FREE_MESSAGE_BLOCKED:FREE_BILLING_UNKNOWN_OR_MISMATCHED` (fail-closed as designed; no paid fallback), 0 attempts.
+  - Authorized automatic COD, order created 12:38:57Z, converted at the T+30 fallback: article (11 characters, VPL prefix), one job, label generated 13:09:15Z (Urdu), one `ORDER_ARTICLE_NOTICE` SENT at 13:09:27Z, 1 attempt, provider message id stored, `ORDER_FULFILLMENT_NOTICE_SENT` audited once.
+  - Totals: jobs 1 SENT + 18 SUPPRESSED, 19 `ORDER_LABEL_GENERATED` (17 backlog + 2 new), 1 notice message, 0 failures, 0 retries, no duplicates, no historical replay.
+- Verified Advance path: no instance yet (missing: a verified Advance on a post-cutoff order).
+- Still missing for the sent notice: provider delivered/read receipt (none in `whatsapp_delivery_receipts` at 13:11Z) and device view of the image; barcode and payable amount on the rendered label were not inspected (the PNG holds customer data). S6 live label stays open; not marked PASS.
 
 ## 4. The six remaining gates (38/44 unchanged)
 | Gate | Cause | Evidence | Responsible | Next action | Software needed |
 |---|---|---|---|---|---|
 | S2 reconciliation | owner confirmations not given | live summary: 2771 orders; 8 confirmed payments, 74 payment verification pending, 1470 confirmed COD, 1186 unconfirmed, 2 dispatched, 23 closed, 6 test, 2 conflicts; 0 owner-confirmed | Owner | select orders from the Historical view and confirm | No |
 | S5 VPL/RGL | Pakistan Post registration and numbering arrangement | no written evidence on file | Owner | supply Pakistan Post written evidence of the series | No |
-| S6 live label | no genuine delivered label | 0 notices sent | Customers/Owner | occurs after a genuine post-cutoff confirmation | No |
+| S6 live label | notice sent but no delivery/read receipt or device evidence | 1 notice SENT 13:09:27Z, 0 receipts at 13:11Z | Customers/Owner | occurs after a genuine post-cutoff confirmation | No |
 | S6 physical printing | owner-deferred scope (2026-12-08); a scope change, not a PASS | rules.md GFS-CUSTOMER-LABEL-001 | Owner | none; Label Printer untouched | No |
 | S7 tracking | no order-bound article with postal movement | none | Owner/Pakistan Post | owner enters official article via the 0058 import path after booking | No |
 | S8 shipment notice | needs S7 movement | none | Owner | follows S7 | No |
@@ -47,7 +52,8 @@ Vitest 960/960 (84 files); runtime 120/120, 0 failures; `tsc --noEmit` 0; ESLint
 
 ## Task105-112
 PASS: article format, Confirm Order authorization, receipt retention and attach, ledger 0062, server-side label automation, backlog labels, production audit (identity, queues, R2, drift), regression.
-BLOCKED: live new-order acceptance, S2/S5/S6/S7/S8, Admin label preview (gap), receipt-attach UI check, Meta billing view.
+PARTIAL: live new-order acceptance (direct COD and automatic COD ran end to end, notice SENT once; delivery/read and device evidence pending; Advance not seen).
+BLOCKED: S2/S5/S6/S7/S8, Admin label preview (gap), receipt-attach UI check, Meta billing view.
 
 ## Owner checklist
 1. Genuine customer activity: let the next verified Advance, direct COD or authorized COD order pass; then rerun the Task112 queries.
