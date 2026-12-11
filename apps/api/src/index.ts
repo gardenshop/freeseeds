@@ -82,7 +82,7 @@ type Env = {
     TRACKING_AUTO_ALLOCATION_FROM?: string;
     /** GFS-SERVER-LABEL-001 (Task108): renders the customer label and sends the article notice where free. */
     ORDER_FULFILLMENT_AUTOMATION_ENABLED?: string;
-    /** GFS-VISUAL-CHECKOUT-001: server-rendered OFFER / ORDER SUMMARY / PAYMENT OPTIONS header images. Off unless "true". */
+    /** GFS-VISUAL-CHECKOUT-001: server-rendered OFFER / ORDER SUMMARY / PAYMENT OPTIONS header images. "true" = public, "TESTER_ONLY" = the configured tester only, otherwise off. */
     VISUAL_CHECKOUT_ENABLED?: string;
     /** Recorded written permission to read the Pakistan Post tracking site. Unset = no retrieval. */
     POSTAL_PROVIDER_AUTHORIZATION_REF?: string;
@@ -856,9 +856,9 @@ async function paymentCopyForOrder(db: D1Database, orderId: string | undefined, 
 
 // GFS-VISUAL-CHECKOUT-001: server-rendered header for OFFER, ORDER SUMMARY and PAYMENT OPTIONS. Off unless VISUAL_CHECKOUT_ENABLED="true";
 // any failure returns undefined and the approved registry image/text and native buttons are sent unchanged.
-let visualCheckoutEnabled = false;
+// VISUAL_CHECKOUT_ENABLED: "true" = every customer; "TESTER_ONLY" = only the configured tester (COD_TESTER_WA_ID); anything else = off.
+let visualCheckoutMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
-  if (!visualCheckoutEnabled) return undefined;
   try {
     let card: CheckoutCard;
     if (screen === "OFFER") {
@@ -2211,7 +2211,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const mediaKey = invalidAction ? "VALIDATION" : guidedReplyMediaKey(normalized, state, nextState);
   // Payment images must come only from the selected method's verified private asset.
   if (mediaKey && mediaKey !== "PAYMENT") options.image = await contentImageFor(db, bucket, mediaKey, `CHAT:${event.from}`);
-  if (visualCheckoutEnabled && !feedbackOptions && !sessionFlowToken) {
+  const visualDigits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
+  const visualAllowed = visualCheckoutMode === "PUBLIC" || (visualCheckoutMode === "TESTER_ONLY" && visualDigits(codTesterWaId).length > 0 && visualDigits(codTesterWaId) === visualDigits(event.from));
+  if (visualAllowed && !feedbackOptions && !sessionFlowToken) {
     const visualLocale = data.language === "ur" ? "ur" : "en";
     const visual = nextState === "OFFER" ? await visualCheckoutHeader(db, visualLocale, "OFFER", {})
       : nextState === "REVIEW" ? await visualCheckoutHeader(db, visualLocale, "SUMMARY", { province: data.province, fertilizerSelected: data.fertilizerSelected })
@@ -2665,7 +2667,7 @@ app.post("/webhooks/whatsapp", async (c) => {
   for (const event of activeInbound) {
     const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
     const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
-    visualCheckoutEnabled = c.env.VISUAL_CHECKOUT_ENABLED === "true";
+    visualCheckoutMode = c.env.VISUAL_CHECKOUT_ENABLED === "true" ? "PUBLIC" : c.env.VISUAL_CHECKOUT_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true");
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
