@@ -1579,7 +1579,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
     expect((sends.at(-1)!.interactive as { header?: unknown }).header).toBeUndefined();
   });
-  it.each(["en", "ur"] as const)("visual checkout: OFFER, ORDER SUMMARY and PAYMENT OPTIONS carry a rendered header with unchanged text and buttons (%s)", async (locale) => {
+  it.each(["en", "ur"] as const)("Task121: OFFER and ORDER SUMMARY carry no image; only PAYMENT OPTIONS carries the rendered card (%s)", async (locale) => {
     const { prepareLabelRenderer } = await import("../apps/api/src/label-render");
     await prepareLabelRenderer(readFileSync("node_modules/@resvg/resvg-wasm/index_bg.wasm"));
     await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; codRolloutMode = "PUBLIC";
@@ -1593,7 +1593,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     snap("SUMMARY");
     await inbound(tap("CONFIRM_ORDER")); snap("PAYMENT");
     expect(seen.map((item) => item.screen)).toEqual(["OFFER", "SUMMARY", "PAYMENT"]);
-    expect(seen.every((item) => item.header)).toBe(true);
+    expect(seen.map((item) => item.header)).toEqual([false, false, true]);
     expect(seen[0]!.buttons).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
     expect(seen[1]!.buttons).toEqual(["CONFIRM_ORDER"]);
     expect(seen[2]!.buttons).toEqual(["ADVANCE_PAYMENT", "COD"]);
@@ -1601,22 +1601,22 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(seen[2]!.body).toMatch(locale === "ur" ? /روپے/ : /Rs\.125/);
   });
 
-  it("visual checkout: TESTER_ONLY gives the graphics to the configured tester and to nobody else", async () => {
+  it.each([["tester", true], ["unset", false], ["other", false]] as const)("visual checkout: TESTER_ONLY gives the payment card only to the configured tester (%s)", async (who, expected) => {
     const { prepareLabelRenderer } = await import("../apps/api/src/label-render");
     await prepareLabelRenderer(readFileSync("node_modules/@resvg/resvg-wasm/index_bg.wasm"));
+    await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; codRolloutMode = "PUBLIC";
     visualOn = "TESTER_ONLY";
     const header = () => (sends.at(-1)!.interactive as { header?: unknown }).header;
-    codTesterWaId = sender;
-    await inbound("START"); await inbound(tap("LANG_EN"));
-    expect(header()).toBeTruthy();
-    codTesterWaId = "";
-    sqlite.exec("DELETE FROM whatsapp_conversations");
-    await inbound("START"); await inbound(tap("LANG_EN"));
-    expect(header()).toBeUndefined();
-    codTesterWaId = "923009999999";
-    sqlite.exec("DELETE FROM whatsapp_conversations");
-    await inbound("START"); await inbound(tap("LANG_EN"));
-    expect(header()).toBeUndefined();
+    const toPayment = async () => {
+      await inbound("START"); await inbound(tap("LANG_EN")); await inbound(tap("CONTINUE_ORDER")); await inbound(tap("SEEDS_ONLY"));
+      await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+      for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await inbound(value);
+      await inbound(tap("CONFIRM_ORDER"));
+    };
+    codTesterWaId = who === "tester" ? sender : who === "other" ? "923009999999" : "";
+    await toPayment();
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    expect(Boolean(header())).toBe(expected);
   });
 
   it("shows dynamic Image1 before payment selection and preserves separate COD consent", async () => {

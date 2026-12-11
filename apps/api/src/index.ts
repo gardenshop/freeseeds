@@ -2223,9 +2223,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const visualAllowed = visualCheckoutMode === "PUBLIC" || (visualCheckoutMode === "TESTER_ONLY" && visualDigits(codTesterWaId).length > 0 && visualDigits(codTesterWaId) === visualDigits(event.from));
   if (visualAllowed && !feedbackOptions && !sessionFlowToken) {
     const visualLocale = data.language === "ur" ? "ur" : "en";
-    const visual = nextState === "OFFER" ? await visualCheckoutHeader(db, visualLocale, "OFFER", {})
-      : nextState === "REVIEW" ? await visualCheckoutHeader(db, visualLocale, "SUMMARY", { province: data.province, fertilizerSelected: data.fertilizerSelected })
-      : (showOrderIntentOptions || repeatOrderIntentOptions) && data.codQuote ? await visualCheckoutHeader(db, visualLocale, "PAYMENT", { advancePkr: Number(intentRow?.advance_total_pkr ?? data.amountPkr), codPkr: data.codQuote.totalPkr, codFeePkr: data.codQuote.feePkr ?? 125 })
+    // Task121: OFFER and ORDER SUMMARY stay native text with buttons only; only PAYMENT OPTIONS carries the graphic.
+    const visual = (showOrderIntentOptions || repeatOrderIntentOptions) && data.codQuote ? await visualCheckoutHeader(db, visualLocale, "PAYMENT", { advancePkr: Number(intentRow?.advance_total_pkr ?? data.amountPkr), codPkr: data.codQuote.totalPkr, codFeePkr: data.codQuote.feePkr ?? 125 })
       : showPaymentChoice && paymentChoiceCodPkr !== undefined ? await visualCheckoutHeader(db, visualLocale, "PAYMENT", { advancePkr: paymentChoiceAdvancePkr ?? data.amountPkr, codPkr: paymentChoiceCodPkr, codFeePkr: Number(codSettings?.fee_pkr ?? 125) })
       : undefined;
     if (visual) options.image = visual;
