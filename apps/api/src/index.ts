@@ -80,6 +80,8 @@ type Env = {
     /** GFS-SERVER-LABEL-001 (Task108): renders the customer label and sends the article notice where free. */
     ORDER_FULFILLMENT_AUTOMATION_ENABLED?: string;
     LABEL_SENDER?: string;
+    /** Customers are messaged only for articles allocated at or after this time; earlier orders get a label only. */
+    ORDER_FULFILLMENT_NOTICE_FROM?: string;
     SHIPMENT_TEMPLATES_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID?: string;
@@ -3051,7 +3053,7 @@ export default {
          // A label or notice failure never touches payment, COD or the article number.
          try{
            await prepareLabelRenderer((await import("@resvg/resvg-wasm/index_bg.wasm")).default as unknown as WebAssembly.Module);
-           const fulfilled=await runOrderFulfillment(env.DB,env.RECEIPTS,whatsappProvider(env),{from:env.TRACKING_AUTO_ALLOCATION_FROM,sender:env.LABEL_SENDER,now:intentNow});
+           const fulfilled=await runOrderFulfillment(env.DB,env.RECEIPTS,whatsappProvider(env),{from:env.TRACKING_AUTO_ALLOCATION_FROM,sender:env.LABEL_SENDER,noticeFrom:env.ORDER_FULFILLMENT_NOTICE_FROM,now:intentNow});
            // eslint-disable-next-line no-console -- counts only
            if(fulfilled.failed||fulfilled.retry)console.error("ORDER_FULFILLMENT_ATTENTION",fulfilled.failed,fulfilled.retry);
          }

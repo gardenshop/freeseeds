@@ -54,7 +54,7 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     order(sqlite, "o1", "COD"); order(sqlite, "o2", "ADVANCE", { language: "ur" });
     for (const id of ["o1", "o2"]) await allocate(sqlite, id, id === "o1" ? "VPL" : "RGL");
     const provider = { sendImage: async (to: string, body: string, image: { body: ArrayBuffer; mimeType: string }) => { sent.push({ to, body, mime: image.mimeType, size: image.body.byteLength }); return { providerMessageId: `wamid.${sent.length}` }; } };
-    const first = await runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow });
+    const first = await runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, noticeFrom: FROM });
     expect(first).toMatchObject({ queued: 2, generated: 2, sent: 2 });
     expect(sent.map((item) => item.mime)).toEqual(["image/png", "image/png"]);
     expect(sent.every((item) => item.size > 8_000)).toBe(true);
@@ -63,7 +63,7 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     expect(count(sqlite, "audit_log WHERE action='ORDER_LABEL_GENERATED'")).toBe(2);
     expect(r2.writes.filter((key) => key.endsWith(".png"))).toHaveLength(2);
     // A second run, and a concurrent one, change nothing: no duplicate label or notice.
-    const again = await Promise.all([runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow }), runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow })]);
+    const again = await Promise.all([runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, noticeFrom: FROM }), runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, noticeFrom: FROM })]);
     expect(again.every((item) => item.queued === 0 && item.sent === 0 && item.generated === 0)).toBe(true);
     expect(sent).toHaveLength(2);
     expect(count(sqlite, "outbound_messages WHERE kind='ORDER_ARTICLE_NOTICE'")).toBe(2);
@@ -74,7 +74,7 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     const { sqlite, db } = database(), r2 = createMemoryR2(); let calls = 0;
     order(sqlite, "o3", "ADVANCE");
     await allocate(sqlite, "o3", "RGL");
-    const result = await runOrderFulfillment(db, r2.bucket as never, { sendImage: async () => { calls += 1; return { providerMessageId: "x" }; } }, { from: FROM, sender: SENDER, now: NOW, evaluate: deny });
+    const result = await runOrderFulfillment(db, r2.bucket as never, { sendImage: async () => { calls += 1; return { providerMessageId: "x" }; } }, { from: FROM, sender: SENDER, now: NOW, evaluate: deny, noticeFrom: FROM });
     expect(result).toMatchObject({ generated: 1, sent: 0, suppressed: 1 });
     expect(calls).toBe(0);
     expect(count(sqlite, "audit_log WHERE action='ORDER_LABEL_GENERATED'")).toBe(1);
@@ -89,7 +89,7 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     sqlite.prepare("UPDATE customers SET full_name=? WHERE id='c-o4'").run("A".repeat(1)); // valid
     const failing = { put: async () => { throw new Error("R2_DOWN"); }, get: r2.bucket.get } as unknown as R2Bucket;
     let at = NOW.getTime();
-    for (let index = 0; index < 6; index += 1) { await runOrderFulfillment(db, failing, { sendImage: async () => ({ providerMessageId: "x" }) }, { from: FROM, sender: SENDER, now: new Date(at), evaluate: allow }); at += 3_600_000; }
+    for (let index = 0; index < 6; index += 1) { await runOrderFulfillment(db, failing, { sendImage: async () => ({ providerMessageId: "x" }) }, { from: FROM, sender: SENDER, now: new Date(at), evaluate: allow, noticeFrom: FROM }); at += 3_600_000; }
     const job = sqlite.prepare("SELECT status,attempts FROM outbox_jobs WHERE kind='ORDER_FULFILLMENT_NOTICE'").get() as { status: string; attempts: number };
     expect(job).toMatchObject({ status: "PERMANENT_FAILURE", attempts: 5 });
     expect(count(sqlite, "audit_log WHERE action='ORDER_LABEL_FAILED'")).toBe(5);
@@ -103,15 +103,29 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     order(sqlite, "o5", "COD", { hold: 1 }); order(sqlite, "o6", "COD", { hold: 1 }); order(sqlite, "o7", "ADVANCE"); order(sqlite, "o8", "ADVANCE");
     for (const id of ["o5", "o6", "o7", "o8"]) await allocate(sqlite, id, "RGL", id === "o8" ? "2026-12-09T00:00:00.000Z" : NOW.toISOString());
     sqlite.prepare("UPDATE orders SET state='CANCELLED' WHERE id='o7'").run();
-    const result = await runOrderFulfillment(db, r2.bucket as never, { sendImage: async () => ({ providerMessageId: "x" }) }, { from: FROM, sender: SENDER, now: NOW, evaluate: allow });
+    const result = await runOrderFulfillment(db, r2.bucket as never, { sendImage: async () => ({ providerMessageId: "x" }) }, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, noticeFrom: FROM });
     expect(result.queued).toBe(0);
     // An unknown provider result is never repeated.
     order(sqlite, "o9", "ADVANCE"); await allocate(sqlite, "o9", "RGL");
     let calls = 0;
     const unknown = { sendImage: async () => { calls += 1; throw new Error("TIMEOUT"); } };
-    await runOrderFulfillment(db, r2.bucket as never, unknown, { from: FROM, sender: SENDER, now: NOW, evaluate: allow });
-    await runOrderFulfillment(db, r2.bucket as never, unknown, { from: FROM, sender: SENDER, now: new Date(NOW.getTime() + 3_600_000), evaluate: allow });
+    await runOrderFulfillment(db, r2.bucket as never, unknown, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, noticeFrom: FROM });
+    await runOrderFulfillment(db, r2.bucket as never, unknown, { from: FROM, sender: SENDER, now: new Date(NOW.getTime() + 3_600_000), evaluate: allow, noticeFrom: FROM });
     expect(calls).toBe(1);
     expect(count(sqlite, "outbound_messages WHERE status='UNKNOWN_ACCEPTANCE'")).toBe(1);
+  });
+
+  it("makes labels for the backlog but never messages an order allocated before the notice cutoff, and fails closed without a cutoff", async () => {
+    const { sqlite, db } = database(), r2 = createMemoryR2(); let calls = 0;
+    order(sqlite, "o10", "ADVANCE"); order(sqlite, "o11", "ADVANCE"); order(sqlite, "o12", "ADVANCE");
+    await allocate(sqlite, "o10", "RGL", "2026-12-10T12:00:00.000Z"); await allocate(sqlite, "o11", "RGL", "2026-12-11T12:00:00.000Z"); await allocate(sqlite, "o12", "RGL", "2026-12-11T12:30:00.000Z");
+    const provider = { sendImage: async () => { calls += 1; return { providerMessageId: "x" }; } };
+    const none = await runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, limit: 1 });
+    expect(none.suppressed).toBe(1); expect(calls).toBe(0);
+    const rest = await runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: NOW, evaluate: allow, noticeFrom: "2026-12-11T12:15:00.000Z" });
+    expect(rest.generated).toBeGreaterThanOrEqual(1);
+    expect(count(sqlite, "audit_log WHERE action='ORDER_LABEL_GENERATED'")).toBe(3);
+    expect(count(sqlite, "outbox_jobs WHERE last_error='HISTORICAL_BACKLOG_NO_NOTICE'")).toBe(1);
+    expect(calls).toBe(1);
   });
 });
