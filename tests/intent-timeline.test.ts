@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import app from "../apps/admin/src/index";
-import { UNMATCHED_RECEIPTS_SCRIPT } from "../apps/admin/src/intent-timeline";
+import { INTENT_TIMELINE_SCRIPT, UNMATCHED_RECEIPTS_SCRIPT } from "../apps/admin/src/intent-timeline";
 
 type Statement = { bind: (...args: unknown[]) => Statement; first: () => Promise<unknown>; all: () => Promise<{ results: unknown[] }>; run: () => Promise<{ meta: { changes: number } }> };
 
@@ -35,6 +35,23 @@ function seed(sqlite: DatabaseSync, number: string, intentState: string, test = 
 }
 
 describe("30-minute order lifecycle on the reminders page", () => {
+  it("reports a failed read as an error, never as an empty successful timeline", async () => {
+    const { sqlite, db } = database();
+    seed(sqlite, "FS-TEST-TIMELINE-ERR", "EXPIRED");
+    const failing = { ...db, prepare: (sql: string) => { if (sql.includes("order_confirmation_intent_followup_stages")) throw new Error("D1_ERROR: simulated partial-query failure"); return db.prepare(sql); } };
+    const body = (await (await call(failing, "/api/payment-reminders")).json()) as { intentTimeline: unknown[]; intentTimelineError: string | null };
+    expect(body.intentTimeline).toEqual([]);
+    expect(body.intentTimelineError).toBe("TIMELINE_QUERY_FAILED");
+    const ok = (await (await call(db, "/api/payment-reminders")).json()) as { intentTimeline: unknown[]; intentTimelineError: string | null };
+    expect(ok.intentTimelineError).toBeNull();
+    expect(ok.intentTimeline).toHaveLength(1);
+  });
+  it("shows the error text and refreshes only while the tab is visible", () => {
+    expect(INTENT_TIMELINE_SCRIPT).toContain("This is not an empty result");
+    expect(INTENT_TIMELINE_SCRIPT).toContain("if(!document.hidden)load()");
+    expect(() => new Function(INTENT_TIMELINE_SCRIPT)).not.toThrow();
+  });
+
   it("stays within D1's 100 bound-parameter limit and returns the 60 newest intents with their stages", async () => {
     const { sqlite, db } = database();
     for (let n = 1; n <= 70; n++) seed(sqlite, `FS-TEST-TL-${String(n).padStart(3, "0")}`, "EXPIRED");
