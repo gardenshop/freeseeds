@@ -17,6 +17,8 @@ import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessageP
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
 import { runShipmentNotifications } from "./shipment-notifications";
+import { runOrderFulfillment } from "./order-fulfillment";
+import { prepareLabelRenderer } from "./label-render";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
 type Env = {
@@ -75,6 +77,9 @@ type Env = {
     TRACKING_AUTO_ALLOCATION_ENABLED?: string;
     /** ISO time from which new orders are allocated automatically; older orders are never renumbered. */
     TRACKING_AUTO_ALLOCATION_FROM?: string;
+    /** GFS-SERVER-LABEL-001 (Task108): renders the customer label and sends the article notice where free. */
+    ORDER_FULFILLMENT_AUTOMATION_ENABLED?: string;
+    LABEL_SENDER?: string;
     SHIPMENT_TEMPLATES_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_ENABLED?: string;
     WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID?: string;
@@ -3041,6 +3046,17 @@ export default {
          try{await allocatePendingTrackingReferences(env.DB,{fromIso:env.TRACKING_AUTO_ALLOCATION_FROM,actor:"SYSTEM:AUTO_ALLOCATION",now:intentNow});}
          // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
          catch{console.error("TRACKING_AUTO_ALLOCATION_FAILED");}
+       }
+       if(env.ORDER_FULFILLMENT_AUTOMATION_ENABLED==="true"&&env.RECEIPTS&&env.TRACKING_AUTO_ALLOCATION_FROM&&env.LABEL_SENDER){
+         // A label or notice failure never touches payment, COD or the article number.
+         try{
+           await prepareLabelRenderer((await import("@resvg/resvg-wasm/index_bg.wasm")).default as unknown as WebAssembly.Module);
+           const fulfilled=await runOrderFulfillment(env.DB,env.RECEIPTS,whatsappProvider(env),{from:env.TRACKING_AUTO_ALLOCATION_FROM,sender:env.LABEL_SENDER,now:intentNow});
+           // eslint-disable-next-line no-console -- counts only
+           if(fulfilled.failed||fulfilled.retry)console.error("ORDER_FULFILLMENT_ATTENTION",fulfilled.failed,fulfilled.retry);
+         }
+         // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+         catch{console.error("ORDER_FULFILLMENT_RUN_FAILED");}
        }
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
          try{
