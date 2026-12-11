@@ -1,3 +1,4 @@
+import { formatPkr } from "../../../packages/core/src/currency";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -10,7 +11,7 @@ import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
-import { orderIntentPaymentMessage, codConfirmationTerms, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { orderIntentPaymentMessage, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
@@ -1683,8 +1684,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     delete data.codFallbackDisclosure;
     if (!(codFallbackEnabled && data.codQuote && data.intentId && await orderIntentSchema0061(db))) return base;
     const locale = data.language === "ur" ? "ur" : "en";
-    const text = `${base}\n\n${codConfirmationTerms(locale, data.codQuote.totalPkr, data.codQuote.feePkr)}`;
     const amount = Number(intentRow?.advance_total_pkr ?? data.amountPkr);
+    const cod = data.codQuote.totalPkr; const fee = data.codQuote.feePkr;
+    const text = locale === "ur"
+      ? `💳 *پیشگی ادائیگی*\n\n*رقم: ${formatPkr("ur", amount)}*\n\nادائیگی کا طریقہ منتخب کریں۔\n\n*⚠️ خصوصی نوٹ:*\n\nاگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر کیش آن ڈیلیوری پر بھیج دیا جائے گا، جس میں ${formatPkr("ur", fee)} اضافی کیش کلیکشن فیس شامل ہوگی۔\n\n*ڈلیوری پر کل ادائیگی: ${formatPkr("ur", cod)}*`
+      : `💳 *Advance Payment*\n\n*Amount: Rs.${amount}*\n\nSelect your payment method.\n\n*⚠️ Special Note:*\n\nIf payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional Rs.${fee} cash collection fee.\n\n*Total COD amount: Rs.${cod}*`;
     data.codFallbackDisclosure = await codFallbackDisclosure(text, locale, amount, data.codQuote.totalPkr, data.codQuote.feePkr);
     return text;
   };

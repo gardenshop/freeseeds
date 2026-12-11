@@ -311,7 +311,11 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
       // Task120: the Advance prompt carries the separate concise consent; nothing is authorized until a method is tapped.
-      expect(body()).toContain(locale === "ur" ? "30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: 250 روپے، بشمول 125 روپے فیس۔" : "Unpaid after 30 minutes: COD Rs.250, including Rs.125 fee.");
+      // Task120 final payment content (exact), shown only on the Advance method screen.
+      expect(body()).toBe(locale === "ur"
+        ? "💳 *پیشگی ادائیگی*\n\n*رقم: 125 روپے*\n\nادائیگی کا طریقہ منتخب کریں۔\n\n*⚠️ خصوصی نوٹ:*\n\nاگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر کیش آن ڈیلیوری پر بھیج دیا جائے گا، جس میں 125 روپے اضافی کیش کلیکشن فیس شامل ہوگی۔\n\n*ڈلیوری پر کل ادائیگی: 250 روپے*"
+        : "💳 *Advance Payment*\n\n*Amount: Rs.125*\n\nSelect your payment method.\n\n*⚠️ Special Note:*\n\nIf payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional Rs.125 cash collection fee.\n\n*Total COD amount: Rs.250*");
+      expect(buttons().sort()).toEqual(expect.arrayContaining([expect.stringMatching(/^PAY_/)]));
       expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
       await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
       expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale }]);
