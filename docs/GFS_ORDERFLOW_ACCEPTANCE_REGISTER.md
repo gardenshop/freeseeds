@@ -197,3 +197,5 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 **Task112:** no gate changed (38/44 = 86.4%; operational scope 30/30). Audit, regression (960/960, runtime 120/120) and queue/R2/identity checks pass; remaining six gates are external or deferred. See `docs/GFS_ORDERFLOW_TASK112_FINAL_BLOCKER_RESOLUTION.md`.
 
 **Task113:** no gate changed (38/44 = 86.4%; operational scope 30/30). Stage percentages: S0 100, S1 100, S2 75, S3 100, S4 100, S5 66.7, S6 33.3, S7 50, S8 50, S9 100. Automatic COD notice sent once (provider READ); device confirmation, owner reconciliation and postal evidence pending. Physical printing owner-deferred, not PASS. See `docs/GFS_ORDERFLOW_TASK113_FINAL_CLOSURE.md`.
+
+**Task114:** S6 live label closed (Automatic COD notice: SHA match, provider READ, barcode and amount verified). **Total 39/44 = 88.6%.** S0 100, S1 100, S2 75, S3 100, S4 100, S5 66.7, S6 66.7, S7 50, S8 50, S9 100; operational scope 30/30. Physical printing owner-deferred, not PASS. Open: S2 (owner), S5/S7/S8 (postal evidence), S6 LABEL01-06 (deferred).

@@ -306,3 +306,6 @@ Server-side label automation is live (API `ae2f5491`); backlog labelled without 
 
 ## Task113 (2026-12-11)
 Admin PNG label preview candidate `8cdb77d` (not live). Live: API `ae2f5491`, Admin `ac67bbfe`, ledger 0062. Acceptance 38/44. Closure: `docs/GFS_ORDERFLOW_TASK113_FINAL_CLOSURE.md`.
+
+## Task114 (2026-12-11)
+Admin `6413067d` (8cdb77d) live: PNG label preview verified. S6 live label closed (39/44). Timeline defect found, repair candidate `3cbce3a` awaiting approval. Visual checkout blocked on mockup images. See `docs/GFS_ORDERFLOW_TASK114_CLOSURE.md`.

@@ -3569,3 +3569,7 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - Meta pricing analytics (WhatsApp Manager > Insights > Message pricing) 2026-12-05 to 12-11: 5,799 delivered, all free, $0.00. Business `568026370701542`, asset `2616648355452496`.
 - Queues: live `getfreeseeds-events-staging` (`7cf7cec6…`) with DLQ `4e0ec324…`; both read 2026-12-11, DLQ empty. Wrangler must pin `CLOUDFLARE_ACCOUNT_ID=cb5066a6d71ecdee0bd7ed8aacb4d3c2` (a second account is visible).
 - Release config on remote: `codex/gfs-v2-release-task080` `948a42a`.
+
+## Task114 additions
+- Admin live `6413067d` (bundle `95aba279…c763c`). Time Travel bookmark before the release: `00000456-00001056-0000513e-01c2152edc715412e5b879740ff01f9b`.
+- Candidate Admin `3cbce3a` bundle `64f47188…5bcd` (manifest `GFS-V2-TASK114-candidate`).

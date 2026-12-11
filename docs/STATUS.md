@@ -4390,3 +4390,6 @@ No production change. 960/960, runtime 120/120; identities, queues, DLQ, R2 priv
 
 ## Task113 (2026-12-11)
 Production unchanged (API `ae2f5491`, Admin `ac67bbfe`, 0062). Admin PNG label preview implemented as candidate `8cdb77d` (not live); 964/964, runtime 120/120. Automatic-COD notice sent once, provider READ; device view pending. Gates 38/44. See `docs/GFS_ORDERFLOW_TASK113_FINAL_CLOSURE.md`.
+
+## Task114 (2026-12-11)
+Admin `6413067d` (8cdb77d) live: PNG label preview verified. S6 live label closed (39/44). Timeline defect found, repair candidate `3cbce3a` awaiting approval. Visual checkout blocked on mockup images. See `docs/GFS_ORDERFLOW_TASK114_CLOSURE.md`.
