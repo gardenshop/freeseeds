@@ -1,6 +1,6 @@
 {
   "task": "Task115",
-  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "status": "LIVE (Admin bc3b4932, deployed 2026-12-11T14:27:28Z, owner-approved Task116)",
   "commit": "e83c7d5",
   "change": "Admin-only: the 30-minute timeline bound 120 parameters (60 ids twice), above D1's limit of 100, so the error was swallowed and the timeline returned []. Reads are now chunked (40 ids per stage query, 60 per message query). The orders change-poll batch is capped at 50 ids so ids plus filter bindings stay within 100. New test enforces the 100-parameter limit and 70 intents.",
   "admin": {

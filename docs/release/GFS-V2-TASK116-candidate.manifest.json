@@ -1,0 +1,30 @@
+{
+  "task": "Task116",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "b64d5ea",
+  "change": "Admin-only: a failed timeline read is reported (intentTimelineError, visible message) instead of an empty result; 60 s refresh only while the tab is visible; change-poll cap test.",
+  "admin": {
+    "sha256": "e72002a67ed454647242eb4ff2abf9e06600620a8640f41c0654333c98d3fe8c",
+    "uploadBytes": 1578303,
+    "build": "wrangler deploy --dry-run from clean git-archive of b64d5ea with release config; PASS"
+  },
+  "api": "unchanged: ae2f5491",
+  "migration": "none",
+  "config": "unchanged",
+  "liveBefore": {
+    "admin": "bc3b4932 (e83c7d5)",
+    "api": "ae2f5491",
+    "schema": "0062"
+  },
+  "rollback": {
+    "admin": "bc3b4932, then 9ed12309",
+    "d1": "never reverse"
+  },
+  "tests": {
+    "runtime": "120/120",
+    "dryRun": "PASS",
+    "eslint": "0",
+    "vitest": "968/968",
+    "tsc": "0"
+  }
+}

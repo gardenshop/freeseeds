@@ -3576,3 +3576,5 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 
 ## Task115 additions
 - Admin live `9ed12309` (bundle `64f47188…5bcd`); candidate `e83c7d5` bundle `efe27088…d49d023a`.
+
+- Admin Worker live version bc3b4932-84f4-4078-bd8e-3f3962615f39 (Task116); rollback 9ed12309.

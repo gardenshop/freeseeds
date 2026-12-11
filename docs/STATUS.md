@@ -4396,3 +4396,6 @@ Admin `6413067d` (8cdb77d) live: PNG label preview verified. S6 live label close
 
 ## Task115 (2026-12-11)
 Admin `9ed12309` (3cbce3a) live: timeline query 14.4 s/29M rows to 4 ms/962 rows. Second defect (D1 100-parameter limit) repaired in candidate `e83c7d5` (not live). Visual checkout blocked: design files not found. Acceptance 39/44. See `docs/GFS_ORDERFLOW_TASK115_DATABASE_PERFORMANCE.md`.
+
+## Task116 (2026-12-11)
+Admin bc3b4932 (e83c7d5) live; timeline populated (52 rows); NO_DRIFT. Candidate b64d5ea (bundle e72002a6...fe8c) awaits approval. Visual checkout blocked: design files absent. Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK116_TIMELINE_AND_VISUAL.md

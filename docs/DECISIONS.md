@@ -3735,3 +3735,5 @@ Owner approved Admin 8cdb77d (deployed) and the three-window visual checkout (no
 
 ## Task115 (2026-12-11)
 Owner approved Admin 3cbce3a (deployed) and the three-window visual design (files not found, not built). GFS-DATABASE-PERFORMANCE-001 is permanent. e83c7d5 needs its own exact approval.
+
+- Task116: e83c7d5 approved and deployed; DB errors must never display as an empty timeline (candidate b64d5ea); visual checkout deferred until design files exist.

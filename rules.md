@@ -443,3 +443,8 @@ No production test runs during the freeze. Before any future authorized producti
 - Budgets: an Admin or API request reads at most about 5,000 D1 rows; any statement binds at most 100 parameters (chunk at 40-60 ids); lists are paginated or limited (25/50/100); polling endpoints use cursors with batches of 50 or fewer; no audit_log lookup by action alone, always scope by entity_type and entity_id (index `audit_log_entity_created_idx`).
 - Before release, check `EXPLAIN QUERY PLAN` for scans and run a test that enforces the 100-parameter limit. Never swallow a database error silently in a page route without recording it. Never run a known-expensive query repeatedly against production or load-test production; measure once, read-only, and report the real rows_read and duration.
 - Overload recovery (D1 code 7429): stop all manual queries and open Admin pages, let customer processing recover, verify queue backlog, receipts, payments and failed messages, then resume with bounded queries only.
+
+## GFS-DATABASE-PERFORMANCE-001 addendum (Task116)
+- Live Admin `bc3b4932` (code `e83c7d5`); `GFS-V2-TASK116-LIVE.manifest.json` supersedes Task115 for drift. The timeline is populated (supersedes "stays empty"). Rollback `9ed12309`, then `6413067d`.
+- A page route never turns a database error into an empty success: it returns an error code the page shows. Chunk id lists to 40-60 per statement. Background refresh runs only while the tab is visible. Candidate `b64d5ea` (error reporting) awaits exact approval.
+- Visual checkout stays blocked until the three approved design files are placed in `.audit-local\designs\`.
