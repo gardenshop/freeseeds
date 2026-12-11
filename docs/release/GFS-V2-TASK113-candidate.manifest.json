@@ -1,0 +1,19 @@
+{
+  "task": "Task113",
+  "status": "CANDIDATE_NOT_LIVE",
+  "commit": "8cdb77d",
+  "change": "Admin-only: GET /api/orders/:id/label-png[?download=1] serves the audited private R2 label PNG for allocated, unbooked orders; timeline gains View PNG / Download links. Booking and shipment eligibility unchanged. No API, config or migration change.",
+  "admin": {
+    "sha256": "95aba2791201eab55a5ffbf0a6f6d62775272fa08e3cd71e6365ad6534ec763c",
+    "uploadBytes": 1577370,
+    "gzipBytes": 301446,
+    "build": "wrangler deploy --dry-run from a clean git-archive of 8cdb77d with the release wrangler.production.jsonc (948a42a); PASS"
+  },
+  "api": "unchanged: live ae2f5491 (bundle d9cd510e...c1fe01)",
+  "migration": "none",
+  "config": "unchanged (release 948a42a)",
+  "liveBefore": { "admin": "ac67bbfe", "api": "ae2f5491", "schema": "0062" },
+  "rollback": { "admin": "ac67bbfe then 1997a4ae", "d1": "never reverse" },
+  "tests": { "vitest": "964/964 (960 + 4 label-preview)", "runtime": "120/120", "tsc": "0", "eslint": "0", "audit": "0 vulnerabilities", "dryRun": "PASS" },
+  "approval": "Exact-artifact owner approval required before any deployment; none deployed."
+}
