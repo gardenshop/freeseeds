@@ -1320,7 +1320,7 @@ app.get("/api/payment-reminders", async (c) => {
     let intentTimeline: unknown[] = [];
     let intentTimelineError: string | null = null;
     // A failed read is reported, never shown as an empty successful timeline (GFS-DATABASE-PERFORMANCE-001).
-    try { intentTimeline = await readIntentTimeline(c.env.DB); } catch (error) { intentTimelineError = isD1QuotaError(error) ? "DATABASE_BUSY" : "TIMELINE_QUERY_FAILED"; console.error("intent timeline read failed", error instanceof Error ? error.message.slice(0, 160) : "unknown"); }
+    try { intentTimeline = await readIntentTimeline(c.env.DB); } catch (error) { intentTimelineError = isD1QuotaError(error) ? "DATABASE_BUSY" : "TIMELINE_QUERY_FAILED"; }
     let unmatchedReceipts: unknown[] = [];
     try { unmatchedReceipts = await readUnmatchedReceipts(c.env.DB); } catch { /* 0062 is not deployed */ }
     return c.json({ intentTimeline, intentTimelineError, unmatchedReceipts, templates: [...(templates.results ?? []).map((row) => ({ templateKey: String(row.template_key), locale: String(row.locale), version: Number(row.version), body: String(row.body), state: String(row.state), utilityTemplateName: row.utility_template_name == null ? null : String(row.utility_template_name), utilityApprovedAt: row.utility_approved_at == null ? null : String(row.utility_approved_at) })), ...recoveryTemplates], timeline: [...(timeline.results ?? []).map((row) => ({ orderNumber: row.order_number, stageMinutes: Number(row.stage_minutes), status: row.status, dueAt: null, updatedAt: row.updated_at, providerMessageIdPresent: false, reason: null })), ...recoveryTimeline] });
