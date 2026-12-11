@@ -3711,3 +3711,6 @@ Admin candidate `e9095dc` approved and deployed; K140 classified as an owner-con
 
 ## Task103 (owner, 2026-12-11)
 No global 1,000-message cap; eligibility is account- and recipient-specific from Meta evidence; monthly-tier reservations not developed or activated yet.
+
+## Task104 (owner, 2026-12-11)
+Owner requires a current 30-minute Admin timeline and automatic label after confirmation. Timeline built as Admin-only candidate `a600bb2`. Label automation needs the owner's wording/layout and the confirmation that an internal reference may be shown (section 6 of the Task104 report).

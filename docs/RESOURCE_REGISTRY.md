@@ -3551,3 +3551,6 @@ Admin `getfreeseeds-admin-staging` version `f54f7c84` (code `e9095dc`, bundle sh
 
 ## Task103
 No resource change. Meta billing evidence sources: WhatsApp Manager pricing analytics and Billing Hub (registered business `568026370701542`); `service_pricing_policy` via Graph needs the owner-held token and is not run by agents.
+
+## Task104 candidate (not live)
+Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031d5ae2afd0f88c200b54cc2a0e0`; manifest `GFS-V2-TASK104-timeline-candidate.manifest.json`; API unchanged. Live set unchanged (API `89104d92`, Admin `f54f7c84`).

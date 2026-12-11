@@ -294,3 +294,6 @@ Admin `f54f7c84` (`e9095dc`) live; K140 classified as test. Reminder funnel audi
 
 ## Task103 (2026-12-11)
 Account-specific free-messaging audit: D1 side done, Meta billing analytics blocked on the browser MCP. No change to production. Report: `docs/GFS_ORDERFLOW_TASK103_ACCOUNT_FREE_MESSAGING_VERIFICATION.md`.
+
+## Task104 (2026-12-11)
+Admin timeline candidate `a600bb2` (not deployed), expiry and label audits, label automation awaiting owner decisions. Report: `docs/GFS_ORDERFLOW_TASK104_LIFECYCLE_AND_DISPATCH_AUTOMATION.md`.

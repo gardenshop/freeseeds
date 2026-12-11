@@ -4369,3 +4369,6 @@ Admin `f54f7c84` live; K140 classified (test_order=1). Reminder audit: 35 genuin
 
 ## Task103 (2026-12-11)
 Nine blocked reminders explained (6 tester chats, 3 with no stored referral evidence); 34 reminders sent, 0 provider failures, 0 duplicates/silent expiries/overdue. Meta billing analytics BLOCKED (browser MCP). Gates 38/44; operational scope 30/30. Report: `docs/GFS_ORDERFLOW_TASK103_ACCOUNT_FREE_MESSAGING_VERIFICATION.md`.
+
+## Task104 (2026-12-11)
+Admin timeline candidate `a600bb2` tested (934/934, runtime 120/120), not deployed. 7 genuine expiries explained (5 no method chosen, 2 tester orders); tracking 14/14 allocated, labels 0/14 (no trigger for internal references by design). Label automation awaits owner decisions. Report: `docs/GFS_ORDERFLOW_TASK104_LIFECYCLE_AND_DISPATCH_AUTOMATION.md`.
