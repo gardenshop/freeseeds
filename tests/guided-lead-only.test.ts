@@ -25,6 +25,7 @@ let timeoutNextSend: boolean;
 let queueSend: ReturnType<typeof vi.fn>;
 let receiptPuts: number;
 let codEnabled: boolean;
+let visualOn = false;
 let codRolloutMode: "OFF" | "TESTER_ONLY" | "PUBLIC";
 let codTesterWaId: string;
 const codHmacKey = "synthetic-guided-cod-hmac-key-v1-2026-synthetic";
@@ -89,7 +90,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs, VISUAL_CHECKOUT_ENABLED: visualOn ? "true" : "false" } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -1558,6 +1559,38 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(defaultPaymentChoiceRecoveryCopy(15, "en")).toContain("{deliveryFee}");
   });
 
+  // GFS-VISUAL-CHECKOUT-001 (Task118). The header image is the only difference: text, buttons, action IDs and consent are unchanged.
+  it.each(["en", "ur"] as const)("visual checkout: renderer unavailable falls back to the approved text and native buttons (%s)", async (locale) => {
+    await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; codRolloutMode = "PUBLIC"; visualOn = true;
+    await reachReview(locale);
+    expect(sends.at(-1)).toMatchObject({ interactive: { type: "button", action: { buttons: [{ reply: { id: "CONFIRM_ORDER" } }] } } });
+    expect((sends.at(-1)!.interactive as { header?: unknown }).header).toBeUndefined();
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    expect((sends.at(-1)!.interactive as { header?: unknown }).header).toBeUndefined();
+  });
+  it.each(["en", "ur"] as const)("visual checkout: OFFER, ORDER SUMMARY and PAYMENT OPTIONS carry a rendered header with unchanged text and buttons (%s)", async (locale) => {
+    const { prepareLabelRenderer } = await import("../apps/api/src/label-render");
+    await prepareLabelRenderer(readFileSync("node_modules/@resvg/resvg-wasm/index_bg.wasm"));
+    await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; codRolloutMode = "PUBLIC";
+    visualOn = true;
+    const seen: Array<{ screen: string; header: boolean; body: string; buttons: string[] }> = [];
+    const snap = (screen: string) => { const interactive = sends.at(-1)!.interactive as { header?: { type?: string; image?: { id?: string } }; body: { text: string }; action: { buttons?: Array<{ reply: { id: string } }> } }; seen.push({ screen, header: interactive.header?.type === "image" && Boolean(interactive.header.image?.id), body: interactive.body.text, buttons: (interactive.action.buttons ?? []).map((button) => button.reply.id) }); };
+    await inbound("START"); await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN")); snap("OFFER");
+    await inbound(tap("CONTINUE_ORDER")); await inbound(tap("SEEDS_ONLY"));
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await inbound(value);
+    snap("SUMMARY");
+    await inbound(tap("CONFIRM_ORDER")); snap("PAYMENT");
+    expect(seen.map((item) => item.screen)).toEqual(["OFFER", "SUMMARY", "PAYMENT"]);
+    expect(seen.every((item) => item.header)).toBe(true);
+    expect(seen[0]!.buttons).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(seen[1]!.buttons).toEqual(["CONFIRM_ORDER"]);
+    expect(seen[2]!.buttons).toEqual(["ADVANCE_PAYMENT", "COD"]);
+    // The accessible text still carries the exact amounts and the COD terms that are hashed into any authorization.
+    expect(seen[2]!.body).toMatch(locale === "ur" ? /روپے/ : /Rs\.125/);
+  });
+
   it("shows dynamic Image1 before payment selection and preserves separate COD consent", async () => {
     await enableAuditedCodPolicy();
     await enableSyntheticPaymentMethod();
@@ -2274,6 +2307,7 @@ beforeEach(() => {
   remindersEnabled = false;
   reminderAutomationEnabled = false;
   recoveryEnabled = false;
+  visualOn = false;
   lastSqliteFailure = null;
   queueSend = vi.fn(async () => undefined);
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {

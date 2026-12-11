@@ -21,6 +21,8 @@ export function prepareLabelRenderer(wasm: WebAssembly.Module | ArrayBuffer | Ui
   return ready;
 }
 
+export const labelRendererPrepared = () => ready !== undefined;
+
 export type RenderedLabel = { png: Uint8Array; width: number; height: number; svgBytes: number; rgba?: Uint8Array };
 
 const FONT_OPTIONS = () => ({ fontBuffers: fonts!, loadSystemFonts: false, defaultFontFamily: "Noto Sans", sansSerifFamily: "Noto Sans", serifFamily: "Noto Naskh Arabic" });
@@ -69,5 +71,24 @@ export async function renderCustomerLabelPng(label: CustomerLabel, options: { pi
   try {
     const image = resvg.render();
     try { return { png: image.asPng(), width: image.width, height: image.height, svgBytes: svg.length, ...(options.pixels ? { rgba: image.pixels.slice() } : {}) }; } finally { image.free(); }
+  } finally { resvg.free(); }
+}
+
+/** Shared by the visual checkout cards (Task118): measures one single-script run exactly as the label renderer does. */
+export function measureRun(text: string, size: number, bold: boolean, family: "Noto Sans" | "Noto Naskh Arabic"): number {
+  if (!ready) throw new Error("LABEL_RENDERER_NOT_PREPARED");
+  fonts ??= [decode(NOTO_SANS_REGULAR_B64), decode(NOTO_SANS_BOLD_B64), decode(NOTO_NASKH_ARABIC_B64), decode(NOTO_NASKH_ARABIC_BOLD_B64)];
+  return width(text, size, bold, family);
+}
+
+/** Renders a prepared SVG (single-script text runs only) to PNG at the given pixel width. */
+export async function renderSvgPng(svg: string, pixelWidth: number): Promise<{ png: Uint8Array; width: number; height: number }> {
+  if (!ready) throw new Error("LABEL_RENDERER_NOT_PREPARED");
+  await ready;
+  fonts ??= [decode(NOTO_SANS_REGULAR_B64), decode(NOTO_SANS_BOLD_B64), decode(NOTO_NASKH_ARABIC_B64), decode(NOTO_NASKH_ARABIC_BOLD_B64)];
+  const resvg = new Resvg(svg, { background: "#ffffff", fitTo: { mode: "width", value: pixelWidth }, font: FONT_OPTIONS() });
+  try {
+    const image = resvg.render();
+    try { return { png: image.asPng(), width: image.width, height: image.height }; } finally { image.free(); }
   } finally { resvg.free(); }
 }
