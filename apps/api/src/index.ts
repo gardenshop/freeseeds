@@ -1,4 +1,5 @@
 import { formatPkr } from "../../../packages/core/src/currency";
+import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -47,6 +48,7 @@ type Env = {
     WEBHOOK_VERIFY_TOKEN?: string;
     META_APP_SECRET?: string;
     META_CAPI_ENABLED?: string;
+    CTWA_ATTRIBUTION_CAPTURE?: string;
     META_DATASET_ID?: string;
     META_INSTANT_FORM_ENABLED?: string;
     META_LEAD_ACCESS_TOKEN?: string;
@@ -598,6 +600,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 app.use("*", async (c, next) => {
+  configureCtwaAttribution(c.env.CTWA_ATTRIBUTION_CAPTURE);
   const isolatedReadOnlyHealth = c.req.method === "GET" && c.req.path === "/health";
   if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.req.path !== "/webhooks/whatsapp" && !isolatedReadOnlyHealth) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   if (c.env.WHATSAPP_TEST_MODE === "true" && c.env.DEPLOYMENT_STATE !== "ISOLATED_WHATSAPP_TEST") return c.json({ error: "WHATSAPP_TEST_ISOLATION_REQUIRED" }, 503);
@@ -2632,6 +2635,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     return c.json({error:"WHATSAPP_SENDER_RATE_LIMITED",retryAfterSeconds:60},429);
   }
   await persistInboundConversationActivity(c.env.DB, testMode ? activeInbound : activeInbound.filter((event) => event.kind !== "unsupported"));
+  if (c.env.DB && !testMode) await recordCtwaTouches(c.env.DB, activeInbound);
   if (c.env.DB) {
     for (const receipt of parseWhatsAppDeliveryReceipts(payload)) {
       const intents = await c.env.DB.prepare(`SELECT intent_id FROM order_confirmation_intents
@@ -3079,6 +3083,7 @@ app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
+    configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
     if (isRecoveryMode(env)) {
       if (env.DB && env.RECEIPTS) {
@@ -3212,6 +3217,7 @@ export default {
     }
   },
   async queue(batch: MessageBatch<{ kind: string; idempotencyKey: string; entityId: string; schemaVersion: 1 }>, env: Env["Bindings"]): Promise<void> {
+    configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
     for (const message of batch.messages) {
       if (isRecoveryMode(env)) {
