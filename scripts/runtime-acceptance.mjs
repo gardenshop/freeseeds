@@ -205,13 +205,13 @@ try {
   // COD fulfillment.
   const order = orderOf(english);
   const allocation = await (await adminPost("/api/tracking-references", { orderIds: [order.id], confirmation: "ALLOCATE 1" })).json();
-  check("fulfillment: internal shipment reference is not article-shaped", /^GFS-VPL-[0-9]{4}-[0-9]{4}$/.test(allocation.results?.[0]?.reference ?? ""), JSON.stringify(allocation));
+  check("fulfillment: assigned article number is the 11-character public format", /^VPL[0-9]{8}$/.test(allocation.results?.[0]?.reference ?? ""), JSON.stringify(allocation));
   const move = (from, to) => adminPost(`/api/orders/${order.id}/transition`, { from, to, confirmation: order.order_number });
   const packing = await move("COD_PENDING", "PACKING");
   check("fulfillment: packing", packing.status === 200, `${packing.status} ${await packing.text()}`);
   check("fulfillment: dispatch is refused without a tracking number", (await move("PACKING", "DISPATCHED")).status === 409);
   const asTracking = await (await adminPost(`/api/orders/${order.id}/tracking`, { trackingNumber: allocation.results[0].reference, confirmation: order.order_number })).json();
-  check("fulfillment: an internal reference is refused as tracking", asTracking.error === "INTERNAL_REFERENCE_NOT_TRACKING", JSON.stringify(asTracking));
+  check("fulfillment: an assigned article number is refused as postal tracking", asTracking.error === "ASSIGNED_ARTICLE_NOT_POSTAL_BOOKING", JSON.stringify(asTracking));
   const importList = async (mode, article) => (await (await adminPost("/api/tracking-import", { text: `${order.order_number},${article}`, mode, confirmation: "IMPORT 1" })).json()).results?.[0]?.result;
   check("import: preview writes nothing", await importList("preview", "VPL00000001") === "READY" && count("audit_log WHERE action='ORDER_TRACKING_ASSIGNED'") === 0);
   check("import: recorded once with its source", await importList("record", "VPL00000001") === "RECORDED" && await importList("record", "VPL00000001") === "UNCHANGED" && count("audit_log WHERE action='ORDER_TRACKING_ASSIGNED' AND json_extract(metadata_json,'$.source')='IMPORT'") === 1);
@@ -343,6 +343,7 @@ try {
         };
         run("UPDATE whatsapp_conversations SET state_data=? WHERE wa_id=?", JSON.stringify(data), from);
       });
+      await say(from, button("CONFIRM_ORDER"));
       const intent = intentOf(from);
       const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: PHONE }, statuses: [{ id: intent?.presentation_message_id, status: "delivered", timestamp: String(Math.floor(Date.now() / 1000) + 1), recipient_id: from }] } }] }] });
       await (await fetch(`${API}/webhooks/whatsapp`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}` }, body })).arrayBuffer();

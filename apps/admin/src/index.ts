@@ -3027,6 +3027,8 @@ async function assignTracking(c: AdminContext, orderId: string, input: unknown, 
   const value = trackingNumber(input);
   if (!value) return fail("TRACKING_NUMBER_INVALID", 400);
   if (INTERNAL_REFERENCE.test(value)) return fail("INTERNAL_REFERENCE_NOT_TRACKING", 400, "This is a GFS reference, not a postal tracking number.");
+  // Task105: an assigned VPL/RGL number is local; it becomes postal tracking only through verified postal evidence, never by being typed here.
+  if (await c.env.DB.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='tracking_references'").first() && await c.env.DB.prepare("SELECT 1 AS yes FROM tracking_references WHERE prefix||month||printf('%04d',sequence)=?").bind(value.toUpperCase()).first()) return fail("ASSIGNED_ARTICLE_NOT_POSTAL_BOOKING", 400, "This is a locally assigned article number, not evidence of a Pakistan Post booking.");
   const current = await c.env.DB.prepare(`SELECT order_number,state,archived_at,${fulfillmentEvidenceSql("orders")} AS fulfillment_evidence_verified,EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=orders.id AND cod.test_hold<>0) AS cod_test_hold FROM orders WHERE id=?`).bind(orderId).first<{ order_number: string; state: OrderState; archived_at: string | null; cod_test_hold: number; fulfillment_evidence_verified: number }>();
   if (!current) return fail("ORDER_NOT_FOUND", 404);
   if (confirmation !== undefined && confirmation !== current.order_number) return fail("CONFIRMATION_REQUIRED", 400);
