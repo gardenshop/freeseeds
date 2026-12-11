@@ -1,0 +1,30 @@
+{
+  "task": "Task119",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "4faaf52",
+  "change": "API only, no migration. (1) VISUAL_CHECKOUT_ENABLED=TESTER_ONLY gives the graphics only to the configured tester (COD_TESTER_WA_ID); 'true' stays public, anything else off. (2) GFS-DATABASE-PERFORMANCE-001: WHATSAPP_WEBHOOK_RUNTIME_OBSERVED becomes one aggregate audit row per worker version and hour (deterministic id, in-place update, created_at and the entity index untouched, exact counts); no purge of history; errors, billing, payment and security audits are separate actions and unchanged.",
+  "api": {
+    "sha256": "434486f32ee98ef9a85a5ed3217f42506c60ae5134080e1aae074b38ab98c98c",
+    "uploadBytes": 3990639
+  },
+  "admin": "unchanged: 736cdf5a",
+  "migration": "none",
+  "config": "unchanged at deploy (switch stays unset); the protected live test then needs configuration-only redeploys of this bundle (VISUAL_CHECKOUT_ENABLED=TESTER_ONLY, test window variables), reverted afterwards",
+  "liveBefore": {
+    "api": "7fa8451b (c0aa95a)",
+    "admin": "736cdf5a",
+    "schema": "0062"
+  },
+  "rollback": {
+    "api": "7fa8451b, then 50a4c57e",
+    "d1": "never reverse; aggregate rows stay"
+  },
+  "tests": {
+    "vitest": "997/997",
+    "runtime": "120/120",
+    "tsc": "0",
+    "eslint": "0",
+    "audit": "0 vulnerabilities",
+    "dryRun": "PASS"
+  }
+}
