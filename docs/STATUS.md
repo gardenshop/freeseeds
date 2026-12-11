@@ -4402,3 +4402,6 @@ Admin bc3b4932 (e83c7d5) live; timeline populated (52 rows); NO_DRIFT. Candidate
 
 ## Task117 (2026-12-11)
 Admin 22b17e71 (b64d5ea) live, NO_DRIFT. Candidate 6b5bf07 API+Admin awaiting approval (api 1178fabaf6d1...a355, admin b67c1d24a94c...88e3). Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK117_POSTAL_SERIES_AND_RETENTION.md
+
+## Task118 (2026-12-11)
+API 50a4c57e (5ed0b2e) and Admin 736cdf5a live, NO_DRIFT; six notified low-number labels protected. Candidate c0aa95a (visual checkout, API f95f842a...b6a6, switch off) awaits approval. Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK118_SAFE_RELEASE_AND_VISUAL.md

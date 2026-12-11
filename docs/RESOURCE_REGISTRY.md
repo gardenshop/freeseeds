@@ -3579,3 +3579,4 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 
 - Admin Worker live version bc3b4932-84f4-4078-bd8e-3f3962615f39 (Task116); rollback 9ed12309.
 - Admin Worker live version 22b17e71-3aef-46ba-b9f3-84b9e79df49a (Task117); rollback bc3b4932.
+- API Worker live version 50a4c57e-409d-47c8-bcc7-076313643301, Admin 736cdf5a-ce11-4870-9f15-acfbeb30061b (Task118); rollback API ae2f5491, Admin 22b17e71.

@@ -1,0 +1,47 @@
+{
+  "task": "Task118",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval; switch VISUAL_CHECKOUT_ENABLED stays unset/off at deploy)",
+  "commit": "c0aa95a",
+  "change": "API only, no migration. GFS-VISUAL-CHECKOUT-001: server-rendered 800px PNG header cards for OFFER, ORDER SUMMARY and PAYMENT OPTIONS (dynamic amounts, English and Urdu with 'N روپے', RTL, only enabled payment methods, Advance emphasised through the actual COD difference, no chat chrome or fallback paragraph in the artwork), attached as the header of the existing interactive messages. Message text, native buttons, action IDs, deadlines and the hashed consent text are unchanged. Off unless VISUAL_CHECKOUT_ENABLED=true; any render failure sends the approved text/buttons unchanged.",
+  "api": {
+    "sha256": "f95f842af60a0f34456ebe1f2cf9010502609037285898c420d8a134b797b6a6",
+    "uploadBytes": 3989783
+  },
+  "admin": "unchanged: b67c1d24a94ca49ad36faea6e9002157b3f25907df1856017469f18f2e2688e3",
+  "migration": "none",
+  "config": "unchanged at deploy; activation is a separate configuration-only redeploy setting VISUAL_CHECKOUT_ENABLED=true",
+  "liveBefore": {
+    "api": "50a4c57e (5ed0b2e)",
+    "admin": "736cdf5a",
+    "schema": "0062"
+  },
+  "rollback": {
+    "api": "50a4c57e, then ae2f5491",
+    "admin": "n/a (unchanged)",
+    "d1": "never reverse"
+  },
+  "render": {
+    "coldMs": [
+      27,
+      29,
+      39,
+      39,
+      32
+    ],
+    "cachedMs": 0,
+    "pngKB": {
+      "offer": "76-83",
+      "summary": "39-41",
+      "payment": "61"
+    },
+    "workerBundleDeltaKB": 21
+  },
+  "tests": {
+    "vitest": "995/995",
+    "runtime": "120/120 (three consecutive serialized runs: 120/120 each)",
+    "tsc": "0",
+    "eslint": "0",
+    "audit": "0 vulnerabilities",
+    "dryRun": "PASS"
+  }
+}
