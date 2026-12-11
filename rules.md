@@ -401,3 +401,7 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-PAYMENT-COD-RACE-001 (owner, Task106; candidate `214ec6c`)
 - A receipt that arrives after COD was confirmed or converted is flagged as a payment conflict and the order is not collected twice until the operator resolves it. Receipt review, cancelled, paid and held/test orders never convert to COD.
+
+## GFS-RECEIPT-ATTACH-001 (owner, Task107; Admin candidate `2ebfbd3`, live only after approval)
+- An operator attaches a retained receipt to one order only with typed order-number confirmation, a sender-ownership match, an unpaid non-COD Advance order that is not test, held, archived or cancelled, and a file not attached elsewhere. It sets payment review only; PAID still needs one TID and verified actual credit.
+- An assigned VPL/RGL number becomes the verified postal article only for its own order with recorded booking evidence; never for another order.
