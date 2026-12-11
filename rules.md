@@ -394,3 +394,10 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-CONFIRMATION-FALLBACK-001 (owner, Task105; candidate `dacbea0`, live only after approval)
 - The Order Summary discloses the exact COD amount and the 30-minute consequence; a valid Confirm Order tap creates the order and records the fallback authorization (text hash, amounts, terms version). Typed text never authorizes. Unpaid authorized orders convert at T+30 even if no method was chosen; protected states never convert; no retrospective conversion.
+
+## GFS-RECEIPT-INGESTION-001 (owner, Task106; candidate `214ec6c`, live only after approval)
+- A payment image or PDF from a verified sender is never dropped: it is bound to the one receivable order, or kept privately (type, size, signature checked; private R2, no public URL) and shown to the operator. It never approves a payment; one-TID verification and actual receiving-account credit stay required. Direct and reply receipts, late and repeated receipts are all accepted; a duplicate webhook stores once.
+- A plausible receipt pauses that order's reminders and COD fallback for review. The customer gets a localized acknowledgment, never a payment-confirmed notice.
+
+## GFS-PAYMENT-COD-RACE-001 (owner, Task106; candidate `214ec6c`)
+- A receipt that arrives after COD was confirmed or converted is flagged as a payment conflict and the order is not collected twice until the operator resolves it. Receipt review, cancelled, paid and held/test orders never convert to COD.
