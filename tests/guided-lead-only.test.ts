@@ -866,6 +866,13 @@ describe("Task056 Admin groups, internal references and labels", () => {
     expect((await move("COD_PENDING", "PACKING")).status).toBe(200);
     // An internal reference is not a postal booking.
     expect((await move("PACKING", "DISPATCHED")).status).toBe(409);
+    // Task107: the assigned number is not a postal booking without evidence, never another order's, and becomes the verified article only with booking evidence for its own order.
+    const assigned = first.results[0]!.reference!;
+    const refusal = await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: assigned, confirmation: orderNumber });
+    expect([refusal.status, ((await refusal.json()) as { error: string }).error]).toEqual([400, "ASSIGNED_ARTICLE_NOT_POSTAL_BOOKING"]);
+    expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: assigned, confirmation: orderNumber, bookingEvidence: "abc" })).status).toBe(400);
+    expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: assigned, confirmation: orderNumber, bookingEvidence: "POSTAL-RECEIPT-0001" })).status).toBe(200);
+    expect(sqlite.prepare("SELECT json_extract(metadata_json,'$.assignedArticleBooked') AS booked,json_extract(metadata_json,'$.trackingNumber') AS t FROM audit_log WHERE action='ORDER_TRACKING_ASSIGNED'").get()).toEqual({ booked: 1, t: assigned });
     expect((await adminPost(`/api/orders/${orderId}/tracking`, { trackingNumber: "SYNTHETIC-TRACK-001", confirmation: orderNumber })).status).toBe(200);
     const label = await (await adminGet(`/api/orders/${orderId}/shipping-label?format=4x6`)).text();
     expect(label).toContain("Collect Rs.325 (includes COD fee)");

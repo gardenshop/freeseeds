@@ -2911,6 +2911,45 @@ async function orderRetentionAction(c: AdminContext, action: "cancel" | "archive
   return c.json({ ok: true, orderId, orderNumber: order.order_number, action, historyPreserved: true });
 }
 
+// Task106/107 (GFS-RECEIPT-INGESTION-001): the operator attaches a retained receipt file to one eligible Advance order.
+// It moves the order to payment review and pauses reminders and COD fallback; it never approves or marks anything PAID.
+app.post("/api/unmatched-receipts/:id/attach", async (c) => {
+  if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+  if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
+  let body: { orderNumber?: unknown; confirmation?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
+  const orderNumber = typeof body.orderNumber === "string" ? body.orderNumber.trim() : "";
+  if (!orderNumber || body.confirmation !== orderNumber) return c.json({ error: "CONFIRMATION_REQUIRED" }, 400);
+  const db = c.env.DB;
+  if (!await db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='unmatched_payment_receipts'").first()) return c.json({ error: "RECEIPT_REVIEW_UNAVAILABLE" }, 503);
+  const receipt = await db.prepare("SELECT id,wa_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,status FROM unmatched_payment_receipts WHERE id=?").bind(c.req.param("id")).first<{ id: string; wa_id: string; provider_media_id: string; r2_object_key: string; sha256: string; mime_type: string; size_bytes: number; status: string }>();
+  if (!receipt) return c.json({ error: "RECEIPT_NOT_FOUND" }, 404);
+  if (receipt.status !== "OPEN") return c.json({ error: "RECEIPT_ALREADY_RESOLVED" }, 409);
+  const digits = receipt.wa_id.replace(/^\+/, "");
+  const order = await db.prepare(`SELECT o.id,o.order_number,p.id AS payment_id,
+      EXISTS(SELECT 1 FROM payment_receipts r WHERE r.sha256=? OR r.provider_media_id=?) AS duplicate
+    FROM orders o JOIN payments p ON p.order_id=o.id JOIN customers cu ON cu.id=o.customer_id
+    WHERE o.order_number=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.payment_status<>'PAID'
+      AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND p.method IN ('JAZZCASH','EASYPAISA','BANK_TRANSFER') AND p.review_state IN ('PENDING','REJECTED','REVIEW')
+      AND NOT EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id)
+      AND (cu.wa_id IN (?,?) OR (cu.wa_id IS NULL AND (cu.normalized_whatsapp_number IN (?,?) OR cu.whatsapp_number IN (?,?))))`)
+    .bind(receipt.sha256, receipt.provider_media_id, orderNumber, digits, `+${digits}`, digits, `+${digits}`, digits, `+${digits}`).first<{ id: string; order_number: string; payment_id: string; duplicate: number }>();
+  if (!order) return c.json({ error: "ORDER_NOT_ELIGIBLE_FOR_THIS_RECEIPT", message: "The order must belong to the sender, be an unpaid non-COD Advance order and not test, archived or cancelled." }, 409);
+  if (Number(order.duplicate)) return c.json({ error: "RECEIPT_ALREADY_ATTACHED_ELSEWHERE" }, 409);
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  await db.batch([
+    db.prepare("UPDATE unmatched_payment_receipts SET status='ATTACHED',candidate_order_id=?,resolved_at=?,resolved_by=? WHERE id=? AND status='OPEN'").bind(order.id, now, c.env.ADMIN_EMAIL, receipt.id),
+    db.prepare("INSERT INTO payment_receipts(id,payment_id,order_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,submitted_at,created_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(), order.payment_id, order.id, receipt.provider_media_id, receipt.r2_object_key, receipt.sha256, receipt.mime_type, receipt.size_bytes, now, now),
+    db.prepare("UPDATE payments SET review_state='REVIEW',submitted_at=COALESCE(submitted_at,?),updated_at=? WHERE id=? AND review_state IN ('PENDING','REJECTED','REVIEW') AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.payment_id=payments.id AND r.provider_media_id=?)").bind(now, now, order.payment_id, receipt.provider_media_id),
+    db.prepare("UPDATE orders SET state='PAYMENT_REVIEW',updated_at=? WHERE id=? AND state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=orders.id AND r.provider_media_id=?)").bind(now, order.id, receipt.provider_media_id),
+    db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,'RECEIPT_ATTACHED_BY_OPERATOR','ADMIN',?,'ORDER',?,?,?,? WHERE EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=? AND r.provider_media_id=?)")
+      .bind(auditId, c.env.ADMIN_EMAIL, order.id, receipt.id, JSON.stringify({ unmatchedReceiptId: receipt.id, orderNumber: order.order_number, sha256: receipt.sha256, mime: receipt.mime_type, paidMarked: false }), now, order.id, receipt.provider_media_id)
+  ]);
+  const attached = await db.prepare("SELECT 1 AS done FROM audit_log WHERE id=?").bind(auditId).first();
+  if (!attached) return c.json({ error: "ATTACH_NOT_COMMITTED" }, 409);
+  return c.json({ ok: true, orderNumber: order.order_number, state: "PAYMENT_REVIEW", paid: false });
+});
 app.post("/api/orders/:id/cancel", (c) => orderRetentionAction(c, "cancel"));
 app.post("/api/orders/:id/archive", (c) => orderRetentionAction(c, "archive"));
 
@@ -3025,13 +3064,21 @@ const INTERNAL_REFERENCE = /^\s*(GFS|FS)[\s-]/i;
 type TrackingAssignment = { ok: true; orderNumber: string; trackingNumber: string; unchanged?: boolean } | { ok: false; error: string; status: 400 | 404 | 409; message?: string };
 
 /** Records a postal article number the operator holds. `write: false` only checks. */
-async function assignTracking(c: AdminContext, orderId: string, input: unknown, source: "OPERATOR_ENTRY" | "IMPORT", write: boolean, confirmation?: unknown): Promise<TrackingAssignment> {
+async function assignTracking(c: AdminContext, orderId: string, input: unknown, source: "OPERATOR_ENTRY" | "IMPORT", write: boolean, confirmation?: unknown, bookingEvidence?: unknown): Promise<TrackingAssignment> {
   const fail = (error: string, status: 400 | 404 | 409, message?: string) => ({ ok: false as const, error, status, message });
   const value = trackingNumber(input);
   if (!value) return fail("TRACKING_NUMBER_INVALID", 400);
   if (INTERNAL_REFERENCE.test(value)) return fail("INTERNAL_REFERENCE_NOT_TRACKING", 400, "This is a GFS reference, not a postal tracking number.");
-  // Task105: an assigned VPL/RGL number is local; it becomes postal tracking only through verified postal evidence, never by being typed here.
-  if (await c.env.DB.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='tracking_references'").first() && await c.env.DB.prepare("SELECT 1 AS yes FROM tracking_references WHERE prefix||month||printf('%04d',sequence)=?").bind(value.toUpperCase()).first()) return fail("ASSIGNED_ARTICLE_NOT_POSTAL_BOOKING", 400, "This is a locally assigned article number, not evidence of a Pakistan Post booking.");
+  // Task105/107: an assigned VPL/RGL number is local. It becomes the verified postal article only for its OWN order and only with
+  // the operator's booking evidence (the postal receipt or booking reference); never for another order, never without evidence.
+  const assignedOwner = await c.env.DB.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='tracking_references'").first()
+    ? await c.env.DB.prepare("SELECT order_id FROM tracking_references WHERE prefix||month||printf('%04d',sequence)=?").bind(value.toUpperCase()).first<{ order_id: string }>() : null;
+  let bookingEvidenceRef: string | undefined;
+  if (assignedOwner) {
+    if (assignedOwner.order_id !== orderId) return fail("ARTICLE_NUMBER_BELONGS_TO_ANOTHER_ORDER", 409, "This assigned article number belongs to a different order.");
+    bookingEvidenceRef = typeof bookingEvidence === "string" && /^[A-Za-z0-9][A-Za-z0-9 ._\/-]{5,79}$/.test(bookingEvidence.trim()) ? bookingEvidence.trim() : undefined;
+    if (!bookingEvidenceRef) return fail("ASSIGNED_ARTICLE_NOT_POSTAL_BOOKING", 400, "This is a locally assigned article number. Enter the Pakistan Post booking receipt or reference to record the booking.");
+  }
   const current = await c.env.DB.prepare(`SELECT order_number,state,archived_at,${fulfillmentEvidenceSql("orders")} AS fulfillment_evidence_verified,EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=orders.id AND cod.test_hold<>0) AS cod_test_hold FROM orders WHERE id=?`).bind(orderId).first<{ order_number: string; state: OrderState; archived_at: string | null; cod_test_hold: number; fulfillment_evidence_verified: number }>();
   if (!current) return fail("ORDER_NOT_FOUND", 404);
   if (confirmation !== undefined && confirmation !== current.order_number) return fail("CONFIRMATION_REQUIRED", 400);
@@ -3052,7 +3099,7 @@ async function assignTracking(c: AdminContext, orderId: string, input: unknown, 
   try {
     result = await c.env.DB.batch([
       c.env.DB.prepare(`INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,?,? FROM orders o WHERE o.id=? AND o.state=? AND o.archived_at IS NULL AND ${fulfillmentEvidenceSql("o")}`)
-        .bind(crypto.randomUUID(), "ORDER_TRACKING_ASSIGNED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: current.order_number, trackingNumber: value, source }), now, orderId, current.state)
+        .bind(crypto.randomUUID(), "ORDER_TRACKING_ASSIGNED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ orderNumber: current.order_number, trackingNumber: value, source, ...(bookingEvidenceRef ? { assignedArticleBooked: true, bookingEvidenceRef } : {}) }), now, orderId, current.state)
     ]);
   } catch (error) {
     if (String(error instanceof Error ? error.message : error).includes("TRACKING_NUMBER_DUPLICATE")) return fail("TRACKING_NUMBER_DUPLICATE", 409, "This tracking number is already on another order.");
@@ -3064,9 +3111,9 @@ async function assignTracking(c: AdminContext, orderId: string, input: unknown, 
 app.post("/api/orders/:id/tracking", async (c) => {
   if (!validCsrf(c)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
-  let body: { trackingNumber?: unknown; confirmation?: unknown };
+  let body: { trackingNumber?: unknown; confirmation?: unknown; bookingEvidence?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
-  const result = await assignTracking(c, c.req.param("id"), body.trackingNumber, "OPERATOR_ENTRY", true, body.confirmation ?? null);
+  const result = await assignTracking(c, c.req.param("id"), body.trackingNumber, "OPERATOR_ENTRY", true, body.confirmation ?? null, body.bookingEvidence);
   return result.ok ? c.json({ ok: true, trackingNumber: result.trackingNumber }) : c.json({ error: result.error, ...(result.message ? { message: result.message } : {}) }, result.status);
 });
 

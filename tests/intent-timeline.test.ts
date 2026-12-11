@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import app from "../apps/admin/src/index";
+import { UNMATCHED_RECEIPTS_SCRIPT } from "../apps/admin/src/intent-timeline";
 
 type Statement = { bind: (...args: unknown[]) => Statement; first: () => Promise<unknown>; all: () => Promise<{ results: unknown[] }>; run: () => Promise<{ meta: { changes: number } }> };
 
@@ -63,6 +64,7 @@ describe("30-minute order lifecycle on the reminders page", () => {
 
   it("renders the current section above a separately labelled legacy history, in Pakistan time", async () => {
     const { db } = database();
+    expect(() => new Function(UNMATCHED_RECEIPTS_SCRIPT)).not.toThrow();
     const html = await (await call(db, "/payment-reminders")).text();
     expect(html).toContain("30-minute order lifecycle (current)");
     expect(html).toContain("Legacy recovery history (+15/+210; not used for current 30-minute orders)");
