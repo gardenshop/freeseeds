@@ -1,0 +1,17 @@
+{
+  "task": "Task114",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "3cbce3a",
+  "change": "Admin-only defect repair: the 30-minute timeline looked up COD_FALLBACK_AUTHORIZED/CONVERTED audit rows without an order scope, so each load of /api/payment-reminders scanned the audit table (measured on production D1, read-only: 14,382 ms, 29,121,281 rows read; it timed out and showed an empty timeline, and repeated loads triggered a D1 overload). Scoped to entity_type=ORDER and entity_id=order, using the existing index: 4 ms, 962 rows. Same results, no schema change.",
+  "admin": {
+    "sha256": "64f471887364c1b20d45eef0160a27866681a1491982340adc3f1fc5e7a75bcd",
+    "uploadBytes": 1577464,
+    "build": "wrangler deploy --dry-run from a clean git-archive of 3cbce3a with release config 948a42a; PASS"
+  },
+  "api": "unchanged: live ae2f5491",
+  "migration": "none",
+  "config": "unchanged",
+  "liveBefore": { "admin": "6413067d (8cdb77d)", "api": "ae2f5491", "schema": "0062" },
+  "rollback": { "admin": "6413067d, then ac67bbfe", "d1": "never reverse" },
+  "tests": { "vitest": "964/964", "runtime": "120/120", "tsc": "0", "eslint": "0", "dryRun": "PASS" }
+}

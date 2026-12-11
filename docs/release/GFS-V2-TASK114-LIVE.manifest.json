@@ -1,0 +1,117 @@
+{
+  "release": "GFS-V2-TASK114",
+  "status": "Live: API 867705f (ae2f5491, fulfillment ON, notice cutoff 2026-12-11T12:30:00.000Z), Admin 8cdb77d (6413067d: authenticated PNG label preview/download). Schema 0062. Supersedes GFS-V2-TASK098-LIVE for drift.",
+  "candidateCommit": "77a4c91 (manifest GFS-V2-TASK097-urdu-currency-candidate)",
+  "releaseCommit": "codex/gfs-v2-release-task080 (5d808a6 plus the closed test-window variables; WHATSAPP_TEST_ORDER_ENABLED=false, WHATSAPP_TEST_REPLY_ALLOWANCE=10, WHATSAPP_TEST_WINDOW_START inert)",
+  "migration": "0062 (unmatched_payment_receipts) applied 2026-12-11T09:20Z from the approved file; it writes no cod_schema_migrations ledger row, so the ledger maximum stays 0061",
+  "deployed": {
+    "api": "2026-12-11T12:31Z (ae2f5491, 867705f: server-side label job ACTIVE, ORDER_FULFILLMENT_NOTICE_FROM=2026-12-11T12:30:00.000Z; first deploy a86c397e at 12:30Z with the switch off); rollback a878be96",
+    "admin": "2026-12-11T13:39Z (6413067d, 8cdb77d: label preview, bundle 95aba279…c763c, --keep-vars --strict, no migration); Time Travel bookmark 00000456-00001056-0000513e-01c2152edc715412e5b879740ff01f9b; rollback ac67bbfe",
+    "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
+  },
+  "servedBundles": {
+    "api": "d9cd510e7109d90965e1fc023cea01ab2caa21465dfd75724097b1f072c1fe01",
+    "admin": "95aba2791201eab55a5ffbf0a6f6d62775272fa08e3cd71e6365ad6534ec763c",
+    "note": "API unchanged (d9cd510e…). Admin uploaded 2026-12-11T13:39Z from a clean archive of 8cdb77d with release config 948a42a."
+  },
+  "rollback": {
+    "api": "a878be96, then d47c708f",
+    "admin": "ac67bbfe, then 1997a4ae",
+    "d1": "never reverse D1; no migration in this release"
+  },
+  "activeSwitches": {
+    "ORDER_INTENT_AUTOMATION_ENABLED": "true",
+    "ORDER_INTENT_ROLLOUT_MODE": "PUBLIC",
+    "SHIPMENT_NOTIFICATIONS_ENABLED": "true",
+    "SHIPMENT_TEMPLATES_ENABLED": "false",
+    "PAYMENT_AUTOMATION_V2_ENABLED": "false",
+    "PAYMENT_REMINDERS_V2_ENABLED": "false",
+    "PAYMENT_CHOICE_RECOVERY_ENABLED": "true",
+    "META_CAPI_ENABLED": "false",
+    "TRACKING_AUTO_ALLOCATION_ENABLED": "true",
+    "TRACKING_AUTO_ALLOCATION_FROM": "2026-12-10T09:46:00.000Z",
+    "ORDER_INTENT_COD_FALLBACK_ENABLED": "true",
+    "WHATSAPP_TEST_ORDER_ENABLED": "false",
+    "WHATSAPP_TEST_REPLY_ALLOWANCE": "10"
+  },
+  "live": {
+    "apiVersion": "ae2f5491-2208-407e-b23e-4a5126cb4366",
+    "adminVersion": "6413067d-ceb1-42ad-994a-d2829b281d65",
+    "apiSecretNames": [
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0062",
+      "tables": 74,
+      "indexes": 69,
+      "triggers": 93,
+      "testOrderSafeguards": 37,
+      "sha256": "bc346a8dd3dee1874cbbb37118df7793307e3864b6d7e2b47aad5e5ac1e2de62"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "003aaf316512a1e963b18a23026bd8bc5fb21d08776122aa0d5ccf58e03f4641"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 91,
+        "sha256": "b558b8f1bcc028b52ce2a77dd0471274c5577cf9b8f394560e27246fa8573da4"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 127,
+        "sha256": "5f7f9953c07d5743625905a1d8ea5ab16d4c76aba53232c49478703a7c289d98"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  },
+  "contentNote": "2026-12-11T09:50Z: owner (registry) published FIELD_CONTACT_NUMBER v2 through Admin; fingerprints re-recorded, no code change"
+}

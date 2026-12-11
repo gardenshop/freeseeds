@@ -1,6 +1,6 @@
 {
   "task": "Task113",
-  "status": "CANDIDATE_NOT_LIVE",
+  "status": "LIVE (Task114, Admin 6413067d, 2026-12-11T13:39Z, owner-approved exact bundle)",
   "commit": "8cdb77d",
   "change": "Admin-only: GET /api/orders/:id/label-png[?download=1] serves the audited private R2 label PNG for allocated, unbooked orders; timeline gains View PNG / Download links. Booking and shipment eligibility unchanged. No API, config or migration change.",
   "admin": {
