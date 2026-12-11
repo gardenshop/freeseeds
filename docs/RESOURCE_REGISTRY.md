@@ -3548,3 +3548,6 @@ API Worker `getfreeseeds-api-staging` version `89104d92` (code `77a4c91`, bundle
 
 ## Task102 live set
 Admin `getfreeseeds-admin-staging` version `f54f7c84` (code `e9095dc`, bundle sha256 `d80a095e81652e63ab2f1e854daf48da8e0188c3220363a87694efd01723651a`); API `89104d92` unchanged (`e32522e6…`). Rollback Admin `c8cd4ef6`, API `78656543`.
+
+## Task103
+No resource change. Meta billing evidence sources: WhatsApp Manager pricing analytics and Billing Hub (registered business `568026370701542`); `service_pricing_policy` via Graph needs the owner-held token and is not run by agents.
