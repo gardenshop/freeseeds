@@ -31,3 +31,6 @@ export * from "./cancellation-retention";
 export * from "./whatsapp-test-budget";
 export * from "./reactive-response-budget";
 export * from "./whatsapp-test-relay";
+export * from "./customer-label";
+export * from "./code128";
+export * from "./label-fonts";
