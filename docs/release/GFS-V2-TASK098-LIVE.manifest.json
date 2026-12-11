@@ -6,17 +6,17 @@
   "migration": "0062 (unmatched_payment_receipts) applied 2026-12-11T09:20Z from the approved file; it writes no cod_schema_migrations ledger row, so the ledger maximum stays 0061",
   "deployed": {
     "api": "2026-12-11T09:21Z (d47c708f, 214ec6c: receipt retention, COD terms at Confirm Order, 11-character article); migration 0062 applied 09:20Z; rollback 89104d92",
-    "admin": "2026-12-11T09:21Z (3638dbdb, 214ec6c); rollback 55cd5d8a",
+    "admin": "2026-12-11T10:01Z (1997a4ae, 2ebfbd3: audited Attach Receipt to Order, booking-evidence transition); rollback 3638dbdb",
     "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
   },
   "servedBundles": {
     "api": "20ea7245d4970b3f0a6bbe3a521908618cd4813b73d9e167330a84049f813327",
-    "admin": "b310f35832e9bee2ed8d6cc1429dd713de7d04da169b9ca0978156dbf8fc4de7",
+    "admin": "254729c5ebc360eb159e1c2b6e5afe08a78ea22d3ce490f9e1171d550f5664db",
     "note": "Uploaded 2026-12-10T15:11Z (67fbea19) with --no-bundle --keep-vars --strict from the e55f314 build; Task095 window 15:15:30Z opened (39a2252d) and closed 15:21:48Z (78656543), configuration-only; Admin bundle identical to Release C."
   },
   "rollback": {
     "api": "89104d92, then 78656543",
-    "admin": "55cd5d8a, then f54f7c84",
+    "admin": "3638dbdb, then 55cd5d8a",
     "d1": "never reverse D1; no migration in this release"
   },
   "activeSwitches": {
@@ -36,7 +36,7 @@
   },
   "live": {
     "apiVersion": "d47c708f-8254-4d0e-981c-d5f3ee2de8e2",
-    "adminVersion": "3638dbdb-df88-4c55-bf27-b40c1d97d895",
+    "adminVersion": "1997a4ae-cf00-43ba-8386-43e48896ee40",
     "apiSecretNames": [
       "COD_TESTER_WA_ID",
       "FLOW_PRIVATE_KEY",
@@ -76,11 +76,11 @@
       },
       "whatsapp_content_templates": {
         "rows": 16,
-        "sha256": "d5495430566268089eb8eb4bdb1f6d1cd47140955e126ac28d61431bd9ce5f85"
+        "sha256": "003aaf316512a1e963b18a23026bd8bc5fb21d08776122aa0d5ccf58e03f4641"
       },
       "whatsapp_content_template_versions": {
-        "rows": 90,
-        "sha256": "7f0a495aa55a8e3ed541965d00749fc17ab7534e275a5eda75364172949009f9"
+        "rows": 91,
+        "sha256": "b558b8f1bcc028b52ce2a77dd0471274c5577cf9b8f394560e27246fa8573da4"
       },
       "whatsapp_content_version_action_labels": {
         "rows": 127,
@@ -112,5 +112,6 @@
         "qr_owner_verified": 0
       }
     ]
-  }
+  },
+  "contentNote": "2026-12-11T09:50Z: owner (registry) published FIELD_CONTACT_NUMBER v2 through Admin; fingerprints re-recorded, no code change"
 }
