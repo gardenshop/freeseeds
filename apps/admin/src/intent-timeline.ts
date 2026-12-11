@@ -23,7 +23,9 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
       EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id) AS cod_confirmed,
       (SELECT r.reason FROM order_intent_reviews r WHERE r.intent_id=i.intent_id AND r.resolved_at IS NULL LIMIT 1) AS review_reason,
       (SELECT t.prefix||t.month||printf('%04d',t.sequence) FROM tracking_references t WHERE t.order_id=o.id) AS tracking_reference,
-      EXISTS(SELECT 1 FROM postal_shipments s WHERE s.order_id=o.id AND s.tracking_number IS NOT NULL) AS official_article
+      EXISTS(SELECT 1 FROM postal_shipments s WHERE s.order_id=o.id AND s.tracking_number IS NOT NULL) AS official_article,
+      (SELECT j.status||COALESCE(':'||j.last_error,'') FROM outbox_jobs j WHERE j.idempotency_key='order_fulfillment:'||o.id) AS fulfillment,
+      (SELECT a.created_at FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='ORDER_LABEL_GENERATED' ORDER BY a.created_at DESC LIMIT 1) AS label_generated_at
     FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id ORDER BY i.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
   if (!intents.length) return [];
   const ids = intents.map((r) => String(r.intent_id)), orderIds = intents.map((r) => String(r.order_id));
@@ -31,7 +33,12 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
   const stages = (await db.prepare(`SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_stages WHERE intent_id IN (${marks(ids.length)})
       UNION ALL SELECT intent_id,stage_minutes,due_at,status,last_error FROM order_confirmation_intent_followup_stages WHERE intent_id IN (${marks(ids.length)})`).bind(...ids, ...ids).all<Row>()).results ?? [];
   const messages = (await db.prepare(`SELECT order_id,kind,status,created_at FROM outbound_messages WHERE order_id IN (${marks(orderIds.length)})
-      AND kind IN ('ORDER_INTENT_OPTIONS','ORDER_INTENT_T10','ORDER_INTENT_T20','ORDER_INTENT_T25','ORDER_INTENT_T30','SHIPMENT_NOTICE') ORDER BY created_at`).bind(...orderIds).all<Row>()).results ?? [];
+      AND kind IN ('ORDER_INTENT_OPTIONS','ORDER_INTENT_T10','ORDER_INTENT_T20','ORDER_INTENT_T25','ORDER_INTENT_T30','SHIPMENT_NOTICE','ORDER_ARTICLE_NOTICE') ORDER BY created_at`).bind(...orderIds).all<Row>()).results ?? [];
+  // Task108: label states from authoritative records: generated (audit), the durable job (queued/suppressed/failed) and the provider-reported message state.
+  const labelView = (r: Row, m: Row | undefined) => {
+    const parts = [r.label_generated_at ? "generated" : r.tracking_reference ? "not generated" : "", text(r.fulfillment) ? `job ${String(r.fulfillment).toLowerCase()}` : "", m ? `message ${String(m.status).toLowerCase()}` : ""].filter(Boolean);
+    return parts.length ? { status: parts.join(" · "), at: String(m?.created_at ?? r.label_generated_at ?? r.created_at) } : null;
+  };
   return intents.map((r) => {
     const orderId = String(r.order_id), intentId = String(r.intent_id);
     const mine = messages.filter((m) => String(m.order_id) === orderId);
@@ -47,7 +54,7 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
       advanceTotalPkr: r.advance_total_pkr == null ? null : Number(r.advance_total_pkr), codTotalPkr: r.cod_total_pkr == null ? null : Number(r.cod_total_pkr),
       optionsMessage: view([...mine].reverse().find((m) => String(m.kind) === "ORDER_INTENT_OPTIONS")), stages: stageViews,
       advanceAuthorized: Number(r.authorized) === 1, codConverted: Number(r.converted) === 1, codConfirmed: Number(r.cod_confirmed) === 1, reviewReason: text(r.review_reason),
-      trackingReference: text(r.tracking_reference), officialArticle: Number(r.official_article) === 1, label: view([...mine].reverse().find((m) => String(m.kind) === "SHIPMENT_NOTICE"))
+      trackingReference: text(r.tracking_reference), officialArticle: Number(r.official_article) === 1, label: labelView(r, [...mine].reverse().find((m) => ["ORDER_ARTICLE_NOTICE", "SHIPMENT_NOTICE"].includes(String(m.kind))))
     };
   });
 }
@@ -63,7 +70,7 @@ export const INTENT_TIMELINE_SCRIPT = [
   "function msg(m){return m?e(m.status)+' '+pkt(m.at):'not sent'}",
   "function stage(s){return '<td>'+e(s.status)+(s.reason?'<br><span class=\"muted\">'+e(s.reason)+'</span>':'')+'<br>due '+pkt(s.dueAt)+'<br>'+msg(s.message)+'</td>'}",
   "function outcome(r){if(r.codConverted)return 'COD by authorized fallback';if(r.codConfirmed)return 'COD confirmed';if(r.paymentStatus==='PAID')return 'Advance verified';if(r.reviewReason)return 'Operator review: '+e(r.reviewReason);if(r.intentState==='CANCELLED')return 'Customer cancelled';if(r.intentState==='EXPIRED')return 'Expired, no method confirmed';return 'Open'}",
-  "function draw(){if(!rows.length){box.innerHTML='<p class=\"muted\">No 30-minute orders recorded.</p>';return}box.innerHTML='<table><tr><th>Order</th><th>T0 / deadline</th><th>Remaining</th><th>Options</th><th>+10</th><th>+20</th><th>+25</th><th>+30 final</th><th>Authorization</th><th>Outcome</th><th>Tracking</th><th>Label</th></tr>'+rows.map(function(r){return '<tr><td><a href=\"/orders?q='+encodeURIComponent(r.orderNumber)+'\">'+e(r.orderNumber)+'</a>'+(r.testOrder?' <strong>(test)</strong>':'')+'<br>'+e(r.intentState)+'</td><td>'+pkt(r.t0)+'<br>'+pkt(r.deadlineAt)+'</td><td data-left=\"'+e(r.intentId)+'\">'+left(r)+'</td><td>'+msg(r.optionsMessage)+'</td>'+r.stages.map(stage).join('')+'<td>'+(r.advanceAuthorized?'Advance authorized (fallback terms)':'none')+'</td><td>'+outcome(r)+'</td><td>'+(r.trackingReference?e(r.trackingReference)+' (internal'+(r.officialArticle?', official article on file':', not a postal tracking number')+')':'not allocated')+'</td><td>'+(r.label?e(r.label.status)+' '+pkt(r.label.at):'none')+'</td></tr>'}).join('')+'</table>'}",
+  "function draw(){if(!rows.length){box.innerHTML='<p class=\"muted\">No 30-minute orders recorded.</p>';return}box.innerHTML='<table><tr><th>Order</th><th>T0 / deadline</th><th>Remaining</th><th>Options</th><th>+10</th><th>+20</th><th>+25</th><th>+30 final</th><th>Authorization</th><th>Outcome</th><th>Tracking</th><th>Label</th></tr>'+rows.map(function(r){return '<tr><td><a href=\"/orders?q='+encodeURIComponent(r.orderNumber)+'\">'+e(r.orderNumber)+'</a>'+(r.testOrder?' <strong>(test)</strong>':'')+'<br>'+e(r.intentState)+'</td><td>'+pkt(r.t0)+'<br>'+pkt(r.deadlineAt)+'</td><td data-left=\"'+e(r.intentId)+'\">'+left(r)+'</td><td>'+msg(r.optionsMessage)+'</td>'+r.stages.map(stage).join('')+'<td>'+(r.advanceAuthorized?'Advance authorized (fallback terms)':'none')+'</td><td>'+outcome(r)+'</td><td>'+(r.trackingReference?e(r.trackingReference)+' (internal'+(r.officialArticle?', official article on file':', assigned article; tracking after Pakistan Post registration')+')':'not allocated')+'</td><td>'+(r.label?e(r.label.status)+' '+pkt(r.label.at):'none')+'</td></tr>'}).join('')+'</table>'}",
   "function tick(){rows.forEach(function(r){var c=box.querySelector('[data-left=\"'+r.intentId+'\"]');if(c)c.textContent=left(r)})}",
   "async function load(){stat.textContent='Loading…';try{var r=await fetch('/api/payment-reminders',{cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Unavailable');rows=d.intentTimeline||[];draw();stat.textContent='Updated '+pkt(new Date().toISOString())}catch(x){box.innerHTML='<p class=\"error\">'+e(x.message)+'</p>';stat.textContent=''}}",
   "document.querySelector('#intent-refresh').onclick=load;load();setInterval(tick,1000);setInterval(load,60000)})();"

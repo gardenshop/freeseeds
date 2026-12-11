@@ -71,7 +71,7 @@ describe("30-minute order lifecycle on the reminders page", () => {
     expect(html.indexOf("30-minute order lifecycle")).toBeLessThan(html.indexOf("Legacy recovery history"));
     expect(html).toContain("Asia/Karachi");
     expect(html).toContain("No 30-minute orders recorded.");
-    expect(html).toContain("not a postal tracking number");
+    expect(html).toContain("assigned article; tracking after Pakistan Post registration");
   });
 
   it("lists a retained receipt file for review without any customer number, ahead of the timeline", async () => {
