@@ -3,25 +3,20 @@
   "status": "Live: API 77a4c91 (Urdu currency, direct Advance buttons, revised payment message, reminder diagnostics), Admin 77a4c91 (Urdu label wording, sanitized 500 diagnostic), schema 0061. Test flag false, allowance 10, Bank Transfer disabled.",
   "candidateCommit": "77a4c91 (manifest GFS-V2-TASK097-urdu-currency-candidate)",
   "releaseCommit": "codex/gfs-v2-release-task080 (5d808a6 plus the closed test-window variables; WHATSAPP_TEST_ORDER_ENABLED=false, WHATSAPP_TEST_REPLY_ALLOWANCE=10, WHATSAPP_TEST_WINDOW_START inert)",
-  "migration": {
-    "name": "0061_order_intent_cod_fallback_and_t20.sql",
-    "sha256": "65a4575c1aa06e60d41aba3d67bc45e9be4748dd70adb4715e110a475335e447",
-    "appliedAt": "2026-12-10T08:21:26Z",
-    "preBookmarkTakenAt": "2026-12-10T08:20:29Z"
-  },
+  "migration": "0062 (unmatched_payment_receipts) applied 2026-12-11T09:20Z from the approved file; it writes no cod_schema_migrations ledger row, so the ledger maximum stays 0061",
   "deployed": {
-    "api": "2026-12-10T20:08:20Z (d14704b0, 77a4c91); rollback 78656543-9981-46bb-b741-db259852557c; Task100 configuration-only redeploys: window opened 3bfbef4d (21:17Z), closed 90f42503 (21:21Z), same bundle, flag false, allowance 10; Task101 second window opened 86f8c2e9 (21:36Z), closed 89104d92 (21:43Z), same bundle, flag false, allowance 10",
-    "admin": "2026-12-11T07:44Z (55cd5d8a, a600bb2: 30-minute lifecycle timeline, read-only); rollback f54f7c84",
+    "api": "2026-12-11T09:21Z (d47c708f, 214ec6c: receipt retention, COD terms at Confirm Order, 11-character article); migration 0062 applied 09:20Z; rollback 89104d92",
+    "admin": "2026-12-11T09:21Z (3638dbdb, 214ec6c); rollback 55cd5d8a",
     "preBookmarkTakenAt": "2026-12-10T13:31:57Z"
   },
   "servedBundles": {
-    "api": "e32522e6ad60a05836d41a754b4aae3bb96ef1050b3d28ec0ebdc4211b21a128",
-    "admin": "29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031d5ae2afd0f88c200b54cc2a0e0",
+    "api": "20ea7245d4970b3f0a6bbe3a521908618cd4813b73d9e167330a84049f813327",
+    "admin": "b310f35832e9bee2ed8d6cc1429dd713de7d04da169b9ca0978156dbf8fc4de7",
     "note": "Uploaded 2026-12-10T15:11Z (67fbea19) with --no-bundle --keep-vars --strict from the e55f314 build; Task095 window 15:15:30Z opened (39a2252d) and closed 15:21:48Z (78656543), configuration-only; Admin bundle identical to Release C."
   },
   "rollback": {
-    "api": "78656543 (e55f314), then e5e0bb60",
-    "admin": "f54f7c84, then c8cd4ef6",
+    "api": "89104d92, then 78656543",
+    "admin": "55cd5d8a, then f54f7c84",
     "d1": "never reverse D1; no migration in this release"
   },
   "activeSwitches": {
@@ -40,8 +35,8 @@
     "WHATSAPP_TEST_REPLY_ALLOWANCE": "10"
   },
   "live": {
-    "apiVersion": "89104d92-4566-4fe7-9b15-7304be78db34",
-    "adminVersion": "55cd5d8a-e4ef-4d93-a735-3380138a5dc8",
+    "apiVersion": "d47c708f-8254-4d0e-981c-d5f3ee2de8e2",
+    "adminVersion": "3638dbdb-df88-4c55-bf27-b40c1d97d895",
     "apiSecretNames": [
       "COD_TESTER_WA_ID",
       "FLOW_PRIVATE_KEY",
@@ -56,11 +51,11 @@
     ],
     "schema": {
       "latest": "0061",
-      "tables": 73,
-      "indexes": 67,
+      "tables": 74,
+      "indexes": 69,
       "triggers": 93,
       "testOrderSafeguards": 37,
-      "sha256": "6183f1e4b778a3a67f2ce7701b3f05dcf0ec25bda5d120695278941b88dc5054"
+      "sha256": "bc346a8dd3dee1874cbbb37118df7793307e3864b6d7e2b47aad5e5ac1e2de62"
     },
     "configuration": {
       "products": {
