@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { anchorOrderIntentOnDelivery, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentPaymentMessage, orderIntentReminderText, queueDueOrderIntentReminders, switchIntentAdvanceToCod, ORDER_INTENT_DURATION_MS, ORDER_INTENT_VERSION } from "../apps/api/src/order-intent.js";
+import { anchorOrderIntentOnDelivery, codConfirmationTerms, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentOptionRows, orderIntentPaymentMessage, orderIntentReminderText, queueDueOrderIntentReminders, switchIntentAdvanceToCod, ORDER_INTENT_DURATION_MS, ORDER_INTENT_VERSION } from "../apps/api/src/order-intent.js";
 import worker, { finalizeCodOrder } from "../apps/api/src/index.js";
 import { enqueueDuePaymentChoiceRecoveryStages } from "../apps/api/src/payment-choice-recovery.js";
 import { persistInboundLeadAccounting, reconcileFirstResponseFreeWindowStatuses } from "../packages/core/src/webhook.js";
@@ -162,12 +162,15 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
 
   it("uses bilingual customer copy and buttons for every intent stage", () => {
     // GFS-PAYMENT-MESSAGE-DESIGN-001 (Task092): exact approved layout, bold headings, icons, separate bold Cash Collection Fee.
-    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.\n\n━━━━━━━━━━━━━━━\n\n⏳ Confirm within 30 minutes.");
-    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*250 روپے*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*375 روپے*\n*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔");
-    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, undefined, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n⏳ Confirm within 30 minutes.");
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.");
+    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*250 روپے*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*375 روپے*\n*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔");
+    expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, undefined, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.");
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).not.toMatch(/Order Summary|PKR|=====|save Rs|بچائیں/);
     expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }]);
     expect(orderIntentOptionRows("ur", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "ایڈوانس 250 روپے" }, { id: "PAY_COD", title: "COD 375 روپے" }]);
+    expect(codConfirmationTerms("en", 375, 125)).toBe("Unpaid after 30 minutes: COD Rs.375, including Rs.125 fee.");
+    expect(codConfirmationTerms("ur", 375, 125)).toBe("30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: 375 روپے، بشمول 125 روپے فیس۔");
+    for (const locale of ["en", "ur"] as const) for (const cod of [undefined, 375]) expect(orderIntentPaymentMessage(locale, "FS-TEST-0001", 250, cod, 125, true)).not.toMatch(/30 minutes|30 منٹ|⏳/);
     expect(formatIntentRemainingTime("2026-11-26T10:30:00.000Z", new Date("2026-11-26T10:10:30.000Z"), "en")).toBe("19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "en", undefined, "19 minutes 30 seconds")).toContain("within the remaining 19 minutes 30 seconds");
     expect(orderIntentReminderText(10, "ur", undefined, "19 منٹ 30 سیکنڈ")).toContain("باقی 19 منٹ 30 سیکنڈ");

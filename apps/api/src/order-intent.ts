@@ -104,22 +104,22 @@ export async function cancelOrderIntent(db: D1Database, intentId: string, now = 
 /** GFS-CONFIRMATION-FALLBACK-001: the exact COD amount and 30-minute consequence disclosed on the Order Summary before Confirm Order. */
 export function codConfirmationTerms(locale: OrderIntentLocale, codTotalPkr: number, codFeePkr: number): string {
   return locale === "ur"
-    ? `تصدیق کے بعد 30 منٹ میں ادائیگی کا طریقہ منتخب نہ کرنے پر آپ کا آرڈر ${formatPkr("ur", codTotalPkr)} (کیش کلیکشن فیس ${formatPkr("ur", codFeePkr)} شامل) کے ساتھ ڈلیوری پر ادائیگی کے طور پر تصدیق ہو جائے گا۔`
-    : `If you choose no payment method within 30 minutes of confirming, your order will be confirmed as Cash on Delivery for Rs.${codTotalPkr} (includes Rs.${codFeePkr} Cash Collection Fee).`;
+    ? `30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: ${formatPkr("ur", codTotalPkr)}، بشمول ${formatPkr("ur", codFeePkr)} فیس۔`
+    : `Unpaid after 30 minutes: COD Rs.${codTotalPkr}, including Rs.${codFeePkr} fee.`;
 }
 
-export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber: string, advanceTotalPkr: number, codTotalPkr: number | undefined, codFeePkr: number, codFallback = false): string {
+export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber: string, advanceTotalPkr: number, codTotalPkr: number | undefined, codFeePkr: number, _codFallback = false): string {
   const rule = "━━━━━━━━━━━━━━━";
   if (locale === "ur") {
     const head = `*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: ${orderNumber}\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n`;
     const advance = `🟢 *پیشگی ادائیگی*\n*${formatPkr("ur", advanceTotalPkr)}*\nابھی ادائیگی کریں۔`;
-    if (codTotalPkr === undefined) return `${head}${advance}\n\n⏳ 30 منٹ کے اندر تصدیق کریں۔`;
-    return `${head}${advance}\n\n${rule}\n\n🚚 *ڈلیوری پر ادائیگی*\n*${formatPkr("ur", codTotalPkr)}*\n*اس میں ${formatPkr("ur", codFeePkr)} کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔\n\n${rule}\n\n⏳ ${codFallback ? `پیشگی ادائیگی چنیں؟ 30 منٹ کے اندر ادائیگی کریں، ورنہ آپ کا آرڈر ${formatPkr("ur", codTotalPkr)} کی ڈلیوری پر ادائیگی میں بدل جائے گا۔` : "30 منٹ کے اندر تصدیق کریں۔"}`;
+    if (codTotalPkr === undefined) return `${head}${advance}`;
+    return `${head}${advance}\n\n${rule}\n\n🚚 *ڈلیوری پر ادائیگی*\n*${formatPkr("ur", codTotalPkr)}*\n*اس میں ${formatPkr("ur", codFeePkr)} کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔`;
   }
   const head = `*Order Details Confirmed!* ✅\nOrder: ${orderNumber}\n\n*Choose your payment option.*\n\n`;
   const advance = `🟢 *ADVANCE PAYMENT*\n*Rs.${advanceTotalPkr}*\nPay now.`;
-  if (codTotalPkr === undefined) return `${head}${advance}\n\n⏳ Confirm within 30 minutes.`;
-  return `${head}${advance}\n\n${rule}\n\n🚚 *CASH ON DELIVERY*\n*Rs.${codTotalPkr}*\n*Includes Rs.${codFeePkr} Cash Collection Fee.*\nPay when you receive your parcel.\n\n${rule}\n\n⏳ ${codFallback ? `Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.${codTotalPkr}.` : "Confirm within 30 minutes."}`;
+  if (codTotalPkr === undefined) return `${head}${advance}`;
+  return `${head}${advance}\n\n${rule}\n\n🚚 *CASH ON DELIVERY*\n*Rs.${codTotalPkr}*\n*Includes Rs.${codFeePkr} Cash Collection Fee.*\nPay when you receive your parcel.`;
 }
 
 /** One compact status line for a reminder: time left and both amounts. */

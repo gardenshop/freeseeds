@@ -306,7 +306,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     codFallbackOn = true;
     try {
       await reachOptions(locale);
-      expect(body()).toContain(locale === "ur" ? "ورنہ آپ کا آرڈر 250 روپے کی ڈلیوری پر ادائیگی میں بدل جائے گا۔" : "Choose Advance? Pay within 30 minutes, or your order will switch to COD for Rs.250.");
+      expect(body()).not.toContain(locale === "ur" ? "30 منٹ" : "30 minutes"); // GFS-CHECKOUT-CONTENT-FREEZE-001: no 30-minute paragraph on the payment options
       expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
       await inbound(tap("PAY_ADVANCE"));
       expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "CONFIRM_ORDER", locale }]);
@@ -390,7 +390,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       intentEnabled = true;
       await reachReview(locale);
       expect(buttons()).toEqual(["CONFIRM_ORDER"]);
-      expect(body()).toContain(locale === "ur" ? "30 منٹ میں ادائیگی کا طریقہ منتخب نہ کرنے پر" : "If you choose no payment method within 30 minutes of confirming");
+      expect(body()).toContain(locale === "ur" ? "30 منٹ میں ادائیگی نہ ہونے پر کیش آن ڈیلیوری: 250 روپے، بشمول 125 روپے فیس۔" : "Unpaid after 30 minutes: COD Rs.250, including Rs.125 fee.");
       expect(body()).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
       // Nothing is created or authorized before Confirm Order; typed text never confirms.
       expect([count("orders"), count("order_intent_cod_fallback_authorizations")]).toEqual([0, 0]);
