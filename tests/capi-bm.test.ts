@@ -73,6 +73,14 @@ describe("business messaging CAPI planning", () => {
 });
 
 describe("business messaging CAPI sending", () => {
+  it("never sends when dry-run is enabled", async () => {
+    seed("dry-run");
+    const transport = accepted();
+    expect(await sendCapiEvents(db, { ...settings, dryRun: true }, now, transport)).toEqual({ sent: 0, failed: 0, unknown: 0 });
+    expect(transport).not.toHaveBeenCalled();
+    expect(stored()).toEqual([]);
+  });
+
   it.each([["flag off", { enabled: false }], ["no token", { token: undefined }], ["no dataset", { datasetId: undefined }], ["no start time", { startAt: undefined }]] as const)("sends nothing with %s", async (_name, patch) => {
     seed("1");
     const transport = accepted();

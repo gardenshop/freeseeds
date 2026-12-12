@@ -167,6 +167,7 @@ export async function runCapiDryRun(db: CapiDb, wabaId: string, now = new Date()
  */
 export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = new Date(), transport: typeof fetch = fetch): Promise<{ sent: number; failed: number; unknown: number }> {
   const result = { sent: 0, failed: 0, unknown: 0 };
+  if (settings.dryRun) return result;
   const { enabled, token, datasetId, wabaId, startAt, testOrderId } = settings;
   const start = Date.parse(startAt ?? "");
   if (!enabled || !token || !datasetId || !wabaId || !Number.isFinite(start)) return result;
