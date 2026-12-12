@@ -28,6 +28,7 @@ import { pakistanPostProvider } from "../../../packages/core/src/postal";
 import { labelRendererPrepared, prepareLabelRenderer } from "./label-render";
 import { checkoutHeaderImage, type CheckoutCard, type VisualMethod } from "./visual-checkout";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
+import { buildCapiDiagnosticCapability, matchesCapiDiagnosticToken, safeCapiGraphError } from "./capi-diagnostic";
 
 type Env = {
   Bindings: {
@@ -52,6 +53,8 @@ type Env = {
     META_APP_SECRET?: string;
     META_CAPI_ENABLED?: string;
     META_CAPI_TOKEN?: string;
+    META_CAPI_DIAGNOSTIC_TOKEN?: string;
+    META_CAPI_DIAGNOSTIC_EXPIRES_AT?: string;
     META_CAPI_DRY_RUN?: string;
     META_CAPI_START_AT?: string;
     META_CAPI_TEST_EVENT_CODE?: string;
@@ -2491,6 +2494,52 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
 }
 
 app.get("/health", (c) => c.json({ ok: true, service: "getfreeseeds-api", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", whatsapp: c.env.META_PROVIDER_ENABLED === "true" && c.env.WHATSAPP_PROVIDER === "meta" ? "enabled" : "disabled-until-meta-onboarding" }));
+
+async function readCapiDiagnosticGraph(graphVersion: string, token: string | undefined, path: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; subcode?: string; httpStatus?: number } }> {
+  if (!token) return { ok: false, error: { code: "CAPI_TOKEN_UNAVAILABLE" } };
+  try {
+    const response = await fetch(`https://graph.facebook.com/${graphVersion}/${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+    const parsed = await response.json().catch(() => ({})) as unknown;
+    if (!response.ok) return { ok: false, error: safeCapiGraphError(parsed, response.status) };
+    return { ok: true, data: parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {} };
+  } catch {
+    return { ok: false, error: { code: "META_GRAPH_UNAVAILABLE" } };
+  }
+}
+
+app.get("/_internal/meta-capi-capabilities", async (c) => {
+  c.header("Cache-Control", "no-store, private");
+  const supplied = c.req.header("authorization")?.match(/^Bearer ([^\s]+)$/)?.[1];
+  if (new URL(c.req.url).search || !await matchesCapiDiagnosticToken(c.env.META_CAPI_DIAGNOSTIC_TOKEN, supplied, c.env.META_CAPI_TOKEN, c.env.META_CAPI_DIAGNOSTIC_EXPIRES_AT)) return c.notFound();
+  const graphVersion = c.env.META_GRAPH_VERSION ?? "v27.0";
+  const activation = await createMetaActivationService({ accessToken: c.env.META_CAPI_TOKEN, graphVersion, phoneNumberId: c.env.META_PHONE_NUMBER_ID, wabaId: c.env.META_WABA_ID, appId: c.env.META_APP_ID }).status();
+  const subject = await readCapiDiagnosticGraph(graphVersion, c.env.META_CAPI_TOKEN, "me?fields=id");
+  const dataset = await readCapiDiagnosticGraph(graphVersion, c.env.META_CAPI_TOKEN, `${encodeURIComponent(c.env.META_DATASET_ID ?? "1210750267244729")}?fields=id`);
+  const required = ["whatsapp_business_manage_events", "whatsapp_business_management", "whatsapp_business_messaging"];
+  const permissions = activation.graph.permissions;
+  const granted = (permission: string) => permissions.some((item) => item.permission === permission && item.status.toLowerCase() === "granted");
+  const graphErrors = [
+    ...(subject.error ? [subject.error] : []),
+    ...(dataset.error ? [dataset.error] : []),
+    ...(activation.graph.error ? [{ code: activation.graph.error.code, httpStatus: activation.graph.error.status }] : []),
+    ...(activation.graph.permissionError ? [{ code: activation.graph.permissionError.code, httpStatus: activation.graph.permissionError.status }] : [])
+  ];
+  return c.json(buildCapiDiagnosticCapability({
+    graphVersion,
+    credentialValid: subject.ok && dataset.ok && activation.graph.configured && !activation.graph.error && !activation.graph.permissionError,
+    ...(subject.data?.id && /^\d{1,32}$/.test(String(subject.data.id)) ? { tokenSubjectId: String(subject.data.id) } : {}),
+    ...(c.env.META_APP_ID ? { configuredAppId: c.env.META_APP_ID } : {}),
+    permissions,
+    requiredPermissions: Object.fromEntries(required.map((permission) => [permission, granted(permission)])),
+    datasetId: c.env.META_DATASET_ID ?? "1210750267244729",
+    datasetAccessible: dataset.ok,
+    wabaId: c.env.META_WABA_ID ?? "2616648355452496",
+    wabaAccessible: activation.wabaSubscription.idMatchesConfig,
+    wabaIdentityMatches: activation.wabaSubscription.idMatchesConfig,
+    wabaAppSubscribed: activation.wabaSubscription.appIdConfigured ? activation.wabaSubscription.subscribed : null,
+    graphErrors
+  }));
+});
 
 app.get("/_internal/meta-capabilities", async (c) => {
   c.header("Cache-Control", "no-store, private");

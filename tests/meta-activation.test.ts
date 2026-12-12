@@ -8,6 +8,56 @@ const accessHeaders = { "cf-access-authenticated-user-email": "admin@example.tes
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Meta activation safety boundary", () => {
+  it("verifies CAPI capabilities with a separate temporary binding and no writes", async () => {
+    const capiToken = "capi-token-fixture-not-for-output";
+    const diagnosticToken = "diagnostic-token-fixture-32-characters-long";
+    const calls: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method ?? "GET" });
+      if (url.includes("/me?fields=id")) return Response.json({ id: "100092499606905", name: capiToken });
+      if (url.includes("/1210750267244729?fields=id")) return Response.json({ id: "1210750267244729" });
+      if (url.includes("/subscribed_apps")) return Response.json({ data: [{ whatsapp_business_api_data: { id: "2354726831735899" } }] });
+      if (url.includes("/permissions")) return Response.json({ data: [{ permission: "whatsapp_business_manage_events", status: "granted" }, { permission: "whatsapp_business_management", status: "granted" }, { permission: "whatsapp_business_messaging", status: "granted" }] });
+      if (url.includes("/2616648355452496?fields=id")) return Response.json({ id: "2616648355452496" });
+      return Response.json({ id: "1323932417479627", status: "CONNECTED" });
+    }));
+    const response = await api.fetch(new Request("https://api.example.test/_internal/meta-capi-capabilities", { headers: { Authorization: `Bearer ${diagnosticToken}` } }), {
+      META_CAPI_DIAGNOSTIC_TOKEN: diagnosticToken,
+      META_CAPI_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() + 60_000).toISOString(),
+      META_CAPI_TOKEN: capiToken,
+      META_DATASET_ID: "1210750267244729",
+      META_WABA_ID: "2616648355452496",
+      META_APP_ID: "2354726831735899",
+      META_PHONE_NUMBER_ID: "1323932417479627",
+      META_GRAPH_VERSION: "v27.0"
+    } as never);
+    const body = await response.json() as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ diagnostic: "META_CAPI_TOKEN_CAPABILITIES", credentialValid: true, datasetAccessible: true, wabaAccessible: true, sendsEvents: false, writesDatabase: false });
+    expect((body.requiredPermissions as Record<string, boolean>).whatsapp_business_manage_events).toBe(true);
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+    expect(calls.every((call) => !call.url.includes("access_token=") && !call.url.includes(capiToken))).toBe(true);
+    expect(JSON.stringify(body)).not.toContain(capiToken);
+  });
+
+  it("fails closed for expired or query-string diagnostic requests", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+    const env = {
+      META_CAPI_DIAGNOSTIC_TOKEN: "diagnostic-token-fixture-32-characters-long",
+      META_CAPI_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() - 1_000).toISOString(),
+      META_CAPI_TOKEN: "capi-token-fixture-not-for-output"
+    };
+    const expired = await api.fetch(new Request("https://api.example.test/_internal/meta-capi-capabilities", { headers: { Authorization: "Bearer diagnostic-token-fixture-32-characters-long" } }), env as never);
+    const query = await api.fetch(new Request("https://api.example.test/_internal/meta-capi-capabilities?x=1", { headers: { Authorization: "Bearer diagnostic-token-fixture-32-characters-long" } }), { ...env, META_CAPI_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() + 60_000).toISOString() } as never);
+
+    expect(expired.status).toBe(404);
+    expect(query.status).toBe(404);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("does not call Graph or expose a token when the secret binding is missing", async () => {
     const fetcher = vi.fn<typeof fetch>();
     const service = createMetaActivationService({ accessToken: undefined, phoneNumberId: "phone-id", wabaId: "waba-id", appId: "app-id", fetcher });
