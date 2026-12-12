@@ -125,6 +125,16 @@ describe("business messaging CAPI sending", () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
+  it("retries only explicitly allowlisted reset rows with the same event ids", async () => {
+    seed("retry");
+    const first = vi.fn(async () => { throw new Error("offline"); });
+    await sendCapiEvents(db, { ...settings, testOrderId: "o-retry" }, now, first);
+    sqlite.prepare("UPDATE capi_events SET send_status='PENDING',attempt_count=0,last_error=NULL").run();
+    const second = accepted();
+    expect(await sendCapiEvents(db, { ...settings, testOrderId: "o-retry" }, now, second)).toEqual({ sent: 2, failed: 0, unknown: 0 });
+    expect(stored().map((row) => row.event_id)).toEqual(["bm_leadsubmitted_SIM-retry", "bm_qualifiedlead_SIM-retry"]);
+  });
+
   it("classifies network, timeout and server failures without exposing the token", async () => {
     seed("diag");
     const diagnostics = vi.spyOn(console, "error").mockImplementation(() => undefined);

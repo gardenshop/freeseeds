@@ -179,8 +179,11 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
     for (const event of planCapiEvents(row)) {
       if (result.sent + result.failed + result.unknown >= MAX_SENDS_PER_RUN) return result;
       if (Date.parse(event.occurredAt) < floor || (event.stage === "Purchase" && legacyPurchase)) continue;
-      const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
+      let claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
         VALUES (?,?,?,?,?,'SENDING',1,?,?)`).bind(crypto.randomUUID(), event.eventId, event.stage, event.orderId, event.customerId, stamp, stamp).run();
+      if (!claim.meta?.changes && testOrderId === row.order_id) {
+        claim = await db.prepare("UPDATE capi_events SET send_status='SENDING',attempt_count=attempt_count+1,last_error=NULL,updated_at=? WHERE event_id=? AND send_status IN ('PENDING','UNKNOWN_ACCEPTANCE')").bind(stamp, event.eventId).run();
+      }
       if (!claim.meta?.changes) continue;
       let status: "SENT" | "FAILED" | "UNKNOWN_ACCEPTANCE" = "UNKNOWN_ACCEPTANCE";
       let error: string | null = null;
