@@ -1,0 +1,10 @@
+# Default gitleaks rules plus narrow allowances for values this repository records on purpose.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Artifact SHA-256 hashes and Worker version UUIDs in release records and docs"
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^[0-9a-fA-F]{64}$''', '''^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$''']
+paths = ['''^docs/''', '''^scripts/gfs-v2-candidate-manifest\.mjs$''', '''^garden-shop-label-printer/wrangler\.jsonc$''']

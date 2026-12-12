@@ -6,3 +6,7 @@ coverage/
 dist/
 *.log
 .gfs-local/
+
+# Local Meta audit material (public repository)
+Meta/audit/
+meta-audit/

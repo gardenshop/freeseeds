@@ -1,0 +1,13 @@
+#!/bin/sh
+# Blocks commits that contain secrets or local Meta audit material.
+# Enable once per clone: git config core.hooksPath .githooks
+if git diff --cached --name-only --diff-filter=ACMR | grep -qiE '^(Meta/|meta-audit/)'; then
+  echo "pre-commit: Meta audit files must not be committed to this public repository." >&2
+  exit 1
+fi
+GITLEAKS=$(command -v gitleaks || ls "$LOCALAPPDATA"/Microsoft/WinGet/Packages/Gitleaks*/gitleaks.exe 2>/dev/null | head -n 1)
+if [ -z "$GITLEAKS" ]; then
+  echo "pre-commit: gitleaks is not installed (winget install Gitleaks.Gitleaks). Commit blocked." >&2
+  exit 1
+fi
+exec "$GITLEAKS" git --pre-commit --staged --redact --no-banner
