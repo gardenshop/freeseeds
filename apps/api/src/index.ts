@@ -1,4 +1,5 @@
 import { formatPkr } from "../../../packages/core/src/currency";
+import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { Hono } from "hono";
@@ -49,6 +50,9 @@ type Env = {
     META_APP_SECRET?: string;
     META_CAPI_ENABLED?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
+    REPLY_WATCHDOG?: string;
+    WHATSAPP_QUALITY_LOG?: string;
+    REPLY_WATCHDOG_ALERT_WA_ID?: string;
     META_DATASET_ID?: string;
     META_INSTANT_FORM_ENABLED?: string;
     META_LEAD_ACCESS_TOKEN?: string;
@@ -3080,11 +3084,29 @@ async function handlePaymentConfirmedMessage(message: Message<{kind:string;idemp
 
 app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
+// REPLY_WATCHDOG is on unless set to "false". Every 5 minutes (D1 row quota); the opt-in quality log runs once a day, retried hourly.
+async function watchReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const now = new Date(scheduledTime);
+  if (env.REPLY_WATCHDOG === "false" || !env.DB || now.getUTCMinutes() % 5 !== 0) return;
+  try {
+    await runReplyWatchdog(env.DB, { now, alertWaId: env.REPLY_WATCHDOG_ALERT_WA_ID, send: (to, body) => whatsappProvider(env).sendText(to, body) });
+    // Recovery mode makes no Graph calls. The owner alert is sent only when its recipient secret is set.
+    if (now.getUTCMinutes() === 0 && env.WHATSAPP_QUALITY_LOG === "true" && !isRecoveryMode(env) && env.META_PROVIDER_ENABLED === "true") {
+      await recordDailyPhoneQuality(env.DB, { accessToken: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, graphVersion: env.META_GRAPH_VERSION ?? "v26.0" }, now);
+    }
+  } catch {
+    // eslint-disable-next-line no-console -- the watchdog must never stop the rest of the scheduled run
+    console.error("REPLY_WATCHDOG_FAILED");
+  }
+}
+
 export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
+    // Before the recovery-mode exit: silence during recovery is exactly what must be reported.
+    await watchReplies(env, controller.scheduledTime);
     if (isRecoveryMode(env)) {
       if (env.DB && env.RECEIPTS) {
         await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
