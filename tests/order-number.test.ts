@@ -34,7 +34,7 @@ function replayDatabase() {
   let sequence = 1;
   let allocationCount = 0;
   let batchCount = 0;
-  const exemptions = new Set(["923034901810"]);
+  const exemptions = new Set(["923000000777"]);
   const db = {
     prepare: (sql: string) => {
       const first = async (args: unknown[]) => {
@@ -175,9 +175,9 @@ describe("GFS-104 order number allocation", () => {
   it("exempts only the verified E2E wa_id while preserving replay idempotency", async () => {
     const { db } = replayDatabase();
     const submission = { fullName: "Synthetic Customer", deliveryAddress: "10 Test Street", nearbyPlace: "Test Park", city: "Sahiwal", contactNumber: "+923001234567" };
-    const first = await persistFlowSubmission(db, submission, undefined, "WHATSAPP:test-one", "923034901810");
-    const second = await persistFlowSubmission(db, submission, undefined, "WHATSAPP:test-two", "923034901810");
-    const replay = await persistFlowSubmission(db, submission, undefined, "WHATSAPP:test-two", "923034901810");
+    const first = await persistFlowSubmission(db, submission, undefined, "WHATSAPP:test-one", "923000000777");
+    const second = await persistFlowSubmission(db, submission, undefined, "WHATSAPP:test-two", "923000000777");
+    const replay = await persistFlowSubmission(db, submission, undefined, "WHATSAPP:test-two", "923000000777");
     expect(second.orderId).not.toBe(first.orderId);
     expect(replay).toMatchObject({ duplicate: true, orderId: second.orderId });
   });

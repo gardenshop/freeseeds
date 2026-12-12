@@ -85,6 +85,6 @@ describe("no tester identity is hard-coded in application code", () => {
   it("adds no new literal mobile numbers to application source", () => {
     const literalMobile = /\+?92[ -]?3\d{2}[ -]?\d{7}|["'`]03\d{9}["'`]/;
     const offenders = files.map((file) => file.replace(/\\/g, "/")).filter((file) => literalMobile.test(readFileSync(file, "utf8")));
-    expect(offenders).toEqual(["packages/core/src/domain.ts"]);
+    expect(offenders).toEqual([]);
   });
 });
