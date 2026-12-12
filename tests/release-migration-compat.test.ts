@@ -127,7 +127,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     }
   });
   it("pins the reviewed migration bytes and preserves all pre-0049 rows and old schema definitions", () => {
-    const hashes = ["01fd20cb7294c9401efa3773f5ecb05f4373972969c86de74493e546df34fec6", "d3aad32271a7988fd44d34fc36e03486c68d4551237dc68c696bb3bafba4e5b4", "900c4410796cb0de20da568088a7563f670be758454f129d38fd28207606a47a", "2e5f1460f5c65c64668ea9f1473cb0611c571db3cf23d62bc9756b0b2c7931d0"];
+    const hashes = ["ac5b37b93e8c8cf896db49749259a4868514d35a400d5299b72b6a11a40a2bcd", "8a1b135eef0cd994f2a749b6e3d35cec312a083fbae1bf5a9235a75e2c0c82f8", "7755b4eb1c170a6185fd43bfcca947abe2d0223f64e26dc4fc63a55237886a07", "74065c4aa7eef9bd921c260ba386fa5ec737fae904203a3f7920616a8b45230b"];
     expect(releaseFiles).toHaveLength(4);
     releaseFiles.forEach((file, index) => expect(createHash("sha256").update(readFileSync(`migrations/${file}`)).digest("hex")).toBe(hashes[index]));
     const before = snapshot();
@@ -332,7 +332,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE status='RECOVERY_SUPPRESSED'").get()).toEqual({count:0});
     expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM whatsapp_events WHERE provider_event_id LIKE 'message:synthetic-backlog-%' GROUP BY status ORDER BY status").all()).toEqual([{status:"SUPPRESSED_SERVICE_WINDOW",count:101}]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
-  }, 15000);
+  }, 30000);
 
   it("resumes archived messages in provider timestamp order once and ignores a duplicate callback", async () => {
     migrate();

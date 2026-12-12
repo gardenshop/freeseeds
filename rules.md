@@ -3357,3 +3357,9 @@ The dashboard's active-card traffic telemetry briefly showed 98.9%/1.1%; this is
 - The Worker-scoped Version URLs control disables all version URL aliases and preserves the active workers.dev route, traffic, bindings, secrets and Access. Keep it OFF; do not click Promote/Split, deploy, or change Access. Wrangler4.149 has no versions-delete command.
 - Preserve production API8e9c3192 at100%. The Admin Dashboard request-share and Wrangler deployment assignment differ; do not alter the route until reconciled. No production D1 migration, customer data, Access policy, binding, secret or live send changed.
 - Cloudflare version uploads may return `has_preview=true` despite `preview_urls=false`; the Worker-level Version URLs setting is authoritative and is now OFF on both API/Admin. Keep both OFF, preserve the active workers.dev routes/traffic/bindings/secrets/Access, and never Promote/Split or visit a preview URL.
+
+## GFS-MESSAGE-CLEANUP-016 (owner, 2026-12-12)
+
+- No repeated advertising measurement/privacy footer shall be injected into transactional WhatsApp messages. Required disclosures and opt-out controls are maintained separately.
+- Preserve STOP command handling, opt-out records, English/Urdu parity, pricing, fees, payment options, order numbering, buttons, RTL/LTR alignment, payment media, timers and free-only safeguards.
+- The retired English/Urdu footer is forbidden in every transactional source and rendered output. Any future copy change needs the source scan and bilingual message regression test.
