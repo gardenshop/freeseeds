@@ -1,5 +1,5 @@
 import { localizeUrduCurrency } from "./currency";
-export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; contextMessageId?: string; referral?: { ctwaClid?: string; campaignId?: string; adSetId?: string; adId?: string; sourceType?: string; platform?: string } };
+export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; contextMessageId?: string; referral?: { ctwaClid?: string; sourceId?: string; sourceType?: string; sourceUrl?: string; headline?: string; body?: string; platform?: string } };
 export type MediaResult = { mimeType: string; size: number; body: ArrayBuffer; mediaId: string };
 export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png"; filename?: string };
 export type InteractiveButton = { id: string; title: string };
@@ -75,10 +75,11 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
       const kind = message.image || message.document || message.type === "image" || message.type === "document" ? "media" : message.interactive?.nfm_reply ? "flow" : message.type === "interactive" ? "interactive" : message.type === "text" || (!message.type && message.text) ? "text" : "unsupported";
       const referral = message.referral ? {
         ctwaClid: message.referral.ctwa_clid,
-        campaignId: message.referral.campaign_id,
-        adSetId: message.referral.adset_id,
-        adId: message.referral.ad_id,
-        sourceType: message.referral.source_type
+        sourceId: message.referral.source_id,
+        sourceType: message.referral.source_type,
+        sourceUrl: message.referral.source_url,
+        headline: message.referral.headline,
+        body: message.referral.body
       } : undefined;
       const providerTimestamp=normalizeMetaTimestamp(message.timestamp);
       const contextMessageId=typeof message.context?.id==="string"&&message.context.id.length>0&&message.context.id.length<=256?message.context.id:undefined;

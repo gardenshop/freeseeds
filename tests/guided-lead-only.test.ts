@@ -9,6 +9,7 @@ import { anonymizeTestWebhookPayload, codReferenceHmac, createSignedTestRelayReq
 import { expireDueOrderIntents, queueDueOrderIntentReminders } from "../apps/api/src/order-intent";
 import { defaultPaymentChoiceRecoveryCopy, enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "../apps/api/src/payment-choice-recovery";
 
+import { configureCtwaAttribution, minimizeCtwaReferral } from "../packages/core/src/ctwa-attribution";
 import { evaluateHistorical } from "../apps/admin/src/historical";
 // Synthetic fixtures only. SQLite executes the real migrations and journey SQL.
 const sender = "923001234567";
@@ -3820,5 +3821,66 @@ describe("Task074 tester-only rollout and the language of earlier orders", () =>
     await inbound(tap("LANG_EN"));
     expect(conversation()?.data).toMatchObject({ language: "en" });
     expect(conversation()?.data.previousLanguage).toBeUndefined();
+  });
+});
+describe("META-CTWA-ATTRIBUTION-001 first-touch referral capture", () => {
+  const on = () => ({ ...(env() as unknown as Record<string, unknown>), CTWA_ATTRIBUTION_CAPTURE: "true" }) as never;
+  const adMessage = (id: string, extra: Record<string, unknown> = {}) => ({ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "synthetic hello" }, referral: { ctwa_clid: "synthetic-click-1", source_id: "synthetic-ad-111", source_type: "ad", source_url: "https://example.test/ad", headline: "Synthetic headline", body: "Synthetic ad body", ...extra } });
+  const plain = (id: string) => ({ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "synthetic follow-up" } });
+  const touches = () => sqlite.prepare("SELECT touch_kind,ctwa_clid,source_id,source_type,source_url,headline,body,inbound_event_id FROM ctwa_attribution_touches WHERE wa_id=? ORDER BY touch_kind").all(sender) as Array<Record<string, string>>;
+  const order = (key: string) => persistFlowSubmission(db, { fullName: "NON-PAYABLE Synthetic", deliveryAddress: "SYNTHETIC CTWA ATTRIBUTION TEST", nearbyPlace: "SYNTHETIC ONLY", city: "Synthetic City", contactNumber: "03001234567", productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: "Synthetic Province", fertilizerSelected: false }, undefined, key, sender);
+  const attribution = (orderId: string) => sqlite.prepare("SELECT ctwa_clid,campaign_id,ad_set_id,ad_id,minimized_referral_json FROM meta_attribution WHERE order_id=?").get(orderId) as Record<string, string | null>;
+
+  it("flag OFF (default): no touch rows and order attribution is exactly as before", async () => {
+    expect((await callback([adMessage("synthetic-off-1")])).status).toBe(200);
+    expect(touches()).toEqual([]);
+    const created = await order("SYNTHETIC-CTWA-OFF");
+    expect(attribution(created.orderId)).toMatchObject({ ctwa_clid: null, ad_id: null });
+    expect(JSON.parse(attribution(created.orderId).minimized_referral_json as string)).toEqual({ source: "WHATSAPP" });
+  });
+
+  it("flag ON: stores FIRST and LAST from the first inbound referral and links the order", async () => {
+    expect((await callback([adMessage("synthetic-on-1")], [], on())).status).toBe(200);
+    expect(touches()).toEqual([
+      { touch_kind: "FIRST", ctwa_clid: "synthetic-click-1", source_id: "synthetic-ad-111", source_type: "ad", source_url: "https://example.test/ad", headline: "Synthetic headline", body: "Synthetic ad body", inbound_event_id: "synthetic-on-1" },
+      { touch_kind: "LAST", ctwa_clid: "synthetic-click-1", source_id: "synthetic-ad-111", source_type: "ad", source_url: "https://example.test/ad", headline: "Synthetic headline", body: "Synthetic ad body", inbound_event_id: "synthetic-on-1" }
+    ]);
+    configureCtwaAttribution("true");
+    try {
+      const created = await order("SYNTHETIC-CTWA-ON");
+      const row = attribution(created.orderId);
+      expect(row).toMatchObject({ ctwa_clid: "synthetic-click-1", campaign_id: null, ad_set_id: null, ad_id: null });
+      expect(JSON.parse(row.minimized_referral_json as string)).toMatchObject({ source: "WHATSAPP", sourceId: "synthetic-ad-111", sourceType: "ad", touch: "FIRST" });
+    } finally { configureCtwaAttribution("false"); }
+  });
+
+  it("multi-message user: later plain messages never touch the rows; a second ad updates LAST only", async () => {
+    await callback([adMessage("synthetic-m-1")], [], on());
+    await callback([plain("synthetic-m-2")], [], on());
+    expect(touches().map((row) => [row.touch_kind, row.ctwa_clid, row.inbound_event_id])).toEqual([["FIRST", "synthetic-click-1", "synthetic-m-1"], ["LAST", "synthetic-click-1", "synthetic-m-1"]]);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await callback([adMessage("synthetic-m-3", { ctwa_clid: "synthetic-click-2", source_id: "synthetic-ad-222" })], [], on());
+    expect(touches().map((row) => [row.touch_kind, row.ctwa_clid, row.source_id, row.inbound_event_id])).toEqual([["FIRST", "synthetic-click-1", "synthetic-ad-111", "synthetic-m-1"], ["LAST", "synthetic-click-2", "synthetic-ad-222", "synthetic-m-3"]]);
+  });
+
+  it("organic user (no referral) writes nothing and the order has no click id", async () => {
+    await callback([plain("synthetic-organic-1")], [], on());
+    expect(touches()).toEqual([]);
+    configureCtwaAttribution("true");
+    try { expect(attribution((await order("SYNTHETIC-CTWA-ORGANIC")).orderId)).toMatchObject({ ctwa_clid: null }); } finally { configureCtwaAttribution("false"); }
+  });
+
+  it("conversation reset/cancel does not erase the touches; replayed webhook is idempotent", async () => {
+    await callback([adMessage("synthetic-r-1")], [], on());
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='NEW',state_data='{}' WHERE wa_id=?").run(sender);
+    await callback([adMessage("synthetic-r-1")], [], on());
+    await callback([plain("synthetic-r-2")], [], on());
+    expect(touches().map((row) => [row.touch_kind, row.inbound_event_id])).toEqual([["FIRST", "synthetic-r-1"], ["LAST", "synthetic-r-1"]]);
+  });
+
+  it("minimizes and bounds referral fields; a referral without click id or source id is ignored", () => {
+    expect(minimizeCtwaReferral({ ctwa_clid: " abc ", source_id: "1", source_type: "AD", headline: "h".repeat(900), campaign_id: "invented", ad_id: "invented" })).toEqual({ ctwaClid: "abc", sourceId: "1", sourceType: "ad", headline: "h".repeat(512), sourceUrl: undefined, body: undefined });
+    expect(minimizeCtwaReferral({ headline: "only text" })).toBeUndefined();
+    expect(minimizeCtwaReferral(undefined)).toBeUndefined();
   });
 });
