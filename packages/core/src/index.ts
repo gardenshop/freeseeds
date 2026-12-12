@@ -4,6 +4,7 @@ export * from "./ctwa-attribution";
 export * from "./currency";
 export * from "./payments";
 export * from "./capi";
+export * from "./capi-bm";
 export * from "./receipt";
 export * from "./flow";
 export * from "./queue";

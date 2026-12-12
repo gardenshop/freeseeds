@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { configureFlowV2, isFlowV2User } from "../packages/core/src/flow-v2";
 import api, { guidedReplyMediaKey, syncPaymentReminderDeliveryStatuses } from "../apps/api/src/index";
 import admin from "../apps/admin/src/index";
 import { anonymizeTestWebhookPayload, codReferenceHmac, createSignedTestRelayRequest, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatPaymentMessage, getLatestOrderForWaId, isolatedTestConversationKey, isInsideWhatsAppServiceWindow, karachiOrderDate, MockWhatsAppProvider, persistFlowSubmission, persistInboundLeadAccounting, selectPaymentMethod, storeReceipt, whatsappIdentityHash } from "@gfs/core";
@@ -3882,5 +3883,96 @@ describe("META-CTWA-ATTRIBUTION-001 first-touch referral capture", () => {
     expect(minimizeCtwaReferral({ ctwa_clid: " abc ", source_id: "1", source_type: "AD", headline: "h".repeat(900), campaign_id: "invented", ad_id: "invented" })).toEqual({ ctwaClid: "abc", sourceId: "1", sourceType: "ad", headline: "h".repeat(512), sourceUrl: undefined, body: undefined });
     expect(minimizeCtwaReferral({ headline: "only text" })).toBeUndefined();
     expect(minimizeCtwaReferral(undefined)).toBeUndefined();
+  });
+});
+
+describe("FLOW_V2 offer in the first message", () => {
+  const v2 = (setting = "true") => ({ ...(env() as unknown as Record<string, unknown>), FLOW_V2: setting });
+  let turn = 0;
+  const say = (input: string | Record<string, unknown>, runtime: unknown = v2()) => inbound(input, `synthetic-v2-${++turn}`, sender, runtime);
+  const exposures = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='FLOW_V2_EXPOSED'").get() as { n: number }).n;
+  const finish = async (runtime: unknown) => {
+    await say(tap("SEEDS_ONLY"), runtime);
+    await say({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } }, runtime);
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567"]) await say(value, runtime);
+    expect(conversation()?.state).toBe("REVIEW");
+  };
+
+  it.each([undefined, "false", "0", "junk"])("off for %j: the language step is unchanged", async (setting) => {
+    await say("Hello", { ...(env() as unknown as Record<string, unknown>), FLOW_V2: setting });
+    expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
+    expect(conversation()?.data.flowV2).toBeUndefined();
+    expect(exposures()).toBe(0);
+  });
+
+  it("shows the Urdu offer first and one tap reaches fertilizer, then the order review", async () => {
+    await say("Hello");
+    expect(buttons()).toEqual(["CONTINUE_ORDER", "LANG_EN"]);
+    expect(JSON.stringify(sends.at(-1))).toContain("For English");
+    expect(conversation()?.state).toBe("LANGUAGE");
+    expect(exposures()).toBe(1);
+    await say(tap("CONTINUE_ORDER"));
+    expect(conversation()).toMatchObject({ state: "FERTILIZER", data: { language: "ur" } });
+    expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY"]);
+    await finish(v2());
+  });
+
+  it("keeps the English route", async () => {
+    await say("Hello");
+    await say(tap("LANG_EN"));
+    expect(conversation()).toMatchObject({ state: "OFFER", data: { language: "en" } });
+    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    await say(tap("CONTINUE_ORDER"));
+    expect(conversation()?.state).toBe("FERTILIZER");
+    await finish(v2());
+  });
+
+  it("re-prompts typed text with the same first message and accepts typed 1 as Urdu", async () => {
+    await say("Hello");
+    await say("what is this");
+    expect(conversation()?.state).toBe("LANGUAGE");
+    expect(buttons()).toEqual(["CONTINUE_ORDER", "LANG_EN"]);
+    await say("1");
+    expect(conversation()).toMatchObject({ state: "OFFER", data: { language: "ur" } });
+    expect(exposures()).toBe(1);
+  });
+
+  it("supports cancel and restart", async () => {
+    await say("Hello");
+    await say(tap("CONTINUE_ORDER"));
+    await say("CANCEL");
+    expect(conversation()?.state).toBe("CANCELLED");
+    await say("START");
+    expect(conversation()?.state).toBe("LANGUAGE");
+    expect(buttons()).toEqual(["CONTINUE_ORDER", "LANG_EN"]);
+    await say(tap("CONTINUE_ORDER"));
+    expect(conversation()?.state).toBe("FERTILIZER");
+  });
+
+  it.each([["true", true], ["false", false]])("CAPI_CONSENT_LINE=%s on the order review", async (flag, shown) => {
+    const runtime = { ...v2(), CAPI_CONSENT_LINE: flag };
+    await say("Hello", runtime);
+    await say(tap("CONTINUE_ORDER"), runtime);
+    await finish(runtime);
+    expect(JSON.stringify(sends.at(-1)).includes("Meta")).toBe(shown);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
+  });
+
+  it("honours a prompt already sent after the flag is turned off", async () => {
+    await say("Hello");
+    await say(tap("CONTINUE_ORDER"), env());
+    expect(conversation()).toMatchObject({ state: "FERTILIZER", data: { language: "ur" } });
+  });
+
+  it("splits a percentage rollout stably per customer", () => {
+    const users = Array.from({ length: 2000 }, (_, index) => `9230${String(10000000 + index * 7919)}`);
+    configureFlowV2("10");
+    const first = users.map(isFlowV2User);
+    expect(users.map(isFlowV2User)).toEqual(first);
+    const share = first.filter(Boolean).length / users.length;
+    expect(share).toBeGreaterThan(0.07);
+    expect(share).toBeLessThan(0.13);
+    configureFlowV2(undefined);
+    expect(users.some(isFlowV2User)).toBe(false);
   });
 });

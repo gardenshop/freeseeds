@@ -1,4 +1,7 @@
 import { formatPkr } from "../../../packages/core/src/currency";
+import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
+import { configureCapiConsentLine, runCapiDryRun, sendCapiEvents, withCapiConsentLine } from "@gfs/core";
+import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { Hono } from "hono";
@@ -48,7 +51,16 @@ type Env = {
     WEBHOOK_VERIFY_TOKEN?: string;
     META_APP_SECRET?: string;
     META_CAPI_ENABLED?: string;
+    META_CAPI_TOKEN?: string;
+    META_CAPI_DRY_RUN?: string;
+    META_CAPI_START_AT?: string;
+    META_CAPI_TEST_EVENT_CODE?: string;
+    CAPI_CONSENT_LINE?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
+    FLOW_V2?: string;
+    REPLY_WATCHDOG?: string;
+    WHATSAPP_QUALITY_LOG?: string;
+    REPLY_WATCHDOG_ALERT_WA_ID?: string;
     META_DATASET_ID?: string;
     META_INSTANT_FORM_ENABLED?: string;
     META_LEAD_ACCESS_TOKEN?: string;
@@ -601,6 +613,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 app.use("*", async (c, next) => {
   configureCtwaAttribution(c.env.CTWA_ATTRIBUTION_CAPTURE);
+  configureFlowV2(c.env.FLOW_V2); configureCapiConsentLine(c.env.CAPI_CONSENT_LINE);
   const isolatedReadOnlyHealth = c.req.method === "GET" && c.req.path === "/health";
   if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.req.path !== "/webhooks/whatsapp" && !isolatedReadOnlyHealth) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   if (c.env.WHATSAPP_TEST_MODE === "true" && c.env.DEPLOYMENT_STATE !== "ISOLATED_WHATSAPP_TEST") return c.json({ error: "WHATSAPP_TEST_ISOLATION_REQUIRED" }, 503);
@@ -677,7 +690,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 // GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
 async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
@@ -691,6 +704,13 @@ async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
   } catch {
     return formatNeutralLanguagePrompt();
   }
+}
+
+// FLOW_V2 first message: the published Urdu offer itself (with its delivery-fee terms) plus the English route.
+async function flowV2Prompt(db: D1Database): Promise<string> {
+  const offer = (await publishedWhatsAppContent(db, "OFFER", "ur").catch(() => undefined))?.text?.trim();
+  if (!offer) return welcomeLanguagePrompt(db);
+  return `${formatWhatsAppText(offer, "ur")}\n\nFor English, tap "English".`;
 }
 
 type PendingCancellationEvent = { id: string; conversationId: string; maskedRef: string; stage: CancellationStage; language: "en" | "ur" | "UNKNOWN"; providerEventId: string; occurredAt: string };
@@ -1094,7 +1114,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? "REACTIVE_SERVICE_WINDOW" : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=association.kind==="LANGUAGE_SELECTION"?await welcomeLanguagePrompt(db):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const formattedBody=association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   try {
     sent = options.list ? await provider.sendList(to, formattedBody, options.list.buttonText, options.list.rows, options.image) : options.buttons?.length ? await provider.sendInteractive(to, formattedBody, options.buttons, options.image) : options.image ? await provider.sendImage(to, formattedBody, options.image) : await provider.sendText(to, formattedBody);
   } catch (error) {
@@ -1608,6 +1628,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const sessionFreeMessagingEvidence = data.freeMessagingEvidence;
   // The stored state, for the compare-and-swap save, before any closed-order reset below.
   const storedState = state;
+  // FLOW_V2: the one-tap button on the first message is the Urdu language choice and the offer acceptance in one.
+  // Keyed on the prompt marker, not the flag, so a prompt already sent keeps working after a rollback.
+  if (data.flowV2 && state === "LANGUAGE" && normalized === "CONTINUE_ORDER") { state = "OFFER"; data.language = "ur"; }
   // GFS-UNIFIED-CUSTOMER-FLOW-001 (Task091): a chat whose order was cancelled, archived or expired by an operator (Admin) is closed, so the
   // customer is never offered payment for a closed order and can begin again with the welcome.
   if (["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING"].includes(state) && data.orderId) {
@@ -2179,11 +2202,15 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     completePaymentMethods.length ? sessionContent("PAYMENT", "Choose a verified payment method.") : undefined
   ]);
   const paymentOptions = completePaymentMethods.map((method) => ({ id: paymentActionId(method.method), title: paymentActionTitle(payment!, method) }));
+  if (nextState === "REVIEW") reply = withCapiConsentLine(reply, data.language === "ur" ? "ur" : "en");
   let options: ConversationReplyOptions = feedbackOptions ?? {};
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
   } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (state === "COMPLETE" && normalized === "NEW_ORDER") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
-     options = { buttons: [{ id: "LANG_UR", title: "اردو" }, { id: "LANG_EN", title: "English" }] };
+    if (isFlowV2User(event.from)) {
+      data.flowV2 = true;
+      options = { buttons: [{ id: "CONTINUE_ORDER", title: "آرڈر جاری رکھیں" }, { id: "LANG_EN", title: "English" }] };
+    } else options = { buttons: [{ id: "LANG_UR", title: "اردو" }, { id: "LANG_EN", title: "English" }] };
   } else if (sessionFlowToken) {
     options = { flow: { id: flowId, token: sessionFlowToken } };
   } else if (nextState === "OFFER") {
@@ -2309,6 +2336,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(storedState, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
   if (sent.sent && sent.messageId) {
     const promptHash = await hashSourceEvidence(sent.messageId);
+    if (nextState === "LANGUAGE" && data.flowV2) {
+      // Cohort marker (opaque ids only) so drop-off can be compared between the two flows.
+      await db.prepare("INSERT OR IGNORE INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'FLOW_V2_EXPOSED','SYSTEM','FLOW_V2',?,?,'{}',?)")
+        .bind(`flow-v2:${conversationId}`, conversationId, event.id, new Date().toISOString()).run();
+    }
     const actionIds = [...(options.buttons ?? []).map(({ id }) => id), ...(options.list?.rows ?? []).map(({ id }) => id)];
     await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
       WHERE wa_id=? AND last_inbound_message_id=? AND state=?`)
@@ -3080,11 +3112,51 @@ async function handlePaymentConfirmedMessage(message: Message<{kind:string;idemp
 
 app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
+// REPLY_WATCHDOG is on unless set to "false". Every 5 minutes (D1 row quota); the opt-in quality log runs once a day, retried hourly.
+// Reports Click-to-WhatsApp order stages to Meta. Both modes are opt-in; a failure here never affects replies.
+async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  if (env.RECOVERY_MODE === "true") return;
+  const dryRun = env.META_CAPI_DRY_RUN === "true";
+  const live = env.META_CAPI_ENABLED === "true" && new Date(scheduledTime).getUTCMinutes() === 10;
+  if (!dryRun && !live) return;
+  try {
+    const now = new Date(scheduledTime);
+    if (dryRun) await runCapiDryRun(env.DB, env.META_WABA_ID ?? "", now);
+    if (live) {
+      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE }, now);
+      // eslint-disable-next-line no-console
+      if (outcome.sent || outcome.failed || outcome.unknown) console.log(JSON.stringify({ capi: outcome }));
+    }
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error("capi_report_failed", error instanceof Error ? error.message : "UNKNOWN");
+  }
+}
+
+async function watchReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const now = new Date(scheduledTime);
+  if (env.REPLY_WATCHDOG === "false" || !env.DB || now.getUTCMinutes() % 5 !== 0) return;
+  try {
+    await runReplyWatchdog(env.DB, { now, alertWaId: env.REPLY_WATCHDOG_ALERT_WA_ID, send: (to, body) => whatsappProvider(env).sendText(to, body) });
+    // Recovery mode makes no Graph calls. The owner alert is sent only when its recipient secret is set.
+    if (now.getUTCMinutes() === 0 && env.WHATSAPP_QUALITY_LOG === "true" && !isRecoveryMode(env) && env.META_PROVIDER_ENABLED === "true") {
+      await recordDailyPhoneQuality(env.DB, { accessToken: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, graphVersion: env.META_GRAPH_VERSION ?? "v26.0" }, now);
+    }
+  } catch {
+    // eslint-disable-next-line no-console -- the watchdog must never stop the rest of the scheduled run
+    console.error("REPLY_WATCHDOG_FAILED");
+  }
+}
+
 export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
+    configureFlowV2(env.FLOW_V2); configureCapiConsentLine(env.CAPI_CONSENT_LINE);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
+    // Before the recovery-mode exit: silence during recovery is exactly what must be reported.
+    await watchReplies(env, controller.scheduledTime);
+    await reportCapi(env, controller.scheduledTime);
     if (isRecoveryMode(env)) {
       if (env.DB && env.RECEIPTS) {
         await repairPendingRecoveryPayloadStores(env.DB,env.RECEIPTS);
@@ -3218,6 +3290,7 @@ export default {
   },
   async queue(batch: MessageBatch<{ kind: string; idempotencyKey: string; entityId: string; schemaVersion: 1 }>, env: Env["Bindings"]): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
+    configureFlowV2(env.FLOW_V2); configureCapiConsentLine(env.CAPI_CONSENT_LINE);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
     for (const message of batch.messages) {
       if (isRecoveryMode(env)) {

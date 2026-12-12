@@ -1,0 +1,8 @@
+# Reviewed 2026-12-12: test fixtures, config names and one token identifier (not a token).
+95d37a72d286ddef525b8de50f27f2654225b7ba:docs/RESOURCE_REGISTRY.md:generic-api-key:10
+8aa7358dad74e1dbe426817674146068d19e8a68:tests/whatsapp-test-relay-0048.test.ts:generic-api-key:12
+95cccef378d192f4936a359a74c2112e6a8fdb12:tests/meta-activation.test.ts:generic-api-key:156
+95cccef378d192f4936a359a74c2112e6a8fdb12:tests/meta-activation.test.ts:generic-api-key:191
+ebfd82379ac4ebd259802625a76ba59933608044:scripts/test-cloudflare-admin-deployment-preflight.mjs:generic-api-key:12
+507cdd4375f540f6181f7bb7e9f2be7624faff3e:scripts/test-gfs-credential-manager.ps1:generic-api-key:89
+0f61ed3c857f2910cbd5f585fbf9e9c9ae3bd6a1:docs/FINAL_REPORT.md:generic-api-key:9
