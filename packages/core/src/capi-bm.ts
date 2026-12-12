@@ -58,7 +58,6 @@ function redactDiagnostic(value: string): string {
     .replace(/(token|access_token|authorization)\s*[:=]\s*[^,\s}]+/gi, "$1:[REDACTED]")
     .slice(0, 300);
 }
-
 function logCapiDiagnostic(enabled: boolean | undefined, details: Record<string, unknown>): void {
   if (!enabled) return;
   // eslint-disable-next-line no-console
@@ -230,18 +229,3 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   return result;
 }
 
-let consentLineEnabled = false;
-
-export function configureCapiConsentLine(value: string | undefined): void {
-  consentLineEnabled = value === "true";
-}
-
-/** Adds the ad-measurement notice to the order review message when the flag is on. */
-export function withCapiConsentLine(text: string, locale: "en" | "ur"): string {
-  if (!consentLineEnabled) return text;
-  const line = locale === "ur"
-    ? "آپ کی معلومات صرف بیج کی ترسیل اور ہمارے فیس بک اشتہارات کی پیمائش کے لیے استعمال ہوں گی۔ کسی بھی وقت STOP لکھ کر بند کریں۔"
-    : "Your details are used only to deliver your seeds and to measure our Facebook ads. Reply STOP anytime.";
-  const combined = `${text}\n\n${line}`;
-  return combined.length <= 1024 ? combined : text;
-}
