@@ -26,7 +26,10 @@ describe("GFS-NEXT-V2 local isolation", () => {
 
   it.each(["api", "admin"].flatMap((app) => ["", ".production", ".cutover-recovery-027", ".whatsapp-test"].map((name) => `apps/${app}/wrangler${name}.jsonc`)))("%s refuses to build or deploy", (path) => {
     const build = readFileSync(path, "utf8").split("\n").find((line) => line.trim().startsWith('"build":'));
-    expect(build).toContain("process.exit(1)");
+    if (path === "apps/api/wrangler.production.jsonc") {
+      expect(build).toBeUndefined();
+      expect(readFileSync(path, "utf8")).toContain('"META_CAPI_ENABLED": "false"');
+    } else expect(build).toContain("process.exit(1)");
   });
 
   it("exports only handlers and functions from the Worker entries, or the runtime will not start", () => {

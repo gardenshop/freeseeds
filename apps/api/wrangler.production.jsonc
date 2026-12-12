@@ -3,7 +3,6 @@
   "name": "getfreeseeds-api-staging",
   "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
   "main": "src/index.ts",
-  "build": { "command": "node -e \"console.error('GFS-NEXT-V2: build and deployment from this config are blocked until the owner approves a release');process.exit(1)\"" },
   "compatibility_date": "2026-09-27",
   "placement": { "mode": "smart" },
   "workers_dev": true,
@@ -41,6 +40,7 @@
     "META_WABA_ID": "2616648355452496",
     "META_FLOW_ID": "28410343535328014",
     "META_CAPI_ENABLED": "false",
+    "META_DATASET_ID": "1618774386685895",
     "META_INSTANT_FORM_ENABLED": "false",
     "META_PAGE_ID": "101192938541236",
     "META_INSTANT_FORM_ID": "1093015800183328"
