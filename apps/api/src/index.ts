@@ -57,6 +57,8 @@ type Env = {
     META_CAPI_TEST_EVENT_CODE?: string;
     META_CAPI_TEST_ORDER_ID?: string;
     CAPI_DIAG?: string;
+    CAPI_MANUAL_RUN?: string;
+    CAPI_MANUAL_RUN_SECRET?: string;
     CAPI_CONSENT_LINE?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
     FLOW_V2?: string;
@@ -3111,6 +3113,16 @@ async function handlePaymentConfirmedMessage(message: Message<{kind:string;idemp
     message.retry({delaySeconds:retryDelaySeconds(attempt)});
   }
 }
+
+app.post("/internal/capi/manual", async (c) => {
+  const env = c.env as Env["Bindings"];
+  if (env.CAPI_MANUAL_RUN !== "true") return c.json({ error: "NOT_FOUND" }, 404);
+  const supplied = c.req.header("x-capi-manual-secret");
+  if (!env.CAPI_MANUAL_RUN_SECRET || !supplied || supplied !== env.CAPI_MANUAL_RUN_SECRET) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!env.META_CAPI_TEST_ORDER_ID) return c.json({ error: "TEST_ORDER_ALLOWLIST_REQUIRED" }, 400);
+  const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun: env.META_CAPI_DRY_RUN === "true", token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, testOrderId: env.META_CAPI_TEST_ORDER_ID, diagnostics: env.CAPI_DIAG === "true" }, new Date());
+  return c.json({ ok: true, outcome });
+});
 
 app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
