@@ -55,6 +55,8 @@ type Env = {
     META_CAPI_DRY_RUN?: string;
     META_CAPI_START_AT?: string;
     META_CAPI_TEST_EVENT_CODE?: string;
+    META_CAPI_TEST_ORDER_ID?: string;
+    CAPI_DIAG?: string;
     CAPI_CONSENT_LINE?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
     FLOW_V2?: string;
@@ -3123,7 +3125,7 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
     const now = new Date(scheduledTime);
     if (dryRun) await runCapiDryRun(env.DB, env.META_WABA_ID ?? "", now);
     if (live) {
-      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE }, now);
+      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, testOrderId: env.META_CAPI_TEST_ORDER_ID, diagnostics: env.CAPI_DIAG === "true" }, now);
       // eslint-disable-next-line no-console
       if (outcome.sent || outcome.failed || outcome.unknown) console.log(JSON.stringify({ capi: outcome }));
     }

@@ -42,11 +42,28 @@ export type CapiSettings = {
   wabaId?: string;
   startAt?: string;
   testEventCode?: string;
+  testOrderId?: string;
+  diagnostics?: boolean;
+  timeoutMs?: number;
 };
 
 export const CAPI_GRAPH_VERSION = "v27.0";
 const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SENDS_PER_RUN = 20;
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+function redactDiagnostic(value: string): string {
+  return value
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/(token|access_token|authorization)\s*[:=]\s*[^,\s}]+/gi, "$1:[REDACTED]")
+    .slice(0, 300);
+}
+
+function logCapiDiagnostic(enabled: boolean | undefined, details: Record<string, unknown>): void {
+  if (!enabled) return;
+  // eslint-disable-next-line no-console
+  console.error(JSON.stringify({ capiDiag: details }));
+}
 
 export function pakistanE164Digits(value: string | null | undefined): string | undefined {
   let digits = String(value ?? "").replace(/\D/g, "");
@@ -104,7 +121,7 @@ export async function buildCapiPayload(event: CapiPlannedEvent, wabaId: string) 
   };
 }
 
-export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 500): Promise<CapiOrderRow[]> {
+export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 500, testOrderId?: string): Promise<CapiOrderRow[]> {
   const rows = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.duplicate_review_required,o.created_at,
       c.normalized_phone,c.city,p.review_state,p.approved_amount,p.approved_at,
       h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
@@ -114,9 +131,10 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
     JOIN customers c ON c.id=o.customer_id
     LEFT JOIN payments p ON p.order_id=o.id
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
-    WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
+      WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
       AND EXISTS(SELECT 1 FROM ctwa_attribution_touches t WHERE t.wa_id=c.wa_id AND t.ctwa_clid IS NOT NULL)
-    ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
+      AND (? IS NULL OR o.id=?)
+    ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, testOrderId ?? null, testOrderId ?? null, limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }
 
@@ -149,11 +167,11 @@ export async function runCapiDryRun(db: CapiDb, wabaId: string, now = new Date()
  */
 export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = new Date(), transport: typeof fetch = fetch): Promise<{ sent: number; failed: number; unknown: number }> {
   const result = { sent: 0, failed: 0, unknown: 0 };
-  const { enabled, token, datasetId, wabaId, startAt } = settings;
+  const { enabled, token, datasetId, wabaId, startAt, testOrderId } = settings;
   const start = Date.parse(startAt ?? "");
   if (!enabled || !token || !datasetId || !wabaId || !Number.isFinite(start)) return result;
   const floor = Math.max(start, now.getTime() - MAX_EVENT_AGE_MS);
-  const orders = await loadCapiOrders(db, new Date(floor).toISOString());
+  const orders = await loadCapiOrders(db, new Date(floor).toISOString(), 500, testOrderId);
   const stamp = now.toISOString();
   for (const row of orders) {
     // An order the old pipeline already tried to report as a Purchase is never reported again.
@@ -167,19 +185,38 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
       let status: "SENT" | "FAILED" | "UNKNOWN_ACCEPTANCE" = "UNKNOWN_ACCEPTANCE";
       let error: string | null = null;
       let trace: string | null = null;
+      const url = `https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${datasetId}/events`;
       try {
-        const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${datasetId}/events`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ data: [await buildCapiPayload(event, wabaId)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) })
-        });
-        const body = await response.json().catch(() => ({})) as { events_received?: number; fbtrace_id?: string; error?: { code?: number; fbtrace_id?: string } };
+        const controller = new AbortController();
+        const timeoutMs = settings.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        let response: Response;
+        try {
+          response = await Promise.race([
+            transport(url, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+              body: JSON.stringify({ data: [await buildCapiPayload(event, wabaId)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) }),
+              signal: controller.signal
+            }),
+            new Promise<Response>((_, reject) => setTimeout(() => reject(new Error("CAPI_TIMEOUT")), timeoutMs))
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+        const rawBody = await response.text();
+        let body: { events_received?: number; fbtrace_id?: string; error?: { code?: number; error_subcode?: number; fbtrace_id?: string } } = {};
+        try { body = JSON.parse(rawBody) as typeof body; } catch { /* diagnostics retain the redacted raw body */ }
         trace = body.fbtrace_id ?? body.error?.fbtrace_id ?? null;
+        logCapiDiagnostic(settings.diagnostics, { event: event.stage, status: response.status, metaCode: body.error?.code ?? null, subcode: body.error?.error_subcode ?? null, fbtraceId: trace, response: redactDiagnostic(rawBody) });
         if (response.ok && body.events_received === 1) status = "SENT";
         else if (response.status < 500) { status = "FAILED"; error = `META_CAPI_${response.status}_${body.error?.code ?? "REJECTED"}`; }
         else error = `META_CAPI_${response.status}`;
-      } catch {
-        error = "META_CAPI_NETWORK";
+      } catch (caught) {
+        const exception = caught instanceof Error ? caught : new Error(String(caught));
+        const timedOut = exception.message === "CAPI_TIMEOUT" || exception.name === "AbortError";
+        error = timedOut ? "META_CAPI_TIMEOUT" : "META_CAPI_NETWORK";
+        logCapiDiagnostic(settings.diagnostics, { event: event.stage, status: null, errorName: exception.name, errorMessage: redactDiagnostic(exception.message) });
       }
       await db.prepare("UPDATE capi_events SET send_status=?,last_error=?,provider_response_id=?,sent_at=?,updated_at=? WHERE event_id=?")
         .bind(status, error, status === "SENT" ? trace : null, status === "SENT" ? stamp : null, stamp, event.eventId).run();
@@ -199,8 +236,8 @@ export function configureCapiConsentLine(value: string | undefined): void {
 export function withCapiConsentLine(text: string, locale: "en" | "ur"): string {
   if (!consentLineEnabled) return text;
   const line = locale === "ur"
-    ? "آرڈر کی تصدیق کرنے پر، اشتہارات کی کارکردگی جانچنے کے لیے آرڈر کی معلومات (فون نمبر خفیہ کوڈ کی صورت میں) Meta کو بھیجی جا سکتی ہیں۔"
-    : "If you confirm, order details (your phone number only in coded form) may be shared with Meta to measure our ads.";
+    ? "آپ کی معلومات صرف بیج کی ترسیل اور ہمارے فیس بک اشتہارات کی پیمائش کے لیے استعمال ہوں گی۔ کسی بھی وقت STOP لکھ کر بند کریں۔"
+    : "Your details are used only to deliver your seeds and to measure our Facebook ads. Reply STOP anytime.";
   const combined = `${text}\n\n${line}`;
   return combined.length <= 1024 ? combined : text;
 }

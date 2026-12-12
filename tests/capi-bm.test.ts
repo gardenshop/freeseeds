@@ -124,6 +124,24 @@ describe("business messaging CAPI sending", () => {
     await sendCapiEvents(db, settings, now, transport);
     expect(transport).toHaveBeenCalledTimes(2);
   });
+
+  it("classifies network, timeout and server failures without exposing the token", async () => {
+    seed("diag");
+    const diagnostics = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const network = vi.fn(async () => { throw new Error("connect ECONNREFUSED Bearer synthetic-capi-token"); });
+    expect(await sendCapiEvents(db, { ...settings, diagnostics: true }, now, network)).toEqual({ sent: 0, failed: 0, unknown: 2 });
+    expect(String(diagnostics.mock.calls.at(-1)?.[0])).not.toContain("synthetic-capi-token");
+    expect(String(diagnostics.mock.calls.at(-1)?.[0]).length).toBeLessThan(600);
+    sqlite.prepare("DELETE FROM capi_events").run();
+    const timeout = vi.fn(async () => await new Promise<Response>(() => undefined));
+    expect(await sendCapiEvents(db, { ...settings, diagnostics: true, timeoutMs: 5 }, now, timeout)).toEqual({ sent: 0, failed: 0, unknown: 2 });
+    expect((sqlite.prepare("SELECT last_error FROM capi_events").get() as { last_error: string }).last_error).toBe("META_CAPI_TIMEOUT");
+    sqlite.prepare("DELETE FROM capi_events").run();
+    const server = vi.fn(async () => new Response(JSON.stringify({ error: { code: 190, error_subcode: 33, fbtrace_id: "trace" } }), { status: 502 }));
+    expect(await sendCapiEvents(db, { ...settings, diagnostics: true }, now, server)).toEqual({ sent: 0, failed: 0, unknown: 2 });
+    expect((sqlite.prepare("SELECT last_error FROM capi_events").get() as { last_error: string }).last_error).toBe("META_CAPI_502");
+    diagnostics.mockRestore();
+  });
 });
 
 describe("business messaging CAPI dry run", () => {
