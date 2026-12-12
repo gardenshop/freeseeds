@@ -3949,6 +3949,15 @@ describe("FLOW_V2 offer in the first message", () => {
     expect(conversation()?.state).toBe("FERTILIZER");
   });
 
+  it.each([["true", true], ["false", false]])("CAPI_CONSENT_LINE=%s on the order review", async (flag, shown) => {
+    const runtime = { ...v2(), CAPI_CONSENT_LINE: flag };
+    await say("Hello", runtime);
+    await say(tap("CONTINUE_ORDER"), runtime);
+    await finish(runtime);
+    expect(JSON.stringify(sends.at(-1)).includes("Meta")).toBe(shown);
+    expect(buttons()).toEqual(["CONFIRM_ORDER"]);
+  });
+
   it("honours a prompt already sent after the flag is turned off", async () => {
     await say("Hello");
     await say(tap("CONTINUE_ORDER"), env());
