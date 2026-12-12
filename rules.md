@@ -3363,3 +3363,9 @@ The dashboard's active-card traffic telemetry briefly showed 98.9%/1.1%; this is
 - No repeated advertising measurement/privacy footer shall be injected into transactional WhatsApp messages. Required disclosures and opt-out controls are maintained separately.
 - Preserve STOP command handling, opt-out records, English/Urdu parity, pricing, fees, payment options, order numbering, buttons, RTL/LTR alignment, payment media, timers and free-only safeguards.
 - The retired English/Urdu footer is forbidden in every transactional source and rendered output. Any future copy change needs the source scan and bilingual message regression test.
+
+## GFS-AUTH017-RELEASE-001 (owner, 2026-12-12)
+
+- Migration compatibility root cause: the test's four pinned SHA-256 constants were stale and did not match the byte-identical reviewed migration blobs. The SQL files were not modified. Current verified hashes are recorded in `docs/release/GFS-V2-AUTH017-MESSAGE-CLEANUP.manifest.json`.
+- Recovery backlog root cause: the test intentionally submits 101 full synthetic webhook requests before two scheduler ticks; under the 52-worker Vitest suite the prior 15-second test budget was insufficient, while the isolated test completed in 6.7 seconds. The test budget is 30 seconds to reflect measured workload; no production timeout or recovery algorithm was changed.
+- Candidate source commit `06bf074`, manifest commits `78af50b` and `078203e`, branch `auth-017-orderflow-release-candidate` are pushed. Rollback is parent `1b62805`. Production traffic remains unchanged and deployment requires separate owner approval.
