@@ -116,6 +116,7 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
       AND EXISTS(SELECT 1 FROM ctwa_attribution_touches t WHERE t.wa_id=c.wa_id AND t.ctwa_clid IS NOT NULL)
+      AND NOT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id)
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }

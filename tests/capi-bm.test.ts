@@ -105,6 +105,15 @@ describe("business messaging CAPI sending", () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
+  it("sends nothing for a customer on the opt-out list", async () => {
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
+    sqlite.prepare("INSERT INTO payment_reminder_v2_opt_outs(customer_id,wa_id,opted_out_at,source) SELECT id,wa_id,?,'WHATSAPP' FROM customers WHERE id='c-1'").run(now.toISOString());
+    const transport = accepted();
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+    expect(stored()).toEqual([]);
+  });
+
   it("never replays quarantined rows or a legacy Purchase", async () => {
     seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
     const insert = sqlite.prepare("INSERT INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)");
