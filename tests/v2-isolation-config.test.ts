@@ -26,7 +26,8 @@ describe("GFS-NEXT-V2 local isolation", () => {
 
   it.each(["api", "admin"].flatMap((app) => ["", ".production", ".cutover-recovery-027", ".whatsapp-test"].map((name) => `apps/${app}/wrangler${name}.jsonc`)))("%s refuses to build or deploy", (path) => {
     const build = readFileSync(path, "utf8").split("\n").find((line) => line.trim().startsWith('"build":'));
-    expect(build).toContain("process.exit(1)");
+    // Production builds only through the parity gate, which fails without the owner's approved commit.
+    expect(build).toContain(path.endsWith("wrangler.production.jsonc") ? `node scripts/config-parity.mjs ${path.split("/")[1]}` : "process.exit(1)");
   });
 
   it("exports only handlers and functions from the Worker entries, or the runtime will not start", () => {

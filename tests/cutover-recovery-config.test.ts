@@ -61,7 +61,7 @@ describe("Task027 recovery deployment profiles", () => {
       r2_buckets: [{ binding: "RECEIPTS", bucket_name: "getfreeseeds-receipts-staging" }],
       queues: { producers: [{ binding: "EVENTS", queue: "getfreeseeds-events-staging" }], consumers: [{ queue: "getfreeseeds-events-staging", dead_letter_queue: "getfreeseeds-events-staging-dlq" }] },
       triggers: { crons: ["* * * * *"] },
-      vars: { RECOVERY_MODE: "false", META_PROVIDER_ENABLED: "true", META_CAPI_ENABLED: "false", WHATSAPP_TEST_RELAY_ENABLED: "false", ORDER_INTENT_AUTOMATION_ENABLED: "false", WHATSAPP_TEST_MODE: "false" }
+      vars: { RECOVERY_MODE: "false", META_PROVIDER_ENABLED: "true", META_CAPI_ENABLED: "false", WHATSAPP_TEST_RELAY_ENABLED: "false", ORDER_INTENT_AUTOMATION_ENABLED: "true", ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", SHIPMENT_NOTIFICATIONS_ENABLED: "true", CAPI_CONSENT_LINE: "false", META_CAPI_DRY_RUN: "true", META_DATASET_ID: "1618774386685895", WHATSAPP_TEST_MODE: "false" }
     });
     expect(api.d1_databases).toEqual(apiRecovery.d1_databases);
     expect(api.r2_buckets).toEqual(apiRecovery.r2_buckets);
