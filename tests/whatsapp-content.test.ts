@@ -1,3 +1,5 @@
+import { isAdOptOutText } from "../packages/core/src/ad-optout";
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -204,5 +206,15 @@ describe("GFS-111 WhatsApp content", () => {
     expect(migration).toContain("CREATE TABLE whatsapp_content_version_action_labels");
     expect(migration).not.toContain("UPDATE whatsapp_content_template_versions");
     for (const actionId of ["LANG_EN", "LANG_UR", "ADD_FERTILIZER", "SEEDS_ONLY", "PLACE_ORDER", "BACK", "PAY_JAZZCASH", "CHECK_ORDER", "PAYMENT_HELP", "SUPPORT"]) expect(migration).toContain(`'${actionId}'`);
+  });
+});
+
+describe("privacy notice", () => {
+  it("states ad measurement and the STOP opt-out in English and Urdu", () => {
+    const source = readFileSync("apps/api/src/index.ts", "utf8");
+    const page = source.slice(source.indexOf('app.get("/privacy"'), source.indexOf('app.get("/data-deletion"'));
+    expect(page).toContain("To opt out, send STOP in the same WhatsApp conversation.");
+    expect(page).toContain("اس سے باہر ہونے کے لیے اسی واٹس ایپ گفتگو میں STOP لکھ کر بھیجیں۔");
+    expect(isAdOptOutText("STOP")).toBe(true);
   });
 });
