@@ -1,9 +1,10 @@
-export type SafeCapiGraphError = { code?: string; subcode?: string; httpStatus?: number };
+export type SafeCapiGraphError = { kind: "GRAPH_HTTP_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE"; code?: string; subcode?: string; httpStatus?: number };
 
 export type CapiDiagnosticCapability = {
   diagnostic: "META_CAPI_TOKEN_CAPABILITIES";
   graphVersion: string;
-  credentialValid: boolean;
+  credentialValid: boolean | null;
+  credentialValidity: "VALID" | "INVALID" | "UNKNOWN";
   tokenSubjectId?: string;
   configuredAppId?: string;
   permissions: Array<{ permission: string; status: string }>;
@@ -25,12 +26,12 @@ function safeDigits(value: unknown): string | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) ? String(value) : typeof value === "string" && /^\d{1,32}$/.test(value) ? value : undefined;
 }
 
-export function safeCapiGraphError(value: unknown, httpStatus?: number): SafeCapiGraphError {
+export function safeCapiGraphError(value: unknown, httpStatus?: number, kind: SafeCapiGraphError["kind"] = "GRAPH_HTTP_ERROR"): SafeCapiGraphError {
   const object = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const error = object.error && typeof object.error === "object" ? object.error as Record<string, unknown> : object;
   const code = safeDigits(error.code);
   const subcode = safeDigits(error.error_subcode);
-  return { ...(code ? { code } : {}), ...(subcode ? { subcode } : {}), ...(httpStatus !== undefined ? { httpStatus } : {}) };
+  return { kind, ...(code ? { code } : {}), ...(subcode ? { subcode } : {}), ...(httpStatus !== undefined ? { httpStatus } : {}) };
 }
 
 export async function matchesCapiDiagnosticToken(expected: string | undefined, supplied: string | undefined, capiToken: string | undefined, expiresAt: string | undefined, now = Date.now()): Promise<boolean> {

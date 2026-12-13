@@ -35,7 +35,7 @@ describe("Meta activation safety boundary", () => {
     const body = await response.json() as Record<string, unknown>;
 
     expect(response.status).toBe(200);
-    expect(body).toMatchObject({ diagnostic: "META_CAPI_TOKEN_CAPABILITIES", credentialValid: true, datasetAccessible: true, wabaAccessible: true, sendsEvents: false, writesDatabase: false });
+    expect(body).toMatchObject({ diagnostic: "META_CAPI_TOKEN_CAPABILITIES", credentialValid: true, credentialValidity: "VALID", datasetAccessible: true, wabaAccessible: true, sendsEvents: false, writesDatabase: false });
     expect((body.requiredPermissions as Record<string, boolean>).whatsapp_business_manage_events).toBe(true);
     expect(calls.every((call) => call.method === "GET")).toBe(true);
     expect(calls.every((call) => !call.url.includes("access_token=") && !call.url.includes(capiToken))).toBe(true);
@@ -56,6 +56,26 @@ describe("Meta activation safety boundary", () => {
     expect(expired.status).toBe(404);
     expect(query.status).toBe(404);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("reports unknown rather than invalid when Graph transport fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network fixture"); }));
+    const diagnosticToken = "diagnostic-token-fixture-32-characters-long";
+    const response = await api.fetch(new Request("https://api.example.test/_internal/meta-capi-capabilities", { headers: { Authorization: `Bearer ${diagnosticToken}` } }), {
+      META_CAPI_DIAGNOSTIC_TOKEN: diagnosticToken,
+      META_CAPI_DIAGNOSTIC_EXPIRES_AT: new Date(Date.now() + 60_000).toISOString(),
+      META_CAPI_TOKEN: "capi-token-fixture-not-for-output",
+      META_DATASET_ID: "1210750267244729",
+      META_WABA_ID: "2616648355452496",
+      META_APP_ID: "2354726831735899",
+      META_PHONE_NUMBER_ID: "1323932417479627",
+      META_GRAPH_VERSION: "v27.0"
+    } as never);
+    const body = await response.json() as Record<string, unknown>;
+    expect(response.status).toBe(200);
+    expect(body.credentialValid).toBeNull();
+    expect(body.credentialValidity).toBe("UNKNOWN");
+    expect((body.graphErrors as Array<Record<string, unknown>>).some((error) => error.kind === "NETWORK_ERROR")).toBe(true);
   });
 
   it("does not call Graph or expose a token when the secret binding is missing", async () => {

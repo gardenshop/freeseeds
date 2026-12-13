@@ -28,7 +28,7 @@ import { pakistanPostProvider } from "../../../packages/core/src/postal";
 import { labelRendererPrepared, prepareLabelRenderer } from "./label-render";
 import { checkoutHeaderImage, type CheckoutCard, type VisualMethod } from "./visual-checkout";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
-import { buildCapiDiagnosticCapability, matchesCapiDiagnosticToken, safeCapiGraphError } from "./capi-diagnostic";
+import { buildCapiDiagnosticCapability, matchesCapiDiagnosticToken, safeCapiGraphError, type SafeCapiGraphError } from "./capi-diagnostic";
 
 type Env = {
   Bindings: {
@@ -2495,15 +2495,16 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
 
 app.get("/health", (c) => c.json({ ok: true, service: "getfreeseeds-api", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", whatsapp: c.env.META_PROVIDER_ENABLED === "true" && c.env.WHATSAPP_PROVIDER === "meta" ? "enabled" : "disabled-until-meta-onboarding" }));
 
-async function readCapiDiagnosticGraph(graphVersion: string, token: string | undefined, path: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; subcode?: string; httpStatus?: number } }> {
-  if (!token) return { ok: false, error: { code: "CAPI_TOKEN_UNAVAILABLE" } };
+async function readCapiDiagnosticGraph(graphVersion: string, token: string | undefined, path: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: SafeCapiGraphError }> {
+  if (!token) return { ok: false, error: { kind: "NETWORK_ERROR", code: "CAPI_TOKEN_UNAVAILABLE" } };
   try {
     const response = await fetch(`https://graph.facebook.com/${graphVersion}/${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
     const parsed = await response.json().catch(() => ({})) as unknown;
-    if (!response.ok) return { ok: false, error: safeCapiGraphError(parsed, response.status) };
-    return { ok: true, data: parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {} };
+    if (!response.ok) return { ok: false, error: safeCapiGraphError(parsed, response.status, "GRAPH_HTTP_ERROR") };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, error: safeCapiGraphError({}, response.status, "INVALID_RESPONSE") };
+    return { ok: true, data: parsed as Record<string, unknown> };
   } catch {
-    return { ok: false, error: { code: "META_GRAPH_UNAVAILABLE" } };
+    return { ok: false, error: { kind: "NETWORK_ERROR", code: "META_GRAPH_UNAVAILABLE" } };
   }
 }
 
@@ -2521,12 +2522,15 @@ app.get("/_internal/meta-capi-capabilities", async (c) => {
   const graphErrors = [
     ...(subject.error ? [subject.error] : []),
     ...(dataset.error ? [dataset.error] : []),
-    ...(activation.graph.error ? [{ code: activation.graph.error.code, httpStatus: activation.graph.error.status }] : []),
-    ...(activation.graph.permissionError ? [{ code: activation.graph.permissionError.code, httpStatus: activation.graph.permissionError.status }] : [])
+    ...(activation.graph.error ? [{ kind: "GRAPH_HTTP_ERROR" as const, code: activation.graph.error.code, httpStatus: activation.graph.error.status }] : []),
+    ...(activation.graph.permissionError ? [{ kind: "GRAPH_HTTP_ERROR" as const, code: activation.graph.permissionError.code, httpStatus: activation.graph.permissionError.status }] : [])
   ];
+  const transportUnknown = graphErrors.some((error) => error.kind === "NETWORK_ERROR" || error.kind === "INVALID_RESPONSE");
+  const credentialValid = subject.ok && dataset.ok && activation.graph.configured && !activation.graph.error && !activation.graph.permissionError;
   return c.json(buildCapiDiagnosticCapability({
     graphVersion,
-    credentialValid: subject.ok && dataset.ok && activation.graph.configured && !activation.graph.error && !activation.graph.permissionError,
+    credentialValid: transportUnknown ? null : credentialValid,
+    credentialValidity: transportUnknown ? "UNKNOWN" : credentialValid ? "VALID" : "INVALID",
     ...(subject.data?.id && /^\d{1,32}$/.test(String(subject.data.id)) ? { tokenSubjectId: String(subject.data.id) } : {}),
     ...(c.env.META_APP_ID ? { configuredAppId: c.env.META_APP_ID } : {}),
     permissions,
