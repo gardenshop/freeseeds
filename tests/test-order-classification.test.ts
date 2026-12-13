@@ -61,6 +61,14 @@ describe("owner-confirmed test order classification", () => {
     expect((await classify(db, "test", "yes")).status).toBe(400);
   });
 
+  it("classifies a cancelled acceptance checkout without changing its state or money", async () => {
+    const { sqlite, db } = database();
+    sqlite.prepare("UPDATE orders SET order_number='FS-48JS-C4EH-2Y6W',state='CANCELLED',payment_status='CANCELLED' WHERE id='genuine'").run();
+    expect((await classify(db, "genuine", "CLASSIFY FS-48JS-C4EH-2Y6W AS TEST")).body).toEqual({ ok: true });
+    expect(sqlite.prepare("SELECT test_order,state,payment_status,total_payable FROM orders WHERE id='genuine'").get())
+      .toEqual({ test_order: 1, state: "CANCELLED", payment_status: "CANCELLED", total_payable: 250 });
+  });
+
   it("refuses other orders and a missing confirmation", async () => {
     const { sqlite, db } = database();
     expect((await classify(db, "genuine", "CLASSIFY FS-261019-000002 AS TEST")).status).toBe(409);
@@ -84,7 +92,7 @@ describe("classification button", () => {
     const { db } = database();
     const env = { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never;
     const get = async (path: string) => app.fetch(new Request(`${origin}${path}`, { headers: auth }), env);
-    expect(await (await get("/orders")).text()).toContain('order.classifiedTest||!["FS-261019-000001","FS-K140-XEXQ-CDBD"].includes(order.orderNumber)');
+    expect(await (await get("/orders")).text()).toContain('order.classifiedTest||!["FS-261019-000001","FS-K140-XEXQ-CDBD","FS-48JS-C4EH-2Y6W","FS-1A8E-ZHCD-TF17","FS-WA28-WADD-RRQK","FS-QGBN-GZS0-HK89"].includes(order.orderNumber)');
     const flag = async () => ((await (await get("/api/orders/test")).json()) as { order: { classifiedTest: boolean } }).order.classifiedTest;
     expect(await flag()).toBe(false);
     await classify(db, "test", "CLASSIFY FS-261019-000001 AS TEST");

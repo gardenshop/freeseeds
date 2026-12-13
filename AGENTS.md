@@ -8,3 +8,4 @@ Read `rules.md` before doing anything.
 - Verify external dashboard account identity before every mutation and record the result.
 - Do not expose secrets or real customer data in source, logs, screenshots, tests, or documentation.
 - **GFS-ADS-READONLY-001:** all active ads are strictly read-only: no edit, pause, restart, duplicate, replace, publish, or change to anything that affects their delivery. Full rule in `rules.md`.
+- **GFS-CAPI-DATA-001:** one conversion dataset, order-bound verified attribution, opt-out respected, sending off. Full rule in `rules.md`.

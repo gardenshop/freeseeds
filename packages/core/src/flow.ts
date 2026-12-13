@@ -1,4 +1,4 @@
-import { getFirstCtwaTouch } from "./ctwa-attribution";
+import { getCtwaClickForOrder, getFirstCtwaTouch } from "./ctwa-attribution";
 import { FlowSubmission, InstantFormSubmission, LeadSource, normalizeContactNumber, normalizeMobileContactNumber, normalizeWhatsAppWaId } from "./domain";
 import { createLeadEvent } from "./capi";
 import { allocateOrderIdentity, ORDER_REFERENCE_MAX_ATTEMPTS } from "./order-number";
@@ -101,6 +101,8 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
     const touch = await getFirstCtwaTouch(db, normalizedTrustedWaId);
     if (touch) attribution = { ctwaClid: touch.ctwaClid, sourceId: touch.sourceId, sourceType: touch.sourceType, sourceUrl: touch.sourceUrl, headline: touch.headline, body: touch.body, touch: "FIRST", touchReceivedAt: touch.receivedAt };
   }
+  // Order-bound, verified identity of the ad click. Repeat customers' rows carry no wa_id, so this is their only link.
+  const adClick = normalizedTrustedWaId ? await getCtwaClickForOrder(db, normalizedTrustedWaId, nowDate) : undefined;
   const existingWhatsAppCustomer = normalizedTrustedWaId
     ? await db.prepare("SELECT id,wa_id FROM customers WHERE wa_id IN (?,?) LIMIT 1").bind(normalizedTrustedWaId, `+${normalizedTrustedWaId}`).first<{ id: string; wa_id: string | null }>()
     : undefined;
@@ -145,6 +147,7 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
     ...(options.idempotencyKey ? [db.prepare("INSERT INTO order_requests (idempotency_key,order_id,source,created_at) VALUES (?,?,?,?)").bind(options.idempotencyKey, orderId, options.source, now)] : []),
     ...(options.source === "META_INSTANT_FORM" ? [db.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,available_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), `whatsapp_order_confirmation_${orderId}`, "WHATSAPP_ORDER_CONFIRMATION", orderId, JSON.stringify({ orderId, customerId }), "PENDING", now, now, now)] : []),
       db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), `${options.source}_SUBMITTED`, "CUSTOMER", "ORDER", orderId, correlationId, JSON.stringify({ orderNumber, source: options.source }), now),
+      ...(adClick ? [db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,'ORDER_AD_IDENTITY','SYSTEM','ORDER_AD_IDENTITY',?,?,?,?)").bind(`order-identity:${orderId}`, orderId, correlationId, JSON.stringify({ waId: normalizedTrustedWaId, ctwaClid: adClick.ctwaClid, referralAt: adClick.receivedAt }), now)] : []),
       ...(cooldownClaimed ? [db.prepare("UPDATE order_eligibility_locks SET order_number=? WHERE household_key=? AND order_id=?").bind(orderNumber, addressHash, orderId)] : []),
       ...(cooldownExempt ? [db.prepare("INSERT INTO order_eligibility_locks (household_key,order_id,order_number,last_order_at) VALUES (?,?,?,?) ON CONFLICT(household_key) DO UPDATE SET order_id=excluded.order_id,order_number=excluded.order_number,last_order_at=excluded.last_order_at").bind(addressHash, orderId, orderNumber, now)] : [])
     ];

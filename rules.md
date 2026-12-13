@@ -493,3 +493,12 @@ No production test runs during the freeze. Before any future authorized producti
 - No script, service or automation may call Meta's advertising (Marketing) API with a write method. `tests/ads-readonly.test.ts` enforces that the code does not call it at all.
 - No Hoja modification or audience migration under Free Seeds authorization.
 - Do not ask for exceptions. Only a new, explicit owner instruction naming the ad and the change lifts this rule; it outranks every task brief.
+
+## GFS-CAPI-DATA-001: conversion data isolation and attribution (owner decision, 2026-12-13, AUTH-028R11)
+
+- Isolation scope is Free Seeds versus Hoja datasets, Pixels, credentials, customer data and conversion routing. Shared advertising account history is recorded as a finding but does not by itself block conversion reporting.
+- The only conversion destination is dataset `1618774386685895`, enforced in code (`CAPI_APPROVED_DATASET_ID`). Never send Free Seeds conversions anywhere else.
+- Attribution: when an order is created for a WhatsApp-verified sender with an ad click no older than seven days, the sender and click are recorded against that order. A click is never moved to another order, and a typed number is never trusted.
+- An ad measurement opt-out on any of the sender's records stops the order from being reported.
+- Test records are excluded from business reporting only through the audited owner-confirmed test classification. Never delete or rewrite order or financial records.
+- Sending stays off (`META_CAPI_ENABLED=false`, dry-run on, footer off, test route disabled) until the owner decides otherwise. Never replay historical events.

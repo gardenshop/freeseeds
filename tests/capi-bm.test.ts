@@ -32,7 +32,7 @@ function seed(id: string, options: { clid?: string | null; state?: string; payme
     .run(`o-${id}`, `SIM-${id}`, `c-${id}`, "SYNTHETIC", 1, 0, 250, 250, options.state ?? "DETAILS_COMPLETED", options.paymentStatus ?? "PENDING", at, at, options.testOrder ?? 0, options.testOrder ?? 0, options.testOrder ? "RECIPIENT_SCOPED_TEST_ORDER" : null);
   if (options.review) sqlite.prepare("INSERT INTO payments (id,order_id,expected_amount,approved_amount,review_state,approved_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
     .run(`p-${id}`, `o-${id}`, 250, options.approved ?? null, options.review, options.approved ? at : null, at, at);
-  if (options.clid !== null) sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,inbound_event_id,received_at) VALUES (?,'FIRST',?,?,?)")
+  if (options.clid !== null) sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'FIRST',?,'ad',?,?)")
     .run(wa, options.clid ?? `clid-${id}`, `e-${id}`, new Date(Date.parse(at) - 60_000).toISOString());
 }
 

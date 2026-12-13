@@ -106,28 +106,39 @@ export async function buildCapiPayload(event: CapiPlannedEvent, wabaId: string) 
   };
 }
 
+// The order-bound record written at order creation; absent for orders without a verified ad click at that moment.
+const IDENTITY_JOIN = "LEFT JOIN audit_log i ON i.id='order-identity:'||o.id AND i.action='ORDER_AD_IDENTITY'";
+const IDENTITY_WA = "json_extract(i.metadata_json,'$.waId')";
+// An opt-out on any customer row or on either identifier of the sender stops the order.
+const OPTED_OUT = `(EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR ltrim(x.wa_id,'+') IN (ltrim(c.wa_id,'+'), ${IDENTITY_WA}))
+      OR EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND ltrim(a.entity_id,'+') IN (ltrim(c.wa_id,'+'), ${IDENTITY_WA})))`;
+// Orders without that record: the customer row's own wa_id and an ad click no older than seven days at order time.
+const ROW_CLICK = `(SELECT t.ctwa_clid FROM ctwa_attribution_touches t WHERE t.wa_id=ltrim(c.wa_id,'+') AND t.ctwa_clid IS NOT NULL AND t.source_type='ad'
+        AND t.received_at<=o.created_at AND julianday(o.created_at)-julianday(t.received_at)<=7 ORDER BY t.received_at DESC LIMIT 1)`;
+const ORDER_CLICK = `CASE WHEN i.id IS NULL THEN ${ROW_CLICK} ELSE json_extract(i.metadata_json,'$.ctwaClid') END`;
+// A customer row that names a different WhatsApp user than the record is never attributed.
+const SAME_SENDER = `(i.id IS NULL OR c.wa_id IS NULL OR ltrim(c.wa_id,'+')=${IDENTITY_WA})`;
+
 export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 500): Promise<CapiOrderRow[]> {
   const rows = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.duplicate_review_required,o.created_at,
       c.normalized_phone,c.city,p.review_state,p.approved_amount,p.approved_at,
       h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
-      (SELECT t.ctwa_clid FROM ctwa_attribution_touches t WHERE t.wa_id=c.wa_id AND t.ctwa_clid IS NOT NULL AND t.received_at<=o.created_at
-        ORDER BY t.received_at DESC LIMIT 1) AS ctwa_clid
+      ${ORDER_CLICK} AS ctwa_clid
     FROM orders o
     JOIN customers c ON c.id=o.customer_id
+    ${IDENTITY_JOIN}
     LEFT JOIN payments p ON p.order_id=o.id
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
-      AND EXISTS(SELECT 1 FROM ctwa_attribution_touches t WHERE t.wa_id=c.wa_id AND t.ctwa_clid IS NOT NULL)
-      AND NOT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id)
-      AND NOT EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND a.entity_id=c.wa_id)
+      AND ${SAME_SENDER}
+      AND (${ORDER_CLICK}) IS NOT NULL
+      AND NOT ${OPTED_OUT}
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }
 
-async function isOptedOut(db: CapiDb, customerId: string): Promise<boolean> {
-  return Boolean(await db.prepare(`SELECT 1 AS found FROM customers c WHERE c.id=? AND (
-      EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id)
-      OR EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND a.entity_id=c.wa_id))`).bind(customerId).first());
+async function isOptedOut(db: CapiDb, orderId: string): Promise<boolean> {
+  return Boolean(await db.prepare(`SELECT 1 AS found FROM orders o JOIN customers c ON c.id=o.customer_id ${IDENTITY_JOIN} WHERE o.id=? AND ${OPTED_OUT}`).bind(orderId).first());
 }
 
 /** Builds every payload and records only counts. Writes no capi_events row and makes no network call. */
@@ -172,7 +183,7 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
       if (result.sent + result.failed + result.unknown >= MAX_SENDS_PER_RUN) return result;
       if (Date.parse(event.occurredAt) < floor || (event.stage === "Purchase" && legacyPurchase)) continue;
       // Checked again here: the opt-out may have arrived after the orders were loaded.
-      if (await isOptedOut(db, event.customerId)) break;
+      if (await isOptedOut(db, event.orderId)) break;
       const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
         VALUES (?,?,?,?,?,'SENDING',1,?,?)`).bind(crypto.randomUUID(), event.eventId, event.stage, event.orderId, event.customerId, stamp, stamp).run();
       if (!claim.meta?.changes) continue;
