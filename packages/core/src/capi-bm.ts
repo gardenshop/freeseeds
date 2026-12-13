@@ -45,6 +45,8 @@ export type CapiSettings = {
 };
 
 export const CAPI_GRAPH_VERSION = "v27.0";
+/** Owner decision (AUTH-028R5): the only destination for conversion events. Anything else sends nothing. */
+export const CAPI_APPROVED_DATASET_ID = "5884814618202496";
 const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SENDS_PER_RUN = 20;
 
@@ -116,8 +118,16 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
       AND EXISTS(SELECT 1 FROM ctwa_attribution_touches t WHERE t.wa_id=c.wa_id AND t.ctwa_clid IS NOT NULL)
+      AND NOT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id)
+      AND NOT EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND a.entity_id=c.wa_id)
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
+}
+
+async function isOptedOut(db: CapiDb, customerId: string): Promise<boolean> {
+  return Boolean(await db.prepare(`SELECT 1 AS found FROM customers c WHERE c.id=? AND (
+      EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.customer_id=c.id OR x.wa_id=c.wa_id)
+      OR EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND a.entity_id=c.wa_id))`).bind(customerId).first());
 }
 
 /** Builds every payload and records only counts. Writes no capi_events row and makes no network call. */
@@ -151,7 +161,7 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   const result = { sent: 0, failed: 0, unknown: 0 };
   const { enabled, token, datasetId, wabaId, startAt } = settings;
   const start = Date.parse(startAt ?? "");
-  if (!enabled || !token || !datasetId || !wabaId || !Number.isFinite(start)) return result;
+  if (!enabled || !token || datasetId !== CAPI_APPROVED_DATASET_ID || !wabaId || !Number.isFinite(start)) return result;
   const floor = Math.max(start, now.getTime() - MAX_EVENT_AGE_MS);
   const orders = await loadCapiOrders(db, new Date(floor).toISOString());
   const stamp = now.toISOString();
@@ -161,6 +171,8 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
     for (const event of planCapiEvents(row)) {
       if (result.sent + result.failed + result.unknown >= MAX_SENDS_PER_RUN) return result;
       if (Date.parse(event.occurredAt) < floor || (event.stage === "Purchase" && legacyPurchase)) continue;
+      // Checked again here: the opt-out may have arrived after the orders were loaded.
+      if (await isOptedOut(db, event.customerId)) break;
       const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
         VALUES (?,?,?,?,?,'SENDING',1,?,?)`).bind(crypto.randomUUID(), event.eventId, event.stage, event.orderId, event.customerId, stamp, stamp).run();
       if (!claim.meta?.changes) continue;

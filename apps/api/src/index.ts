@@ -1,6 +1,6 @@
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
-import { runCapiDryRun, sendCapiEvents } from "@gfs/core";
+import { isAdOptOutText, recordAdOptOuts, runCapiDryRun, sendCapiEvents } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
@@ -1541,6 +1541,15 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let originalStateData = row?.state_data ?? "{}";
   let data: ConversationData = {};
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
+  // Opting out of ad measurement never fills a question, moves the step or cancels an order.
+  if (typeof message.text?.body === "string" && isAdOptOutText(message.text.body)) {
+    const locale = data.language ?? (/[\u0600-\u06FF]/.test(message.text.body) ? "ur" : "en");
+    const confirmation = locale === "ur"
+      ? "ٹھیک ہے۔ اب آپ کی معلومات ہمارے اشتہارات کی پیمائش کے لیے نہیں بھیجی جائیں گی۔ آرڈر کے پیغامات جاری رہیں گے۔ آرڈر منسوخ کرنے کے لیے CANCEL لکھیں۔"
+      : "Done. We will no longer send your details for ad measurement. Messages about your order will continue. To cancel an order, send CANCEL.";
+    await sendConversationReply(db, provider, event.from, event.id, confirmation, {}, `conversation_reply:${event.id}`, { locale, reactiveBudget });
+    return true;
+  }
   // An answer typed before the last one already used must not fill a later question.
   const appliedSentAt = Number((data as ConversationData & { lastTypedInput?: { sentAt?: number } }).lastTypedInput?.sentAt ?? 0);
   const sentAt = Number((message as { timestamp?: unknown }).timestamp) || 0;
@@ -2611,6 +2620,7 @@ app.post("/webhooks/whatsapp", async (c) => {
       return c.json({ error: "RECOVERY_WEBHOOK_PAYLOAD_DURABILITY_UNAVAILABLE" }, 503);
     }
   }
+  if (c.env.DB && !testMode) await recordAdOptOuts(c.env.DB, inbound);
   if (recoveryMode && !testMode) {
     if (c.env.DB) for (const event of inbound) {
       if (event.kind === "media") {

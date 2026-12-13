@@ -5,6 +5,7 @@ export * from "./currency";
 export * from "./payments";
 export * from "./capi";
 export * from "./capi-bm";
+export * from "./ad-optout";
 export * from "./receipt";
 export * from "./flow";
 export * from "./queue";
