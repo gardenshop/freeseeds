@@ -124,6 +124,7 @@ describe("daily COD synchronisation", () => {
     await baseline(line(1), line(2, { tracking: "VPL26110002", phone: "03001234502" }));
     save(book(line(1, { rtn: "R" }), line(2, { date: "13-11-2026", rcv: 300 }), line(3, { tracking: "VPL26110002", phone: "03001234502", rtn: "R" })));
     expect((await run()).summary).toMatchObject({ settled: 1, duplicates: 1 });
+    expect((await run()).summary).toMatchObject({ uploaded: 0, duplicates: 1 });
     expect(settledCount()).toBe(1);
   });
 
