@@ -518,7 +518,7 @@ No production test runs during the freeze. Before any future authorized producti
 - **Attribution**: the order-bound ad click ID first; never invent one. The hashed-phone path (`META_CAPI_PHONE_MATCH`) is off until the owner switches it on, and applies only to senders with an ad referral within seven days of the order. Only the Meta-verified sender number is hashed; a typed number is never sent.
 - **Privacy**: opted-out senders are never reported; send only what the published notice lists.
 - **Destination**: dataset `1618774386685895` only.
-- **Activation** needs all of: `META_CAPI_ENABLED=true`, `META_CAPI_DRY_RUN=false`, `META_CAPI_START_AT`, and the D1 `configuration` row `capi.delivery` = `ON`. Start with `META_CAPI_MAX_PER_RUN=1` and reconcile accepted events before raising it.
+- **Activation** needs all of: `META_CAPI_ENABLED=true`, `META_CAPI_DRY_RUN=false`, `META_CAPI_START_AT`, and the D1 `configuration` row `capi.delivery` = `ON`. Start with `META_CAPI_MAX_PER_RUN=1` and `META_CAPI_MAX_PER_HOUR=1`, and reconcile accepted events before raising either.
 - **Kill switch** (immediate, no deploy): `UPDATE configuration SET value='OFF', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key='capi.delivery'`. A rejected, unreceived, uncertain or unfinished send sets it to `HALTED`; investigate in Events Manager before writing `ON` again, and never resend that event.
 - **Rollback**: switch off first, then deploy the previous version with sending disabled. Never enable sending on a rolled-back version.
 
@@ -536,6 +536,15 @@ No production test runs during the freeze. Before any future authorized producti
 - One tracking number is one parcel. A repeat means it was returned once and sent again; the later attempt decides whether it was returned or received. Count its money at most once. A repeat that disagrees on consignee, phone or amount, or shows money followed by a return, is held.
 - Match by tracking, then contact, name, address, product, amount and date. A phone number alone is never enough when more than one order is possible. Never mark all of a number's orders paid.
 - Net receipt and gross paid by the customer are recorded separately. Do not assume the received amount is the gross.
-- An order is marked PAID only through the protected money-order settlement routes, with a real money-order number and receipt date. Never invent either, and never bypass a settlement guard. An owner attestation is a separate record that does not mark PAID.
+- An order is marked PAID only through the protected money-order settlement routes, or through GFS-HISTORICAL-RCV-SETTLEMENT-001 for historical workbook money. Never invent a money-order number or receipt date, and never bypass a settlement guard. An owner attestation on its own does not mark PAID.
 - A Purchase event needs a genuine payment or settlement time. Dispatch date and today's date never stand in for it. Historical receipts are dry-run only unless the owner approves sending, and then only through GFS-CAPI-CONVERSIONS-001.
 - Order-level records, amounts and reports stay in private storage, never in this repository.
+
+## GFS-HISTORICAL-RCV-SETTLEMENT-001: settling historical received COD (owner decision, 2026-12-13, AUTH-030B-R2)
+
+- The dispatch workbook received-amount column is actual received COD money. Without an actual receipt date, the payment date is the dispatch date plus 3 calendar days and is recorded as ESTIMATED. An actual date overrides it. The dispatch date is kept unchanged.
+- Settlement is a separate, immutable ledger (migration 0071), used only for a unique match on an open order with no advance proof, approval, money order or earlier confirmation. No money-order, delivery or dispatch record is created.
+- Gross is the received amount plus the verified money-order commission, and must equal the order COD quote, or the order price plus the COD fee. Anything else is held.
+- A settled order is closed to packing, labels, customer messages, reminders and conversion events. No customer is notified.
+- An estimated payment date is for internal accounting. It is never sent to Meta.
+- Ordinary money-order settlement rules are unchanged. Records and generated SQL stay private.

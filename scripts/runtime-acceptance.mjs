@@ -28,7 +28,7 @@ const SECRET = "synthetic-runtime-secret", PHONE = "synthetic-phone-id", OWNER =
 const persist = mkdtempSync(join(tmpdir(), "gfs-runtime-"));
 const local = ["--local", "--persist-to", persist, "--config", "apps/api/wrangler.v2-local.jsonc"];
 const bin = (await import("node:module")).createRequire(import.meta.url).resolve("wrangler/package.json").replace(/package\.json$/, "bin/wrangler.js");
-const cli = (args) => execFileSync(process.execPath, [bin, ...args, ...local], { stdio: "pipe", env: { ...process.env, CI: "1" } });
+const cli = (args) => execFileSync(process.execPath, [bin, ...args, ...local], { stdio: "pipe", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: "1" } });
 
 const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok: Boolean(ok) }); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok || !detail ? "" : ` :: ${detail}`}`); };
