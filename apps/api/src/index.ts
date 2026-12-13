@@ -1,6 +1,6 @@
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
-import { isAdOptOutText, recordAdOptOuts, runCapiDryRun, sendCapiEvents } from "@gfs/core";
+import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, runCapiDryRun, sendCapiEvents } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
@@ -55,6 +55,9 @@ type Env = {
     META_CAPI_DRY_RUN?: string;
     META_CAPI_START_AT?: string;
     META_CAPI_TEST_EVENT_CODE?: string;
+    CAPI_TEST_KEY?: string;
+    CAPI_TEST_WA_ID?: string;
+    CAPI_TEST_EXPIRES_AT?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
     FLOW_V2?: string;
     REPLY_WATCHDOG?: string;
@@ -2520,6 +2523,16 @@ app.get("/_internal/meta-capabilities", async (c) => {
   });
 });
 app.get("/privacy", (c) => c.html("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Get Free Seeds Privacy Policy</title></head><body><main><h1>Get Free Seeds Privacy Policy</h1><p>Get Free Seeds is operated by Garden Shop. We collect the information a customer submits to request seed delivery, including name, delivery address, nearby landmark, city, contact number, WhatsApp identifiers supplied by Meta, order choices, and payment receipt evidence when provided.</p><p>We use this information only to process, verify, fulfil, support, and audit the customer request; prevent duplicate or fraudulent requests; and measure service performance. Payment evidence is stored privately and is reviewed only by authorised staff.</p><p>We do not sell customer information. We share data only with service providers required to operate the service, comply with law, or protect the service and its users.</p><p>Customers may request access, correction, or deletion through the Get Free Seeds Page or the same official WhatsApp conversation used for the request.</p><h2>Ad measurement</h2><p>If you reached us by tapping one of our Facebook or Instagram ads, we may tell Meta what happened next, such as that you placed or paid for an order, so that we can measure our ads. We send the ad click identifier, our WhatsApp Business account number, the type and time of the step, the order amount where there is one, a reference containing your order number, and your phone number in scrambled (hashed) form. We do not send your name, address or chat messages in these reports.</p><p>To opt out, send STOP in the same WhatsApp conversation. Messages about your order continue. Reports already sent are not withdrawn by this.</p><section lang='ur' dir='rtl'><h2>اشتہارات کی پیمائش</h2><p>اگر آپ ہمارے فیس بک یا انسٹاگرام اشتہار پر ٹیپ کر کے ہم تک پہنچے ہیں تو ہم اپنے اشتہارات کی پیمائش کے لیے Meta کو بتا سکتے ہیں کہ اس کے بعد کیا ہوا، مثلاً آپ نے آرڈر دیا یا ادائیگی کی۔ ہم اشتہار کے کلک کا شناختی کوڈ، اپنا واٹس ایپ بزنس اکاؤنٹ نمبر، مرحلے کی قسم اور وقت، آرڈر کی رقم (اگر ہو)، آرڈر نمبر پر مشتمل ایک حوالہ، اور آپ کا فون نمبر خفیہ (hashed) شکل میں بھیجتے ہیں۔ ان رپورٹس میں آپ کا نام، پتہ یا چیٹ کے پیغامات نہیں بھیجے جاتے۔</p><p>اس سے باہر ہونے کے لیے اسی واٹس ایپ گفتگو میں STOP لکھ کر بھیجیں۔ آرڈر کے پیغامات جاری رہیں گے۔ پہلے بھیجی گئی رپورٹس اس سے واپس نہیں ہوتیں۔</p></section><p>Last updated: 13 December 2026.</p></main></body></html>"));
+
+// AUTH-029 controlled test. Answers 404 unless its key, tester and short expiry are all configured.
+app.post("/internal/capi-test", async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { testEventCode?: unknown };
+  const { status, ...result } = await runCapiControlledTest(c.env.DB, {
+    key: c.env.CAPI_TEST_KEY, testerWaId: c.env.CAPI_TEST_WA_ID, expiresAt: c.env.CAPI_TEST_EXPIRES_AT,
+    globalEnabled: c.env.META_CAPI_ENABLED === "true", datasetId: c.env.META_DATASET_ID, wabaId: c.env.META_WABA_ID, token: c.env.META_CAPI_TOKEN
+  }, { authorization: c.req.header("authorization"), testEventCode: body.testEventCode });
+  return c.json(result, status as 200);
+});
 
 app.get("/data-deletion", (c) => c.html("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Get Free Seeds Data Deletion</title></head><body><main><h1>Data Deletion Instructions</h1><p>To request deletion of information held by Get Free Seeds, contact the Get Free Seeds Facebook Page or send the request through the same official WhatsApp conversation used for the seed request. Include only the information needed to identify the request. Garden Shop will verify the requester and delete or anonymise eligible records, subject to legal, fraud-prevention, and accounting retention requirements.</p></main></body></html>"));
 
