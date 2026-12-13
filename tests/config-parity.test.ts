@@ -33,8 +33,8 @@ describe("production configuration parity", () => {
     ["ORDER_INTENT_AUTOMATION_ENABLED", "false"],
     ["ORDER_INTENT_ROLLOUT_MODE", "TESTER_ONLY"],
     ["SHIPMENT_NOTIFICATIONS_ENABLED", "false"],
-    ["META_CAPI_ENABLED", "true"],
-    ["META_CAPI_DRY_RUN", "false"],
+    ["META_CAPI_ENABLED", "false"],
+    ["META_CAPI_DRY_RUN", "true"],
     ["META_DATASET_ID", "5884814618202496"]
   ])("rejects a changed %s unless it is approved", (name, value) => {
     const input = fixture("api");
@@ -48,8 +48,8 @@ describe("production configuration parity", () => {
     delete dropped.config.vars.VISUAL_CHECKOUT_ENABLED;
     expect(parity.compareParity(dropped)).toEqual(["variable VISUAL_CHECKOUT_ENABLED is live but missing from the config"]);
     const added = fixture("api");
-    added.config.vars.META_CAPI_START_AT = "2026-01-01T00:00:00.000Z";
-    expect(parity.compareParity(added)).toEqual(["variable META_CAPI_START_AT would be added"]);
+    added.config.vars.META_CAPI_TEST_EVENT_CODE = "TEST1";
+    expect(parity.compareParity(added)).toEqual(["variable META_CAPI_TEST_EVENT_CODE would be added"]);
     const database = fixture("api");
     database.config.d1_databases[0]!.database_id = "other";
     expect(parity.compareParity(database)).toEqual(["resource bindings differ"]);
