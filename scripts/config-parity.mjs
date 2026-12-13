@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 /** Variables kept out of the repository. keep_vars retains them on release. */
 export const LIVE_ONLY_VARS = { api: [], admin: ["ADMIN_EMAIL"] };
 export const REQUIRED_SECRETS = {
-  api: ["COD_TESTER_WA_ID", "FLOW_PRIVATE_KEY", "META_ACCESS_TOKEN", "META_APP_SECRET", "META_CAPI_TOKEN", "REPLY_WATCHDOG_ALERT_WA_ID", "WEBHOOK_VERIFY_TOKEN"],
+  api: ["COD_TESTER_WA_ID", "FLOW_PRIVATE_KEY", "META_ACCESS_TOKEN", "META_APP_SECRET", "META_CAPI_TOKEN", "COD_SYNC_SECRET", "REPLY_WATCHDOG_ALERT_WA_ID", "WEBHOOK_VERIFY_TOKEN"],
   admin: ["COD_REFERENCE_HMAC_KEY", "FLOW_PUBLIC_KEY", "META_ACCESS_TOKEN"]
 };
 

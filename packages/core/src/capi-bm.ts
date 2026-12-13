@@ -24,7 +24,7 @@ export type CapiOrderRow = {
   review_state: string | null;
   approved_amount: number | null;
   approved_at: string | null;
-  historical_amount: number | null;
+  historical_amount: number | null; rcv_gross?: number | null; rcv_date?: string | null; rcv_basis?: string | null;
   historical_received_at: string | null;
 };
 
@@ -81,6 +81,8 @@ export function pakistanE164Digits(value: string | null | undefined): string | u
  */
 function verifiedPayment(row: CapiOrderRow): { value: number; at: string } | undefined {
   if (row.payment_status !== "PAID") return undefined;
+  // A workbook settlement is reported only with its actual receipt date, taken as 12:00 in Pakistan on that day.
+  if (row.rcv_basis) return row.rcv_basis === "ACTUAL" && Number(row.rcv_gross) > 0 && row.rcv_date ? { value: Number(row.rcv_gross), at: `${row.rcv_date}T07:00:00.000Z` } : undefined;
   if ((row.review_state === "APPROVED" || row.review_state === "COD_PAID") && Number(row.approved_amount) > 0 && row.approved_at) {
     const at = row.review_state === "APPROVED" && row.submitted_at && row.submitted_at < row.approved_at ? row.submitted_at : row.approved_at;
     return { value: Number(row.approved_amount), at };
@@ -154,18 +156,20 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
   const rows = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.created_at,
       p.review_state,p.approved_amount,p.approved_at,
       h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
+      rcv.gross_pkr AS rcv_gross,rcv.payment_date AS rcv_date,rcv.payment_date_basis AS rcv_basis,
       ${CAPI_EVIDENCE_SQL},${ORDER_CLICK} AS ctwa_clid
     FROM orders o
     JOIN customers c ON c.id=o.customer_id
     ${IDENTITY_JOIN}
     LEFT JOIN payments p ON p.order_id=o.id
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
+    LEFT JOIN historical_rcv_settlements rcv ON rcv.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
       AND (o.payment_status IN ('PAID','COD_PENDING'))
       AND ${SAME_SENDER}
       AND ${identified}
       AND NOT ${OPTED_OUT}
-      AND NOT ${historicallyConfirmedSql("o.id")}
+      AND (rcv.payment_date_basis='ACTUAL' OR (rcv.order_id IS NULL AND NOT ${historicallyConfirmedSql("o.id")}))
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }

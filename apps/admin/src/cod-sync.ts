@@ -1,0 +1,88 @@
+// GFS-COD-SYNC-001: the Admin view of the daily COD synchronisation. Behind the same Access check as all of Admin.
+// It shows order numbers, tracking numbers and amounts, never a name, phone or address.
+import type { Context, Hono } from "hono";
+
+export const COD_SYNC_STALE_HOURS = 26;
+const DONE = "('SETTLED','ALREADY_SETTLED')";
+
+type CodSyncAdminEnv = { Bindings: { DB?: D1Database; ADMIN_EMAIL?: string } };
+
+export async function codSyncStatus(db: D1Database, now = new Date()) {
+  const last = await db.prepare("SELECT ran_at,parcels,unchanged,duplicates,records,settled,settled_net_pkr,exceptions FROM cod_sync_runs ORDER BY ran_at DESC LIMIT 1").first<Record<string, number | string>>();
+  const lastSync = await db.prepare("SELECT ran_at,settled,settled_net_pkr FROM cod_sync_runs WHERE settled>0 ORDER BY ran_at DESC LIMIT 1").first();
+  const settled = await db.prepare(`SELECT CASE WHEN substr(batch_id,1,5)='sync-' THEN 'daily' ELSE 'historical' END AS source,payment_date_basis AS basis,COUNT(*) AS orders,SUM(net_received_pkr) AS netPkr,SUM(gross_pkr) AS grossPkr
+    FROM historical_rcv_settlements GROUP BY 1,2`).all();
+  const exceptions = await db.prepare(`SELECT r.tracking_number AS tracking,r.decision,o.order_number AS orderNumber,r.net_pkr AS netPkr,r.source_sheet AS sheet,r.source_row AS row,r.dispatch_date AS dispatchDate,r.first_detected_at AS firstDetectedAt,r.synced_at AS syncedAt,r.retry_requested AS retryRequested
+    FROM cod_sync_records r LEFT JOIN orders o ON o.id=r.order_id WHERE r.decision NOT IN ${DONE} ORDER BY r.synced_at DESC LIMIT 500`).all();
+  const capi = await db.prepare(`SELECT c.event_name AS event,c.send_status AS status,COUNT(*) AS count FROM capi_events c JOIN historical_rcv_settlements h ON h.order_id=c.order_id WHERE substr(c.event_id,1,3)='bm_' GROUP BY 1,2`).all();
+  const eligible = await db.prepare("SELECT COUNT(*) AS n FROM historical_rcv_settlements WHERE payment_date_basis='ACTUAL' AND payment_date>=?").bind(new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)).first<{ n: number }>();
+  const delivery = await db.prepare("SELECT value FROM configuration WHERE key='capi.delivery'").first<{ value: string }>();
+  const age = last ? (now.getTime() - Date.parse(String(last.ran_at))) / 3_600_000 : null;
+  return {
+    scheduler: { health: age === null ? "NEVER_RUN" : age > COD_SYNC_STALE_HOURS ? "STALE" : "OK", lastCheck: last?.ran_at ?? null, hoursAgo: age === null ? null : Math.round(age * 10) / 10 },
+    lastRun: last ?? null,
+    lastSync: lastSync ?? null,
+    settlements: settled.results ?? [],
+    exceptions: exceptions.results ?? [],
+    capi: { delivery: delivery?.value ?? "OFF", actualDatedWithinSevenDays: Number(eligible?.n ?? 0), events: capi.results ?? [] },
+  };
+}
+
+const cell = (value: unknown) => {
+  const text = String(value ?? "");
+  return /[",\n\r]|^[=+\-@]/.test(text) ? `"${(/^[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"` : text;
+};
+
+export const COD_SYNC_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COD Sync</title>
+<style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccd8cf;padding:5px;text-align:left}button{padding:8px 12px;font-weight:600}.STALE,.NEVER_RUN{color:#a12020}.OK{color:#146c2e}</style></head><body>
+<nav><a href="/">Return to Admin</a></nav><h1>COD Sync</h1>
+<p>Once a day the owner's computer checks the dispatch workbook and sends only new or changed received amounts. Retry asks that computer to send a held parcel again on its next run. Nothing here messages a customer or reverses a settlement.</p>
+<div id="health">Loading…</div><h2>Settled from the workbook</h2><div id="settled"></div><h2>Conversion events</h2><div id="capi"></div>
+<h2>Held for review</h2><p><a href="/api/cod-sync/report.csv">Download private report (CSV)</a></p><p><button id="retry">Retry ticked</button> <span id="note" role="status"></span></p><div id="held"></div>
+<script>
+const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>'&#'+c.charCodeAt(0)+';');
+const table=(head,rows)=>rows.length?'<table><tr>'+head.map((h)=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map((r)=>'<tr>'+r.map((v)=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>':'<p>None.</p>';
+async function load(){const res=await fetch('/api/cod-sync/status');const d=await res.json();if(!res.ok){health.textContent=d.error||'Unavailable';return}
+const r=d.lastRun||{};health.innerHTML='<p><b class="'+d.scheduler.health+'">Scheduler: '+d.scheduler.health+'</b> · last check '+esc(d.scheduler.lastCheck||'never')+' · last sync with new payments '+esc(d.lastSync?d.lastSync.ran_at:'none yet')+'</p>'+table(['Parcels','Unchanged','Duplicate rows','Sent','Settled','Settled net PKR','Held'],d.lastRun?[[esc(r.parcels),esc(r.unchanged),esc(r.duplicates),esc(r.records),esc(r.settled),esc(r.settled_net_pkr),esc(r.exceptions)]]:[]);
+settled.innerHTML=table(['Source','Payment date','Orders','Net PKR','Gross PKR'],d.settlements.map((s)=>[esc(s.source),esc(s.basis),esc(s.orders),esc(s.netPkr),esc(s.grossPkr)]));
+capi.innerHTML='<p>Delivery: <b>'+esc(d.capi.delivery)+'</b> · settlements with an actual receipt date in the last 7 days: '+esc(d.capi.actualDatedWithinSevenDays)+'. Estimated dates are never sent.</p>'+table(['Event','Status','Count'],d.capi.events.map((e)=>[esc(e.event),esc(e.status),esc(e.count)]));
+held.innerHTML=table(['','Tracking','Reason','Order','Net PKR','Sheet','Row','Dispatched','First seen'],d.exceptions.map((x)=>['<input type="checkbox" value="'+esc(x.tracking)+'"'+(x.retryRequested?' checked disabled':'')+'>',esc(x.tracking),esc(x.decision)+(x.retryRequested?' (retry requested)':''),esc(x.orderNumber),esc(x.netPkr),esc(x.sheet),esc(x.row),esc(x.dispatchDate),esc(x.firstDetectedAt)]))}
+retry.onclick=async()=>{const picked=[...held.querySelectorAll('input:checked:not(:disabled)')].map((i)=>i.value);if(!picked.length){note.textContent='Tick at least one parcel.';return}
+const csrf=(await (await fetch('/api/csrf')).json()).csrfToken;const res=await fetch('/api/cod-sync/retry',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({tracking:picked})});const d=await res.json();note.textContent=res.ok?d.requested+' parcel(s) will be retried on the next run.':(d.error||'Failed');load()};
+load();
+</script></body></html>`;
+
+export function registerCodSyncAdminRoutes<E extends CodSyncAdminEnv>(app: Hono<E>, deps: { validCsrf: (c: Context<E>) => boolean }): void {
+  const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0072'").first());
+  const headers = (c: Context<E>) => { c.header("Cache-Control", "private, no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); };
+
+  app.get("/cod-sync", (c) => { headers(c as Context<E>); return c.html(COD_SYNC_PAGE); });
+  app.get("/api/cod-sync/status", async (c) => {
+    headers(c as Context<E>);
+    if (!await ready(c.env.DB)) return c.json({ error: "COD_SYNC_NOT_AVAILABLE" }, 503);
+    return c.json(await codSyncStatus(c.env.DB as D1Database));
+  });
+  app.get("/api/cod-sync/report.csv", async (c) => {
+    headers(c as Context<E>);
+    if (!await ready(c.env.DB)) return c.json({ error: "COD_SYNC_NOT_AVAILABLE" }, 503);
+    const rows = await (c.env.DB as D1Database).prepare(`SELECT r.tracking_number,r.decision,o.order_number,r.net_pkr,r.gross_pkr,r.source_sheet,r.source_row,r.dispatch_date,r.receipt_date,r.first_detected_at,r.synced_at,r.attempts
+      FROM cod_sync_records r LEFT JOIN orders o ON o.id=r.order_id ORDER BY r.synced_at DESC LIMIT 5000`).all<Record<string, unknown>>();
+    const names = ["tracking_number", "decision", "order_number", "net_pkr", "gross_pkr", "source_sheet", "source_row", "dispatch_date", "receipt_date", "first_detected_at", "synced_at", "attempts"];
+    const csv = [names.join(","), ...(rows.results ?? []).map((row) => names.map((name) => cell(row[name])).join(","))].join("\n") + "\n";
+    return new Response(csv, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Content-Disposition": "attachment; filename=cod-sync.csv", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  });
+  app.post("/api/cod-sync/retry", async (c) => {
+    if (!deps.validCsrf(c as Context<E>)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+    if (!await ready(c.env.DB)) return c.json({ error: "COD_SYNC_NOT_AVAILABLE" }, 503);
+    const body = await c.req.json().catch(() => ({})) as { tracking?: unknown };
+    const list = Array.isArray(body.tracking) ? [...new Set(body.tracking.filter((item): item is string => typeof item === "string" && /^[A-Z]{3}\d{8,9}$/.test(item)))].slice(0, 50) : [];
+    if (!list.length) return c.json({ error: "SELECTION_INVALID" }, 400);
+    const db = c.env.DB as D1Database;
+    // A settled parcel cannot be queued, so a retry can never settle twice.
+    const results = await db.batch(list.map((tracking) => db.prepare(`UPDATE cod_sync_records SET retry_requested=1 WHERE tracking_number=? AND decision NOT IN ${DONE}`).bind(tracking)));
+    const requested = results.reduce((sum, item) => sum + Number(item.meta?.changes ?? 0), 0);
+    await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'COD_SYNC_RETRY_REQUESTED','ADMIN',?,'COD_SYNC','retry',?,?,?)")
+      .bind(crypto.randomUUID(), String(c.env.ADMIN_EMAIL), crypto.randomUUID(), JSON.stringify({ requested }), new Date().toISOString()).run();
+    return c.json({ ok: true, requested });
+  });
+}

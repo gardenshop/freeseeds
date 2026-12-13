@@ -7,7 +7,7 @@ export const COD_FEE_PKR = 125;
 export const ESTIMATE_DAYS = 3;
 /** Pakistan Post money-order commission for principals of Rs1 to Rs10,000 under TARIFF_VERSION. */
 export const commissionFor = (net) => (Number.isSafeInteger(net) && net >= 1 && net <= 10000 ? 75 : null);
-const OPEN_STATES = ["DETAILS_COMPLETED", "PAYMENT_PENDING", "COD_PENDING", "PACKING"];
+const OPEN_STATES = ["DETAILS_COMPLETED", "PAYMENT_PENDING", "COD_PENDING", "PACKING", "DISPATCHED", "DELIVERED", "COLLECTION_PENDING"];
 
 /** One row per order, everything the plan needs and no personal data. `ids` is a quoted SQL list. */
 export const snapshotSql = (orderNumbers) => `SELECT o.id AS order_id,o.order_number,o.state,o.payment_status,o.total_payable,o.test_order,o.financial_fulfillment_hold AS held,
@@ -45,7 +45,7 @@ export function planSettlement(record, order, today) {
   if (commission === null) return hold("AMOUNT_INVALID");
   const gross = record.net + commission;
   const isCod = order.cod_total != null;
-  if (isCod && (!["COD_PENDING", "PACKING"].includes(order.cod_status) || !["PENDING", "COD_PENDING", null, undefined].includes(order.review_state))) return hold("COD_RECORD_NOT_OPEN");
+  if (isCod && (!["COD_PENDING", "PACKING", "DISPATCHED", "DELIVERED", "COLLECTION_PENDING"].includes(order.cod_status) || !["PENDING", "COD_PENDING", null, undefined].includes(order.review_state))) return hold("COD_RECORD_NOT_OPEN");
   if (gross !== (isCod ? Number(order.cod_total) : Number(order.total_payable) + COD_FEE_PKR)) return hold("AMOUNT_INCONSISTENT");
   const basis = record.receiptDate ? "ACTUAL" : "ESTIMATED";
   const paymentDate = record.receiptDate || addDays(record.dispatchDate, ESTIMATE_DAYS);
@@ -55,7 +55,7 @@ export function planSettlement(record, order, today) {
 
 /** Statements for one eligible order. Every write after the ledger row depends on the row of this batch. */
 export function settlementSql(record, order, plan, context) {
-  const { batchId, operator, now, sourceSha256 } = context;
+  const { batchId, operator, now, sourceSha256, reason = "Owner-confirmed COD received, from the dispatch workbook (AUTH-030B-R2)" } = context;
   const id = order.order_id;
   const mine = `EXISTS(SELECT 1 FROM historical_rcv_settlements h WHERE h.order_id=${q(id)} AND h.batch_id=${q(batchId)})`;
   const metadata = JSON.stringify({ classification: "HISTORICAL_RCV_SETTLEMENT", batchId, netReceivedPkr: record.net, commissionPkr: plan.commission, grossPkr: plan.gross, grossBasis: plan.grossBasis, dispatchDate: record.dispatchDate, paymentDate: plan.paymentDate, paymentDateBasis: plan.paymentDateBasis, sourceSheet: record.sheet, sourceRow: record.row, priorState: order.state, priorPaymentStatus: order.payment_status, moReferenceRecorded: false });
@@ -68,7 +68,7 @@ export function settlementSql(record, order, plan, context) {
     ] : []),
     `UPDATE orders SET state='PAID',payment_status='PAID',updated_at=${q(now)} WHERE id=${q(id)} AND state=${q(order.state)} AND ${mine}`,
     // Closes the order to packing, labels, messages, reminders and conversion events.
-    `INSERT OR IGNORE INTO historical_owner_confirmations(order_id,dimension,amount_pkr,reason,attested_by,attested_at,batch_id) SELECT ${[id, "PAYMENT", plan.gross, "Owner-confirmed COD received, from the dispatch workbook (AUTH-030B-R2)", operator, now, batchId].map(q).join(",")} WHERE ${mine}`,
+    `INSERT OR IGNORE INTO historical_owner_confirmations(order_id,dimension,amount_pkr,reason,attested_by,attested_at,batch_id) SELECT ${[id, "PAYMENT", plan.gross, reason, operator, now, batchId].map(q).join(",")} WHERE ${mine}`,
     `UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error='HISTORICAL_OWNER_CONFIRMED',updated_at=${q(now)} WHERE entity_id=${q(id)} AND status IN ('PENDING','RETRY','QUEUED') AND ${mine}`,
     `UPDATE whatsapp_conversations SET state='NEW',state_data=json_patch('{}',json_object('language',json_extract(state_data,'$.language'))),updated_at=${q(now)} WHERE json_valid(state_data) AND json_extract(state_data,'$.orderId')=${q(id)} AND ${mine}`,
     audit("historical_rcv", "COD_HISTORICAL_RCV_SETTLED"),
