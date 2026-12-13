@@ -123,7 +123,20 @@ const sent = () => count("outbound_messages WHERE status='SENT'");
 const identity = { "cf-access-authenticated-user-email": OWNER };
 const adminGet = (path) => fetch(`${ADMIN}${path}`, { headers: identity });
 let csrf;
+// The two local Workers share one SQLite file and local D1 does not wait on a lock, so an API background write
+// (queue batch timeout 1s) that overlaps an Admin write fails it with SQLITE_BUSY. Production D1 has one writer.
+// Before an Admin write, wait until no other connection has committed for 1.5s.
+async function quiet() {
+  const version = () => get("PRAGMA data_version").data_version;
+  for (let seen = version(), still = 0, i = 0; still < 6 && i < 120; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const now = version();
+    still = now === seen ? still + 1 : 0;
+    seen = now;
+  }
+}
 async function adminPost(path, body) {
+  await quiet();
   csrf ??= (await (await adminGet("/api/csrf")).json()).csrfToken;
   return fetch(`${ADMIN}${path}`, { method: "POST", headers: { ...identity, origin: ADMIN, cookie: `__Host-gfs_admin_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "application/json" }, body: JSON.stringify(body) });
 }
@@ -417,10 +430,13 @@ try {
         Object.assign(proof.pricing, { observedAt: old(2), verifiedAt: old(2), validUntil: old(-4) });
         run("UPDATE whatsapp_conversations SET state_data=?,last_inbound_at=? WHERE wa_id=?", JSON.stringify(data), old(2), "923000000213");
       }
-      // The record call is idempotent (deduplicated events). The two local workers share one SQLite file, so a transient lock can answer 5xx once; retry a bounded number of times and print the evidence, never hide it.
-      let recordedResponse = await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today }), recordedBody = "";
-      for (let attempt = 1; recordedResponse.status >= 500 && attempt <= 3; attempt += 1) { recordedBody = (await recordedResponse.text()).slice(0, 200); console.log(`NOTE shipment record ${status} attempt ${attempt} answered ${recordedResponse.status} ${recordedBody}`); await new Promise((resolve) => setTimeout(resolve, 500)); recordedResponse = await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today }); }
-      const recorded = recordedResponse.status;
+      // Only the emulator error "Failed to get session commit token" (Task097) is retried, once. Any other 5xx, a lock included, fails.
+      let recordedResponse = await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today });
+      if (recordedResponse.status >= 500) {
+        await quiet();
+        if (logs.some((line) => /Failed to get session commit token/.test(line))) { console.log(`NOTE shipment record ${status} retried after the local D1 session-token error`); recordedResponse = await adminPost(`/api/postal/${shipped.id}/manual`, { status, date: today }); }
+      }
+      const recorded = recordedResponse.status, recordedBody = recorded >= 500 ? (await recordedResponse.text()).slice(0, 200) : "";
       const ticks = [await tick(0), await tick(0)];
       check(`shipment: one ${status.toLowerCase()} notice`, notices(shipped.id) === expected, `${notices(shipped.id)} record=${recorded}${recordedBody} ticks=${ticks} rows=${JSON.stringify(db.prepare("SELECT status FROM outbound_messages WHERE kind='SHIPMENT_NOTICE'").all())} log=${logs.filter((line) => /SHIPMENT_|SQLITE|BUSY/.test(line)).join(" | ").slice(0, 400)} ${JSON.stringify(get("SELECT status,needs_review,stopped FROM postal_shipments WHERE order_id=?", shipped.id))} ${JSON.stringify(db.prepare("SELECT status,occurred_at,notified_at FROM postal_events WHERE order_id=? ORDER BY observed_at").all(shipped.id))}`);
     }

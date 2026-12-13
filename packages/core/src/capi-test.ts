@@ -1,11 +1,13 @@
 // AUTH-029: one controlled conversion test. Disabled unless a key, a tester number and a short expiry are all set.
-// It reads only that tester's own click-to-WhatsApp referral, never an order, queue or earlier event.
+// It sends one lead for one order the tester placed after their own ad click. It never reads a queue or another number.
 // Meta counts test events for measurement and targeting, so exactly one is ever sent per authorization id.
 import { buildCapiPayload, CAPI_APPROVED_DATASET_ID, CAPI_GRAPH_VERSION, type CapiDb } from "./capi-bm";
 
 const MAX_WINDOW_MS = 30 * 60 * 1000;
 const MAX_REFERRAL_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const CAPI_TEST_ENTITY = "CAPI_CONTROLLED_TEST";
+/** One authorization, one event: a new key or expiry does not allow another. A new test needs a new id here. */
+export const CAPI_TEST_AUTHORIZATION_ID = "AUTH-029";
 
 export type CapiTestSettings = {
   key?: string;
@@ -58,9 +60,17 @@ export async function runCapiControlledTest(db: CapiDb, settings: CapiTestSettin
       OR EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs WHERE wa_id=?)`).bind(testerWaId, testerWaId).first());
   if (await optedOut()) return { status: 409, outcome: "TESTER_OPTED_OUT" };
 
-  // One claim per authorization window, decided by the primary key so parallel calls cannot both send.
-  const claimId = `capi-test:${expiresAt}`;
-  const eventId = `bm_controlled_test_${Date.parse(expiresAt)}`;
+  // The qualifying action is the same one production calls a lead: an order placed after the click and not abandoned.
+  const orders = await db.prepare(`SELECT o.order_number,o.state,o.payment_status,o.created_at FROM orders o JOIN customers c ON c.id=o.customer_id
+    WHERE c.wa_id=? AND o.created_at>=? ORDER BY o.created_at DESC LIMIT 5`).bind(testerWaId, touch.received_at)
+    .all<{ order_number: string; state: string; payment_status: string; created_at: string }>();
+  const lead = (orders.results ?? []).find((order) => !/CANCEL|EXPIRE|REJECT/.test(`${order.state} ${order.payment_status}`));
+  if (!lead) return { status: 422, outcome: "NO_QUALIFYING_LEAD" };
+
+  // Decided by the primary key so parallel calls cannot both send.
+  const claimId = `capi-test:${CAPI_TEST_AUTHORIZATION_ID}`;
+  // The production event id, so Meta can deduplicate if this order is ever reported again.
+  const eventId = `bm_leadsubmitted_${lead.order_number}`;
   const stamp = now.toISOString();
   const claim = await db.prepare(`INSERT OR IGNORE INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
     VALUES(?,'CAPI_TEST_CLAIMED','SYSTEM',?,?,?,'{}',?)`).bind(claimId, CAPI_TEST_ENTITY, datasetId, eventId, stamp).run();
@@ -71,7 +81,7 @@ export async function runCapiControlledTest(db: CapiDb, settings: CapiTestSettin
       .bind(JSON.stringify({ outcome: result.outcome, httpStatus: result.httpStatus, eventsReceived: result.eventsReceived, errorCode: result.errorCode, traceId: result.traceId }), claimId).run();
     return result;
   };
-  const payload = await buildCapiPayload({ eventId, stage: "LeadSubmitted", occurredAt: touch.received_at, orderId: "", customerId: "", ctwaClid: touch.ctwa_clid }, wabaId);
+  const payload = await buildCapiPayload({ eventId, stage: "LeadSubmitted", occurredAt: lead.created_at, orderId: "", customerId: "", ctwaClid: touch.ctwa_clid }, wabaId);
   // Checked again immediately before the send.
   if (await optedOut()) return finish({ status: 409, outcome: "TESTER_OPTED_OUT", eventId });
   try {
