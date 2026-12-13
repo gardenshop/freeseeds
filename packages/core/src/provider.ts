@@ -215,6 +215,11 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     if (!response.ok) {
       if (response.status === 429) throw new Error("META_MESSAGE_SEND_429");
       if (response.status >= 500) throw new Error("META_MESSAGE_ACCEPTANCE_UNKNOWN");
+      // Numeric codes only: Meta's message text and details can quote the recipient or the content.
+      const rejection = await response.clone().json().catch(() => undefined) as { error?: { code?: unknown; error_subcode?: unknown } } | undefined;
+      const numeric = (value: unknown) => typeof value === "number" ? value : null;
+      // eslint-disable-next-line no-console -- the only record of why Meta refused a send
+      console.warn("META_SEND_REJECTED", response.status, numeric(rejection?.error?.code), numeric(rejection?.error?.error_subcode));
       throw new Error(`META_MESSAGE_SEND_${response.status}`);
     }
     let data: { messages?: Array<{ id?: string }> };
