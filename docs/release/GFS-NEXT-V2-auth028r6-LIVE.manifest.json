@@ -1,0 +1,21 @@
+{
+  "release": "AUTH-028R6",
+  "status": "Live 2026-12-13: API cefe86eb. Admin unchanged (736cdf5a). No migration.",
+  "candidateCommit": "c4ce3c4",
+  "servedApiSha256Prefix": "2c406624961d765d",
+  "bundleNote": "Executable code identical to a clean local build of c4ce3c4; only dependency path comments differ.",
+  "replaces": {
+    "api": "02d6823a-4183-4008-a2f8-cf1c6ec23355"
+  },
+  "config": "Plain-text variables copied unchanged from the replaced version. Do not release from apps/api/wrangler.production.jsonc: it disables features that are on in production.",
+  "switches": {
+    "META_CAPI_ENABLED": "false",
+    "META_CAPI_DRY_RUN": "true",
+    "CAPI_CONSENT_LINE": "false",
+    "META_DATASET_ID": "1618774386685895"
+  },
+  "rollback": {
+    "api": "02d6823a-4183-4008-a2f8-cf1c6ec23355",
+    "d1": "never reverse D1"
+  }
+}
