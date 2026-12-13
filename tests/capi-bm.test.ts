@@ -36,7 +36,7 @@ function seed(id: string, options: { clid?: string | null; state?: string; payme
     .run(wa, options.clid ?? `clid-${id}`, `e-${id}`, new Date(Date.parse(at) - 60_000).toISOString());
 }
 
-const settings: CapiSettings = { enabled: true, dryRun: false, token: "synthetic-capi-token", datasetId: "5884814618202496", wabaId: "synthetic-waba", startAt: hoursAgo(24) };
+const settings: CapiSettings = { enabled: true, dryRun: false, token: "synthetic-capi-token", datasetId: "1618774386685895", wabaId: "synthetic-waba", startAt: hoursAgo(24) };
 const accepted = () => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ events_received: 1, fbtrace_id: "synthetic-trace" }), { status: 200 }));
 const stored = () => sqlite.prepare("SELECT event_id,send_status FROM capi_events ORDER BY event_id").all().map((row) => ({ ...row }));
 const sentBodies = (transport: ReturnType<typeof accepted>) => transport.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).data[0]);
@@ -88,7 +88,7 @@ describe("business messaging CAPI sending", () => {
     expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 3, failed: 0, unknown: 0 });
     expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 0, failed: 0, unknown: 0 });
     expect(transport).toHaveBeenCalledTimes(3);
-    expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/5884814618202496/events");
+    expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/1618774386685895/events");
     expect((transport.mock.calls[0]![1]!.headers as Record<string, string>).Authorization).toBe("Bearer synthetic-capi-token");
     expect(sentBodies(transport).find((body) => body.event_name === "Purchase").custom_data).toEqual({ currency: "PKR", value: 250 });
     expect(stored().map((row) => row.send_status)).toEqual(["SENT", "SENT", "SENT"]);
@@ -118,7 +118,7 @@ describe("business messaging CAPI sending", () => {
   it("sends nothing to any dataset except the approved one", async () => {
     seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
     const transport = accepted();
-    for (const datasetId of ["1618774386685895", "1210750267244729", "synthetic-dataset"]) await sendCapiEvents(db, { ...settings, datasetId }, now, transport);
+    for (const datasetId of ["5884814618202496", "1210750267244729", "synthetic-dataset", "", " 1618774386685895"]) await sendCapiEvents(db, { ...settings, datasetId }, now, transport);
     expect(transport).not.toHaveBeenCalled();
     expect(stored()).toEqual([]);
   });
@@ -188,5 +188,15 @@ describe("business messaging CAPI dry run", () => {
     expect(lines.join()).not.toMatch(/synthetic-secret-clid|923001234567|03001234567|synthetic-waba|[0-9a-f]{64}/);
     const summary = JSON.parse(String((sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='CAPI_DRY_RUN'").get() as { metadata_json: string }).metadata_json));
     expect(summary).toEqual({ ordersWithClid: 2, withHashedPhone: 2, withinSevenDays: 5, LeadSubmitted: 2, QualifiedLead: 2, Purchase: 1 });
+  });
+});
+
+describe("conversion event destinations", () => {
+  it("has only the two guarded places that can post to a Meta events endpoint", () => {
+    const files = ["apps", "packages"].flatMap((root) => readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.ts$/.test(name) && !/node_modules/.test(name)).map((name) => `${root}/${name.replaceAll("\\", "/")}`));
+    const senders = files.filter((file) => /graph\.facebook\.com[^\n]*\/events`/.test(readFileSync(file, "utf8"))).sort();
+    expect(senders).toEqual(["packages/core/src/capi-bm.ts", "packages/core/src/capi-provider.ts"]);
+    for (const file of senders) expect(readFileSync(file, "utf8")).toContain("!== CAPI_APPROVED_DATASET_ID");
   });
 });

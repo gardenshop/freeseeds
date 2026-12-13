@@ -45,8 +45,8 @@ export type CapiSettings = {
 };
 
 export const CAPI_GRAPH_VERSION = "v27.0";
-/** Owner decision (AUTH-028R5): the only destination for conversion events. Anything else sends nothing. */
-export const CAPI_APPROVED_DATASET_ID = "5884814618202496";
+/** Owner decision (AUTH-028R6): the only destination for conversion events. Anything else sends nothing. */
+export const CAPI_APPROVED_DATASET_ID = "1618774386685895";
 const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SENDS_PER_RUN = 20;
 
