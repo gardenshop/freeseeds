@@ -188,19 +188,3 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   }
   return result;
 }
-
-let consentLineEnabled = false;
-
-export function configureCapiConsentLine(value: string | undefined): void {
-  consentLineEnabled = value === "true";
-}
-
-/** Adds the ad-measurement notice to the order review message when the flag is on. */
-export function withCapiConsentLine(text: string, locale: "en" | "ur"): string {
-  if (!consentLineEnabled) return text;
-  const line = locale === "ur"
-    ? "آرڈر کی تصدیق کرنے پر، اشتہارات کی کارکردگی جانچنے کے لیے آرڈر کی معلومات (فون نمبر خفیہ کوڈ کی صورت میں) Meta کو بھیجی جا سکتی ہیں۔"
-    : "If you confirm, order details (your phone number only in coded form) may be shared with Meta to measure our ads.";
-  const combined = `${text}\n\n${line}`;
-  return combined.length <= 1024 ? combined : text;
-}
