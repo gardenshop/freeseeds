@@ -10,3 +10,13 @@ it("logs only Meta's numeric codes for a rejected send", async () => {
   await expect(provider.sendText("923000000009", "synthetic body")).rejects.toThrow("META_MESSAGE_SEND_400");
   expect(warn.mock.calls).toEqual([["META_SEND_REJECTED", 400, 131009, 2494010]]);
 });
+
+it("never puts an image header on a list message", async () => {
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ messages: [{ id: "wamid.synthetic" }] }), { status: 200 }));
+  vi.stubGlobal("fetch", fetcher);
+  const provider = new MetaWhatsAppProvider({ enabled: true, graphVersion: "v26.0", phoneNumberId: "synthetic-phone", accessToken: "synthetic-token" });
+  await provider.sendList("923000000009", "synthetic body", "Choose", [{ id: "A", title: "One" }], { bytes: new Uint8Array([1]), mimeType: "image/png" } as never);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(String(fetcher.mock.calls[0]![0])).toContain("/messages");
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body)).interactive.header).toBeUndefined();
+});
