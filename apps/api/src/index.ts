@@ -58,6 +58,7 @@ type Env = {
     CAPI_TEST_KEY?: string;
     CAPI_TEST_WA_ID?: string;
     CAPI_TEST_EXPIRES_AT?: string;
+    CAPI_TEST_EVENT?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
     FLOW_V2?: string;
     REPLY_WATCHDOG?: string;
@@ -2528,7 +2529,7 @@ app.get("/privacy", (c) => c.html("<!doctype html><html><head><meta charset='utf
 app.post("/internal/capi-test", async (c) => {
   const body = await c.req.json().catch(() => ({})) as { testEventCode?: unknown };
   const { status, ...result } = await runCapiControlledTest(c.env.DB, {
-    key: c.env.CAPI_TEST_KEY, testerWaId: c.env.CAPI_TEST_WA_ID, expiresAt: c.env.CAPI_TEST_EXPIRES_AT,
+    key: c.env.CAPI_TEST_KEY, testerWaId: c.env.CAPI_TEST_WA_ID, expiresAt: c.env.CAPI_TEST_EXPIRES_AT, event: c.env.CAPI_TEST_EVENT,
     globalEnabled: c.env.META_CAPI_ENABLED === "true", datasetId: c.env.META_DATASET_ID, wabaId: c.env.META_WABA_ID, token: c.env.META_CAPI_TOKEN
   }, { authorization: c.req.header("authorization"), testEventCode: body.testEventCode });
   return c.json(result, status as 200);
