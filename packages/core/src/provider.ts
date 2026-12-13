@@ -108,15 +108,12 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
       return this.performSend({ messaging_product: "whatsapp", to, type: "interactive", interactive });
     });
   }
-  async sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage) {
+  // WhatsApp allows only a text header on a list message: an image there makes Meta refuse the whole reply
+  // (error 131009). The image argument is accepted and ignored, so a published picture can never block a list.
+  async sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, _image?: OutboundImage) {
     this.assertRecipient(to);
-    const listRows = rows.slice(0, 10);
-    const imageHash = image ? await this.imageFingerprint(image) : undefined;
-    const identity = { messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "list", ...(imageHash ? { header: { type: "image", sha256: imageHash } } : {}), body: { text: body }, action: { button: buttonText, sections: [{ title: buttonText, rows: listRows }] } } };
-    return this.sendWithGuard(to, identity, async () => {
-      const header = image ? { type: "image", image: { id: await this.uploadMedia(image) } } : undefined;
-      return this.performSend({ messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "list", ...(header ? { header } : {}), body: { text: body }, action: { button: buttonText, sections: [{ title: buttonText, rows: listRows }] } } });
-    });
+    const payload = { messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "list", body: { text: body }, action: { button: buttonText, sections: [{ title: buttonText, rows: rows.slice(0, 10) }] } } };
+    return this.sendWithGuard(to, payload, () => this.performSend(payload));
   }
   async sendTemplate(to: string, template: string, parameters: string[], languageCode: TemplateLanguageCode = "en_US", quickReplyPayloads: string[] = [], headerImage?: OutboundImage) {
     const components: Array<Record<string, unknown>> = [];
