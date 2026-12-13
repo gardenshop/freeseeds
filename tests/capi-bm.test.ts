@@ -7,6 +7,7 @@ import { isAdOptOutText, recordAdOptOuts } from "../packages/core/src/ad-optout"
 const now = new Date("2026-12-12T10:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
 let sqlite: DatabaseSync;
+let seeded = 0;
 
 const db: CapiDb = {
   prepare(sql: string) {
@@ -23,45 +24,69 @@ const db: CapiDb = {
   }
 };
 
-function seed(id: string, options: { clid?: string | null; state?: string; paymentStatus?: string; review?: string; approved?: number; at?: string; testOrder?: number } = {}) {
+function seed(id: string, options: { clid?: string | null; state?: string; paymentStatus?: string; review?: string; approved?: number; at?: string; testOrder?: number; confirmed?: boolean; source?: string; submittedAt?: string } = {}) {
   const at = options.at ?? hoursAgo(2);
-  const wa = `synthetic-${id}`;
+  const wa = `9230000000${String(seeded++).padStart(2, "0")}`;
   sqlite.prepare("INSERT INTO customers (id,wa_id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
     .run(`c-${id}`, wa, "Synthetic", "Synthetic Street", "Synthetic Park", "Synthetic City", "03001234567", "03001234567", `h-${id}`, at, at);
   sqlite.prepare("INSERT INTO orders (id,order_number,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,total_payable,state,payment_status,created_at,updated_at,test_order,financial_fulfillment_hold,financial_fulfillment_hold_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(`o-${id}`, `SIM-${id}`, `c-${id}`, "SYNTHETIC", 1, 0, 250, 250, options.state ?? "DETAILS_COMPLETED", options.paymentStatus ?? "PENDING", at, at, options.testOrder ?? 0, options.testOrder ?? 0, options.testOrder ? "RECIPIENT_SCOPED_TEST_ORDER" : null);
-  if (options.review) sqlite.prepare("INSERT INTO payments (id,order_id,expected_amount,approved_amount,review_state,approved_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
-    .run(`p-${id}`, `o-${id}`, 250, options.approved ?? null, options.review, options.approved ? at : null, at, at);
+    .run(`o-${id}`, `SIM-${id}`, `c-${id}`, "SYNTHETIC", 1, 0, 250, 250, options.state ?? "DETAILS_COMPLETED", options.paymentStatus ?? ((options.confirmed ?? true) ? "COD_PENDING" : "PENDING"), at, at, options.testOrder ?? 0, options.testOrder ?? 0, options.testOrder ? "RECIPIENT_SCOPED_TEST_ORDER" : null);
+  if (options.review) sqlite.prepare("INSERT INTO payments (id,order_id,expected_amount,approved_amount,review_state,submitted_at,approved_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(`p-${id}`, `o-${id}`, 250, options.approved ?? null, options.review, options.submittedAt ?? null, options.approved ? at : null, at, at);
+  if (options.confirmed ?? true) sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',?,?,?,?)")
+    .run(`cod-${id}`, `o-${id}`, `cod-${id}`, JSON.stringify(options.source ? { consentSource: options.source } : {}), at);
   if (options.clid !== null) sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'FIRST',?,'ad',?,?)")
     .run(wa, options.clid ?? `clid-${id}`, `e-${id}`, new Date(Date.parse(at) - 60_000).toISOString());
 }
 
 const settings: CapiSettings = { enabled: true, dryRun: false, token: "synthetic-capi-token", datasetId: "1618774386685895", wabaId: "synthetic-waba", startAt: hoursAgo(24) };
 const accepted = () => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ events_received: 1, fbtrace_id: "synthetic-trace" }), { status: 200 }));
+const delivery = (value: string, at = hoursAgo(48)) => sqlite.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('capi.delivery',?,'production',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(value, at);
+const switchState = () => (sqlite.prepare("SELECT value FROM configuration WHERE key='capi.delivery'").get() as { value: string } | undefined)?.value;
 const stored = () => sqlite.prepare("SELECT event_id,send_status FROM capi_events ORDER BY event_id").all().map((row) => ({ ...row }));
 const sentBodies = (transport: ReturnType<typeof accepted>) => transport.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).data[0]);
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   for (const file of readdirSync("migrations").filter((name) => /^\d+.*\.sql$/.test(name)).sort()) sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+  seeded = 0;
+  delivery("ON");
 });
 
 describe("business messaging CAPI planning", () => {
-  const row: CapiOrderRow = { order_id: "o", order_number: "SIM-1", customer_id: "c", state: "DETAILS_COMPLETED", payment_status: "PENDING", duplicate_review_required: 0, created_at: hoursAgo(1), normalized_phone: "03001234567", city: "Synthetic City", ctwa_clid: "clid", review_state: "PENDING", approved_amount: null, approved_at: null, historical_amount: null, historical_received_at: null };
+  const row: CapiOrderRow = { order_id: "o", order_number: "SIM-1", customer_id: "c", state: "COD_PENDING", payment_status: "COD_PENDING", created_at: hoursAgo(3), sender_wa_id: "923001234567", cod_confirmed_at: hoursAgo(1), ad_referral: 1, submitted_at: null, ctwa_clid: "clid", review_state: "COD_PENDING", approved_amount: null, approved_at: null, historical_amount: null, historical_received_at: null };
   const stages = (patch: Partial<CapiOrderRow>) => planCapiEvents({ ...row, ...patch }).map((event) => event.stage);
+  const paid = { state: "PAID", payment_status: "PAID", cod_confirmed_at: null, approved_amount: 250, approved_at: hoursAgo(1) };
 
-  it("plans nothing without a click id", () => expect(stages({ ctwa_clid: null })).toEqual([]));
-  it("reports Purchase only for verified funds or a settled money order", () => {
-    expect(stages({})).toEqual(["LeadSubmitted", "QualifiedLead"]);
-    expect(stages({ state: "PAYMENT_REVIEW", review_state: "REVIEW" })).not.toContain("Purchase");
-    expect(stages({ state: "COLLECTION_PENDING", payment_status: "COD_PENDING", review_state: "COD_PENDING" })).not.toContain("Purchase");
-    expect(stages({ state: "PAID", payment_status: "PAID", review_state: "PENDING" })).not.toContain("Purchase");
-    for (const review_state of ["APPROVED", "COD_PAID"]) expect(stages({ state: "PAID", payment_status: "PAID", review_state, approved_amount: 250, approved_at: hoursAgo(1) })).toContain("Purchase");
-    expect(stages({ state: "PAID", payment_status: "PAID", historical_amount: 250, historical_received_at: hoursAgo(1) })).toContain("Purchase");
-  });
-  it("withholds lead stages for abandoned orders and QualifiedLead for duplicates", () => {
+  it("plans a lead only for an explicit COD confirmation, dated at the confirmation", () => {
+    expect(planCapiEvents(row)).toMatchObject([{ stage: "LeadSubmitted", occurredAt: row.cod_confirmed_at }]);
+    expect(stages({ cod_confirmed_at: null })).toEqual([]);
     expect(stages({ state: "CANCELLED" })).toEqual([]);
-    expect(stages({ duplicate_review_required: 1 })).toEqual(["LeadSubmitted"]);
+  });
+  it("reports Purchase only for verified funds or a settled money order, without needing a lead", () => {
+    expect(stages({ state: "PAYMENT_REVIEW", payment_status: "PENDING", cod_confirmed_at: null, review_state: "REVIEW", submitted_at: hoursAgo(1) })).toEqual([]);
+    expect(stages({ state: "COLLECTION_PENDING" })).toEqual(["LeadSubmitted"]);
+    expect(stages({ ...paid, review_state: "PENDING" })).toEqual([]);
+    expect(stages({ ...paid, review_state: "APPROVED" })).toEqual(["Purchase"]);
+    expect(stages({ ...paid, review_state: "COD_PAID", cod_confirmed_at: hoursAgo(2) })).toEqual(["LeadSubmitted", "Purchase"]);
+    expect(stages({ state: "PAID", payment_status: "PAID", cod_confirmed_at: null, historical_amount: 250, historical_received_at: hoursAgo(1) })).toEqual(["Purchase"]);
+  });
+  it("dates an advance payment at its submission, not at a later approval", () => {
+    expect(planCapiEvents({ ...row, ...paid, review_state: "APPROVED", submitted_at: hoursAgo(30) })[0]!.occurredAt).toBe(hoursAgo(30));
+    expect(planCapiEvents({ ...row, ...paid, review_state: "COD_PAID", submitted_at: hoursAgo(30) })[0]!.occurredAt).toBe(paid.approved_at);
+  });
+  it("uses the hashed phone only for a known ad referral, and only when a Page is given", async () => {
+    const options = { phoneMatchPageId: "synthetic-page" };
+    const noClick = { ...row, ctwa_clid: null };
+    expect(planCapiEvents(noClick)).toEqual([]);
+    expect(planCapiEvents({ ...noClick, ad_referral: 0 }, options)).toEqual([]);
+    expect(planCapiEvents({ ...noClick, sender_wa_id: null }, options)).toEqual([]);
+    const payload = await buildCapiPayload(planCapiEvents(noClick, options)[0]!, "synthetic-waba");
+    expect(payload.user_data).toMatchObject({ page_id: "synthetic-page", whatsapp_business_account_id: "synthetic-waba" });
+    expect(payload.user_data).not.toHaveProperty("ctwa_clid");
+    expect(payload.user_data.ph?.[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(payload)).not.toContain("923001234567");
+    expect((await buildCapiPayload(planCapiEvents(row, options)[0]!, "synthetic-waba")).user_data).not.toHaveProperty("page_id");
   });
   it("normalises Pakistani mobiles and hashes them", async () => {
     for (const value of ["03001234567", "3001234567", "+92 300 1234567", "00923001234567"]) expect(pakistanE164Digits(value)).toBe("923001234567");
@@ -74,7 +99,7 @@ describe("business messaging CAPI planning", () => {
 });
 
 describe("business messaging CAPI sending", () => {
-  it.each([["flag off", { enabled: false }], ["no token", { token: undefined }], ["no dataset", { datasetId: undefined }], ["no start time", { startAt: undefined }]] as const)("sends nothing with %s", async (_name, patch) => {
+  it.each([["flag off", { enabled: false }], ["no token", { token: undefined }], ["no dataset", { datasetId: undefined }], ["no start time", { startAt: undefined }], ["dry run on", { dryRun: true }]] as const)("sends nothing with %s", async (_name, patch) => {
     seed("1");
     const transport = accepted();
     await sendCapiEvents(db, { ...settings, ...patch }, now, transport);
@@ -82,16 +107,55 @@ describe("business messaging CAPI sending", () => {
     expect(stored()).toEqual([]);
   });
 
-  it("sends each order stage once, with its own token and pinned version", async () => {
-    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
+  it("sends nothing until the delivery switch is ON", async () => {
+    seed("1");
     const transport = accepted();
-    expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 3, failed: 0, unknown: 0 });
+    for (const value of ["OFF", "HALTED", "on"]) { delivery(value); await sendCapiEvents(db, settings, now, transport); }
+    sqlite.exec("DELETE FROM configuration WHERE key='capi.delivery'");
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("stops at once when the switch is turned off during a run", async () => {
+    seed("1"); seed("2");
+    const transport = vi.fn(async () => { delivery("OFF"); return new Response(JSON.stringify({ events_received: 1 }), { status: 200 }); });
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a canary batch no larger than the limit, then the next one on a later run", async () => {
+    seed("1"); seed("2"); seed("3");
+    const transport = accepted();
+    for (const run of [1, 2, 3, 4]) expect(await sendCapiEvents(db, { ...settings, maxPerRun: 1 }, now, transport)).toMatchObject({ sent: run < 4 ? 1 : 0 });
+    expect(new Set(sentBodies(transport).map((body) => body.event_id)).size).toBe(3);
+  });
+
+  it("never turns a system fallback from an unpaid advance order into a lead", async () => {
+    seed("1", { source: "COD_FALLBACK_AUTHORIZATION" });
+    seed("2", { confirmed: false });
+    const transport = accepted();
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("does not send a payment submitted more than seven days ago, however late it was approved", async () => {
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250, confirmed: false, submittedAt: hoursAgo(24 * 9) });
+    const transport = accepted();
+    await sendCapiEvents(db, { ...settings, startAt: hoursAgo(24 * 30) }, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("sends each order stage once, with its own token and pinned version", async () => {
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "COD_PAID", approved: 250 });
+    const transport = accepted();
+    expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 2, failed: 0, unknown: 0 });
     expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 0, failed: 0, unknown: 0 });
-    expect(transport).toHaveBeenCalledTimes(3);
+    expect(transport).toHaveBeenCalledTimes(2);
     expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/1618774386685895/events");
     expect((transport.mock.calls[0]![1]!.headers as Record<string, string>).Authorization).toBe("Bearer synthetic-capi-token");
     expect(sentBodies(transport).find((body) => body.event_name === "Purchase").custom_data).toEqual({ currency: "PKR", value: 250 });
-    expect(stored().map((row) => row.send_status)).toEqual(["SENT", "SENT", "SENT"]);
+    expect(stored().map((row) => row.send_status)).toEqual(["SENT", "SENT"]);
+    expect(sqlite.prepare("SELECT last_response FROM capi_events LIMIT 1").get()).toMatchObject({ last_response: JSON.stringify({ httpStatus: 200, eventsReceived: 1, traceId: "synthetic-trace" }) });
   });
 
   it("skips events before the start time, older than seven days, test orders and orders without a click id", async () => {
@@ -103,7 +167,7 @@ describe("business messaging CAPI sending", () => {
     await sendCapiEvents(db, settings, now, transport);
     await sendCapiEvents(db, { ...settings, startAt: hoursAgo(24 * 30) }, now, transport);
     expect(sentBodies(transport).map((body) => body.event_id).filter((id) => /test|noclid|old/.test(id))).toEqual([]);
-    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing for a customer on the opt-out list", async () => {
@@ -136,7 +200,7 @@ describe("business messaging CAPI sending", () => {
   });
 
   it("stops before the next event when the opt-out arrives during a run", async () => {
-    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "COD_PAID", approved: 250 });
     const { wa_id } = sqlite.prepare("SELECT wa_id FROM customers WHERE id='c-1'").get() as { wa_id: string };
     const transport = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
       await recordAdOptOuts(db as unknown as D1Database, [{ id: "mid-run", from: wa_id, payload: { text: { body: "STOP" } } }]);
@@ -158,17 +222,38 @@ describe("business messaging CAPI sending", () => {
     insert.run("f", "purchase_SIM-1", "Purchase", "o-1", "c-1", "FAILED", now.toISOString(), now.toISOString());
     const transport = accepted();
     await sendCapiEvents(db, settings, now, transport);
-    expect(sentBodies(transport).map((body) => body.event_name)).toEqual(["LeadSubmitted", "QualifiedLead"]);
+    expect(sentBodies(transport).map((body) => body.event_name)).toEqual(["LeadSubmitted"]);
     expect(stored().filter((row) => !String(row.event_id).startsWith("bm_")).map((row) => row.send_status)).toEqual(["QUARANTINED_CAPI_RELEASE_OFF", "FAILED"]);
   });
 
-  it("does not retry a rejected or uncertain send", async () => {
-    seed("1");
-    let call = 0;
-    const transport = vi.fn(async () => { if (++call === 1) return new Response(JSON.stringify({ error: { code: 100 } }), { status: 400 }); throw new Error("offline"); });
-    expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 0, failed: 1, unknown: 1 });
+  it.each([
+    ["rejected", async () => new Response(JSON.stringify({ error: { code: 100 } }), { status: 400 }), "FAILED"],
+    ["not received", async () => new Response(JSON.stringify({ events_received: 0 }), { status: 200 }), "FAILED"],
+    ["a server error", async () => new Response("{}", { status: 500 }), "UNKNOWN_ACCEPTANCE"],
+    ["a network failure", async () => { throw new Error("offline"); }, "UNKNOWN_ACCEPTANCE"]
+  ])("halts delivery after %s and never retries", async (_name, respond, status) => {
+    seed("1"); seed("2");
+    const transport = vi.fn(respond);
     await sendCapiEvents(db, settings, now, transport);
-    expect(transport).toHaveBeenCalledTimes(2);
+    expect(switchState()).toBe("HALTED");
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(stored().map((row) => row.send_status)).toEqual([status]);
+    // Switched on again on purpose: the other order goes, the failed one is never repeated.
+    delivery("ON", new Date(now.getTime() + 1000).toISOString());
+    const again = accepted();
+    await sendCapiEvents(db, settings, new Date(now.getTime() + 2000), again);
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(stored().map((row) => row.send_status).sort()).toEqual([status, "SENT"].sort());
+  });
+
+  it("treats a send left unfinished as uncertain", async () => {
+    seed("1");
+    sqlite.prepare("INSERT INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES ('s','bm_purchase_OTHER','Purchase','o-1','c-1','SENDING',?,?)").run(now.toISOString(), now.toISOString());
+    const transport = accepted();
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+    expect(switchState()).toBe("HALTED");
   });
 });
 
@@ -184,10 +269,10 @@ describe("business messaging CAPI dry run", () => {
     vi.unstubAllGlobals();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(stored()).toEqual([]);
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(3);
     expect(lines.join()).not.toMatch(/synthetic-secret-clid|923001234567|03001234567|synthetic-waba|[0-9a-f]{64}/);
     const summary = JSON.parse(String((sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='CAPI_DRY_RUN'").get() as { metadata_json: string }).metadata_json));
-    expect(summary).toEqual({ ordersWithClid: 2, withHashedPhone: 2, withinSevenDays: 5, LeadSubmitted: 2, QualifiedLead: 2, Purchase: 1 });
+    expect(summary).toEqual({ ordersWithClid: 2, withHashedPhone: 2, withinSevenDays: 3, LeadSubmitted: 2, Purchase: 1 });
   });
 });
 

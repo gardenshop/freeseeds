@@ -2,7 +2,8 @@
 // Separate from the legacy CAPI_LEAD / CAPI_PURCHASE outbox, which stays locked off and quarantined: nothing here
 // reads, updates or re-sends those rows. Sending needs its own flag, token and start time.
 
-export type CapiStage = "LeadSubmitted" | "QualifiedLead" | "Purchase";
+// LeadSubmitted: the customer explicitly confirmed Cash on Delivery. Purchase: money actually received.
+export type CapiStage = "LeadSubmitted" | "Purchase";
 
 export type CapiOrderRow = {
   order_id: string;
@@ -10,10 +11,14 @@ export type CapiOrderRow = {
   customer_id: string;
   state: string;
   payment_status: string;
-  duplicate_review_required: number;
   created_at: string;
-  normalized_phone: string | null;
-  city: string | null;
+  /** The WhatsApp sender verified by Meta; the only phone number ever hashed into an event. */
+  sender_wa_id: string | null;
+  /** When the customer confirmed COD. Never set for a system conversion from an unpaid advance order. */
+  cod_confirmed_at: string | null;
+  /** 1 when this sender reached us from an ad within seven days before the order. */
+  ad_referral: number;
+  submitted_at: string | null;
   ctwa_clid: string | null;
   review_state: string | null;
   approved_amount: number | null;
@@ -22,7 +27,10 @@ export type CapiOrderRow = {
   historical_received_at: string | null;
 };
 
-export type CapiPlannedEvent = { eventId: string; stage: CapiStage; occurredAt: string; orderId: string; customerId: string; ctwaClid: string; phone?: string; valuePkr?: number };
+export type CapiPlannedEvent = { eventId: string; stage: CapiStage; occurredAt: string; orderId: string; customerId: string; ctwaClid?: string; pageId?: string; phone?: string; valuePkr?: number };
+
+/** Meta's hashed-phone path for ad referrals that carry no click id. Off unless a Page ID is given. */
+export type CapiMatchOptions = { phoneMatchPageId?: string };
 
 export type CapiDb = {
   prepare(sql: string): {
@@ -42,12 +50,20 @@ export type CapiSettings = {
   wabaId?: string;
   startAt?: string;
   testEventCode?: string;
+  /** Most events one run may attempt. */
+  maxPerRun?: number;
+  phoneMatchPageId?: string;
 };
+
+/** Kill switch in the configuration table. Sending needs the value ON; a failed or uncertain send sets HALTED. */
+export const CAPI_DELIVERY_KEY = "capi.delivery";
 
 export const CAPI_GRAPH_VERSION = "v27.0";
 /** Owner decision (AUTH-028R6): the only destination for conversion events. Anything else sends nothing. */
 export const CAPI_APPROVED_DATASET_ID = "1618774386685895";
 const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Meta rejects the whole request for an event over seven days old, so stop an hour short.
+const SEND_AGE_MS = MAX_EVENT_AGE_MS - 60 * 60 * 1000;
 const MAX_SENDS_PER_RUN = 20;
 
 export function pakistanE164Digits(value: string | null | undefined): string | undefined {
@@ -58,28 +74,31 @@ export function pakistanE164Digits(value: string | null | undefined): string | u
   return /^923\d{9}$/.test(digits) ? digits : undefined;
 }
 
-/** Money is real only when the order is PAID and backed by verified funds or a settled COD money order. */
+/**
+ * Money is real only when the order is PAID and backed by verified funds or a settled COD money order. An advance
+ * payment is dated when the customer submitted its proof, so a late approval cannot make an old payment look new.
+ */
 function verifiedPayment(row: CapiOrderRow): { value: number; at: string } | undefined {
   if (row.payment_status !== "PAID") return undefined;
   if ((row.review_state === "APPROVED" || row.review_state === "COD_PAID") && Number(row.approved_amount) > 0 && row.approved_at) {
-    return { value: Number(row.approved_amount), at: row.approved_at };
+    const at = row.review_state === "APPROVED" && row.submitted_at && row.submitted_at < row.approved_at ? row.submitted_at : row.approved_at;
+    return { value: Number(row.approved_amount), at };
   }
   if (Number(row.historical_amount) > 0 && row.historical_received_at) return { value: Number(row.historical_amount), at: row.historical_received_at };
   return undefined;
 }
 
-export function planCapiEvents(row: CapiOrderRow): CapiPlannedEvent[] {
-  if (!row.ctwa_clid) return [];
-  const phone = pakistanE164Digits(row.normalized_phone);
-  const base = { orderId: row.order_id, customerId: row.customer_id, ctwaClid: row.ctwa_clid, ...(phone ? { phone } : {}) };
+export function planCapiEvents(row: CapiOrderRow, options: CapiMatchOptions = {}): CapiPlannedEvent[] {
+  const phone = pakistanE164Digits(row.sender_wa_id);
+  const pageId = options.phoneMatchPageId;
+  // Never invent a click id. Without one, only a known ad referral may use the hashed-phone path.
+  const identity = row.ctwa_clid ? { ctwaClid: row.ctwa_clid } : pageId && phone && row.ad_referral ? { pageId } : undefined;
+  if (!identity) return [];
+  const base = { orderId: row.order_id, customerId: row.customer_id, ...identity, ...(phone ? { phone } : {}) };
   const event = (stage: CapiStage, occurredAt: string, valuePkr?: number): CapiPlannedEvent =>
     ({ ...base, eventId: `bm_${stage.toLowerCase()}_${row.order_number}`, stage, occurredAt, ...(valuePkr === undefined ? {} : { valuePkr }) });
-  const abandoned = /CANCEL|EXPIRE|REJECT/.test(`${row.state} ${row.payment_status}`);
   const events: CapiPlannedEvent[] = [];
-  if (!abandoned) {
-    events.push(event("LeadSubmitted", row.created_at));
-    if (phone && row.city?.trim() && !Number(row.duplicate_review_required)) events.push(event("QualifiedLead", row.created_at));
-  }
+  if (row.cod_confirmed_at && !/CANCEL|EXPIRE|REJECT/.test(`${row.state} ${row.payment_status}`)) events.push(event("LeadSubmitted", row.cod_confirmed_at));
   const paid = verifiedPayment(row);
   if (paid) events.push(event("Purchase", paid.at, paid.value));
   return events;
@@ -99,7 +118,7 @@ export async function buildCapiPayload(event: CapiPlannedEvent, wabaId: string) 
     messaging_channel: "whatsapp",
     user_data: {
       whatsapp_business_account_id: wabaId,
-      ctwa_clid: event.ctwaClid,
+      ...(event.ctwaClid ? { ctwa_clid: event.ctwaClid } : { page_id: event.pageId }),
       ...(event.phone ? { ph: [await sha256Hex(event.phone)] } : {})
     },
     ...(event.valuePkr === undefined ? {} : { custom_data: { currency: "PKR", value: event.valuePkr } })
@@ -119,19 +138,31 @@ const ORDER_CLICK = `CASE WHEN i.id IS NULL THEN ${ROW_CLICK} ELSE json_extract(
 // A customer row that names a different WhatsApp user than the record is never attributed.
 const SAME_SENDER = `(i.id IS NULL OR c.wa_id IS NULL OR ltrim(c.wa_id,'+')=${IDENTITY_WA})`;
 
-export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 500): Promise<CapiOrderRow[]> {
-  const rows = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.duplicate_review_required,o.created_at,
-      c.normalized_phone,c.city,p.review_state,p.approved_amount,p.approved_at,
+const COD_CONFIRMED_AT = `(SELECT MIN(a.created_at) FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='COD_ORDER_CONFIRMED' AND a.actor_type='CUSTOMER'
+        AND COALESCE(json_extract(a.metadata_json,'$.consentSource'),'')<>'COD_FALLBACK_AUTHORIZATION'
+        AND NOT EXISTS(SELECT 1 FROM cod_order_details d WHERE d.order_id=o.id AND d.test_hold<>0))`;
+const SENDER = `COALESCE(${IDENTITY_WA}, c.wa_id)`;
+// The order-bound record exists only for an ad referral; older orders are read from the touches.
+const AD_REFERRAL = `(i.id IS NOT NULL OR EXISTS(SELECT 1 FROM ctwa_attribution_touches r WHERE r.wa_id=ltrim(${SENDER},'+') AND r.source_type='ad'
+        AND r.received_at<=o.created_at AND julianday(o.created_at)-julianday(r.received_at)<=7))`;
+/** The columns planCapiEvents needs beyond the order, payment and click; shared with the controlled test. */
+export const CAPI_EVIDENCE_SQL = `${SENDER} AS sender_wa_id,${COD_CONFIRMED_AT} AS cod_confirmed_at,${AD_REFERRAL} AS ad_referral,p.submitted_at`;
+
+export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 500, options: CapiMatchOptions = {}): Promise<CapiOrderRow[]> {
+  const identified = options.phoneMatchPageId ? `((${ORDER_CLICK}) IS NOT NULL OR ${AD_REFERRAL})` : `(${ORDER_CLICK}) IS NOT NULL`;
+  const rows = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.created_at,
+      p.review_state,p.approved_amount,p.approved_at,
       h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
-      ${ORDER_CLICK} AS ctwa_clid
+      ${CAPI_EVIDENCE_SQL},${ORDER_CLICK} AS ctwa_clid
     FROM orders o
     JOIN customers c ON c.id=o.customer_id
     ${IDENTITY_JOIN}
     LEFT JOIN payments p ON p.order_id=o.id
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
+      AND (o.payment_status IN ('PAID','COD_PENDING'))
       AND ${SAME_SENDER}
-      AND (${ORDER_CLICK}) IS NOT NULL
+      AND ${identified}
       AND NOT ${OPTED_OUT}
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
@@ -143,20 +174,20 @@ async function isOptedOut(db: CapiDb, orderId: string): Promise<boolean> {
 
 /** Builds every payload and records only counts. Writes no capi_events row and makes no network call. */
 // eslint-disable-next-line no-console
-export async function runCapiDryRun(db: CapiDb, wabaId: string, now = new Date(), log: (line: string) => void = console.log): Promise<boolean> {
+export async function runCapiDryRun(db: CapiDb, wabaId: string, now = new Date(), log: (line: string) => void = console.log, options: CapiMatchOptions = {}): Promise<boolean> {
   const id = `capi-dryrun:${now.toISOString().slice(0, 10)}`;
   if (await db.prepare("SELECT id FROM audit_log WHERE id=?").bind(id).first()) return false;
-  const orders = await loadCapiOrders(db, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString());
-  const summary = { ordersWithClid: 0, withHashedPhone: 0, withinSevenDays: 0, LeadSubmitted: 0, QualifiedLead: 0, Purchase: 0 };
+  const orders = await loadCapiOrders(db, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), 500, options);
+  const summary = { ordersWithClid: 0, withHashedPhone: 0, withinSevenDays: 0, LeadSubmitted: 0, Purchase: 0 };
   for (const row of orders) {
-    const events = planCapiEvents(row);
+    const events = planCapiEvents(row, options);
     if (row.ctwa_clid) summary.ordersWithClid += 1;
-    if (row.ctwa_clid && pakistanE164Digits(row.normalized_phone)) summary.withHashedPhone += 1;
+    if (events.some((event) => event.phone)) summary.withHashedPhone += 1;
     for (const event of events) {
       summary[event.stage] += 1;
       if (now.getTime() - Date.parse(event.occurredAt) <= MAX_EVENT_AGE_MS) summary.withinSevenDays += 1;
       const payload = await buildCapiPayload(event, wabaId);
-      log(JSON.stringify({ capiDryRun: { ...payload, user_data: { whatsapp_business_account_id: "set", ctwa_clid: "redacted", ...(event.phone ? { ph: "sha256-redacted" } : {}) } } }));
+      log(JSON.stringify({ capiDryRun: { ...payload, user_data: { whatsapp_business_account_id: "set", ...(event.ctwaClid ? { ctwa_clid: "redacted" } : { page_id: "set" }), ...(event.phone ? { ph: "sha256-redacted" } : {}) } } }));
     }
   }
   await db.prepare(`INSERT OR IGNORE INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
@@ -164,32 +195,51 @@ export async function runCapiDryRun(db: CapiDb, wabaId: string, now = new Date()
   return true;
 }
 
+async function deliveryOnSince(db: CapiDb): Promise<string | undefined> {
+  const row = await db.prepare("SELECT value,updated_at FROM configuration WHERE key=?").bind(CAPI_DELIVERY_KEY).first<{ value: string; updated_at: string }>();
+  return row?.value === "ON" ? row.updated_at : undefined;
+}
+
+async function halt(db: CapiDb, stamp: string): Promise<void> {
+  await db.prepare("UPDATE configuration SET value='HALTED',updated_by='capi',updated_at=? WHERE key=?").bind(stamp, CAPI_DELIVERY_KEY).run();
+}
+
 /**
  * Sends events that happened after startAt and within seven days. Each event is claimed in capi_events before the
- * network call, so it is attempted at most once: a failed or uncertain send is never retried automatically.
+ * network call, so it is attempted at most once: a failed or uncertain send is never retried automatically, and it
+ * halts delivery until someone switches it on again.
  */
 export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = new Date(), transport: typeof fetch = fetch): Promise<{ sent: number; failed: number; unknown: number }> {
   const result = { sent: 0, failed: 0, unknown: 0 };
-  const { enabled, token, datasetId, wabaId, startAt } = settings;
+  const { enabled, dryRun, token, datasetId, wabaId, startAt, phoneMatchPageId } = settings;
   const start = Date.parse(startAt ?? "");
-  if (!enabled || !token || datasetId !== CAPI_APPROVED_DATASET_ID || !wabaId || !Number.isFinite(start)) return result;
-  const floor = Math.max(start, now.getTime() - MAX_EVENT_AGE_MS);
-  const orders = await loadCapiOrders(db, new Date(floor).toISOString());
+  if (!enabled || dryRun || !token || datasetId !== CAPI_APPROVED_DATASET_ID || !wabaId || !Number.isFinite(start)) return result;
+  const since = await deliveryOnSince(db);
+  if (!since) return result;
   const stamp = now.toISOString();
+  // A run that died mid-send, or any problem recorded since delivery was switched on, keeps it stopped.
+  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? LIMIT 1`).bind(since).first();
+  if (problem) { await halt(db, stamp); return result; }
+  const limit = Math.min(Math.max(Math.trunc(settings.maxPerRun || MAX_SENDS_PER_RUN), 1), MAX_SENDS_PER_RUN);
+  const floor = Math.max(start, now.getTime() - SEND_AGE_MS);
+  const options = { phoneMatchPageId };
+  const orders = await loadCapiOrders(db, new Date(floor).toISOString(), 500, options);
   for (const row of orders) {
     // An order the old pipeline already tried to report as a Purchase is never reported again.
     const legacyPurchase = await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${row.order_number}`).first();
-    for (const event of planCapiEvents(row)) {
-      if (result.sent + result.failed + result.unknown >= MAX_SENDS_PER_RUN) return result;
-      if (Date.parse(event.occurredAt) < floor || (event.stage === "Purchase" && legacyPurchase)) continue;
-      // Checked again here: the opt-out may have arrived after the orders were loaded.
+    for (const event of planCapiEvents(row, options)) {
+      if (result.sent >= limit) return result;
+      if (Date.parse(event.occurredAt) < floor || Date.parse(event.occurredAt) > now.getTime() || (event.stage === "Purchase" && legacyPurchase)) continue;
+      // Checked again here: the opt-out or the kill switch may have arrived after the orders were loaded.
       if (await isOptedOut(db, event.orderId)) break;
+      if (!(await deliveryOnSince(db))) return result;
       const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
         VALUES (?,?,?,?,?,'SENDING',1,?,?)`).bind(crypto.randomUUID(), event.eventId, event.stage, event.orderId, event.customerId, stamp, stamp).run();
       if (!claim.meta?.changes) continue;
       let status: "SENT" | "FAILED" | "UNKNOWN_ACCEPTANCE" = "UNKNOWN_ACCEPTANCE";
       let error: string | null = null;
       let trace: string | null = null;
+      let evidence: string | null = null;
       try {
         const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${datasetId}/events`, {
           method: "POST",
@@ -198,15 +248,17 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
         });
         const body = await response.json().catch(() => ({})) as { events_received?: number; fbtrace_id?: string; error?: { code?: number; fbtrace_id?: string } };
         trace = body.fbtrace_id ?? body.error?.fbtrace_id ?? null;
+        evidence = JSON.stringify({ httpStatus: response.status, eventsReceived: body.events_received, errorCode: body.error?.code, traceId: trace });
         if (response.ok && body.events_received === 1) status = "SENT";
         else if (response.status < 500) { status = "FAILED"; error = `META_CAPI_${response.status}_${body.error?.code ?? "REJECTED"}`; }
         else error = `META_CAPI_${response.status}`;
       } catch {
         error = "META_CAPI_NETWORK";
       }
-      await db.prepare("UPDATE capi_events SET send_status=?,last_error=?,provider_response_id=?,sent_at=?,updated_at=? WHERE event_id=?")
-        .bind(status, error, status === "SENT" ? trace : null, status === "SENT" ? stamp : null, stamp, event.eventId).run();
+      await db.prepare("UPDATE capi_events SET send_status=?,last_error=?,last_response=?,provider_response_id=?,sent_at=?,updated_at=? WHERE event_id=?")
+        .bind(status, error, evidence, status === "SENT" ? trace : null, status === "SENT" ? stamp : null, stamp, event.eventId).run();
       result[status === "SENT" ? "sent" : status === "FAILED" ? "failed" : "unknown"] += 1;
+      if (status !== "SENT") { await halt(db, stamp); return result; }
     }
   }
   return result;

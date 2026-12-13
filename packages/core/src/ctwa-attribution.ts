@@ -74,16 +74,16 @@ export async function getFirstCtwaTouch(db: D1Database, waId: string): Promise<(
 export const CTWA_CLICK_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * The sender's most recent ad click that is still valid at `at`. Read once, when the order is created, so a later
+ * The sender's most recent ad referral that is still valid at `at`, preferring one that carries a click id. Read once, when the order is created, so a later
  * click can neither replace it nor be borrowed by an earlier order.
  */
-export async function getCtwaClickForOrder(db: D1Database, waId: string, at: Date): Promise<{ ctwaClid: string; receivedAt: string } | undefined> {
+export async function getCtwaClickForOrder(db: D1Database, waId: string, at: Date): Promise<{ ctwaClid?: string; receivedAt: string } | undefined> {
   const normalized = normalizeWhatsAppWaId(waId);
   if (!captureEnabled || !normalized) return undefined;
   try {
-    const row = await db.prepare("SELECT ctwa_clid,received_at FROM ctwa_attribution_touches WHERE wa_id=? AND ctwa_clid IS NOT NULL AND source_type='ad' AND received_at<=? AND received_at>=? ORDER BY received_at DESC LIMIT 1")
-      .bind(normalized, at.toISOString(), new Date(at.getTime() - CTWA_CLICK_MAX_AGE_MS).toISOString()).first<{ ctwa_clid: string; received_at: string }>();
-    return row ? { ctwaClid: row.ctwa_clid, receivedAt: row.received_at } : undefined;
+    const row = await db.prepare("SELECT ctwa_clid,received_at FROM ctwa_attribution_touches WHERE wa_id=? AND source_type='ad' AND received_at<=? AND received_at>=? ORDER BY ctwa_clid IS NOT NULL DESC,received_at DESC LIMIT 1")
+      .bind(normalized, at.toISOString(), new Date(at.getTime() - CTWA_CLICK_MAX_AGE_MS).toISOString()).first<{ ctwa_clid: string | null; received_at: string }>();
+    return row ? { ...(row.ctwa_clid ? { ctwaClid: row.ctwa_clid } : {}), receivedAt: row.received_at } : undefined;
   } catch (error) {
     // eslint-disable-next-line no-console -- failures must be visible; the line carries no customer data
     console.error(JSON.stringify({ event: "CTWA_TOUCH_READ_FAILED", reason: error instanceof Error ? error.message.slice(0, 120) : "UNKNOWN" }));
