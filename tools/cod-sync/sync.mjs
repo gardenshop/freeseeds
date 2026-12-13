@@ -90,7 +90,7 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
 
     if (baseline) {
       const { parcels, duplicates } = await parse();
-      save({ version: 1, workbookSha256, modified, lastSuccess: summary.at, parcels: Object.fromEntries([...parcels].map(([tracking, parcel]) => [tracking, remembered(parcel, "BASELINE")])) });
+      save({ version: 1, workbookSha256, modified, lastSuccess: summary.at, duplicates, parcels: Object.fromEntries([...parcels].map(([tracking, parcel]) => [tracking, remembered(parcel, "BASELINE")])) });
       Object.assign(summary, { result: "BASELINE", parcels: parcels.size, duplicates, unchanged: parcels.size });
       log();
       return { code: EXIT.OK, summary };
@@ -114,7 +114,7 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
       return changes;
     };
     if (workbookSha256 !== state.workbookSha256 || pending) await look([]);
-    else Object.assign(summary, { parcels: Object.keys(known).length, unchanged: changes.unchanged });
+    else Object.assign(summary, { parcels: Object.keys(known).length, unchanged: changes.unchanged, duplicates: state.duplicates ?? 0 });
 
     const exceptions = [];
     const send = async (list) => {
@@ -145,7 +145,7 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
       if (again.length) await send(again);
     }
     for (const parcel of changes.quiet) known[parcel.tracking] = remembered(parcel, "SEEN");
-    save({ version: 1, workbookSha256, modified, lastSuccess: summary.at, parcels: known });
+    save({ version: 1, workbookSha256, modified, lastSuccess: summary.at, duplicates: summary.duplicates, parcels: known });
     if (exceptions.length) writeFileSync(join(root, "reports", `held-${summary.at.slice(0, 10)}.csv`), `tracking,reason\n${exceptions.join("\n")}\n`);
     log();
     return { code: EXIT.OK, summary };
