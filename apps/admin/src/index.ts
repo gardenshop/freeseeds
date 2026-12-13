@@ -1711,6 +1711,16 @@ app.get("/api/meta-activation/phone-coexistence", async (c) => {
   return c.json({ httpStatus: response.status, is_on_biz_app: body.is_on_biz_app ?? null, platform_type: body.platform_type ?? null, error: body.error && typeof body.error === "object" ? { code: (body.error as Record<string, unknown>).code, message: (body.error as Record<string, unknown>).message } : undefined }, response.ok ? 200 : 400);
 });
 
+// GFS-ADS-READONLY-001: the flow routes write to the object named in the URL. Only a flow listed on this WhatsApp
+// account is accepted, so the Meta token can never be pointed at a campaign, ad set, ad or any other object.
+async function isOwnFlow(env: Env["Bindings"], id: string): Promise<boolean> {
+  if (!/^\d{5,32}$/.test(id) || !env.META_ACCESS_TOKEN || !env.META_WABA_ID) return false;
+  const version = env.META_GRAPH_VERSION ?? "v26.0";
+  const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(env.META_WABA_ID)}/flows?fields=id&limit=200`, { headers: { Authorization: `Bearer ${env.META_ACCESS_TOKEN}` } });
+  const body = await response.json().catch(() => ({})) as { data?: Array<{ id?: unknown }> };
+  return response.ok && Array.isArray(body.data) && body.data.some((flow) => flow?.id === id);
+}
+
 app.post("/api/meta-activation/flows/create", async (c) => {
   if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   if (!c.env.META_ACCESS_TOKEN || !c.env.META_WABA_ID) return c.json({ error: "META_GRAPH_NOT_CONFIGURED" }, 503);
@@ -1725,6 +1735,7 @@ app.post("/api/meta-activation/flows/create", async (c) => {
 app.post("/api/meta-activation/flows/:id/assets", async (c) => {
   if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   const flowId = c.req.param("id");
+  if (!(await isOwnFlow(c.env, flowId))) return c.json({ error: "FLOW_NOT_IN_ACCOUNT" }, 404);
   const body = await c.req.json().catch(() => ({})) as { flowJson?: unknown };
   if (!body.flowJson || typeof body.flowJson !== "object") return c.json({ error: "FLOW_JSON_REQUIRED" }, 400);
   const form = new FormData();
@@ -1739,6 +1750,7 @@ app.post("/api/meta-activation/flows/:id/assets", async (c) => {
 
 app.post("/api/meta-activation/flows/:id/publish", async (c) => {
   if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!(await isOwnFlow(c.env, c.req.param("id")))) return c.json({ error: "FLOW_NOT_IN_ACCOUNT" }, 404);
   const version = c.env.META_GRAPH_VERSION ?? "v26.0";
   const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(c.req.param("id"))}/publish`, { method: "POST", headers: { Authorization: `Bearer ${c.env.META_ACCESS_TOKEN}` } });
   const result = await response.json().catch(() => ({})) as Record<string, unknown>;
@@ -1747,6 +1759,7 @@ app.post("/api/meta-activation/flows/:id/publish", async (c) => {
 
 app.post("/api/meta-activation/flows/:id/endpoint", async (c) => {
   if (!authorized(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!(await isOwnFlow(c.env, c.req.param("id")))) return c.json({ error: "FLOW_NOT_IN_ACCOUNT" }, 404);
   const version = c.env.META_GRAPH_VERSION ?? "v26.0";
   const endpointUri = "https://getfreeseeds-api-staging.get-free-seeds.workers.dev/webhooks/whatsapp/flows";
   const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(c.req.param("id"))}`, { method: "POST", headers: { Authorization: `Bearer ${c.env.META_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ endpoint_uri: endpointUri }) });
