@@ -482,3 +482,14 @@ No production test runs during the freeze. Before any future authorized producti
 - Live: API `fd3a5cdb` (code `84904bb`, bundle `3d17f862...34e2`), Admin `736cdf5a`, schema 0062; `GFS-V2-TASK121-LIVE.manifest.json` supersedes Task120 for drift. Rollback API `1e81cd32`, then `7fa8451b`; never reverse D1. `VISUAL_CHECKOUT_ENABLED=true` (PAYMENT OPTIONS card only); test flag false, allowance 10.
 - OFFER and ORDER SUMMARY are native text with their existing buttons only: no image, no COD or 30-minute text (English and Urdu). PAYMENT OPTIONS keeps the approved graphical Advance/COD card and native buttons. The Advance method screen carries the approved bilingual Special Note (only when fallback is active and a COD quote exists); a payment-method tap is the only COD-fallback authorization, hashed against the exact text shown. Welcome image, QR images, labels and every other screen are unchanged. Any change needs owner approval and updated exact tests (`tests/guided-lead-only.test.ts`, `tests/order-intent.test.ts`, `tests/cod-fallback.test.ts`).
 - Live acceptance 2026-12-11 (two separate bounded windows, English and Urdu, synthetic tester data): OFFER and SUMMARY arrived without image or fallback text, native buttons, Urdu روپے and RTL, held-order screen correct (0053); held test orders cancelled through the audited path; flags restored. The graphical PAYMENT card is excluded by the held protection on a tester order, so it is verified by the exact synthetic tests and the approved preview, not by a device capture.
+
+## GFS-ADS-READONLY-001: all active ads are strictly read-only (owner instruction, 2026-12-13)
+
+- Never edit, pause, restart, duplicate, replace or delete an active campaign, ad set or ad.
+- Never change its budget, targeting, creative, placement or optimisation.
+- Never change audiences, datasets or connected assets where active delivery could be affected.
+- Never publish advertising drafts or apply advertising recommendations.
+- Read through tables, performance views, previews and activity history. Do not open the edit screen of an active campaign, ad set or ad.
+- No script, service or automation may call Meta's advertising (Marketing) API with a write method. `tests/ads-readonly.test.ts` enforces that the code does not call it at all.
+- No Hoja modification or audience migration under Free Seeds authorization.
+- Do not ask for exceptions. Only a new, explicit owner instruction naming the ad and the change lifts this rule; it outranks every task brief.

@@ -7,3 +7,4 @@ Read `rules.md` before doing anything.
 - Preserve the new-number WhatsApp lock and Hoja Seeds zero-connection rule.
 - Verify external dashboard account identity before every mutation and record the result.
 - Do not expose secrets or real customer data in source, logs, screenshots, tests, or documentation.
+- **GFS-ADS-READONLY-001:** all active ads are strictly read-only: no edit, pause, restart, duplicate, replace, publish, or change to anything that affects their delivery. Full rule in `rules.md`.
