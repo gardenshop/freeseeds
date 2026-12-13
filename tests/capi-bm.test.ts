@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCapiPayload, pakistanE164Digits, planCapiEvents, runCapiDryRun, sendCapiEvents, type CapiDb, type CapiOrderRow, type CapiSettings } from "../packages/core/src/capi-bm";
+import { isAdOptOutText, recordAdOptOuts } from "../packages/core/src/ad-optout";
 
 const now = new Date("2026-12-12T10:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -35,7 +36,7 @@ function seed(id: string, options: { clid?: string | null; state?: string; payme
     .run(wa, options.clid ?? `clid-${id}`, `e-${id}`, new Date(Date.parse(at) - 60_000).toISOString());
 }
 
-const settings: CapiSettings = { enabled: true, dryRun: false, token: "synthetic-capi-token", datasetId: "synthetic-dataset", wabaId: "synthetic-waba", startAt: hoursAgo(24) };
+const settings: CapiSettings = { enabled: true, dryRun: false, token: "synthetic-capi-token", datasetId: "5884814618202496", wabaId: "synthetic-waba", startAt: hoursAgo(24) };
 const accepted = () => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ events_received: 1, fbtrace_id: "synthetic-trace" }), { status: 200 }));
 const stored = () => sqlite.prepare("SELECT event_id,send_status FROM capi_events ORDER BY event_id").all().map((row) => ({ ...row }));
 const sentBodies = (transport: ReturnType<typeof accepted>) => transport.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).data[0]);
@@ -87,7 +88,7 @@ describe("business messaging CAPI sending", () => {
     expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 3, failed: 0, unknown: 0 });
     expect(await sendCapiEvents(db, settings, now, transport)).toEqual({ sent: 0, failed: 0, unknown: 0 });
     expect(transport).toHaveBeenCalledTimes(3);
-    expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/synthetic-dataset/events");
+    expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/5884814618202496/events");
     expect((transport.mock.calls[0]![1]!.headers as Record<string, string>).Authorization).toBe("Bearer synthetic-capi-token");
     expect(sentBodies(transport).find((body) => body.event_name === "Purchase").custom_data).toEqual({ currency: "PKR", value: 250 });
     expect(stored().map((row) => row.send_status)).toEqual(["SENT", "SENT", "SENT"]);
@@ -112,6 +113,42 @@ describe("business messaging CAPI sending", () => {
     await sendCapiEvents(db, settings, now, transport);
     expect(transport).not.toHaveBeenCalled();
     expect(stored()).toEqual([]);
+  });
+
+  it("sends nothing to any dataset except the approved one", async () => {
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
+    const transport = accepted();
+    for (const datasetId of ["1618774386685895", "1210750267244729", "synthetic-dataset"]) await sendCapiEvents(db, { ...settings, datasetId }, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+    expect(stored()).toEqual([]);
+  });
+
+  it("records an opt-out once and then sends nothing for that customer", async () => {
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
+    const { wa_id } = sqlite.prepare("SELECT wa_id FROM customers WHERE id='c-1'").get() as { wa_id: string };
+    const request = { id: "synthetic-stop", from: wa_id, payload: { text: { body: "stop." } } };
+    await recordAdOptOuts(db as unknown as D1Database, [request]);
+    await recordAdOptOuts(db as unknown as D1Database, [{ ...request, id: "synthetic-stop-2" }]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity_type='AD_MEASUREMENT_OPT_OUT'").get()).toMatchObject({ n: 1 });
+    const transport = accepted();
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("stops before the next event when the opt-out arrives during a run", async () => {
+    seed("1", { state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250 });
+    const { wa_id } = sqlite.prepare("SELECT wa_id FROM customers WHERE id='c-1'").get() as { wa_id: string };
+    const transport = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      await recordAdOptOuts(db as unknown as D1Database, [{ id: "mid-run", from: wa_id, payload: { text: { body: "STOP" } } }]);
+      return new Response(JSON.stringify({ events_received: 1 }), { status: 200 });
+    });
+    await sendCapiEvents(db, settings, now, transport);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads only a whole-message request as an opt-out", () => {
+    for (const text of ["STOP", " stop! ", "Unsubscribe", "stop ads", "اسٹاپ", "اشتہار بند کریں۔"]) expect(isAdOptOutText(text), text).toBe(true);
+    for (const text of ["Bus Stop Road, Lahore", "please stop", "CANCEL", "", undefined]) expect(isAdOptOutText(text), String(text)).toBe(false);
   });
 
   it("never replays quarantined rows or a legacy Purchase", async () => {

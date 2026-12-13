@@ -3977,3 +3977,16 @@ describe("FLOW_V2 offer in the first message", () => {
     expect(users.some(isFlowV2User)).toBe(false);
   });
 });
+
+describe("ad measurement opt-out by message", () => {
+  it.each([["STOP", "ad measurement"], ["اسٹاپ", "اشتہارات کی پیمائش"]])("%s is recorded and confirmed without moving the step or blocking order messages", async (word, confirmation) => {
+    await inbound("START");
+    const step = () => sqlite.prepare("SELECT state,state_data FROM whatsapp_conversations WHERE wa_id=?").get(sender);
+    const before = step() as { state: string };
+    await inbound(word);
+    expect((step() as { state: string }).state).toBe(before.state);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity_type='AD_MEASUREMENT_OPT_OUT' AND entity_id=?").get(sender)).toMatchObject({ n: 1 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM payment_reminder_v2_opt_outs").get()).toMatchObject({ n: 0 });
+    expect(JSON.stringify(sends.at(-1))).toContain(confirmation);
+  });
+});
