@@ -216,5 +216,10 @@ describe("privacy notice", () => {
     expect(page).toContain("To opt out, send STOP in the same WhatsApp conversation.");
     expect(page).toContain("اس سے باہر ہونے کے لیے اسی واٹس ایپ گفتگو میں STOP لکھ کر بھیجیں۔");
     expect(isAdOptOutText("STOP")).toBe(true);
+    // Sharing with Meta is disclosed where sharing is described, not only further down, and in both languages.
+    expect(page).not.toContain("We share data only with service providers");
+    expect(page).toContain("and with Meta to measure our ads");
+    expect(page).toContain("Meta may also use these reports to decide who sees ads");
+    expect(page).toContain("<h2>رازداری کی پالیسی</h2>");
   });
 });
