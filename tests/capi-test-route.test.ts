@@ -1,0 +1,115 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { runCapiControlledTest, type CapiTestSettings } from "../packages/core/src/capi-test";
+import type { CapiDb } from "../packages/core/src/capi-bm";
+
+let sqlite: DatabaseSync;
+const db: CapiDb = {
+  prepare(sql) {
+    return {
+      bind(...values) {
+        const statement = sqlite.prepare(sql);
+        const args = values as (string | number | null)[];
+        return {
+          first: async <T>() => (statement.get(...args) ?? null) as T | null,
+          all: async <T>() => ({ results: statement.all(...args) as T[] }),
+          run: async () => ({ meta: { changes: Number(statement.run(...args).changes) } })
+        };
+      }
+    };
+  }
+};
+
+const now = new Date("2026-12-14T10:00:00.000Z");
+const tester = "923000000009";
+const key = "synthetic-test-key-0123456789abcdef0123";
+const settings: CapiTestSettings = { key, testerWaId: tester, expiresAt: "2026-12-14T10:20:00.000Z", globalEnabled: false, datasetId: "1618774386685895", wabaId: "synthetic-waba", token: "synthetic-capi-token" };
+const request = { authorization: `Bearer ${key}`, testEventCode: "TEST12345" };
+const accepted = () => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ events_received: 1, fbtrace_id: "synthetic-trace" }), { status: 200 }));
+
+function touch(waId: string, options: { clid?: string | null; type?: string; at?: string } = {}) {
+  sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'LAST',?,?,?,?)")
+    .run(waId, options.clid === undefined ? "synthetic-clid" : options.clid, options.type ?? "ad", `event-${waId}`, options.at ?? "2026-12-14T09:00:00.000Z");
+}
+const run = (override: Partial<CapiTestSettings> = {}, ask: Parameters<typeof runCapiControlledTest>[2] = request, transport = accepted()) =>
+  runCapiControlledTest(db, { ...settings, ...override }, ask, now, transport).then((result) => ({ result, transport }));
+
+beforeEach(() => {
+  sqlite = new DatabaseSync(":memory:");
+  for (const file of readdirSync("migrations").filter((name) => /^\d+.*\.sql$/.test(name)).sort()) sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+});
+
+describe("AUTH-029 controlled conversion test", () => {
+  it("sends one lead event for the tester's own ad click and records only sanitized evidence", async () => {
+    touch(tester);
+    touch("923000000001", { clid: "another-customer-clid" });
+    const { result, transport } = await run();
+    expect(result).toMatchObject({ status: 200, outcome: "ACCEPTED_BY_API", eventsReceived: 1, traceId: "synthetic-trace" });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/1618774386685895/events");
+    const body = JSON.parse(String(transport.mock.calls[0]![1]?.body));
+    expect(body.test_event_code).toBe("TEST12345");
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({ event_name: "LeadSubmitted", user_data: { ctwa_clid: "synthetic-clid" } });
+    expect(body.data[0].user_data.ph).toBeUndefined();
+    const stored = JSON.stringify(sqlite.prepare("SELECT * FROM audit_log").all());
+    for (const secret of ["synthetic-clid", "synthetic-capi-token", key, tester]) expect(stored).not.toContain(secret);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM capi_events").get()).toMatchObject({ n: 0 });
+  });
+
+  it.each<[string, Partial<CapiTestSettings>, Parameters<typeof runCapiControlledTest>[2], number, string]>([
+    ["no key configured", { key: undefined }, request, 404, "NOT_FOUND"],
+    ["a short key", { key: "short" }, { ...request, authorization: "Bearer short" }, 404, "NOT_FOUND"],
+    ["no tester", { testerWaId: undefined }, request, 404, "NOT_FOUND"],
+    ["an expired window", { expiresAt: "2026-12-14T09:59:59.000Z" }, request, 404, "NOT_FOUND"],
+    ["a window over 30 minutes", { expiresAt: "2026-12-14T11:00:00.000Z" }, request, 404, "NOT_FOUND"],
+    ["a wrong key", {}, { ...request, authorization: "Bearer wrong" }, 404, "NOT_FOUND"],
+    ["global sending on", { globalEnabled: true }, request, 409, "GLOBAL_SENDING_IS_ON"],
+    ["another dataset", { datasetId: "5884814618202496" }, request, 409, "DATASET_NOT_APPROVED"],
+    ["no test event code", {}, { authorization: request.authorization }, 400, "TEST_EVENT_CODE_REQUIRED"]
+  ])("rejects %s without a request", async (_name, override, ask, status, outcome) => {
+    touch(tester);
+    const { result, transport } = await run(override, ask);
+    expect(result).toEqual({ status, outcome });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no referral", undefined],
+    ["a referral without a click id", { clid: null }],
+    ["a referral that is not from an ad", { type: "post" }],
+    ["a click older than seven days", { at: "2026-12-06T09:00:00.000Z" }]
+  ])("rejects %s", async (_name, options) => {
+    touch("923000000001");
+    if (options) touch(tester, options);
+    const { result, transport } = await run();
+    expect(result.outcome).toBe("NO_ELIGIBLE_AD_REFERRAL");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("rejects an opted-out tester", async () => {
+    touch(tester);
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('o','AD_MEASUREMENT_OPTED_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT',?,'c','{}',?)").run(tester, now.toISOString());
+    const { result, transport } = await run();
+    expect(result.outcome).toBe("TESTER_OPTED_OUT");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("sends once when called twice together, and again never", async () => {
+    touch(tester);
+    const transport = accepted();
+    const results = await Promise.all([run({}, request, transport), run({}, request, transport)]);
+    expect(results.map((item) => item.result.outcome).sort()).toEqual(["ACCEPTED_BY_API", "ALREADY_USED"]);
+    expect((await run({}, request, transport)).result.outcome).toBe("ALREADY_USED");
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry an uncertain send", async () => {
+    touch(tester);
+    const failing = vi.fn(async () => { throw new Error("network"); });
+    expect((await run({}, request, failing as never)).result.outcome).toBe("UNKNOWN_ACCEPTANCE");
+    expect((await run({}, request, failing as never)).result.outcome).toBe("ALREADY_USED");
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+});
