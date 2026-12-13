@@ -528,3 +528,14 @@ No production test runs during the freeze. Before any future authorized producti
 - Never add a Yes/No or consent step to checkout for testing. Test authorization is obtained privately, outside the sales chat, only from the owner's chosen tester.
 - Keep the published privacy notice, STOP and the opt-out unchanged.
 - Meta omits the click ID for WhatsApp Status ad placements. Those orders cannot be attributed by click; never invent an ID. A referral without one never replaces a stored click.
+
+## GFS-HISTORICAL-COD-RECON-001: reconciling received COD from dispatch records (owner decision, 2026-12-13, AUTH-030B)
+
+- The source workbook is opened read-only and never modified. Its folder name does not prove which project a row belongs to; only a match to a Free Seeds order does. Hoja records are excluded completely.
+- The received-amount column records money actually received. The postal-charge and money-order columns alone are not evidence of receipt.
+- One tracking number is one parcel. A repeat means it was returned once and sent again; the later attempt decides whether it was returned or received. Count its money at most once. A repeat that disagrees on consignee, phone or amount, or shows money followed by a return, is held.
+- Match by tracking, then contact, name, address, product, amount and date. A phone number alone is never enough when more than one order is possible. Never mark all of a number's orders paid.
+- Net receipt and gross paid by the customer are recorded separately. Do not assume the received amount is the gross.
+- An order is marked PAID only through the protected money-order settlement routes, with a real money-order number and receipt date. Never invent either, and never bypass a settlement guard. An owner attestation is a separate record that does not mark PAID.
+- A Purchase event needs a genuine payment or settlement time. Dispatch date and today's date never stand in for it. Historical receipts are dry-run only unless the owner approves sending, and then only through GFS-CAPI-CONVERSIONS-001.
+- Order-level records, amounts and reports stay in private storage, never in this repository.
