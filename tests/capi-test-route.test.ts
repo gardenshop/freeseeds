@@ -32,6 +32,11 @@ function touch(waId: string, options: { clid?: string | null; type?: string; at?
   sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'LAST',?,?,?,?)")
     .run(waId, options.clid === undefined ? "synthetic-clid" : options.clid, options.type ?? "ad", `event-${waId}`, options.at ?? "2026-12-14T09:00:00.000Z");
 }
+function order(waId: string, options: { at?: string; state?: string } = {}) {
+  const at = options.at ?? "2026-12-14T09:10:00.000Z";
+  sqlite.prepare("INSERT OR IGNORE INTO customers(id,wa_id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at) VALUES(?,?,'Synthetic','Synthetic','Synthetic','Synthetic','03000000000','923000000000','synthetic',?,?)").run(`customer-${waId}`, waId, at, at);
+  sqlite.prepare("INSERT INTO orders(id,order_number,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,total_payable,state,payment_status,created_at,updated_at) VALUES(?,?,?,'SYNTHETIC',5,0,125,125,?,'UNPAID',?,?)").run(`order-${waId}-${at}`, `SYN-${waId.slice(-2)}-${at}`, `customer-${waId}`, options.state ?? "NEW", at, at);
+}
 const run = (override: Partial<CapiTestSettings> = {}, ask: Parameters<typeof runCapiControlledTest>[2] = request, transport = accepted()) =>
   runCapiControlledTest(db, { ...settings, ...override }, ask, now, transport).then((result) => ({ result, transport }));
 
@@ -44,6 +49,7 @@ describe("AUTH-029 controlled conversion test", () => {
   it("sends one lead event for the tester's own ad click and records only sanitized evidence", async () => {
     touch(tester);
     touch("923000000001", { clid: "another-customer-clid" });
+    order(tester);
     const { result, transport } = await run();
     expect(result).toMatchObject({ status: 200, outcome: "ACCEPTED_BY_API", eventsReceived: 1, traceId: "synthetic-trace" });
     expect(transport).toHaveBeenCalledTimes(1);
@@ -88,6 +94,28 @@ describe("AUTH-029 controlled conversion test", () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
+  it.each<[string, string, { at?: string; state?: string } | undefined]>([
+    ["no order", tester, undefined],
+    ["another number's order", "923000000001", {}],
+    ["an order placed before the click", tester, { at: "2026-12-14T08:00:00.000Z" }],
+    ["a cancelled order", tester, { state: "CANCELLED" }]
+  ])("rejects %s as the lead", async (_name, waId, options) => {
+    touch(tester);
+    if (options) order(waId, options);
+    const { result, transport } = await run();
+    expect(result.outcome).toBe("NO_QUALIFYING_LEAD");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("never sends a second event under the same authorization, even with a new expiry", async () => {
+    touch(tester);
+    order(tester);
+    const transport = accepted();
+    await run({}, request, transport);
+    expect((await run({ expiresAt: "2026-12-14T10:29:00.000Z" }, request, transport)).result.outcome).toBe("ALREADY_USED");
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects an opted-out tester", async () => {
     touch(tester);
     sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('o','AD_MEASUREMENT_OPTED_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT',?,'c','{}',?)").run(tester, now.toISOString());
@@ -98,6 +126,7 @@ describe("AUTH-029 controlled conversion test", () => {
 
   it("sends once when called twice together, and again never", async () => {
     touch(tester);
+    order(tester);
     const transport = accepted();
     const results = await Promise.all([run({}, request, transport), run({}, request, transport)]);
     expect(results.map((item) => item.result.outcome).sort()).toEqual(["ACCEPTED_BY_API", "ALREADY_USED"]);
@@ -107,6 +136,7 @@ describe("AUTH-029 controlled conversion test", () => {
 
   it("does not retry an uncertain send", async () => {
     touch(tester);
+    order(tester);
     const failing = vi.fn(async () => { throw new Error("network"); });
     expect((await run({}, request, failing as never)).result.outcome).toBe("UNKNOWN_ACCEPTANCE");
     expect((await run({}, request, failing as never)).result.outcome).toBe("ALREADY_USED");
