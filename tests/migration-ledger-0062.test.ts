@@ -11,7 +11,7 @@ describe("0062 ledger reconciliation", () => {
     const rows = () => sqlite.prepare("SELECT version FROM cod_schema_migrations ORDER BY version").all() as Array<{ version: string }>;
     const before = rows(), tables = (sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master").get() as { n: number }).n;
     expect(before.some((row) => row.version === "0062")).toBe(false);
-    expect(before.at(-1)?.version).toBe("0071");
+    expect(before.at(-1)?.version).toBe("0072");
     const sql = readFileSync("docs/release/ledger-0062-reconciliation.sql", "utf8");
     expect(sql.split("\n").filter((line) => /^\s*(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)/i.test(line))).toHaveLength(1);
     sqlite.exec(sql); sqlite.exec(sql);

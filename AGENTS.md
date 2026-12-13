@@ -13,4 +13,5 @@ Read `rules.md` before doing anything.
 - **GFS-CAPI-CONVERSIONS-001:** Purchase only for received money, LeadSubmitted only for explicit COD, seven-day event age, hashed-phone path off, one dataset, D1 kill switch. Full rule in `rules.md`.
 - **GFS-HISTORICAL-COD-RECON-001:** dispatch records are read-only; one tracking number is one parcel; PAID only with a real MO number and receipt date; private records stay out of this repo. Full rule in `rules.md`.
 - **GFS-HISTORICAL-RCV-SETTLEMENT-001:** historical workbook money settles only through the 0071 ledger; payment date is dispatch plus 3 days, marked ESTIMATED, never sent to Meta. Full rule in `rules.md`.
+- **GFS-COD-SYNC-001:** daily 11 PM read-only workbook sync through a signed narrow endpoint; only changed received amounts; never auto-reverse; estimated dates never reach Meta. Full rule in `rules.md`.
 - **GFS-CUSTOMER-MESSAGE-001:** never message customers about measurement or testing, and add no consent step to checkout. Full rule in `rules.md`.

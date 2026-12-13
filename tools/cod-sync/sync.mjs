@@ -1,0 +1,175 @@
+// GFS-COD-SYNC-001: one run of the daily synchronisation. Reads the workbook (never writes it), sends only new or
+// materially changed received amounts, and remembers a parcel only after the server has answered for it.
+//   node sync.mjs              a normal run
+//   node sync.mjs --baseline   remember the current workbook without sending anything (first install only)
+import { execFileSync } from "node:child_process";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { diff, extractRows, remembered, toParcels } from "./lib.mjs";
+
+export const EXIT = { OK: 0, BUSY: 1, WORKBOOK_MISSING: 2, WORKBOOK_LOCKED: 3, SERVER_UNREACHABLE: 4, SERVER_REFUSED: 5, WORKBOOK_SUSPICIOUS: 6, CONFIGURATION: 7 };
+const BATCH = 20;
+const LOCK_STALE_MS = 30 * 60 * 1000;
+const hex = (value) => createHash("sha256").update(value).digest("hex");
+
+class Stop extends Error { constructor(code, note) { super(note); this.code = code; } }
+
+export async function readWorkbook(buffer) {
+  const { default: ExcelJS } = await import("exceljs");
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(buffer);
+  const value = (cell) => {
+    let v = cell.value;
+    if (v && typeof v === "object" && !(v instanceof Date)) v = v.formula || v.sharedFormula ? null : v.text ?? v.richText?.map((part) => part.text).join("") ?? null;
+    return v;
+  };
+  return book.worksheets.map((sheet) => {
+    const rows = [];
+    sheet.eachRow((row, number) => {
+      const cells = [];
+      for (let column = 1; column <= Math.min(row.cellCount, 20); column += 1) cells.push(value(row.getCell(column)));
+      rows.push({ number, cells });
+    });
+    return { name: sheet.name, rows };
+  });
+}
+
+export function signedRequest(secret, body, now = Date.now()) {
+  const timestamp = String(now), nonce = randomBytes(16).toString("hex");
+  const signature = createHmac("sha256", secret).update(`${timestamp}\n${nonce}\n${hex(body)}`).digest("hex");
+  return { method: "POST", headers: { "content-type": "application/json", "x-gfs-timestamp": timestamp, "x-gfs-nonce": nonce, "x-gfs-signature": signature }, body };
+}
+
+function writeAtomic(path, data) {
+  writeFileSync(`${path}.tmp`, data);
+  renameSync(`${path}.tmp`, path);
+}
+
+function lock(path) {
+  try { closeSync(openSync(path, "wx")); return true; } catch { /* held, or left by a run that died */ }
+  if (Date.now() - statSync(path).mtimeMs < LOCK_STALE_MS) return false;
+  rmSync(path, { force: true });
+  closeSync(openSync(path, "wx"));
+  return true;
+}
+
+export async function runSync({ root, secret, baseline = false, read = readWorkbook, transport = fetch, now = () => new Date() }) {
+  for (const folder of ["config", "state", "logs", "reports"]) mkdirSync(join(root, folder), { recursive: true });
+  const statePath = join(root, "state", "state.json"), lockPath = join(root, "state", "sync.lock");
+  const summary = { at: now().toISOString(), result: "OK", uploaded: 0, settled: 0, held: 0, unchanged: 0, duplicates: 0, parcels: 0 };
+  const log = () => appendFileSync(join(root, "logs", `sync-${summary.at.slice(0, 7)}.log`), `${JSON.stringify(summary)}\n`);
+  if (!lock(lockPath)) { summary.result = "ALREADY_RUNNING"; log(); return { code: EXIT.BUSY, summary }; }
+  try {
+    const config = JSON.parse(readFileSync(join(root, "config", "config.json"), "utf8"));
+    if (!existsSync(config.workbook)) throw new Stop(EXIT.WORKBOOK_MISSING, "WORKBOOK_MISSING");
+    const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null;
+    if (!state && !baseline) throw new Stop(EXIT.CONFIGURATION, "BASELINE_REQUIRED");
+    if (state && baseline) throw new Stop(EXIT.CONFIGURATION, "BASELINE_ALREADY_EXISTS");
+    let buffer, modified;
+    try {
+      modified = statSync(config.workbook).mtime.toISOString();
+      buffer = readFileSync(config.workbook);
+    } catch { throw new Stop(EXIT.WORKBOOK_LOCKED, "WORKBOOK_LOCKED_OR_UNREADABLE"); }
+    const workbookSha256 = hex(buffer);
+
+    let parsed;
+    const parse = async () => {
+      if (parsed) return parsed;
+      let sheets;
+      try { sheets = await read(buffer); } catch { throw new Stop(EXIT.WORKBOOK_LOCKED, "WORKBOOK_UNREADABLE"); }
+      const { rows, paymentSheets } = extractRows(sheets);
+      const result = toParcels(rows);
+      const before = Object.keys(state?.parcels ?? {}).length;
+      // A different or truncated file must not look like thousands of removed payments.
+      if (!paymentSheets || !result.parcels.size || result.parcels.size < before * 0.8) throw new Stop(EXIT.WORKBOOK_SUSPICIOUS, "WORKBOOK_SUSPICIOUS");
+      return (parsed = result);
+    };
+    const save = (next) => writeAtomic(statePath, JSON.stringify(next));
+
+    if (baseline) {
+      const { parcels, duplicates } = await parse();
+      save({ version: 1, workbookSha256, modified, lastSuccess: summary.at, parcels: Object.fromEntries([...parcels].map(([tracking, parcel]) => [tracking, remembered(parcel, "BASELINE")])) });
+      Object.assign(summary, { result: "BASELINE", parcels: parcels.size, duplicates, unchanged: parcels.size });
+      log();
+      return { code: EXIT.OK, summary };
+    }
+
+    const post = async (records) => {
+      const body = JSON.stringify({ workbookSha256, records, summary: { parcels: summary.parcels, unchanged: summary.unchanged, duplicates: summary.duplicates } });
+      let response;
+      try { response = await transport(config.endpoint, { ...signedRequest(secret, body, now().getTime()), signal: AbortSignal.timeout(90_000) }); } catch { throw new Stop(EXIT.SERVER_UNREACHABLE, "SERVER_UNREACHABLE"); }
+      if (!response.ok) throw new Stop(EXIT.SERVER_REFUSED, `SERVER_REFUSED_${response.status}`);
+      try { return await response.json(); } catch { throw new Stop(EXIT.SERVER_UNREACHABLE, "SERVER_ANSWER_LOST"); }
+    };
+
+    const known = state.parcels;
+    let pending = Object.values(known).some((entry) => entry.status === "RETRY");
+    let changes = { send: [], quiet: [], unchanged: Object.keys(known).length };
+    const look = async (retry) => {
+      const { parcels, duplicates } = await parse();
+      changes = diff(known, parcels, retry);
+      Object.assign(summary, { parcels: parcels.size, duplicates, unchanged: changes.unchanged });
+      return changes;
+    };
+    if (workbookSha256 !== state.workbookSha256 || pending) await look([]);
+    else Object.assign(summary, { parcels: Object.keys(known).length, unchanged: changes.unchanged });
+
+    const exceptions = [];
+    const send = async (list) => {
+      let retry = [];
+      for (let index = 0; index < list.length; index += BATCH) {
+        const slice = list.slice(index, index + BATCH);
+        const answer = await post(slice);
+        for (const result of answer.results ?? []) {
+          const parcel = slice.find((item) => item.tracking === result.tracking);
+          if (!parcel) continue;
+          if (result.decision === "SETTLED") summary.settled += 1;
+          else if (result.decision !== "ALREADY_SETTLED") { summary.held += 1; exceptions.push(`${result.tracking},${result.decision}`); }
+          known[parcel.tracking] = remembered(parcel, result.final ? result.decision : "RETRY");
+          summary.uploaded += 1;
+        }
+        retry = answer.retry ?? [];
+        // Checkpoint only what the server has answered for.
+        save({ ...state, parcels: known });
+      }
+      return retry;
+    };
+
+    // Nothing changed: an empty, signed heartbeat keeps the Admin health view current and fetches retry requests.
+    let asked = changes.send.length ? await send(changes.send) : (await post([])).retry ?? [];
+    if (asked.length) {
+      await look(asked);
+      const again = changes.send.filter((parcel) => asked.includes(parcel.tracking));
+      if (again.length) await send(again);
+    }
+    for (const parcel of changes.quiet) known[parcel.tracking] = remembered(parcel, "SEEN");
+    save({ version: 1, workbookSha256, modified, lastSuccess: summary.at, parcels: known });
+    if (exceptions.length) writeFileSync(join(root, "reports", `held-${summary.at.slice(0, 10)}.csv`), `tracking,reason\n${exceptions.join("\n")}\n`);
+    log();
+    return { code: EXIT.OK, summary };
+  } catch (error) {
+    summary.result = error instanceof Stop ? error.message : "UNEXPECTED_ERROR";
+    log();
+    return { code: error instanceof Stop ? error.code : EXIT.CONFIGURATION, summary };
+  } finally {
+    rmSync(lockPath, { force: true });
+  }
+}
+
+/** The secret is kept encrypted for this Windows account only. */
+function storedSecret(root) {
+  const script = "Add-Type -AssemblyName System.Security; $b=[IO.File]::ReadAllBytes($env:GFS_SECRET_FILE); [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($b,$null,'CurrentUser'))";
+  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, GFS_SECRET_FILE: join(root, "config", "secret.dpapi") }, windowsHide: true }).toString().trim();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const root = process.env.COD_SYNC_ROOT || resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const baseline = process.argv.includes("--baseline");
+  let secret = "";
+  try { secret = baseline ? "" : storedSecret(root); } catch { console.error("SECRET_UNAVAILABLE"); process.exit(EXIT.CONFIGURATION); }
+  const { code, summary } = await runSync({ root, secret, baseline });
+  console.log(JSON.stringify(summary));
+  process.exitCode = code;
+}

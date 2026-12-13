@@ -1,3 +1,4 @@
+import { registerCodSyncRoute } from "./cod-sync";
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
 import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, runCapiDryRun, sendCapiEvents } from "@gfs/core";
@@ -57,6 +58,7 @@ type Env = {
     META_CAPI_TEST_EVENT_CODE?: string;
     META_CAPI_MAX_PER_RUN?: string;
     META_CAPI_MAX_PER_HOUR?: string;
+    COD_SYNC_SECRET?: string;
     META_CAPI_PHONE_MATCH?: string;
     CAPI_TEST_KEY?: string;
     CAPI_TEST_WA_ID?: string;
@@ -2500,6 +2502,7 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
   return true;
 }
 
+registerCodSyncRoute(app);
 app.get("/health", (c) => c.json({ ok: true, service: "getfreeseeds-api", state: c.env.DEPLOYMENT_STATE, recoveryMode: c.env.RECOVERY_MODE === "true", whatsapp: c.env.META_PROVIDER_ENABLED === "true" && c.env.WHATSAPP_PROVIDER === "meta" ? "enabled" : "disabled-until-meta-onboarding" }));
 
 app.get("/_internal/meta-capabilities", async (c) => {

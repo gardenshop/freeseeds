@@ -548,3 +548,15 @@ No production test runs during the freeze. Before any future authorized producti
 - A settled order is closed to packing, labels, customer messages, reminders and conversion events. No customer is notified.
 - An estimated payment date is for internal accounting. It is never sent to Meta.
 - Ordinary money-order settlement rules are unchanged. Records and generated SQL stay private.
+
+## GFS-COD-SYNC-001: daily COD received synchronisation (owner decision, 2026-12-13)
+
+- One run a day at 11:00 PM Pakistan time from Windows Task Scheduler on the owner computer. A missed run is recovered when the computer is available. No polling, no short retry loop, never two runs at once. No AI session is needed.
+- The dispatch workbook is opened read-only. Only new or materially changed received amounts are sent; formatting changes send nothing. An unchanged run sends only an empty signed heartbeat.
+- One tracking number is one parcel. A changed or removed amount, or a return after receipt, is held for review. A settlement is never reversed automatically.
+- The server matches and settles with the GFS-HISTORICAL-RCV-SETTLEMENT-001 ledger and guards. Nothing is settled on a phone number alone. Unmatched rows, including any other project, are not settled.
+- Requests are signed with a scoped secret, time-limited and replay-protected. The computer holds no Cloudflare credential; the secret is encrypted for that Windows account.
+- The computer remembers a parcel only after the server has answered for it. No name, phone or address is kept on disk or in the sync tables.
+- Dispatch date, actual receipt date (optional "RCV Date" column), first detection, synchronisation date and date provenance are kept. A synchronisation date is never a purchase date. Estimated dates are never sent to Meta; an actual receipt date is sent as 12:00 Pakistan time on that day, under GFS-CAPI-CONVERSIONS-001 and its limits.
+- No customer is messaged and no audience list is created or uploaded.
+- Rollback: disable the task "FreeSeeds COD Sync" and remove the Worker secret COD_SYNC_SECRET; the endpoint then answers 503. Settlements stay.
