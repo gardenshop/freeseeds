@@ -216,6 +216,10 @@ describe("privacy notice", () => {
     expect(page).toContain("To opt out, send STOP in the same WhatsApp conversation.");
     expect(page).toContain("اس سے باہر ہونے کے لیے اسی واٹس ایپ گفتگو میں STOP لکھ کر بھیجیں۔");
     expect(isAdOptOutText("STOP")).toBe(true);
+    // The contact route has to be one a customer can actually reach: there is no public "Get Free Seeds" Page.
+    const contactPages = source.slice(source.indexOf('app.get("/privacy"'), source.indexOf('app.get("/webhooks/whatsapp"'));
+    expect(contactPages).not.toMatch(/Get Free Seeds (Facebook )?Page|Get Free Seeds پیج/);
+    expect(contactPages.match(/\+92 304 4429933/g)).toHaveLength(3);
     // Sharing with Meta is disclosed where sharing is described, not only further down, and in both languages.
     expect(page).not.toContain("We share data only with service providers");
     expect(page).toContain("and with Meta to measure our ads");
