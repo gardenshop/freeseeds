@@ -61,7 +61,7 @@ describe("AUTH-029 controlled conversion test", () => {
     expect(body.data[0].user_data.ph).toBeUndefined();
     const stored = JSON.stringify(sqlite.prepare("SELECT * FROM audit_log").all());
     for (const secret of ["synthetic-clid", "synthetic-capi-token", key, tester]) expect(stored).not.toContain(secret);
-    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM capi_events").get()).toMatchObject({ n: 0 });
+    expect(sqlite.prepare("SELECT event_name,send_status FROM capi_events").all().map((row) => ({ ...row }))).toEqual([{ event_name: "LeadSubmitted", send_status: "SENT" }]);
   });
 
   it.each<[string, Partial<CapiTestSettings>, Parameters<typeof runCapiControlledTest>[2], number, string]>([
@@ -141,5 +141,64 @@ describe("AUTH-029 controlled conversion test", () => {
     expect((await run({}, request, failing as never)).result.outcome).toBe("UNKNOWN_ACCEPTANCE");
     expect((await run({}, request, failing as never)).result.outcome).toBe("ALREADY_USED");
     expect(failing).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("per-event authorization", () => {
+  const pay = (review: string, approved: number) => {
+    const row = sqlite.prepare("SELECT id FROM orders").get() as { id: string };
+    sqlite.prepare("UPDATE orders SET state='PAID',payment_status='PAID' WHERE id=?").run(row.id);
+    sqlite.prepare("INSERT INTO payments (id,order_id,expected_amount,approved_amount,review_state,approved_at,created_at,updated_at) VALUES ('p',?,250,?,?,?,?,?)")
+      .run(row.id, approved, review, "2026-12-14T09:30:00.000Z", now.toISOString(), now.toISOString());
+  };
+  const lead = async () => { touch(tester); order(tester); expect((await run()).result.outcome).toBe("ACCEPTED_BY_API"); };
+
+  it.each(["QualifiedLead", "Purchase"])("holds %s until the lead was accepted", async (event) => {
+    touch(tester);
+    order(tester);
+    const { result, transport } = await run({ event });
+    expect(result.outcome).toBe("FIRST_EVENT_NOT_ACCEPTED");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("refuses an event type that is not mapped", async () => {
+    touch(tester);
+    expect((await run({ event: "Contact" })).result.outcome).toBe("EVENT_NOT_SUPPORTED");
+  });
+
+  it("sends a qualified lead once, under its own authorization", async () => {
+    await lead();
+    const { result, transport } = await run({ event: "QualifiedLead" });
+    expect(result).toMatchObject({ outcome: "ACCEPTED_BY_API" });
+    expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).data[0].event_name).toBe("QualifiedLead");
+    expect((await run({ event: "QualifiedLead" })).result.outcome).toBe("ALREADY_USED");
+  });
+
+  it("never sends Purchase for a confirmed COD order", async () => {
+    await lead();
+    sqlite.prepare("UPDATE orders SET state='COLLECTION_PENDING',payment_status='COD_PENDING'").run();
+    const { result, transport } = await run({ event: "Purchase" });
+    expect(result.outcome).toBe("NO_QUALIFYING_ACTION");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("sends Purchase with the verified amount", async () => {
+    await lead();
+    expect((await run({ event: "Purchase" })).result.outcome).toBe("NO_QUALIFYING_ACTION");
+    pay("APPROVED", 250);
+    const { result, transport } = await run({ event: "Purchase" });
+    expect(result.outcome).toBe("ACCEPTED_BY_API");
+    expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).data[0]).toMatchObject({ event_name: "Purchase", custom_data: { currency: "PKR", value: 250 } });
+  });
+
+  it("does not resend an event that live sending already holds", async () => {
+    touch(tester);
+    order(tester);
+    const row = sqlite.prepare("SELECT id,order_number,customer_id FROM orders").get() as { id: string; order_number: string; customer_id: string };
+    sqlite.prepare("INSERT INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,created_at,updated_at) VALUES ('e',?,'LeadSubmitted',?,?,'SENT',?,?)")
+      .run(`bm_leadsubmitted_${row.order_number}`, row.id, row.customer_id, now.toISOString(), now.toISOString());
+    const { result, transport } = await run();
+    expect(result.outcome).toBe("EVENT_ALREADY_RECORDED");
+    expect(transport).not.toHaveBeenCalled();
   });
 });

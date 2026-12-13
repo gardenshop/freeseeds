@@ -502,3 +502,9 @@ No production test runs during the freeze. Before any future authorized producti
 - An ad measurement opt-out on any of the sender's records stops the order from being reported.
 - Test records are excluded from business reporting only through the audited owner-confirmed test classification. Never delete or rewrite order or financial records.
 - Sending stays off (`META_CAPI_ENABLED=false`, dry-run on, footer off, test route disabled) until the owner decides otherwise. Never replay historical events.
+
+## GFS-CAPI-EVENTS-001: event mapping and guarded testing (AUTH-029, 2026-12-13)
+
+- Mapped business-messaging events: `LeadSubmitted` (order placed, not abandoned), `QualifiedLead` (also a Pakistani mobile and city, not a duplicate), `Purchase` (verified payment or settlement only; never a confirmed COD order). Add no other event without the owner's decision.
+- Meta does not deduplicate business-messaging events. `capi_events` is the only duplicate guard: claim before sending, never retry an uncertain send.
+- The test route sends one event type per window (`CAPI_TEST_EVENT`), once per type, ever; other types wait for an accepted `LeadSubmitted`. Never clear a claim to resend.
