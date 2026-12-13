@@ -508,3 +508,10 @@ No production test runs during the freeze. Before any future authorized producti
 - Mapped business-messaging events: `LeadSubmitted` (order placed, not abandoned), `QualifiedLead` (also a Pakistani mobile and city, not a duplicate), `Purchase` (verified payment or settlement only; never a confirmed COD order). Add no other event without the owner's decision.
 - Meta does not deduplicate business-messaging events. `capi_events` is the only duplicate guard: claim before sending, never retry an uncertain send.
 - The test route sends one event type per window (`CAPI_TEST_EVENT`), once per type, ever; other types wait for an accepted `LeadSubmitted`. Never clear a claim to resend.
+
+## GFS-CUSTOMER-MESSAGE-001: no technical testing messages to customers (owner instruction, 2026-12-13)
+
+- Never send or draft for customers any message about measurement, advertising or conversion testing, or asking permission for it, in any language.
+- Never add a Yes/No or consent step to checkout for testing. Test authorization is obtained privately, outside the sales chat, only from the owner's chosen tester.
+- Keep the published privacy notice, STOP and the opt-out unchanged.
+- Meta omits the click ID for WhatsApp Status ad placements. Those orders cannot be attributed by click; never invent an ID. A referral without one never replaces a stored click.

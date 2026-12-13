@@ -10,3 +10,4 @@ Read `rules.md` before doing anything.
 - **GFS-ADS-READONLY-001:** all active ads are strictly read-only: no edit, pause, restart, duplicate, replace, publish, or change to anything that affects their delivery. Full rule in `rules.md`.
 - **GFS-CAPI-DATA-001:** one conversion dataset, order-bound verified attribution, opt-out respected, sending off. Full rule in `rules.md`.
 - **GFS-CAPI-EVENTS-001:** three mapped messaging events, durable deduplication, one guarded test send per type. Full rule in `rules.md`.
+- **GFS-CUSTOMER-MESSAGE-001:** never message customers about measurement or testing, and add no consent step to checkout. Full rule in `rules.md`.
