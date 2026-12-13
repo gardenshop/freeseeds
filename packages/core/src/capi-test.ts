@@ -2,15 +2,15 @@
 // It sends one event of one authorized type for an order the tester placed after their own ad click. It never reads a
 // queue or another number. Meta counts test events for measurement and targeting and does not deduplicate business
 // messaging events, so each event type is sent at most once, ever, and is recorded where live sending will see it.
-import { buildCapiPayload, CAPI_APPROVED_DATASET_ID, CAPI_GRAPH_VERSION, planCapiEvents, type CapiDb, type CapiOrderRow, type CapiStage } from "./capi-bm";
+import { buildCapiPayload, CAPI_APPROVED_DATASET_ID, CAPI_EVIDENCE_SQL, CAPI_GRAPH_VERSION, planCapiEvents, type CapiDb, type CapiOrderRow, type CapiStage } from "./capi-bm";
 
 const MAX_WINDOW_MS = 30 * 60 * 1000;
 const MAX_REFERRAL_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const CAPI_TEST_ENTITY = "CAPI_CONTROLLED_TEST";
 /** One authorization, one event: a new key or expiry does not allow another. A new test needs a new id here. */
-export const CAPI_TEST_AUTHORIZATION_ID = "AUTH-029";
-const STAGES: CapiStage[] = ["LeadSubmitted", "QualifiedLead", "Purchase"];
-// The lead keeps the original id; every other type needs its own authorization and an accepted lead first.
+export const CAPI_TEST_AUTHORIZATION_ID = "AUTH-030";
+const STAGES: CapiStage[] = ["LeadSubmitted", "Purchase"];
+// Each type has its own authorization; a Purchase does not depend on a lead having been sent.
 const claimIdFor = (stage: CapiStage) => `capi-test:${CAPI_TEST_AUTHORIZATION_ID}${stage === "LeadSubmitted" ? "" : `:${stage}`}`;
 
 export type CapiTestSettings = {
@@ -68,12 +68,11 @@ export async function runCapiControlledTest(db: CapiDb, settings: CapiTestSettin
 
   const stage = STAGES.find((value) => value === (settings.event ?? "LeadSubmitted"));
   if (!stage) return { status: 409, outcome: "EVENT_NOT_SUPPORTED" };
-  if (stage !== "LeadSubmitted" && !(await db.prepare("SELECT 1 AS found FROM audit_log WHERE id=? AND json_extract(metadata_json,'$.outcome')='ACCEPTED_BY_API'")
-    .bind(claimIdFor("LeadSubmitted")).first())) return { status: 409, outcome: "FIRST_EVENT_NOT_ACCEPTED" };
 
   // The qualifying action is decided by the same rules as live sending, on an order placed after the click.
-  const orders = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.duplicate_review_required,o.created_at,
-      c.normalized_phone,c.city,p.review_state,p.approved_amount,p.approved_at,h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at
+  const orders = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.created_at,
+      p.review_state,p.approved_amount,p.approved_at,h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
+      ${CAPI_EVIDENCE_SQL}
     FROM orders o JOIN customers c ON c.id=o.customer_id
     LEFT JOIN audit_log i ON i.id='order-identity:'||o.id AND i.action='ORDER_AD_IDENTITY'
     LEFT JOIN payments p ON p.order_id=o.id LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id

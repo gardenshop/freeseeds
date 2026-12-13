@@ -32,10 +32,11 @@ function touch(waId: string, options: { clid?: string | null; type?: string; at?
   sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'LAST',?,?,?,?)")
     .run(waId, options.clid === undefined ? "synthetic-clid" : options.clid, options.type ?? "ad", `event-${waId}`, options.at ?? "2026-12-14T09:00:00.000Z");
 }
-function order(waId: string, options: { at?: string; state?: string } = {}) {
+function order(waId: string, options: { at?: string; state?: string; confirmed?: boolean } = {}) {
   const at = options.at ?? "2026-12-14T09:10:00.000Z";
   sqlite.prepare("INSERT OR IGNORE INTO customers(id,wa_id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at) VALUES(?,?,'Synthetic','Synthetic','Synthetic','Synthetic','03000000000','923000000000','synthetic',?,?)").run(`customer-${waId}`, waId, at, at);
   sqlite.prepare("INSERT INTO orders(id,order_number,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,total_payable,state,payment_status,created_at,updated_at) VALUES(?,?,?,'SYNTHETIC',5,0,125,125,?,'UNPAID',?,?)").run(`order-${waId}-${at}`, `SYN-${waId.slice(-2)}-${at}`, `customer-${waId}`, options.state ?? "NEW", at, at);
+  if (options.confirmed ?? true) sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',?,'synthetic','{}',?)").run(`cod-${waId}-${at}`, `order-${waId}-${at}`, at);
 }
 const run = (override: Partial<CapiTestSettings> = {}, ask: Parameters<typeof runCapiControlledTest>[2] = request, transport = accepted()) =>
   runCapiControlledTest(db, { ...settings, ...override }, ask, now, transport).then((result) => ({ result, transport }));
@@ -59,7 +60,7 @@ describe("AUTH-029 controlled conversion test", () => {
     expect(body.data).toHaveLength(1);
     expect(body.data[0]).toMatchObject({ event_name: "LeadSubmitted", user_data: { ctwa_clid: "synthetic-clid" } });
     expect(body.data[0].user_data.ph).toBeUndefined();
-    const stored = JSON.stringify(sqlite.prepare("SELECT * FROM audit_log").all());
+    const stored = JSON.stringify(sqlite.prepare("SELECT * FROM audit_log WHERE entity_type='CAPI_CONTROLLED_TEST'").all());
     for (const secret of ["synthetic-clid", "synthetic-capi-token", key, tester]) expect(stored).not.toContain(secret);
     expect(sqlite.prepare("SELECT event_name,send_status FROM capi_events").all().map((row) => ({ ...row }))).toEqual([{ event_name: "LeadSubmitted", send_status: "SENT" }]);
   });
@@ -94,11 +95,12 @@ describe("AUTH-029 controlled conversion test", () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it.each<[string, string, { at?: string; state?: string } | undefined]>([
+  it.each<[string, string, { at?: string; state?: string; confirmed?: boolean } | undefined]>([
     ["no order", tester, undefined],
     ["another number's order", "923000000001", {}],
     ["an order placed before the click", tester, { at: "2026-12-14T08:00:00.000Z" }],
-    ["a cancelled order", tester, { state: "CANCELLED" }]
+    ["a cancelled order", tester, { state: "CANCELLED" }],
+    ["an order whose COD was never confirmed", tester, { confirmed: false }]
   ])("rejects %s as the lead", async (_name, waId, options) => {
     touch(tester);
     if (options) order(waId, options);
@@ -151,44 +153,32 @@ describe("per-event authorization", () => {
     sqlite.prepare("INSERT INTO payments (id,order_id,expected_amount,approved_amount,review_state,approved_at,created_at,updated_at) VALUES ('p',?,250,?,?,?,?,?)")
       .run(row.id, approved, review, "2026-12-14T09:30:00.000Z", now.toISOString(), now.toISOString());
   };
-  const lead = async () => { touch(tester); order(tester); expect((await run()).result.outcome).toBe("ACCEPTED_BY_API"); };
-
-  it.each(["QualifiedLead", "Purchase"])("holds %s until the lead was accepted", async (event) => {
+  it.each(["QualifiedLead", "Contact"])("refuses %s, which is not mapped", async (event) => {
     touch(tester);
     order(tester);
     const { result, transport } = await run({ event });
-    expect(result.outcome).toBe("FIRST_EVENT_NOT_ACCEPTED");
+    expect(result.outcome).toBe("EVENT_NOT_SUPPORTED");
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it("refuses an event type that is not mapped", async () => {
-    touch(tester);
-    expect((await run({ event: "Contact" })).result.outcome).toBe("EVENT_NOT_SUPPORTED");
-  });
-
-  it("sends a qualified lead once, under its own authorization", async () => {
-    await lead();
-    const { result, transport } = await run({ event: "QualifiedLead" });
-    expect(result).toMatchObject({ outcome: "ACCEPTED_BY_API" });
-    expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).data[0].event_name).toBe("QualifiedLead");
-    expect((await run({ event: "QualifiedLead" })).result.outcome).toBe("ALREADY_USED");
-  });
-
   it("never sends Purchase for a confirmed COD order", async () => {
-    await lead();
+    touch(tester);
+    order(tester);
     sqlite.prepare("UPDATE orders SET state='COLLECTION_PENDING',payment_status='COD_PENDING'").run();
     const { result, transport } = await run({ event: "Purchase" });
     expect(result.outcome).toBe("NO_QUALIFYING_ACTION");
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it("sends Purchase with the verified amount", async () => {
-    await lead();
+  it("sends Purchase once with the verified amount, without any earlier lead", async () => {
+    touch(tester);
+    order(tester, { confirmed: false });
     expect((await run({ event: "Purchase" })).result.outcome).toBe("NO_QUALIFYING_ACTION");
     pay("APPROVED", 250);
     const { result, transport } = await run({ event: "Purchase" });
     expect(result.outcome).toBe("ACCEPTED_BY_API");
     expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).data[0]).toMatchObject({ event_name: "Purchase", custom_data: { currency: "PKR", value: 250 } });
+    expect((await run({ event: "Purchase" })).result.outcome).toBe("ALREADY_USED");
   });
 
   it("does not resend an event that live sending already holds", async () => {

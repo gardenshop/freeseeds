@@ -55,6 +55,8 @@ type Env = {
     META_CAPI_DRY_RUN?: string;
     META_CAPI_START_AT?: string;
     META_CAPI_TEST_EVENT_CODE?: string;
+    META_CAPI_MAX_PER_RUN?: string;
+    META_CAPI_PHONE_MATCH?: string;
     CAPI_TEST_KEY?: string;
     CAPI_TEST_WA_ID?: string;
     CAPI_TEST_EXPIRES_AT?: string;
@@ -3143,9 +3145,10 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
   if (!dryRun && !live) return;
   try {
     const now = new Date(scheduledTime);
-    if (dryRun) await runCapiDryRun(env.DB, env.META_WABA_ID ?? "", now);
+    const phoneMatchPageId = env.META_CAPI_PHONE_MATCH === "true" ? env.META_PAGE_ID : undefined;
+    if (dryRun) await runCapiDryRun(env.DB, env.META_WABA_ID ?? "", now, undefined, { phoneMatchPageId });
     if (live) {
-      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE }, now);
+      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, maxPerRun: Number(env.META_CAPI_MAX_PER_RUN), phoneMatchPageId }, now);
       // eslint-disable-next-line no-console
       if (outcome.sent || outcome.failed || outcome.unknown) console.log(JSON.stringify({ capi: outcome }));
     }

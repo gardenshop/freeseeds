@@ -505,9 +505,22 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-CAPI-EVENTS-001: event mapping and guarded testing (AUTH-029, 2026-12-13)
 
-- Mapped business-messaging events: `LeadSubmitted` (order placed, not abandoned), `QualifiedLead` (also a Pakistani mobile and city, not a duplicate), `Purchase` (verified payment or settlement only; never a confirmed COD order). Add no other event without the owner's decision.
+- Event mapping: see `GFS-CAPI-CONVERSIONS-001`, which replaced the earlier three-event mapping (AUTH-030).
 - Meta does not deduplicate business-messaging events. `capi_events` is the only duplicate guard: claim before sending, never retry an uncertain send.
-- The test route sends one event type per window (`CAPI_TEST_EVENT`), once per type, ever; other types wait for an accepted `LeadSubmitted`. Never clear a claim to resend.
+- The test route sends one event type per window (`CAPI_TEST_EVENT`), once per type per authorization id. A Purchase does not wait for a lead. Never clear a claim to resend.
+
+## GFS-CAPI-CONVERSIONS-001: payment classes, events and activation (owner decision, 2026-12-13, AUTH-030)
+
+- **Purchase**: money actually received only: a verified advance payment (PAID and APPROVED), or a settled COD payment (COD_PAID or a recorded money order). A PAYMENT_REVIEW order, a receipt image or a typed transaction ID is not proof; it becomes eligible only when an authorized person verifies the credit and approves it through the normal Admin control. Never edit accounting records to make an event.
+- **LeadSubmitted**: the customer explicitly confirmed COD, once per order. A system fallback from an unpaid advance order, a test-held, cancelled, expired or rejected order is not one. A confirmed COD order is not a Purchase until settlement. Send no other event type without the owner's decision.
+- Times are genuine: lead = confirmation time; advance Purchase = the earlier of receipt submission and approval; settled COD = settlement record. PKR, the actual received amount, event ID `bm_<stage>_<order number>`.
+- **Historical**: only events whose own time is under seven days old (Meta rejects older ones). Never move a timestamp. Never send quarantined rows, a legacy Purchase, an uncertain event, or anything derived from owner-attested historical confirmation.
+- **Attribution**: the order-bound ad click ID first; never invent one. The hashed-phone path (`META_CAPI_PHONE_MATCH`) is off until the owner switches it on, and applies only to senders with an ad referral within seven days of the order. Only the Meta-verified sender number is hashed; a typed number is never sent.
+- **Privacy**: opted-out senders are never reported; send only what the published notice lists.
+- **Destination**: dataset `1618774386685895` only.
+- **Activation** needs all of: `META_CAPI_ENABLED=true`, `META_CAPI_DRY_RUN=false`, `META_CAPI_START_AT`, and the D1 `configuration` row `capi.delivery` = `ON`. Start with `META_CAPI_MAX_PER_RUN=1` and reconcile accepted events before raising it.
+- **Kill switch** (immediate, no deploy): `UPDATE configuration SET value='OFF', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key='capi.delivery'`. A rejected, unreceived, uncertain or unfinished send sets it to `HALTED`; investigate in Events Manager before writing `ON` again, and never resend that event.
+- **Rollback**: switch off first, then deploy the previous version with sending disabled. Never enable sending on a rolled-back version.
 
 ## GFS-CUSTOMER-MESSAGE-001: no technical testing messages to customers (owner instruction, 2026-12-13)
 

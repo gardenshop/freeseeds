@@ -43,10 +43,19 @@ function click(waId: string, clid: string, options: { at?: string; type?: string
     .run(waId, clid, options.type ?? "ad", `event-${clid}`, options.at ?? ago(60_000));
 }
 let address = 0;
-const place = (waId: string | undefined, key?: string, typed?: string) => persistFlowSubmission(db, {
+const place = async (waId: string | undefined, key?: string, typed?: string) => {
+  const order = await persistFlowSubmission(db, {
   fullName: "Synthetic Buyer", deliveryAddress: `Synthetic Street ${++address}`, nearbyPlace: "Synthetic Park", city: "Synthetic City",
   contactNumber: "03001234567", ...(typed ? { whatsappNumber: typed } : {})
 } as Parameters<typeof persistFlowSubmission>[1], undefined, key, waId);
+  confirmCod(order.orderId);
+  return order;
+};
+// What the customer's explicit COD confirmation records.
+const confirmCod = (orderId: string) => {
+  sqlite.prepare("UPDATE orders SET state='COD_PENDING',payment_status='COD_PENDING' WHERE id=? AND payment_status<>'COD_PENDING'").run(orderId);
+  sqlite.prepare("INSERT OR IGNORE INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',?,?,'{}',?)").run(`cod-${orderId}`, orderId, `cod-${orderId}`, ago(0));
+};
 // An order placed well before any click that follows; without this both can fall in the same millisecond.
 const earlier = async () => {
   const order = await place(buyer);
@@ -65,6 +74,7 @@ const send = async () => {
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   for (const file of readdirSync("migrations").filter((name) => /^\d+.*\.sql$/.test(name)).sort()) sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+  sqlite.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('capi.delivery','ON','production',?)").run(ago(day));
   configureCtwaAttribution(true);
 });
 
@@ -154,6 +164,27 @@ describe("ad attribution for new and repeat customers", () => {
     expect((await place(buyer)).orderNumber).toBeTruthy();
     expect(identities()).toBe(0);
     vi.restoreAllMocks();
+  });
+});
+
+describe("hashed-phone fallback for referrals without a click id", () => {
+  const page = { phoneMatchPageId: "synthetic-page" };
+  const found = async () => (await loadCapiOrders(capiDb, ago(day), 500, page)).map((row) => [row.order_number, row.ctwa_clid, row.ad_referral]);
+
+  it("covers a new and a repeat customer who arrived from an ad, only when switched on", async () => {
+    click(buyer, "unused", { at: ago(2 * 60_000) });
+    sqlite.exec("UPDATE ctwa_attribution_touches SET ctwa_clid=NULL");
+    const first = await place(buyer);
+    const repeat = await place(buyer);
+    expect(await found()).toEqual(expect.arrayContaining([[first.orderNumber, null, 1], [repeat.orderNumber, null, 1]]));
+    expect(await attributed()).toEqual({});
+  });
+
+  it("covers nobody who did not arrive from an ad", async () => {
+    await place(buyer);
+    click(other, "clid-post", { type: "post" });
+    await place(other);
+    expect(await found()).toEqual([]);
   });
 });
 
