@@ -62,7 +62,9 @@ export async function runCapiControlledTest(db: CapiDb, settings: CapiTestSettin
 
   // The qualifying action is the same one production calls a lead: an order placed after the click and not abandoned.
   const orders = await db.prepare(`SELECT o.order_number,o.state,o.payment_status,o.created_at FROM orders o JOIN customers c ON c.id=o.customer_id
-    WHERE c.wa_id=? AND o.created_at>=? ORDER BY o.created_at DESC LIMIT 5`).bind(testerWaId, touch.received_at)
+    LEFT JOIN audit_log i ON i.id='order-identity:'||o.id AND i.action='ORDER_AD_IDENTITY'
+    WHERE ((i.id IS NULL AND c.wa_id=?) OR (json_extract(i.metadata_json,'$.waId')=? AND (c.wa_id IS NULL OR ltrim(c.wa_id,'+')=?)))
+      AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.created_at>=? ORDER BY o.created_at DESC LIMIT 5`).bind(testerWaId, testerWaId, testerWaId, touch.received_at)
     .all<{ order_number: string; state: string; payment_status: string; created_at: string }>();
   const lead = (orders.results ?? []).find((order) => !/CANCEL|EXPIRE|REJECT/.test(`${order.state} ${order.payment_status}`));
   if (!lead) return { status: 422, outcome: "NO_QUALIFYING_LEAD" };

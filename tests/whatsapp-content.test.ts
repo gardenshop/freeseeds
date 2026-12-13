@@ -219,7 +219,10 @@ describe("privacy notice", () => {
     // The contact route has to be one a customer can actually reach: there is no public "Get Free Seeds" Page.
     const contactPages = source.slice(source.indexOf('app.get("/privacy"'), source.indexOf('app.get("/webhooks/whatsapp"'));
     expect(contactPages).not.toMatch(/Get Free Seeds (Facebook )?Page|Get Free Seeds پیج/);
-    expect(contactPages.match(/\+92 304 4429933/g)).toHaveLength(3);
+    expect(contactPages.match(/\+92 304 4429933/g)).toHaveLength(4);
+    const deletion = source.slice(source.indexOf('app.get("/data-deletion"'), source.indexOf('app.get("/webhooks/whatsapp"'));
+    expect(deletion).toContain("<section lang='ur' dir='rtl'><h2>معلومات حذف کرنے کی ہدایات</h2>");
+    expect(deletion).toContain("<span dir='ltr'>+92 304 4429933</span>");
     // Sharing with Meta is disclosed where sharing is described, not only further down, and in both languages.
     expect(page).not.toContain("We share data only with service providers");
     expect(page).toContain("and with Meta to measure our ads");
