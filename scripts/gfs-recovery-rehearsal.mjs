@@ -49,11 +49,13 @@ function uniqueOrderNumberEnforced(db) {
 const WIDENED_GUARDS = new Set(["cod_order_payment_status_guard", "cod_payment_approval_guard", "cod_status_transition_guard", "cod_paid_status_guard", "cod_order_transition_guard", "cod_order_paid_guard"]);
 const flat = (sql) => String(sql).replace(/\s+/g, " ").trim();
 
-/** True when an object is unchanged, or is a listed guard whose only change is the evidenced net money-order case. */
+/** True when an object is unchanged, or is a listed guard whose only change is an evidenced settlement case. */
 export function sameDefinition(name, before, after) {
   if (before === after) return true;
   if (!WIDENED_GUARDS.has(name)) return false;
-  const withoutNetCase = flat(after).replace(/\((mo\.mo_amount_pkr=\w+\.quoted_total_pkr) OR EXISTS\(SELECT 1 FROM cod_mo_settlements s WHERE [^()]*\)\)/gi, "$1");
+  // 0071 adds one branch, just before BEGIN, for a row in the historical RCV settlement ledger.
+  const withoutLedgerCase = flat(after).replace(/ AND NOT (?:\(OLD\.(?:state|review_state|status) IN \((?:(?! AND NOT ).)*?historical_rcv_settlements(?:(?!BEGIN).)*?\)|EXISTS\(SELECT 1 FROM historical_rcv_settlements(?:(?!BEGIN).)*?\))(?= ?BEGIN)/i, "");
+  const withoutNetCase = withoutLedgerCase.replace(/\((mo\.mo_amount_pkr=\w+\.quoted_total_pkr) OR EXISTS\(SELECT 1 FROM cod_mo_settlements s WHERE [^()]*\)\)/gi, "$1");
   return withoutNetCase !== flat(after) && withoutNetCase === flat(before);
 }
 

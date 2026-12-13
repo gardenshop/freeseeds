@@ -88,6 +88,13 @@ describe("business messaging CAPI planning", () => {
     expect(JSON.stringify(payload)).not.toContain("923001234567");
     expect((await buildCapiPayload(planCapiEvents(row, options)[0]!, "synthetic-waba")).user_data).not.toHaveProperty("page_id");
   });
+  it("sends no more than the hourly limit", async () => {
+    seed("1"); seed("2");
+    const transport = accepted();
+    expect(await sendCapiEvents(db, { ...settings, maxPerRun: 5, maxPerHour: 1 }, now, transport)).toMatchObject({ sent: 1 });
+    expect(await sendCapiEvents(db, { ...settings, maxPerRun: 5, maxPerHour: 1 }, now, transport)).toMatchObject({ sent: 0 });
+    expect(await sendCapiEvents(db, { ...settings, maxPerRun: 5, maxPerHour: 1 }, new Date(now.getTime() + 3_700_000), transport)).toMatchObject({ sent: 1 });
+  });
   it("normalises Pakistani mobiles and hashes them", async () => {
     for (const value of ["03001234567", "3001234567", "+92 300 1234567", "00923001234567"]) expect(pakistanE164Digits(value)).toBe("923001234567");
     expect(pakistanE164Digits("12345")).toBeUndefined();

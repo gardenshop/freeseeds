@@ -2374,7 +2374,7 @@ function parseOrderFilterPlan(c: AdminContext): OrderFilterPlan | { error: strin
   if (paymentStatus === "COD_PENDING") commonWhere.push("o.payment_status='COD_PENDING' AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id AND cod.status<>'PAID')");
   if (paymentStatus === "COD_PAID") commonWhere.push("p.review_state='COD_PAID' AND o.payment_status='PAID' AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id AND cod.status='PAID')");
   if (paymentStage) commonWhere.push(PAYMENT_STAGE_SQL[paymentStage]);
-  if (fulfillment === "NOT_STARTED") commonWhere.push("o.state='PAID'");
+  if (fulfillment === "NOT_STARTED") commonWhere.push(`o.state='PAID' AND ${notHistoricallyConfirmedSql("o")}`);
   if (fulfillment && fulfillment !== "NOT_STARTED") { commonWhere.push("o.state=?"); commonBindings.push(fulfillment); }
   if (date) {
     const nextDate = new Date(`${date}T00:00:00.000Z`);
@@ -2453,6 +2453,7 @@ const PAID_RECORDED_SQL = `(
   (o.state IN ('PAID','PACKING','DISPATCHED','DELIVERED','COLLECTION_PENDING') AND o.payment_status='PAID' AND p.review_state='APPROVED' AND p.approved_amount=o.total_payable AND p.expected_amount=o.total_payable AND p.approved_at IS NOT NULL AND ${PAYMENT_APPROVAL_EVIDENCE_SQL})
   OR (o.state='PAID' AND o.payment_status='PAID' AND p.review_state='COD_PAID' AND cod.status='PAID' AND p.approved_amount=cod.quoted_total_pkr AND cod.collection_amount_pkr=cod.quoted_total_pkr AND cod.remittance_amount_pkr=cod.quoted_total_pkr AND p.approved_at IS NOT NULL)
   OR (o.state='PAID' AND o.payment_status='PAID' AND historical_mo.order_id IS NOT NULL AND historical_mo.received_amount_pkr=o.total_payable)
+  OR (o.state='PAID' AND o.payment_status='PAID' AND EXISTS(SELECT 1 FROM audit_log rcv WHERE rcv.entity_type='ORDER' AND rcv.entity_id=o.id AND rcv.action='COD_HISTORICAL_RCV_SETTLED'))
 )`;
 const PAYMENT_STATE_CONFLICT_SQL = `((o.state='PAID' OR o.payment_status='PAID') AND NOT ${PAID_RECORDED_SQL})`;
 const PAYMENT_REVIEW_SQL = `(NOT ${PAID_RECORDED_SQL} AND NOT ${PAYMENT_STATE_CONFLICT_SQL} AND (o.state='PAYMENT_REVIEW' OR p.review_state='REVIEW' OR EXISTS(SELECT 1 FROM payment_receipts evidence WHERE evidence.order_id=o.id) OR trim(COALESCE(p.customer_transaction_reference,''))<>''))`;

@@ -1,6 +1,7 @@
 // Meta Conversions API for business messaging (Click-to-WhatsApp).
 // Separate from the legacy CAPI_LEAD / CAPI_PURCHASE outbox, which stays locked off and quarantined: nothing here
 // reads, updates or re-sends those rows. Sending needs its own flag, token and start time.
+import { historicallyConfirmedSql } from "./historical-lock";
 
 // LeadSubmitted: the customer explicitly confirmed Cash on Delivery. Purchase: money actually received.
 export type CapiStage = "LeadSubmitted" | "Purchase";
@@ -51,7 +52,7 @@ export type CapiSettings = {
   startAt?: string;
   testEventCode?: string;
   /** Most events one run may attempt. */
-  maxPerRun?: number;
+  maxPerRun?: number; maxPerHour?: number;
   phoneMatchPageId?: string;
 };
 
@@ -164,6 +165,7 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
       AND ${SAME_SENDER}
       AND ${identified}
       AND NOT ${OPTED_OUT}
+      AND NOT ${historicallyConfirmedSql("o.id")}
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }
@@ -220,7 +222,12 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   // A run that died mid-send, or any problem recorded since delivery was switched on, keeps it stopped.
   const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? LIMIT 1`).bind(since).first();
   if (problem) { await halt(db, stamp); return result; }
-  const limit = Math.min(Math.max(Math.trunc(settings.maxPerRun || MAX_SENDS_PER_RUN), 1), MAX_SENDS_PER_RUN);
+  let limit = Math.min(Math.max(Math.trunc(settings.maxPerRun || MAX_SENDS_PER_RUN), 1), MAX_SENDS_PER_RUN);
+  if (settings.maxPerHour && settings.maxPerHour > 0) {
+    const recent = await db.prepare("SELECT COUNT(*) AS n FROM capi_events WHERE substr(event_id,1,3)='bm_' AND created_at>?").bind(new Date(now.getTime() - 3_600_000).toISOString()).first<{ n: number }>();
+    limit = Math.min(limit, Math.trunc(settings.maxPerHour) - Number(recent?.n ?? 0));
+    if (limit <= 0) return result;
+  }
   const floor = Math.max(start, now.getTime() - SEND_AGE_MS);
   const options = { phoneMatchPageId };
   const orders = await loadCapiOrders(db, new Date(floor).toISOString(), 500, options);

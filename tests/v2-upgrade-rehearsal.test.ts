@@ -29,8 +29,8 @@ describe("V2 upgrade rehearsal from the production schema", () => {
 
   it("never alters, updates, deletes or drops existing data", () => {
     for (const name of additions) {
-      // 0060 drops and recreates only the six settlement guards; the first test proves what changed in them.
-      const statements = sqlOf(name).replace(/--.*$/gm, "").replace(name.startsWith("0060_") ? /^DROP TRIGGER IF EXISTS cod_\w+_guard;\r?$/gm : /(?!)/g, "");
+      // 0060 and 0071 drop and recreate only the settlement guards; the first test proves what changed in them.
+      const statements = sqlOf(name).replace(/--.*$/gm, "").replace(/^00(?:60|71)_/.test(name) ? /^DROP TRIGGER IF EXISTS cod_\w+_guard;\r?$/gm : /(?!)/g, "");
       expect(statements, name).not.toMatch(/^\s*(ALTER|DROP|UPDATE|DELETE|REPLACE)\b(?![^;]*\bBEGIN\b)/im);
       for (const insert of statements.matchAll(/^\s*INSERT[^(]*?INTO\s+(\w+)/gim)) expect(insert[1], name).toBe("cod_schema_migrations");
     }
