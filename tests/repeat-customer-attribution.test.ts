@@ -3,7 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadCapiOrders, sendCapiEvents, type CapiDb } from "../packages/core/src/capi-bm";
 import { runCapiControlledTest } from "../packages/core/src/capi-test";
-import { configureCtwaAttribution } from "../packages/core/src/ctwa-attribution";
+import { configureCtwaAttribution, recordCtwaTouches } from "../packages/core/src/ctwa-attribution";
 import { persistFlowSubmission } from "../packages/core/src/flow";
 
 // Synthetic fixtures only. SQLite executes the real migrations and order persistence.
@@ -154,5 +154,29 @@ describe("ad attribution for new and repeat customers", () => {
     expect((await place(buyer)).orderNumber).toBeTruthy();
     expect(identities()).toBe(0);
     vi.restoreAllMocks();
+  });
+});
+
+describe("referrals without a click id (WhatsApp Status placements)", () => {
+  const referral = (id: string, at: number, ctwaClid?: string) => recordCtwaTouches(db, [{ id, from: buyer, providerTimestamp: ago(at), referral: { sourceId: "120000000000000000", sourceType: "ad", ...(ctwaClid ? { ctwaClid } : {}) } }]);
+  const last = () => sqlite.prepare("SELECT ctwa_clid FROM ctwa_attribution_touches WHERE wa_id=? AND touch_kind='LAST'").get(buyer)!.ctwa_clid;
+
+  it("keeps the last real click when a later referral has none", async () => {
+    await referral("first-without", 9 * day);
+    await referral("real-click", 2 * 60_000, "clid-real");
+    await referral("status-click", 60_000);
+    expect(last()).toBe("clid-real");
+    const order = await place(buyer);
+    expect(await attributed()).toEqual({ [order.orderNumber]: "clid-real" });
+  });
+
+  it("still moves to a newer real click and invents none", async () => {
+    await referral("status-only", 3 * 60_000);
+    expect(last()).toBeNull();
+    await place(buyer);
+    expect(await attributed()).toEqual({});
+    await referral("older", 2 * 60_000, "clid-older");
+    await referral("newer", 60_000, "clid-newer");
+    expect(last()).toBe("clid-newer");
   });
 });

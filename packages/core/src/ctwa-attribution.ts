@@ -45,7 +45,8 @@ export async function recordCtwaTouches(db: D1Database, events: CtwaInboundEvent
     statements.push(db.prepare("INSERT OR IGNORE INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_id,source_type,source_url,headline,body,inbound_event_id,received_at) VALUES (?,'FIRST',?,?,?,?,?,?,?,?)").bind(...values));
     statements.push(db.prepare(`INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_id,source_type,source_url,headline,body,inbound_event_id,received_at) VALUES (?,'LAST',?,?,?,?,?,?,?,?)
       ON CONFLICT(wa_id,touch_kind) DO UPDATE SET ctwa_clid=excluded.ctwa_clid,source_id=excluded.source_id,source_type=excluded.source_type,source_url=excluded.source_url,headline=excluded.headline,body=excluded.body,inbound_event_id=excluded.inbound_event_id,received_at=excluded.received_at
-      WHERE excluded.received_at>=ctwa_attribution_touches.received_at`).bind(...values));
+      WHERE excluded.received_at>=ctwa_attribution_touches.received_at
+        AND (excluded.ctwa_clid IS NOT NULL OR ctwa_attribution_touches.ctwa_clid IS NULL)`).bind(...values));
   }
   if (!statements.length) return 0;
   try { await db.batch(statements); return statements.length / 2; }
