@@ -1,6 +1,6 @@
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
-import { configureCapiConsentLine, runCapiDryRun, sendCapiEvents, withCapiConsentLine } from "@gfs/core";
+import { runCapiDryRun, sendCapiEvents } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
@@ -55,7 +55,6 @@ type Env = {
     META_CAPI_DRY_RUN?: string;
     META_CAPI_START_AT?: string;
     META_CAPI_TEST_EVENT_CODE?: string;
-    CAPI_CONSENT_LINE?: string;
     CTWA_ATTRIBUTION_CAPTURE?: string;
     FLOW_V2?: string;
     REPLY_WATCHDOG?: string;
@@ -613,7 +612,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 app.use("*", async (c, next) => {
   configureCtwaAttribution(c.env.CTWA_ATTRIBUTION_CAPTURE);
-  configureFlowV2(c.env.FLOW_V2); configureCapiConsentLine(c.env.CAPI_CONSENT_LINE);
+  configureFlowV2(c.env.FLOW_V2);
   const isolatedReadOnlyHealth = c.req.method === "GET" && c.req.path === "/health";
   if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.req.path !== "/webhooks/whatsapp" && !isolatedReadOnlyHealth) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   if (c.env.WHATSAPP_TEST_MODE === "true" && c.env.DEPLOYMENT_STATE !== "ISOLATED_WHATSAPP_TEST") return c.json({ error: "WHATSAPP_TEST_ISOLATION_REQUIRED" }, 503);
@@ -2202,7 +2201,6 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     completePaymentMethods.length ? sessionContent("PAYMENT", "Choose a verified payment method.") : undefined
   ]);
   const paymentOptions = completePaymentMethods.map((method) => ({ id: paymentActionId(method.method), title: paymentActionTitle(payment!, method) }));
-  if (nextState === "REVIEW") reply = withCapiConsentLine(reply, data.language === "ur" ? "ur" : "en");
   let options: ConversationReplyOptions = feedbackOptions ?? {};
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
@@ -3152,7 +3150,7 @@ export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
-    configureFlowV2(env.FLOW_V2); configureCapiConsentLine(env.CAPI_CONSENT_LINE);
+    configureFlowV2(env.FLOW_V2);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
     // Before the recovery-mode exit: silence during recovery is exactly what must be reported.
     await watchReplies(env, controller.scheduledTime);
@@ -3290,7 +3288,7 @@ export default {
   },
   async queue(batch: MessageBatch<{ kind: string; idempotencyKey: string; entityId: string; schemaVersion: 1 }>, env: Env["Bindings"]): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
-    configureFlowV2(env.FLOW_V2); configureCapiConsentLine(env.CAPI_CONSENT_LINE);
+    configureFlowV2(env.FLOW_V2);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
     for (const message of batch.messages) {
       if (isRecoveryMode(env)) {

@@ -1,9 +1,28 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { deterministicMediaIndex, parseWhatsAppContentDraft, publishedWhatsAppContent, renderWhatsAppContent, selectPublishedWhatsAppContentMedia, storeWhatsAppContentMedia, validateWhatsAppContentImage, whatsAppActionLabel, WhatsAppTemplateKey, WHATSAPP_TEMPLATE_ACTION_IDS } from "@gfs/core";
 import { guidedReplyMediaKey } from "../apps/api/src/index";
 
 describe("GFS-111 WhatsApp content", () => {
+  it("never injects the retired advertising/privacy footer into transactional source", async () => {
+    const forbidden = [
+      "Your details are used only to deliver your seeds and to measure our Facebook ads. Reply STOP anytime.",
+      "آپ کی معلومات صرف بیج کی ترسیل اور ہمارے فیس بک اشتہارات کی پیمائش کے لیے استعمال ہوں گی۔ کسی بھی وقت STOP لکھ کر بند کریں۔"
+    ];
+    const sourceFiles: string[] = [];
+    const visit = async (directory: string): Promise<void> => {
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) await visit(path);
+        else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) sourceFiles.push(path);
+      }
+    };
+    for (const root of ["apps/api/src", "apps/admin/src", "packages/core/src"]) await visit(root);
+    const source = await Promise.all(sourceFiles.map((path) => readFile(path, "utf8")));
+    expect(source.some((text) => forbidden.some((phrase) => text.includes(phrase)))).toBe(false);
+  });
+
   const draft = {
     contentEn: { text: "Order {orderNumber} total PKR {totalPkr}", buttonLabel: "Continue", listButtonLabel: "Choose", listDescription: "Delivery option" },
     contentUr: { text: "آرڈر {orderNumber} کل PKR {totalPkr}", buttonLabel: "جاری رکھیں" },
