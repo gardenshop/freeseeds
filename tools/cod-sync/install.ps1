@@ -6,7 +6,9 @@ param(
   [string]$Workbook = 'F:\Free Seeds Order\hoja seeds\Dispatch list OCT26-Dec27.xlsx',
   [string]$Endpoint = 'https://getfreeseeds-api-staging.get-free-seeds.workers.dev/api/cod-sync/v1',
   [string]$UploadFile,
-  [string]$TaskName = 'FreeSeeds COD Sync'
+  [string]$TaskName = 'FreeSeeds COD Sync',
+  # Register the task again from scratch. This drops any stored Windows password and security settings.
+  [switch]$ResetTask
 )
 $ErrorActionPreference = 'Stop'
 foreach ($folder in 'app', 'config', 'state', 'logs', 'reports') { New-Item -ItemType Directory -Force (Join-Path $Root $folder) | Out-Null }
@@ -14,7 +16,7 @@ foreach ($folder in 'app', 'config', 'state', 'logs', 'reports') { New-Item -Ite
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 icacls $Root /inheritance:r /grant:r "${me}:(OI)(CI)F" 'SYSTEM:(OI)(CI)F' | Out-Null
 
-Copy-Item (Join-Path $PSScriptRoot 'sync.mjs'), (Join-Path $PSScriptRoot 'lib.mjs'), (Join-Path $PSScriptRoot 'package.json'), (Join-Path $PSScriptRoot 'package-lock.json') (Join-Path $Root 'app') -Force
+Copy-Item (Join-Path $PSScriptRoot 'sync.mjs'), (Join-Path $PSScriptRoot 'lib.mjs'), (Join-Path $PSScriptRoot 'package.json'), (Join-Path $PSScriptRoot 'package-lock.json'), (Join-Path $PSScriptRoot 'run-signed-out.ps1') (Join-Path $Root 'app') -Force
 Push-Location (Join-Path $Root 'app')
 try { npm ci --ignore-scripts --omit=dev --no-audit --no-fund | Out-Null; if ($LASTEXITCODE) { throw 'npm ci failed' } } finally { Pop-Location }
 
@@ -37,5 +39,14 @@ $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe
 $trigger = New-ScheduledTaskTrigger -Daily -At '23:00'
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -Description 'Free Seeds: daily COD received synchronisation (GFS-COD-SYNC-001). Reads the dispatch workbook only.' | Out-Null
-"installed $Root; task '$TaskName' daily at 23:00 (time zone $((Get-TimeZone).Id))"
+$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($existing -and -not $ResetTask) {
+  # The owner may have set the task to run while signed out. Registering again would silently undo that.
+  $same = $existing.Actions[0].Execute -eq $action.Execute -and $existing.Actions[0].Arguments -eq $action.Arguments
+  $note = 'existing task kept, with its security settings and schedule'
+  if (-not $same) { Write-Warning "Task '$TaskName' starts a different program. Correct it in Task Scheduler, or run again with -ResetTask."; $note = 'existing task NOT changed' }
+} else {
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -Description 'Free Seeds: daily COD received synchronisation (GFS-COD-SYNC-001). Reads the dispatch workbook only.' | Out-Null
+  $note = 'task registered daily at 23:00'
+}
+"installed $Root; task '$TaskName': $note (time zone $((Get-TimeZone).Id))"

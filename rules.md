@@ -570,3 +570,17 @@ No production test runs during the freeze. Before any future authorized producti
 - Money the server holds back stays listed in Admin until a person resolves it. It is never settled by guess and never dropped.
 - An unchanged daily run writes its run record only, never an order or a payment.
 - Active advertisements stay read-only (GFS-ADS-READONLY-001). Hoja assets are not touched. WhatsApp display-name approval is not part of this work.
+
+## GFS-COD-FINANCE-001: COD money (owner accounting instructions, 2026-12-14; permanent)
+
+- Product price is zero. Delivery is the rate quoted on the order. Fertilizer is Rs 250 where ordered. The COD fee is Rs 125. Money-order commission is Rs 75. RCV is the net money actually received.
+- Customer payment = order amount + Rs 125, added once: an existing COD quote already includes it. Expected RCV = customer payment - Rs 75.
+- An order placed without COD and dispatched COD gets the Rs 125 only where dispatch evidence confirms COD. The order amount is never edited; the adjustment is recorded on the settlement ledger.
+- An amount that differs is held, never forced. One order is settled once, however many parcels it has. Money on a further parcel of a settled order stays listed for the owner.
+- A conversion value is the customer payment, never the net RCV.
+
+## GFS-COD-SYNC-003: settlement and scheduler corrections (owner brief, 2026-12-14)
+
+- Extends GFS-COD-SYNC-001 and 002.
+- The installer never re-registers an existing task unless `-ResetTask` is given.
+- Signed-out running is set only by the owner with `run-signed-out.ps1`; the Windows password is never requested in chat or stored by the utility.

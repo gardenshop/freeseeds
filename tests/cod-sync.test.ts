@@ -336,3 +336,45 @@ describe("unattended operation", () => {
     expect((await codSyncStatus(d1(), new Date("2026-12-11T20:30:00.000Z"))).scheduler).toMatchObject({ health: "MISSED", nextDue: "2026-12-12T18:00:00.000Z" });
   });
 });
+
+describe("more than one parcel", () => {
+  const second = { tracking: "VPL26110099" };
+
+  it("settles one order once when only one of its two parcels carries money", async () => {
+    seed("1");
+    await baseline(line(1), line(2, second));
+    save(book(line(1, { rcv: 300 }), line(2, second)));
+    expect((await run()).summary).toMatchObject({ settled: 1, held: 0 });
+    expect(settledCount()).toBe(1);
+  });
+
+  it("keeps a later payment on a second parcel visible instead of calling it settled", async () => {
+    seed("1");
+    await baseline(line(1), line(2, second));
+    save(book(line(1, { rcv: 300 }), line(2, second)));
+    await run();
+    save(book(line(1, { rcv: 300 }), line(2, { ...second, rcv: 300 })));
+    expect((await run()).summary).toMatchObject({ uploaded: 1, settled: 0, held: 1 });
+    expect(settledCount()).toBe(1);
+    expect(decision(second.tracking)).toBe("SECOND_PAYMENT_SAME_ORDER");
+    const status = await codSyncStatus(d1());
+    expect(status.exceptions).toEqual([expect.objectContaining({ tracking: second.tracking, netPkr: 300, expectedPkr: 300 })]);
+    expect(status.settlements).toEqual([expect.objectContaining({ netPkr: 300, commissionPkr: 75, grossPkr: 375 })]);
+  });
+
+  it("settles each of a repeat customer's orders from its own parcel", async () => {
+    seed("1"); seed("2");
+    sqlite.exec("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o-1','VPL26110001','VPL','2611',1,'synthetic','2026-11-11'),('o-2','VPL26110099','VPL','2611',99,'synthetic','2026-11-11')");
+    await baseline(line(1), line(2, second));
+    save(book(line(1, { rcv: 300 }), line(2, { ...second, rcv: 300 })));
+    expect((await run()).summary).toMatchObject({ settled: 2, held: 0 });
+  });
+
+  it("holds money for an order that is in payment review", async () => {
+    seed("1", { state: "PAYMENT_REVIEW" });
+    await baseline(line(1));
+    save(book(line(1, { rcv: 300 })));
+    expect((await run()).summary).toMatchObject({ settled: 0, held: 1 });
+    expect(decision()).toBe("STATE_NOT_OPEN");
+  });
+});

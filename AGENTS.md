@@ -15,4 +15,6 @@ Read `rules.md` before doing anything.
 - **GFS-HISTORICAL-RCV-SETTLEMENT-001:** historical workbook money settles only through the 0071 ledger; payment date is dispatch plus 3 days, marked ESTIMATED, never sent to Meta. Full rule in `rules.md`.
 - **GFS-COD-SYNC-001:** daily 11 PM read-only workbook sync through a signed narrow endpoint; only changed received amounts; never auto-reverse; estimated dates never reach Meta. Full rule in `rules.md`.
 - **GFS-COD-SYNC-002:** optional "RCV Date" column gives the actual payment date; failed or missed runs and held money show in Admin; unchanged runs write no order or payment. Full rule in `rules.md`.
+- **GFS-COD-FINANCE-001:** COD fee Rs 125 added once, commission Rs 75, RCV is net; mismatches held; one order settled once; conversion value is the customer payment. Full rule in `rules.md`.
+- **GFS-COD-SYNC-003:** the installer keeps an existing task; only the owner enables signed-out running. Full rule in `rules.md`.
 - **GFS-CUSTOMER-MESSAGE-001:** never message customers about measurement or testing, and add no consent step to checkout. Full rule in `rules.md`.
