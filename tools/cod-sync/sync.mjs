@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { diff, extractRows, remembered, toParcels } from "./lib.mjs";
@@ -49,7 +50,9 @@ function writeAtomic(path, data) {
 
 function lock(path) {
   try { closeSync(openSync(path, "wx")); return true; } catch { /* held, or left by a run that died */ }
-  if (Date.now() - statSync(path).mtimeMs < LOCK_STALE_MS) return false;
+  // A lock written before the computer last started belongs to a run that no longer exists.
+  const written = statSync(path).mtimeMs;
+  if (Date.now() - written < LOCK_STALE_MS && written > Date.now() - uptime() * 1000) return false;
   rmSync(path, { force: true });
   closeSync(openSync(path, "wx"));
   return true;
@@ -63,11 +66,31 @@ export function caughtUp(root, now = new Date()) {
   try { return Date.parse(JSON.parse(readFileSync(join(root, "state", "state.json"), "utf8")).lastSuccess) >= due.getTime(); } catch { return false; }
 }
 
-export async function runSync({ root, secret, baseline = false, read = readWorkbook, transport = fetch, now = () => new Date() }) {
+const appendLog = (root, entry) => {
+  mkdirSync(join(root, "logs"), { recursive: true });
+  appendFileSync(join(root, "logs", `sync-${entry.at.slice(0, 7)}.log`), `${JSON.stringify(entry)}\n`);
+};
+
+/** The sign-in run: only when the latest 23:00 is not yet covered. The network may not be up yet, so it tries a few times. */
+export async function catchUp(options, wait = () => new Promise((done) => setTimeout(done, 5 * 60_000))) {
+  const { root, now = () => new Date() } = options;
+  if (caughtUp(root, now())) {
+    const summary = { at: now().toISOString(), trigger: "CATCH_UP", result: "NOT_NEEDED" };
+    appendLog(root, summary);
+    return { code: EXIT.OK, summary };
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    const outcome = await runSync({ ...options, trigger: "CATCH_UP" });
+    if (outcome.code !== EXIT.SERVER_UNREACHABLE || attempt === 3) return outcome;
+    await wait();
+  }
+}
+
+export async function runSync({ root, secret, baseline = false, read = readWorkbook, transport = fetch, now = () => new Date(), trigger }) {
   for (const folder of ["config", "state", "logs", "reports"]) mkdirSync(join(root, folder), { recursive: true });
   const statePath = join(root, "state", "state.json"), lockPath = join(root, "state", "sync.lock");
-  const summary = { at: now().toISOString(), result: "OK", uploaded: 0, settled: 0, held: 0, unchanged: 0, duplicates: 0, parcels: 0 };
-  const log = () => appendFileSync(join(root, "logs", `sync-${summary.at.slice(0, 7)}.log`), `${JSON.stringify(summary)}\n`);
+  const summary = { at: now().toISOString(), trigger, result: "OK", uploaded: 0, settled: 0, held: 0, unchanged: 0, duplicates: 0, parcels: 0 };
+  const log = () => appendLog(root, summary);
   if (!lock(lockPath)) { summary.result = "ALREADY_RUNNING"; log(); return { code: EXIT.BUSY, summary }; }
   const problemPath = join(root, "state", "problem.json");
   let config;
@@ -191,11 +214,10 @@ function storedSecret(root) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const root = process.env.COD_SYNC_ROOT || resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const baseline = process.argv.includes("--baseline");
-  // The sign-in entry only makes up a missed daily run; it never adds a second one.
-  if (process.argv.includes("--catch-up") && caughtUp(root)) process.exit(EXIT.OK);
   let secret = "";
   try { secret = baseline ? "" : storedSecret(root); } catch { console.error("SECRET_UNAVAILABLE"); process.exit(EXIT.CONFIGURATION); }
-  const { code, summary } = await runSync({ root, secret, baseline });
+  // The sign-in entry only makes up a missed daily run; it never adds a second one.
+  const { code, summary } = process.argv.includes("--catch-up") ? await catchUp({ root, secret }) : await runSync({ root, secret, baseline });
   console.log(JSON.stringify(summary));
   process.exitCode = code;
 }

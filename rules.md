@@ -585,3 +585,14 @@ No production test runs during the freeze. Before any future authorized producti
 - The installer never re-registers an existing task unless `-ResetTask` is given.
 - Signed-out running is set only by the owner with `run-signed-out.ps1`; the Windows password is never requested in chat or stored by the utility.
 - A sign-in catch-up entry runs the sync only when nothing has succeeded since the latest 23:00. It is never a second daily run.
+
+## GFS-COD-SYNC-004: unattended recovery and collection differences (owner brief, 2026-12-14)
+
+- Extends GFS-COD-SYNC-001 to 003 and GFS-COD-FINANCE-001.
+- One daily run at 23:00 Pakistan time. A sign-in (and, when signed-out running is set up, a start-up) check runs once if nothing succeeded since the latest 23:00, retries an unreachable server at most three times five minutes apart, logs even when nothing is due, and never overlaps a run.
+- Recovery counts as proven only by a logged run and an advanced checkpoint, never by a task setting.
+- The installer keeps an existing task and its security settings, and fails if the spreadsheet library does not load.
+- A collected amount that differs from the order settles only after the owner accepts that exact amount for that parcel in Admin. The order amount is never edited, the acceptance is immutable, and there is no tolerance. An agent never records an acceptance on its own judgment.
+- Reports show customer payment, commission and net received separately.
+- Conversion eligibility and deduplication stay under GFS-CAPI-CONVERSIONS-001. A halted delivery is switched on only after Events Manager is checked, and the uncertain event is never resent.
+- Rollback: deploy the previous API and Admin versions; D1 migrations are never reversed.

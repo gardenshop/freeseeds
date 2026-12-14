@@ -14,6 +14,14 @@ try {
   if (-not $credential) { 'Cancelled. Nothing changed.' }
   else {
     Set-ScheduledTask -TaskName $TaskName -User $credential.UserName -Password $credential.GetNetworkCredential().Password | Out-Null
+    # Signed out, the Startup-folder entry never starts, so a second task checks for a missed run when Windows starts.
+    $run = (Get-ScheduledTask -TaskName $TaskName).Actions[0]
+    $startup = New-ScheduledTaskTrigger -AtStartup
+    $startup.Delay = 'PT2M'
+    Register-ScheduledTask -TaskName "$TaskName catch-up" -Force -Trigger $startup -User $credential.UserName -Password $credential.GetNetworkCredential().Password -RunLevel Limited `
+      -Action (New-ScheduledTaskAction -Execute $run.Execute -Argument "$($run.Arguments) --catch-up" -WorkingDirectory $run.WorkingDirectory) `
+      -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
+    "Start-up catch-up registered: $((Get-ScheduledTask -TaskName "$TaskName catch-up").Principal.LogonType)"
     Start-ScheduledTask -TaskName $TaskName
     do { Start-Sleep -Seconds 3 } while ((Get-ScheduledTask -TaskName $TaskName).State -eq 'Running')
     $task = Get-ScheduledTask -TaskName $TaskName

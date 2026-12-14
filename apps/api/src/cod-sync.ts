@@ -53,13 +53,13 @@ function overlap(a: unknown, b: unknown): number {
   return x.size && y.size ? shared / Math.min(x.size, y.size) : 0;
 }
 
-type Candidate = { order_number: string; state: string; created_at: string; total_payable: number; cod_total: number | null; full_name: string | null; delivery_address: string | null; city: string | null };
-const CANDIDATE_SELECT = `SELECT o.order_number,o.state,o.created_at,o.total_payable,d.quoted_total_pkr AS cod_total,c.full_name,c.delivery_address,c.city
+type Candidate = { id: string; order_number: string; state: string; created_at: string; total_payable: number; cod_total: number | null; full_name: string | null; delivery_address: string | null; city: string | null };
+const CANDIDATE_SELECT = `SELECT o.id,o.order_number,o.state,o.created_at,o.total_payable,d.quoted_total_pkr AS cod_total,c.full_name,c.delivery_address,c.city
   FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details d ON d.order_id=o.id WHERE o.test_order=0`;
 const CLOSED = ["CANCELLED", "EXPIRED", "PAYMENT_REJECTED"];
 
 /** One Free Seeds order for one parcel, or the reason there is none. A phone number alone is never enough. */
-export async function matchOrder(db: D1Database, record: CodSyncRecord): Promise<{ orderNumber: string; matchClass: string } | { reason: string }> {
+export async function matchOrder(db: D1Database, record: CodSyncRecord): Promise<{ orderNumber: string; matchClass: string } | { reason: string; orderId?: string; orderNumber?: string }> {
   const bound = await db.prepare(`${CANDIDATE_SELECT} AND o.id IN (SELECT t.order_id FROM tracking_references t WHERE ${PUBLIC_ARTICLE_SQL("t")}=?1 OR t.reference=?1
     UNION SELECT s.order_id FROM postal_shipments s WHERE s.tracking_number=?1)`).bind(record.tracking).all<Candidate>();
   if (bound.results?.length === 1) return { orderNumber: bound.results[0]!.order_number, matchClass: "EXACT_UNIQUE" };
@@ -78,7 +78,8 @@ export async function matchOrder(db: D1Database, record: CodSyncRecord): Promise
   if (!known.length) return { reason: "PHONE_ONLY" };
   const gross = Number(record.net) + Number(commissionFor(Number(record.net)) ?? 0);
   const fitting = known.filter(({ o }) => gross === grossCodPkr(o));
-  if (!fitting.length) return { reason: "AMOUNT_INCONSISTENT" };
+  // One corroborated order with another amount: named, so the owner can accept or refuse the difference.
+  if (!fitting.length) return { reason: "AMOUNT_INCONSISTENT", ...(known.length === 1 ? { orderId: known[0]!.o.id, orderNumber: known[0]!.o.order_number } : {}) };
   if (fitting.length > 1) return { reason: "MULTIPLE_ORDERS" };
   const best = fitting[0]!;
   return { orderNumber: best.o.order_number, matchClass: best.name >= 0.5 && best.address >= 0.5 ? "EXACT_UNIQUE" : "CORROBORATED_UNIQUE" };
@@ -113,12 +114,15 @@ async function settleRecord(db: D1Database, record: CodSyncRecord, workbookSha25
   if (record.returned) return stop("RETURNED");
   if (record.net === null) return stop("RCV_REMOVED");
   if (record.receiptDate && record.receiptDate < record.dispatchDate) return stop("RECEIPT_BEFORE_DISPATCH");
-  const match = await matchOrder(db, record);
-  if ("reason" in match) return stop(match.reason);
+  let match = await matchOrder(db, record);
+  // The owner's acceptance counts only for this parcel, this order and this exact net amount.
+  const accepted = await db.prepare("SELECT a.collected_gross_pkr AS gross,o.order_number,o.id FROM cod_collection_adjustments a JOIN orders o ON o.id=a.order_id WHERE a.tracking_number=? AND a.net_received_pkr=?").bind(record.tracking, record.net).first<{ gross: number; order_number: string; id: string }>();
+  if ("reason" in match && accepted && match.reason === "AMOUNT_INCONSISTENT" && match.orderId === accepted.id) match = { orderNumber: accepted.order_number, matchClass: "CORROBORATED_UNIQUE" };
+  if ("reason" in match) return stop(match.reason, match.orderId);
   const order = await db.prepare(snapshotSql([match.orderNumber])).first<Record<string, unknown>>() ?? undefined;
   const item = { orderNumber: match.orderNumber, tracking: record.tracking, net: record.net, dispatchDate: record.dispatchDate, receiptDate: record.receiptDate ?? undefined,
     // The workbook version is part of the source position, so inserted rows cannot collide with earlier ones.
-    sheet: `${record.sheet} @${workbookSha256.slice(0, 12)}`, row: record.row, matchClass: match.matchClass };
+    sheet: `${record.sheet} @${workbookSha256.slice(0, 12)}`, row: record.row, matchClass: match.matchClass, acceptedGross: accepted && accepted.order_number === match.orderNumber ? Number(accepted.gross) : undefined };
   const today = new Date(now.getTime() + 5 * 3_600_000).toISOString().slice(0, 10);
   const plan = planSettlement(item, order, today);
   // This parcel has no settlement of its own, so money for a settled order is a second payment. It stays visible.
@@ -155,7 +159,7 @@ export function registerCodSyncRoute<E extends SyncEnv>(app: Hono<E>): void {
     const now = new Date();
     if (raw.length > 200_000 || !/^[a-f0-9]{32}$/.test(nonce) || !(Math.abs(now.getTime() - Number(timestamp)) <= SIGNATURE_WINDOW_MS)
       || !sameText(await signCodSync(secret, timestamp, nonce, raw), signature)) return c.json({ error: "UNAUTHORIZED" }, 401);
-    if (!await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0073'").first()) return c.json({ error: "COD_SYNC_NOT_CONFIGURED" }, 503);
+    if (!await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0074'").first()) return c.json({ error: "COD_SYNC_NOT_CONFIGURED" }, 503);
     const used = await db.prepare("INSERT OR IGNORE INTO cod_sync_nonces(nonce,used_at) VALUES(?,?)").bind(nonce, now.toISOString()).run();
     if (!used.meta.changes) return c.json({ error: "REPLAY_REJECTED" }, 409);
     let body: { workbookSha256?: unknown; records?: unknown; failed?: unknown; problem?: { code?: unknown; at?: unknown }; summary?: { parcels?: unknown; unchanged?: unknown; duplicates?: unknown } };

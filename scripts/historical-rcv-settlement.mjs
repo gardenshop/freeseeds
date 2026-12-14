@@ -33,7 +33,7 @@ function q(value) {
 export const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00.000Z`) + days * 86400000).toISOString().slice(0, 10);
 
 /**
- * record: { orderNumber, tracking, net, dispatchDate, receiptDate?, sheet, row, matchClass }
+ * record: { orderNumber, tracking, net, dispatchDate, receiptDate?, sheet, row, matchClass, acceptedGross? }
  * order: a snapshotSql row, or undefined when no order was found.
  */
 export function planSettlement(record, order, today) {
@@ -51,7 +51,7 @@ export function planSettlement(record, order, today) {
   const gross = record.net + commission;
   const isCod = order.cod_total != null;
   if (isCod && (!["COD_PENDING", "PACKING", "DISPATCHED", "DELIVERED", "COLLECTION_PENDING"].includes(order.cod_status) || !["PENDING", "COD_PENDING", null, undefined].includes(order.review_state))) return hold("COD_RECORD_NOT_OPEN");
-  if (gross !== grossCodPkr(order)) return hold("AMOUNT_INCONSISTENT");
+  if (gross !== grossCodPkr(order) && gross !== record.acceptedGross) return hold("AMOUNT_INCONSISTENT");
   const basis = record.receiptDate ? "ACTUAL" : "ESTIMATED";
   const paymentDate = record.receiptDate || addDays(record.dispatchDate, ESTIMATE_DAYS);
   if (paymentDate > today) return hold("PAYMENT_DATE_IN_FUTURE");
