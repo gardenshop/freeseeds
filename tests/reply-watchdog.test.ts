@@ -81,6 +81,17 @@ describe("reply watchdog on the database", () => {
     expect((await run()).raised).toEqual([]);
   });
 
+  it.each([
+    ["DUPLICATE_BUTTON_TAP", []],
+    ["WHATSAPP_INBOUND_MESSAGE_STALE", []],
+    ["WHATSAPP_SERVICE_WINDOW_CLOSED", []],
+    ["META_MESSAGE_SEND_400", ["NO_REPLIES"]]
+  ])("a silent message with reason %s raises %j", async (reason, expected) => {
+    inbound(5);
+    sqlite.prepare("INSERT INTO whatsapp_lead_accounting(inbound_event_hash,recipient_hash,outcome,reason_code,eligible,received_at,updated_at) VALUES(?,?,'UNRESOLVED_NO_RESPONSE',?,0,?,?)").run("a".repeat(64), "b".repeat(64), reason, ago(5), ago(5));
+    expect((await run()).raised).toEqual(expected);
+  });
+
   it("counts recovery-mode intake as inbound", async () => {
     inbound(5, "RECOVERY_PAYLOAD");
     expect((await run()).raised).toEqual(["NO_REPLIES"]);

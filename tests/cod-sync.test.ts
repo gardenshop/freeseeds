@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it , vi } from "vitest";
 import { Hono } from "hono";
 import { COD_SYNC_PATH, registerCodSyncRoute } from "../apps/api/src/cod-sync";
 import { codSyncStatus, registerCodSyncAdminRoutes } from "../apps/admin/src/cod-sync";
@@ -216,7 +216,8 @@ describe("daily COD synchronisation", () => {
     for (const [phone, id] of [["03001234501", "1"], ["03001234502", "2"]]) sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'FIRST',?,'ad',?,?)").run(`92${phone!.slice(1)}`, `clid-${id}`, `e-${id}`, "2026-11-10T09:00:00.000Z");
     const header = [...HEADER, "RCV Date"];
     const dated = (n: number, patch: Line, receipt: string | null) => ({ number: n + 4, cells: [...line(n, patch).cells, receipt] });
-    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    // Yesterday in Pakistan is never later than today in UTC, so the result does not depend on the time of day.
+    const today = pkt(1);
     const written = `${today.slice(8)}-${today.slice(5, 7)}-${today.slice(0, 4)}`;
     save([{ name: "11-11-26", rows: [{ number: 4, cells: header }, dated(1, {}, null), dated(2, { tracking: "VPL26110002", phone: "03001234502" }, null)] }]);
     await run({ baseline: true });
@@ -237,6 +238,23 @@ const click = (phone: string, id: string) => sqlite.prepare("INSERT INTO ctwa_at
 /** The RCV Date column sits between other columns, not at the end. */
 const DATED = [...HEADER.slice(0, 2), "RCV Date", ...HEADER.slice(2)];
 const datedBook = (receipt: string | null, patch: Line = {}) => [{ name: "11-11-26", rows: [{ number: 4, cells: DATED }, { number: 5, cells: [...line(1, patch).cells.slice(0, 2), receipt, ...line(1, patch).cells.slice(2)] }] }];
+
+describe("a payment dated today just after midnight in Pakistan", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it("waits for the next run instead of being held for good", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T20:30:00.000Z"));
+    seed("1");
+    const header = [...HEADER, "RCV Date"];
+    const sheet = (rcv: number | undefined, receipt: string | null) => [{ name: "11-11-26", rows: [{ number: 4, cells: header }, { number: 5, cells: [...line(1, rcv === undefined ? {} : { rcv }).cells, receipt] }] }];
+    save(sheet(undefined, null));
+    await run({ baseline: true });
+    save(sheet(300, "15-12-2026"));
+    expect((await run()).summary).toMatchObject({ settled: 0 });
+    vi.setSystemTime(new Date("2026-12-15T00:30:00.000Z"));
+    expect((await run()).summary).toMatchObject({ settled: 1 });
+  });
+});
 
 describe("unattended operation", () => {
   it.runIf(process.platform === "win32")("leaves a locked workbook alone, reports it, and works on the next run", async () => {
