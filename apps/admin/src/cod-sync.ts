@@ -18,7 +18,10 @@ export async function codSyncStatus(db: D1Database, now = new Date()) {
     FROM cod_sync_records r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cod_order_details q ON q.order_id=o.id WHERE r.decision NOT IN ${DONE} ORDER BY r.synced_at DESC LIMIT 500`).all();
   const capi = await db.prepare(`SELECT c.event_name AS event,c.send_status AS status,COUNT(*) AS count FROM capi_events c JOIN historical_rcv_settlements h ON h.order_id=c.order_id WHERE substr(c.event_id,1,3)='bm_' GROUP BY 1,2`).all();
   const eligible = await db.prepare("SELECT COUNT(*) AS n FROM historical_rcv_settlements h LEFT JOIN historical_rcv_receipt_dates d ON d.order_id=h.order_id WHERE (d.order_id IS NOT NULL OR h.payment_date_basis='ACTUAL') AND COALESCE(d.receipt_date,h.payment_date)>=?").bind(new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)).first<{ n: number }>();
-  const delivery = await db.prepare("SELECT value FROM configuration WHERE key='capi.delivery'").first<{ value: string }>();
+  const delivery = await db.prepare("SELECT value,updated_at FROM configuration WHERE key='capi.delivery'").first<{ value: string; updated_at: string }>();
+  const accepted = await db.prepare("SELECT COUNT(*) AS n,MAX(sent_at) AS latest FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status='SENT'").first<{ n: number; latest: string | null }>();
+  // Every send that was not accepted, with what Meta answered. These are never resent.
+  const problems = await db.prepare("SELECT event_name AS event,send_status AS status,last_error AS error,last_response AS response,updated_at AS at FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') ORDER BY updated_at DESC LIMIT 10").all();
   const due = new Date(now);
   due.setUTCHours(COD_SYNC_UTC_HOUR, 0, 0, 0);
   if (due.getTime() > now.getTime()) due.setUTCDate(due.getUTCDate() - 1);
@@ -33,7 +36,7 @@ export async function codSyncStatus(db: D1Database, now = new Date()) {
     lastSync: lastSync ?? null,
     settlements: settled.results ?? [],
     exceptions: exceptions.results ?? [],
-    capi: { delivery: delivery?.value ?? "OFF", actualDatedWithinSevenDays: Number(eligible?.n ?? 0), events: capi.results ?? [] },
+    capi: { delivery: delivery?.value ?? "OFF", since: delivery?.updated_at ?? null, accepted: Number(accepted?.n ?? 0), lastAccepted: accepted?.latest ?? null, problems: problems.results ?? [], actualDatedWithinSevenDays: Number(eligible?.n ?? 0), events: capi.results ?? [] },
   };
 }
 
@@ -55,7 +58,7 @@ const table=(head,rows)=>rows.length?'<table><tr>'+head.map((h)=>'<th>'+h+'</th>
 async function load(){const res=await fetch('/api/cod-sync/status');const d=await res.json();if(!res.ok){health.textContent=d.error||'Unavailable';return}
 const r=d.lastRun||{};health.innerHTML='<p><b class="'+d.scheduler.health+'">Scheduler: '+d.scheduler.health+'</b> · last check '+when(d.scheduler.lastCheck)+' · next run due '+when(d.scheduler.nextDue)+' · last settlement by the daily run '+when(d.lastSync&&d.lastSync.ran_at)+'</p>'+(d.scheduler.lastProblem?'<p>Last reported failure: '+esc(d.scheduler.lastProblem.code)+' at '+when(d.scheduler.lastProblem.at)+'</p>':'')+table(['Parcels','Unchanged','Duplicate rows','Sent','Settled','Settled net PKR','Held'],d.lastRun?[[esc(r.parcels),esc(r.unchanged),esc(r.duplicates),esc(r.records),esc(r.settled),esc(r.settled_net_pkr),esc(r.exceptions)]]:[]);
 settled.innerHTML=table(['Source','Payment date','Orders','Customer paid PKR','Post commission PKR','Net received PKR'],d.settlements.map((s)=>[esc(s.source),esc(s.basis),esc(s.orders),esc(s.grossPkr),esc(s.commissionPkr),esc(s.netPkr)]));
-capi.innerHTML='<p>Delivery: <b>'+esc(d.capi.delivery)+'</b> · settlements with an actual receipt date in the last 7 days: '+esc(d.capi.actualDatedWithinSevenDays)+'. Estimated dates are never sent.</p>'+table(['Event','Status','Count'],d.capi.events.map((e)=>[esc(e.event),esc(e.status),esc(e.count)]));
+capi.innerHTML='<p>Delivery: <b>'+esc(d.capi.delivery)+'</b> since '+when(d.capi.since)+' · accepted by Meta: '+esc(d.capi.accepted)+', last '+when(d.capi.lastAccepted)+' · settlements with an actual receipt date in the last 7 days: '+esc(d.capi.actualDatedWithinSevenDays)+'. Estimated dates are never sent.</p>'+table(['Event','Status','Count'],d.capi.events.map((e)=>[esc(e.event),esc(e.status),esc(e.count)]))+'<h3>Sends Meta did not confirm (never resent)</h3>'+table(['Time','Event','Status','Reason','Meta answer'],d.capi.problems.map((p)=>[when(p.at),esc(p.event),esc(p.status),esc(p.error),esc(p.response)]));
 held.innerHTML=table(['','Tracking','Reason','Order','Net PKR','Expected PKR','Sheet','Row','Dispatched','First seen'],d.exceptions.map((x)=>['<input type="checkbox" value="'+esc(x.tracking)+'"'+(x.retryRequested?' checked disabled':'')+'>',esc(x.tracking),esc(x.decision)+(x.retryRequested?' (retry requested)':''),esc(x.orderNumber),esc(x.netPkr),esc(x.expectedPkr),esc(x.sheet),esc(x.row),esc(x.dispatchDate),esc(x.firstDetectedAt)]))}
 retry.onclick=async()=>{const picked=[...held.querySelectorAll('input:checked:not(:disabled)')].map((i)=>i.value);if(!picked.length){note.textContent='Tick at least one parcel.';return}
 const csrf=(await (await fetch('/api/csrf')).json()).csrfToken;const res=await fetch('/api/cod-sync/retry',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({tracking:picked})});const d=await res.json();note.textContent=res.ok?d.requested+' parcel(s) will be retried on the next run.':(d.error||'Failed');load()};

@@ -236,8 +236,7 @@ describe("business messaging CAPI sending", () => {
   it.each([
     ["rejected", async () => new Response(JSON.stringify({ error: { code: 100 } }), { status: 400 }), "FAILED"],
     ["not received", async () => new Response(JSON.stringify({ events_received: 0 }), { status: 200 }), "FAILED"],
-    ["a server error", async () => new Response("{}", { status: 500 }), "UNKNOWN_ACCEPTANCE"],
-    ["a network failure", async () => { throw new Error("offline"); }, "UNKNOWN_ACCEPTANCE"]
+    ["an authorization error", async () => new Response(JSON.stringify({ error: { code: 190 } }), { status: 401 }), "FAILED"]
   ])("halts delivery after %s and never retries", async (_name, respond, status) => {
     seed("1"); seed("2");
     const transport = vi.fn(respond);
@@ -252,6 +251,32 @@ describe("business messaging CAPI sending", () => {
     await sendCapiEvents(db, settings, new Date(now.getTime() + 2000), again);
     expect(again).toHaveBeenCalledTimes(1);
     expect(stored().map((row) => row.send_status).sort()).toEqual([status, "SENT"].sort());
+  });
+
+  it.each([
+    ["a server error", async () => new Response(JSON.stringify({ error: { code: 2 } }), { status: 500 }), "UNKNOWN_ACCEPTANCE"],
+    ["a network failure", async () => { throw new Error("offline"); }, "UNKNOWN_ACCEPTANCE"],
+    ["rate limiting", async () => new Response(JSON.stringify({ error: { code: 4 } }), { status: 429 }), "FAILED"],
+    ["a transient refusal", async () => new Response(JSON.stringify({ error: { code: 2, is_transient: true } }), { status: 400 }), "FAILED"]
+  ])("pauses after %s, then resumes with the next event only", async (_name, respond, status) => {
+    seed("1"); seed("2");
+    await sendCapiEvents(db, settings, now, vi.fn(respond));
+    expect(switchState()).toBe("ON");
+    const again = accepted();
+    await sendCapiEvents(db, settings, new Date(now.getTime() + 30 * 60_000), again);
+    expect(again).not.toHaveBeenCalled();
+    await sendCapiEvents(db, settings, new Date(now.getTime() + 61 * 60_000), again);
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(stored().map((row) => row.send_status).sort()).toEqual([status, "SENT"].sort());
+  });
+
+  it("halts on the third temporary fault within a day", async () => {
+    for (const id of ["1", "2", "3", "4"]) seed(id);
+    const failing = vi.fn(async () => new Response("{}", { status: 503 }));
+    for (const hours of [0, 2, 9, 17]) await sendCapiEvents(db, { ...settings, maxPerRun: 1 }, new Date(now.getTime() + hours * 3_600_000), failing);
+    expect(failing).toHaveBeenCalledTimes(3);
+    expect(switchState()).toBe("HALTED");
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='CAPI_DELIVERY_HALTED'").get()).toMatchObject({ n: 1 });
   });
 
   it("treats a send left unfinished as uncertain", async () => {
