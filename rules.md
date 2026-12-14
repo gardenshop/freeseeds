@@ -560,3 +560,13 @@ No production test runs during the freeze. Before any future authorized producti
 - Dispatch date, actual receipt date (optional "RCV Date" column), first detection, synchronisation date and date provenance are kept. A synchronisation date is never a purchase date. Estimated dates are never sent to Meta; an actual receipt date is sent as 12:00 Pakistan time on that day, under GFS-CAPI-CONVERSIONS-001 and its limits.
 - No customer is messaged and no audience list is created or uploaded.
 - Rollback: disable the task "FreeSeeds COD Sync" and remove the Worker secret COD_SYNC_SECRET; the endpoint then answers 503. Settlements stay.
+
+## GFS-COD-SYNC-002: unattended operation and acceptance (owner brief, 2026-12-14)
+
+- Extends GFS-COD-SYNC-001; every rule there stays.
+- Owner procedure for a real payment date: a column headed "RCV Date", anywhere in the sheet, filled when the RCV amount is entered (DD-MM-YYYY). Blank is allowed; the date then stays ESTIMATED.
+- An actual date added after settlement is stored once in `historical_rcv_receipt_dates` and overrides the estimate in Admin and conversion reporting. The settlement ledger is never edited.
+- A failed run is reported to the server without customer data. An unsent report is kept on the computer and sent with the next run. Admin shows FAILING or MISSED; no customer is told.
+- Money the server holds back stays listed in Admin until a person resolves it. It is never settled by guess and never dropped.
+- An unchanged daily run writes its run record only, never an order or a payment.
+- Active advertisements stay read-only (GFS-ADS-READONLY-001). Hoja assets are not touched. WhatsApp display-name approval is not part of this work.

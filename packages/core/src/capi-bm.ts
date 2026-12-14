@@ -156,7 +156,7 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
   const rows = await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.created_at,
       p.review_state,p.approved_amount,p.approved_at,
       h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
-      rcv.gross_pkr AS rcv_gross,rcv.payment_date AS rcv_date,rcv.payment_date_basis AS rcv_basis,
+      rcv.gross_pkr AS rcv_gross,COALESCE(actual.receipt_date,rcv.payment_date) AS rcv_date,CASE WHEN actual.order_id IS NOT NULL THEN 'ACTUAL' ELSE rcv.payment_date_basis END AS rcv_basis,
       ${CAPI_EVIDENCE_SQL},${ORDER_CLICK} AS ctwa_clid
     FROM orders o
     JOIN customers c ON c.id=o.customer_id
@@ -164,12 +164,13 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
     LEFT JOIN payments p ON p.order_id=o.id
     LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
     LEFT JOIN historical_rcv_settlements rcv ON rcv.order_id=o.id
+    LEFT JOIN historical_rcv_receipt_dates actual ON actual.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
       AND (o.payment_status IN ('PAID','COD_PENDING'))
       AND ${SAME_SENDER}
       AND ${identified}
       AND NOT ${OPTED_OUT}
-      AND (rcv.payment_date_basis='ACTUAL' OR (rcv.order_id IS NULL AND NOT ${historicallyConfirmedSql("o.id")}))
+      AND (rcv.payment_date_basis='ACTUAL' OR actual.order_id IS NOT NULL OR (rcv.order_id IS NULL AND NOT ${historicallyConfirmedSql("o.id")}))
     ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }

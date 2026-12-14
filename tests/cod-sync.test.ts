@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import { COD_SYNC_PATH, registerCodSyncRoute } from "../apps/api/src/cod-sync";
 import { codSyncStatus } from "../apps/admin/src/cod-sync";
-import { loadCapiOrders, planCapiEvents, type CapiDb } from "../packages/core/src/capi-bm";
+import { loadCapiOrders, planCapiEvents, sendCapiEvents, type CapiDb } from "../packages/core/src/capi-bm";
 // @ts-expect-error plain script without type declarations
 import { EXIT, runSync, signedRequest } from "../tools/cod-sync/sync.mjs";
 
@@ -226,5 +227,112 @@ describe("daily COD synchronisation", () => {
     expect(await purchases()).toEqual([expect.objectContaining({ orderId: "o-1", valuePkr: 375, occurredAt: `${today}T07:00:00.000Z` })]);
     sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('optout','AD_OPT_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT','923001234501','optout','{}',?)").run(new Date().toISOString());
     expect(await purchases()).toEqual([]);
+  });
+});
+
+const pkt = (daysAgo: number) => new Date(Date.now() + 5 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
+const written = (day: string) => `${day.slice(8)}-${day.slice(5, 7)}-${day.slice(0, 4)}`;
+const read = async (buffer: Buffer) => JSON.parse(buffer.toString("utf8"));
+const click = (phone: string, id: string) => sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) VALUES (?,'FIRST',?,'ad',?,?)").run(`92${phone.slice(1)}`, `clid-${id}`, `e-${id}`, "2026-11-10T09:00:00.000Z");
+/** The RCV Date column sits between other columns, not at the end. */
+const DATED = [...HEADER.slice(0, 2), "RCV Date", ...HEADER.slice(2)];
+const datedBook = (receipt: string | null, patch: Line = {}) => [{ name: "11-11-26", rows: [{ number: 4, cells: DATED }, { number: 5, cells: [...line(1, patch).cells.slice(0, 2), receipt, ...line(1, patch).cells.slice(2)] }] }];
+
+describe("unattended operation", () => {
+  it.runIf(process.platform === "win32")("leaves a locked workbook alone, reports it, and works on the next run", async () => {
+    seed("1");
+    await baseline(line(1));
+    save(book(line(1, { rcv: 300 })));
+    const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$f=[IO.File]::Open($env:GFS_LOCK,'Open','ReadWrite','None'); 'locked'; [Console]::Out.Flush(); Start-Sleep -Seconds 60"], { env: { ...process.env, GFS_LOCK: workbook } });
+    try {
+      await new Promise<void>((done, fail) => { holder.stdout.on("data", (chunk) => { if (String(chunk).includes("locked")) done(); }); holder.on("exit", () => fail(new Error("lock not taken"))); });
+      expect((await run({ read })).code).toBe(EXIT.WORKBOOK_LOCKED);
+    } finally { holder.kill(); await new Promise((done) => holder.on("close", done)); }
+    expect(settledCount()).toBe(0);
+    expect((await codSyncStatus(d1())).scheduler).toMatchObject({ health: "FAILING", lastProblem: { code: "WORKBOOK_LOCKED_OR_UNREADABLE" } });
+    expect((await run({ read })).summary).toMatchObject({ settled: 1 });
+  }, 60_000);
+
+  it("keeps its checkpoint when the workbook is half written", async () => {
+    seed("1");
+    await baseline(line(1));
+    const before = readFileSync(join(root, "state", "state.json"), "utf8");
+    writeFileSync(workbook, JSON.stringify(book(line(1, { rcv: 300 }))).slice(0, 120));
+    expect((await run({ read })).code).toBe(EXIT.WORKBOOK_LOCKED);
+    expect(readFileSync(join(root, "state", "state.json"), "utf8")).toBe(before);
+    expect(settledCount()).toBe(0);
+  });
+
+  it("reports a disconnected drive, and carries an unsent report to the next successful run", async () => {
+    seed("1");
+    await baseline(line(1));
+    writeFileSync(join(root, "config", "config.json"), JSON.stringify({ workbook: "Q:\\not-connected\\dispatch.xlsx", endpoint: URL_ }));
+    expect((await run({ transport: async () => { throw new Error("offline"); } })).code).toBe(EXIT.WORKBOOK_MISSING);
+    expect(existsSync(join(root, "state", "problem.json"))).toBe(true);
+    writeFileSync(join(root, "config", "config.json"), JSON.stringify({ workbook, endpoint: URL_ }));
+    expect((await run()).code).toBe(EXIT.OK);
+    expect(existsSync(join(root, "state", "problem.json"))).toBe(false);
+    expect((await codSyncStatus(d1())).scheduler).toMatchObject({ health: "OK", lastProblem: { code: "WORKBOOK_MISSING" } });
+  });
+
+  it("catches up several missed days in one run, in batches", async () => {
+    const lines = Array.from({ length: 45 }, (_, index) => ({ n: index + 1, tracking: `VPL2611${String(index + 1).padStart(4, "0")}`, phone: `0300123${String(index + 1).padStart(4, "0")}` }));
+    for (const item of lines) seed(String(item.n), { phone: item.phone });
+    await baseline(...lines.map((item) => line(item.n, item)));
+    let requests = 0;
+    save(book(...lines.map((item) => line(item.n, { ...item, rcv: 300 }))));
+    const counted = async (url: string, init: RequestInit) => { requests += 1; return transport(url, init); };
+    expect((await run({ transport: counted })).summary).toMatchObject({ uploaded: 45, settled: 45 });
+    expect(requests).toBe(3);
+    expect(settledCount()).toBe(45);
+  });
+
+  it("lets only one of two simultaneous runs work", async () => {
+    seed("1");
+    await baseline(line(1));
+    save(book(line(1, { rcv: 300 })));
+    const slow = async (url: string, init: RequestInit) => { await new Promise((done) => setTimeout(done, 50)); return transport(url, init); };
+    const codes = (await Promise.all([run({ transport: slow }), run({ transport: slow })])).map((result: { code: number }) => result.code).sort();
+    expect(codes).toEqual([EXIT.OK, EXIT.BUSY]);
+    expect(settledCount()).toBe(1);
+  });
+
+  it("lets an actual receipt date, added later, replace the estimate", async () => {
+    seed("1"); click("03001234501", "1");
+    save(datedBook(null)); await run({ baseline: true });
+    save(datedBook(null, { rcv: 300 })); expect((await run()).summary).toMatchObject({ settled: 1 });
+    const db = d1() as unknown as CapiDb;
+    const purchases = async () => (await loadCapiOrders(db, pkt(6))).flatMap((row) => planCapiEvents(row)).filter((event) => event.stage === "Purchase");
+    expect(await purchases()).toEqual([]);
+    save(datedBook(written(pkt(1)), { rcv: 300 }));
+    expect((await run()).summary).toMatchObject({ uploaded: 1, held: 0 });
+    expect(await purchases()).toEqual([expect.objectContaining({ valuePkr: 375, occurredAt: `${pkt(1)}T07:00:00.000Z` })]);
+    expect((await codSyncStatus(d1())).settlements).toEqual([expect.objectContaining({ basis: "ACTUAL", orders: 1 })]);
+    expect(sqlite.prepare("SELECT payment_date_basis FROM historical_rcv_settlements").get()).toMatchObject({ payment_date_basis: "ESTIMATED" });
+    expect(() => sqlite.exec("DELETE FROM historical_rcv_receipt_dates")).toThrow(/IMMUTABLE/);
+    // Control for the age test below: the same settings do send a recent receipt.
+    sqlite.exec("INSERT INTO configuration(key,value,environment,updated_at) VALUES('capi.delivery','ON','production','2026-12-01T00:00:00.000Z')");
+    const bodies: string[] = [];
+    await sendCapiEvents(db, { enabled: true, dryRun: false, token: "synthetic", datasetId: "1618774386685895", wabaId: "synthetic", startAt: "2026-11-01T00:00:00.000Z" }, new Date(), async (_url: unknown, init?: RequestInit) => { bodies.push(String(init?.body)); return new Response(JSON.stringify({ events_received: 1 })); });
+    expect(bodies.join()).toContain("Purchase");
+  });
+
+  it("never sends a purchase older than the age limit", async () => {
+    seed("1"); click("03001234501", "1");
+    save(datedBook(null)); await run({ baseline: true });
+    save(datedBook(written(pkt(10)), { rcv: 300 })); expect((await run()).summary).toMatchObject({ settled: 1 });
+    sqlite.exec("INSERT INTO configuration(key,value,environment,updated_at) VALUES('capi.delivery','ON','production','2026-12-01T00:00:00.000Z')");
+    let calls = 0;
+    const result = await sendCapiEvents(d1() as unknown as CapiDb, { enabled: true, dryRun: false, token: "synthetic", datasetId: "1618774386685895", wabaId: "synthetic", startAt: "2026-11-01T00:00:00.000Z" }, new Date(), async () => { calls += 1; return new Response("{}"); });
+    expect(result.sent).toBe(0);
+    expect(calls).toBe(0);
+  });
+
+  it("shows a missed run once the expected time has passed", async () => {
+    await baseline(line(1));
+    sqlite.exec("INSERT INTO cod_sync_runs VALUES('r','2026-12-10T18:00:05.000Z','x',1,1,0,0,0,0,0)");
+    expect((await codSyncStatus(d1(), new Date("2026-12-10T19:00:00.000Z"))).scheduler.health).toBe("OK");
+    expect((await codSyncStatus(d1(), new Date("2026-12-11T19:00:00.000Z"))).scheduler.health).toBe("OK");
+    expect((await codSyncStatus(d1(), new Date("2026-12-11T20:30:00.000Z"))).scheduler).toMatchObject({ health: "MISSED", nextDue: "2026-12-12T18:00:00.000Z" });
   });
 });

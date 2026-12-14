@@ -2,24 +2,33 @@
 // It shows order numbers, tracking numbers and amounts, never a name, phone or address.
 import type { Context, Hono } from "hono";
 
-export const COD_SYNC_STALE_HOURS = 26;
-const DONE = "('SETTLED','ALREADY_SETTLED')";
+/** The task runs at 23:00 in Pakistan, which is 18:00 UTC. */
+export const COD_SYNC_UTC_HOUR = 18;
+const MISSED_AFTER_HOURS = 2;
+const DONE = "('SETTLED','ALREADY_SETTLED','RECEIPT_DATE_RECORDED')";
 
 type CodSyncAdminEnv = { Bindings: { DB?: D1Database; ADMIN_EMAIL?: string } };
 
 export async function codSyncStatus(db: D1Database, now = new Date()) {
   const last = await db.prepare("SELECT ran_at,parcels,unchanged,duplicates,records,settled,settled_net_pkr,exceptions FROM cod_sync_runs ORDER BY ran_at DESC LIMIT 1").first<Record<string, number | string>>();
   const lastSync = await db.prepare("SELECT ran_at,settled,settled_net_pkr FROM cod_sync_runs WHERE settled>0 ORDER BY ran_at DESC LIMIT 1").first();
-  const settled = await db.prepare(`SELECT CASE WHEN substr(batch_id,1,5)='sync-' THEN 'daily' ELSE 'historical' END AS source,payment_date_basis AS basis,COUNT(*) AS orders,SUM(net_received_pkr) AS netPkr,SUM(gross_pkr) AS grossPkr
-    FROM historical_rcv_settlements GROUP BY 1,2`).all();
+  const settled = await db.prepare(`SELECT CASE WHEN substr(h.batch_id,1,5)='sync-' THEN 'daily' ELSE 'historical' END AS source,CASE WHEN d.order_id IS NOT NULL THEN 'ACTUAL' ELSE h.payment_date_basis END AS basis,COUNT(*) AS orders,SUM(h.net_received_pkr) AS netPkr,SUM(h.gross_pkr) AS grossPkr
+    FROM historical_rcv_settlements h LEFT JOIN historical_rcv_receipt_dates d ON d.order_id=h.order_id GROUP BY 1,2`).all();
   const exceptions = await db.prepare(`SELECT r.tracking_number AS tracking,r.decision,o.order_number AS orderNumber,r.net_pkr AS netPkr,r.source_sheet AS sheet,r.source_row AS row,r.dispatch_date AS dispatchDate,r.first_detected_at AS firstDetectedAt,r.synced_at AS syncedAt,r.retry_requested AS retryRequested
     FROM cod_sync_records r LEFT JOIN orders o ON o.id=r.order_id WHERE r.decision NOT IN ${DONE} ORDER BY r.synced_at DESC LIMIT 500`).all();
   const capi = await db.prepare(`SELECT c.event_name AS event,c.send_status AS status,COUNT(*) AS count FROM capi_events c JOIN historical_rcv_settlements h ON h.order_id=c.order_id WHERE substr(c.event_id,1,3)='bm_' GROUP BY 1,2`).all();
-  const eligible = await db.prepare("SELECT COUNT(*) AS n FROM historical_rcv_settlements WHERE payment_date_basis='ACTUAL' AND payment_date>=?").bind(new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)).first<{ n: number }>();
+  const eligible = await db.prepare("SELECT COUNT(*) AS n FROM historical_rcv_settlements h LEFT JOIN historical_rcv_receipt_dates d ON d.order_id=h.order_id WHERE (d.order_id IS NOT NULL OR h.payment_date_basis='ACTUAL') AND COALESCE(d.receipt_date,h.payment_date)>=?").bind(new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)).first<{ n: number }>();
   const delivery = await db.prepare("SELECT value FROM configuration WHERE key='capi.delivery'").first<{ value: string }>();
-  const age = last ? (now.getTime() - Date.parse(String(last.ran_at))) / 3_600_000 : null;
+  const due = new Date(now);
+  due.setUTCHours(COD_SYNC_UTC_HOUR, 0, 0, 0);
+  if (due.getTime() > now.getTime()) due.setUTCDate(due.getUTCDate() - 1);
+  const missed = Boolean(last) && Date.parse(String(last!.ran_at)) < due.getTime() && now.getTime() - due.getTime() > MISSED_AFTER_HOURS * 3_600_000;
+  const reported = await db.prepare("SELECT value FROM configuration WHERE key='cod_sync.problem'").first<{ value: string }>();
+  const problem = reported ? JSON.parse(reported.value) as { code: string; at: string } : null;
+  // A later successful check means the reported failure is over; it stays visible as history.
+  const failing = Boolean(problem && (!last || problem.at > String(last.ran_at)));
   return {
-    scheduler: { health: age === null ? "NEVER_RUN" : age > COD_SYNC_STALE_HOURS ? "STALE" : "OK", lastCheck: last?.ran_at ?? null, hoursAgo: age === null ? null : Math.round(age * 10) / 10 },
+    scheduler: { health: failing ? "FAILING" : !last ? "NEVER_RUN" : missed ? "MISSED" : "OK", lastCheck: last?.ran_at ?? null, nextDue: new Date(due.getTime() + 86_400_000).toISOString(), lastProblem: problem },
     lastRun: last ?? null,
     lastSync: lastSync ?? null,
     settlements: settled.results ?? [],
@@ -34,16 +43,17 @@ const cell = (value: unknown) => {
 };
 
 export const COD_SYNC_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COD Sync</title>
-<style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccd8cf;padding:5px;text-align:left}button{padding:8px 12px;font-weight:600}.STALE,.NEVER_RUN{color:#a12020}.OK{color:#146c2e}</style></head><body>
+<style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccd8cf;padding:5px;text-align:left}button{padding:8px 12px;font-weight:600}.FAILING,.MISSED,.NEVER_RUN{color:#a12020}.OK{color:#146c2e}</style></head><body>
 <nav><a href="/">Return to Admin</a></nav><h1>COD Sync</h1>
 <p>Once a day the owner's computer checks the dispatch workbook and sends only new or changed received amounts. Retry asks that computer to send a held parcel again on its next run. Nothing here messages a customer or reverses a settlement.</p>
 <div id="health">Loading…</div><h2>Settled from the workbook</h2><div id="settled"></div><h2>Conversion events</h2><div id="capi"></div>
 <h2>Held for review</h2><p><a href="/api/cod-sync/report.csv">Download private report (CSV)</a></p><p><button id="retry">Retry ticked</button> <span id="note" role="status"></span></p><div id="held"></div>
 <script>
+const when=(v)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'})+' PKT':'never';
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>'&#'+c.charCodeAt(0)+';');
 const table=(head,rows)=>rows.length?'<table><tr>'+head.map((h)=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map((r)=>'<tr>'+r.map((v)=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>':'<p>None.</p>';
 async function load(){const res=await fetch('/api/cod-sync/status');const d=await res.json();if(!res.ok){health.textContent=d.error||'Unavailable';return}
-const r=d.lastRun||{};health.innerHTML='<p><b class="'+d.scheduler.health+'">Scheduler: '+d.scheduler.health+'</b> · last check '+esc(d.scheduler.lastCheck||'never')+' · last sync with new payments '+esc(d.lastSync?d.lastSync.ran_at:'none yet')+'</p>'+table(['Parcels','Unchanged','Duplicate rows','Sent','Settled','Settled net PKR','Held'],d.lastRun?[[esc(r.parcels),esc(r.unchanged),esc(r.duplicates),esc(r.records),esc(r.settled),esc(r.settled_net_pkr),esc(r.exceptions)]]:[]);
+const r=d.lastRun||{};health.innerHTML='<p><b class="'+d.scheduler.health+'">Scheduler: '+d.scheduler.health+'</b> · last check '+when(d.scheduler.lastCheck)+' · next run due '+when(d.scheduler.nextDue)+' · last settlement by the daily run '+when(d.lastSync&&d.lastSync.ran_at)+'</p>'+(d.scheduler.lastProblem?'<p>Last reported failure: '+esc(d.scheduler.lastProblem.code)+' at '+when(d.scheduler.lastProblem.at)+'</p>':'')+table(['Parcels','Unchanged','Duplicate rows','Sent','Settled','Settled net PKR','Held'],d.lastRun?[[esc(r.parcels),esc(r.unchanged),esc(r.duplicates),esc(r.records),esc(r.settled),esc(r.settled_net_pkr),esc(r.exceptions)]]:[]);
 settled.innerHTML=table(['Source','Payment date','Orders','Net PKR','Gross PKR'],d.settlements.map((s)=>[esc(s.source),esc(s.basis),esc(s.orders),esc(s.netPkr),esc(s.grossPkr)]));
 capi.innerHTML='<p>Delivery: <b>'+esc(d.capi.delivery)+'</b> · settlements with an actual receipt date in the last 7 days: '+esc(d.capi.actualDatedWithinSevenDays)+'. Estimated dates are never sent.</p>'+table(['Event','Status','Count'],d.capi.events.map((e)=>[esc(e.event),esc(e.status),esc(e.count)]));
 held.innerHTML=table(['','Tracking','Reason','Order','Net PKR','Sheet','Row','Dispatched','First seen'],d.exceptions.map((x)=>['<input type="checkbox" value="'+esc(x.tracking)+'"'+(x.retryRequested?' checked disabled':'')+'>',esc(x.tracking),esc(x.decision)+(x.retryRequested?' (retry requested)':''),esc(x.orderNumber),esc(x.netPkr),esc(x.sheet),esc(x.row),esc(x.dispatchDate),esc(x.firstDetectedAt)]))}
@@ -53,7 +63,7 @@ load();
 </script></body></html>`;
 
 export function registerCodSyncAdminRoutes<E extends CodSyncAdminEnv>(app: Hono<E>, deps: { validCsrf: (c: Context<E>) => boolean }): void {
-  const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0072'").first());
+  const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0073'").first());
   const headers = (c: Context<E>) => { c.header("Cache-Control", "private, no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); };
 
   app.get("/cod-sync", (c) => { headers(c as Context<E>); return c.html(COD_SYNC_PAGE); });
