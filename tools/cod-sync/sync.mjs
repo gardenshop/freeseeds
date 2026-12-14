@@ -55,6 +55,14 @@ function lock(path) {
   return true;
 }
 
+/** True once a run has succeeded since the latest 23:00 Pakistan time (18:00 UTC), so a sign-in has nothing to catch up. */
+export function caughtUp(root, now = new Date()) {
+  const due = new Date(now);
+  due.setUTCHours(18, 0, 0, 0);
+  if (due > now) due.setUTCDate(due.getUTCDate() - 1);
+  try { return Date.parse(JSON.parse(readFileSync(join(root, "state", "state.json"), "utf8")).lastSuccess) >= due.getTime(); } catch { return false; }
+}
+
 export async function runSync({ root, secret, baseline = false, read = readWorkbook, transport = fetch, now = () => new Date() }) {
   for (const folder of ["config", "state", "logs", "reports"]) mkdirSync(join(root, folder), { recursive: true });
   const statePath = join(root, "state", "state.json"), lockPath = join(root, "state", "sync.lock");
@@ -183,6 +191,8 @@ function storedSecret(root) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const root = process.env.COD_SYNC_ROOT || resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const baseline = process.argv.includes("--baseline");
+  // The sign-in entry only makes up a missed daily run; it never adds a second one.
+  if (process.argv.includes("--catch-up") && caughtUp(root)) process.exit(EXIT.OK);
   let secret = "";
   try { secret = baseline ? "" : storedSecret(root); } catch { console.error("SECRET_UNAVAILABLE"); process.exit(EXIT.CONFIGURATION); }
   const { code, summary } = await runSync({ root, secret, baseline });

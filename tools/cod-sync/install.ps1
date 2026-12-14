@@ -50,3 +50,11 @@ if ($existing -and -not $ResetTask) {
   $note = 'task registered daily at 23:00'
 }
 "installed $Root; task '$TaskName': $note (time zone $((Get-TimeZone).Id))"
+
+# Windows did not catch up a missed run in testing, so signing in also checks. It does nothing if the last 23:00 run succeeded.
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) "$TaskName catch-up.lnk"))
+$link.TargetPath = "$env:SystemRoot\System32\conhost.exe"
+$link.Arguments = "$($action.Arguments) --catch-up"
+$link.WorkingDirectory = Join-Path $Root 'app'
+$link.Save()
+"sign-in catch-up: $($link.FullName)"

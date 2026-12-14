@@ -584,3 +584,4 @@ No production test runs during the freeze. Before any future authorized producti
 - Extends GFS-COD-SYNC-001 and 002.
 - The installer never re-registers an existing task unless `-ResetTask` is given.
 - Signed-out running is set only by the owner with `run-signed-out.ps1`; the Windows password is never requested in chat or stored by the utility.
+- A sign-in catch-up entry runs the sync only when nothing has succeeded since the latest 23:00. It is never a second daily run.
