@@ -9,7 +9,7 @@ import { COD_SYNC_PATH, registerCodSyncRoute } from "../apps/api/src/cod-sync";
 import { codSyncStatus } from "../apps/admin/src/cod-sync";
 import { loadCapiOrders, planCapiEvents, sendCapiEvents, type CapiDb } from "../packages/core/src/capi-bm";
 // @ts-expect-error plain script without type declarations
-import { EXIT, runSync, signedRequest } from "../tools/cod-sync/sync.mjs";
+import { EXIT, runSync, signedRequest, caughtUp } from "../tools/cod-sync/sync.mjs";
 
 const SECRET = "synthetic-cod-sync-secret-0123456789abcdef";
 const URL_ = `https://synthetic.example${COD_SYNC_PATH}`;
@@ -376,5 +376,19 @@ describe("more than one parcel", () => {
     save(book(line(1, { rcv: 300 })));
     expect((await run()).summary).toMatchObject({ settled: 0, held: 1 });
     expect(decision()).toBe("STATE_NOT_OPEN");
+  });
+});
+
+describe("sign-in catch-up", () => {
+  const ran = (at: string) => { mkdirSync(join(root, "state"), { recursive: true }); writeFileSync(join(root, "state", "state.json"), JSON.stringify({ lastSuccess: at })); };
+
+  it("runs only when the latest 23:00 has no successful run yet", () => {
+    expect(caughtUp(root, new Date("2026-12-14T03:00:00.000Z"))).toBe(false);
+    ran("2026-12-13T18:00:05.000Z"); // 23:00 on the 13th, Pakistan time
+    expect(caughtUp(root, new Date("2026-12-14T03:00:00.000Z"))).toBe(true);
+    expect(caughtUp(root, new Date("2026-12-14T17:59:00.000Z"))).toBe(true);
+    expect(caughtUp(root, new Date("2026-12-14T18:01:00.000Z"))).toBe(false);
+    ran("2026-12-12T18:00:05.000Z"); // the 13th was missed
+    expect(caughtUp(root, new Date("2026-12-14T03:00:00.000Z"))).toBe(false);
   });
 });
