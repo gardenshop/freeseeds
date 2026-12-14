@@ -90,13 +90,24 @@ const RETRY_LATER = new Set(["PAYMENT_DATE_IN_FUTURE"]);
 
 async function settleRecord(db: D1Database, record: CodSyncRecord, workbookSha256: string, now: Date): Promise<Outcome> {
   const stop = (decision: string, orderId?: string): Outcome => ({ tracking: record.tracking, decision, final: !RETRY_LATER.has(decision), net: record.net ?? 0, gross: 0, ...(orderId ? { orderId } : {}) });
-  const ledger = await db.prepare("SELECT order_id,net_received_pkr,gross_pkr FROM historical_rcv_settlements WHERE tracking_number=?").bind(record.tracking).first<{ order_id: string; net_received_pkr: number; gross_pkr: number }>();
+  const ledger = await db.prepare("SELECT order_id,net_received_pkr,gross_pkr,payment_date_basis,dispatch_date FROM historical_rcv_settlements WHERE tracking_number=?").bind(record.tracking).first<{ order_id: string; net_received_pkr: number; gross_pkr: number; payment_date_basis: string; dispatch_date: string }>();
   if (ledger) {
     // A settlement is never reversed automatically; a later change is for the owner to review.
     if (record.returned) return stop("RETURNED_AFTER_SETTLEMENT", ledger.order_id);
     if (record.net === null) return stop("RCV_REMOVED_AFTER_SETTLEMENT", ledger.order_id);
     if (record.net !== Number(ledger.net_received_pkr) || record.conflict) return stop("AMOUNT_CHANGED_AFTER_SETTLEMENT", ledger.order_id);
-    return { tracking: record.tracking, decision: "ALREADY_SETTLED", final: true, orderId: ledger.order_id, net: record.net, gross: Number(ledger.gross_pkr) };
+    // The owner's actual receipt date replaces an estimate. The order is touched so the conversion sender looks at it again.
+    let decision = "ALREADY_SETTLED";
+    const today = new Date(now.getTime() + 5 * 3_600_000).toISOString().slice(0, 10);
+    if (ledger.payment_date_basis === "ESTIMATED" && record.receiptDate && record.receiptDate >= ledger.dispatch_date && record.receiptDate <= today) {
+      const written = await db.batch([
+        db.prepare("INSERT OR IGNORE INTO historical_rcv_receipt_dates(order_id,receipt_date,source_sheet,source_row,workbook_sha256,recorded_at) VALUES(?,?,?,?,?,?)")
+          .bind(ledger.order_id, record.receiptDate, record.sheet, record.row, workbookSha256, now.toISOString()),
+        db.prepare("UPDATE orders SET updated_at=? WHERE id=? AND changes()=1").bind(now.toISOString(), ledger.order_id),
+      ]);
+      if (Number(written[0]?.meta?.changes ?? 0) > 0) decision = "RECEIPT_DATE_RECORDED";
+    }
+    return { tracking: record.tracking, decision, final: true, orderId: ledger.order_id, net: record.net, gross: Number(ledger.gross_pkr) };
   }
   if (record.conflict) return stop(`CONFLICT_${record.conflict}`);
   if (record.returned) return stop("RETURNED");
@@ -125,7 +136,7 @@ async function remember(db: D1Database, record: CodSyncRecord, outcome: Outcome,
   await db.prepare(`INSERT INTO cod_sync_records(tracking_number,fingerprint,decision,order_id,net_pkr,gross_pkr,source_sheet,source_row,dispatch_date,receipt_date,workbook_sha256,first_detected_at,synced_at,attempts,retry_requested)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,0)
     ON CONFLICT(tracking_number) DO UPDATE SET fingerprint=excluded.fingerprint,order_id=COALESCE(excluded.order_id,order_id),net_pkr=excluded.net_pkr,
-      decision=CASE WHEN decision='SETTLED' AND excluded.decision='ALREADY_SETTLED' THEN decision ELSE excluded.decision END,
+      decision=CASE WHEN decision IN ('SETTLED','RECEIPT_DATE_RECORDED') AND excluded.decision='ALREADY_SETTLED' THEN decision ELSE excluded.decision END,
       gross_pkr=CASE WHEN excluded.gross_pkr>0 THEN excluded.gross_pkr ELSE gross_pkr END,source_sheet=excluded.source_sheet,source_row=excluded.source_row,
       dispatch_date=excluded.dispatch_date,receipt_date=excluded.receipt_date,workbook_sha256=excluded.workbook_sha256,synced_at=excluded.synced_at,attempts=attempts+1,retry_requested=0`)
     .bind(record.tracking, record.fingerprint, outcome.decision, outcome.orderId ?? null, outcome.net, outcome.gross, record.sheet, record.row, record.dispatchDate, record.receiptDate, workbookSha256, at, at).run();
@@ -142,14 +153,21 @@ export function registerCodSyncRoute<E extends SyncEnv>(app: Hono<E>): void {
     const now = new Date();
     if (raw.length > 200_000 || !/^[a-f0-9]{32}$/.test(nonce) || !(Math.abs(now.getTime() - Number(timestamp)) <= SIGNATURE_WINDOW_MS)
       || !sameText(await signCodSync(secret, timestamp, nonce, raw), signature)) return c.json({ error: "UNAUTHORIZED" }, 401);
-    if (!await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0072'").first()) return c.json({ error: "COD_SYNC_NOT_CONFIGURED" }, 503);
+    if (!await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0073'").first()) return c.json({ error: "COD_SYNC_NOT_CONFIGURED" }, 503);
     const used = await db.prepare("INSERT OR IGNORE INTO cod_sync_nonces(nonce,used_at) VALUES(?,?)").bind(nonce, now.toISOString()).run();
     if (!used.meta.changes) return c.json({ error: "REPLAY_REJECTED" }, 409);
-    let body: { workbookSha256?: unknown; records?: unknown; summary?: { parcels?: unknown; unchanged?: unknown; duplicates?: unknown } };
+    let body: { workbookSha256?: unknown; records?: unknown; failed?: unknown; problem?: { code?: unknown; at?: unknown }; summary?: { parcels?: unknown; unchanged?: unknown; duplicates?: unknown } };
     try { body = JSON.parse(raw); } catch { return c.json({ error: "BODY_INVALID" }, 400); }
     const workbook = String(body.workbookSha256 ?? "");
     const records = Array.isArray(body.records) && body.records.length <= COD_SYNC_MAX_RECORDS ? body.records.map(parseRecord) : undefined;
     if (!/^[a-f0-9]{64}$/.test(workbook) || !records || records.some((record) => !record)) return c.json({ error: "BODY_INVALID" }, 400);
+    // A run that could not do its work reports why. It is not counted as a successful check.
+    const problem = body.problem;
+    if (problem && /^[A-Z0-9_]{3,60}$/.test(String(problem.code)) && !Number.isNaN(Date.parse(String(problem.at)))) {
+      await db.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('cod_sync.problem',?,'production',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+        .bind(JSON.stringify({ code: String(problem.code), at: new Date(String(problem.at)).toISOString() }), now.toISOString()).run();
+    }
+    if (body.failed === true) return c.json({ ok: true, results: [], settled: 0, retry: [] });
     const results: Outcome[] = [];
     for (const record of records as CodSyncRecord[]) {
       const outcome = await settleRecord(db, record, workbook, now);
@@ -161,7 +179,7 @@ export function registerCodSyncRoute<E extends SyncEnv>(app: Hono<E>): void {
     await db.batch([
       db.prepare("INSERT INTO cod_sync_runs(id,ran_at,workbook_sha256,parcels,unchanged,duplicates,records,settled,settled_net_pkr,exceptions) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(nonce, now.toISOString(), workbook, count(body.summary?.parcels), count(body.summary?.unchanged), count(body.summary?.duplicates), results.length, settled.length,
-          settled.reduce((sum, item) => sum + item.net, 0), results.filter((item) => !["SETTLED", "ALREADY_SETTLED"].includes(item.decision)).length),
+          settled.reduce((sum, item) => sum + item.net, 0), results.filter((item) => !["SETTLED", "ALREADY_SETTLED", "RECEIPT_DATE_RECORDED"].includes(item.decision)).length),
       db.prepare("DELETE FROM cod_sync_nonces WHERE used_at<?").bind(new Date(now.getTime() - 24 * 3_600_000).toISOString()),
     ]);
     const retry = await db.prepare("SELECT tracking_number FROM cod_sync_records WHERE retry_requested=1 LIMIT ?").bind(COD_SYNC_MAX_RECORDS).all<{ tracking_number: string }>();

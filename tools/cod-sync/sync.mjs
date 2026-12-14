@@ -61,8 +61,10 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
   const summary = { at: now().toISOString(), result: "OK", uploaded: 0, settled: 0, held: 0, unchanged: 0, duplicates: 0, parcels: 0 };
   const log = () => appendFileSync(join(root, "logs", `sync-${summary.at.slice(0, 7)}.log`), `${JSON.stringify(summary)}\n`);
   if (!lock(lockPath)) { summary.result = "ALREADY_RUNNING"; log(); return { code: EXIT.BUSY, summary }; }
+  const problemPath = join(root, "state", "problem.json");
+  let config;
   try {
-    const config = JSON.parse(readFileSync(join(root, "config", "config.json"), "utf8"));
+    config = JSON.parse(readFileSync(join(root, "config", "config.json"), "utf8"));
     if (!existsSync(config.workbook)) throw new Stop(EXIT.WORKBOOK_MISSING, "WORKBOOK_MISSING");
     const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null;
     if (!state && !baseline) throw new Stop(EXIT.CONFIGURATION, "BASELINE_REQUIRED");
@@ -97,11 +99,16 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
     }
 
     const post = async (records) => {
-      const body = JSON.stringify({ workbookSha256, records, summary: { parcels: summary.parcels, unchanged: summary.unchanged, duplicates: summary.duplicates } });
+      // An earlier failure the server has not heard about travels with the next successful request.
+      const problem = existsSync(problemPath) ? JSON.parse(readFileSync(problemPath, "utf8")) : undefined;
+      const body = JSON.stringify({ workbookSha256, records, problem, summary: { parcels: summary.parcels, unchanged: summary.unchanged, duplicates: summary.duplicates } });
       let response;
       try { response = await transport(config.endpoint, { ...signedRequest(secret, body, now().getTime()), signal: AbortSignal.timeout(90_000) }); } catch { throw new Stop(EXIT.SERVER_UNREACHABLE, "SERVER_UNREACHABLE"); }
       if (!response.ok) throw new Stop(EXIT.SERVER_REFUSED, `SERVER_REFUSED_${response.status}`);
-      try { return await response.json(); } catch { throw new Stop(EXIT.SERVER_UNREACHABLE, "SERVER_ANSWER_LOST"); }
+      let answer;
+      try { answer = await response.json(); } catch { throw new Stop(EXIT.SERVER_UNREACHABLE, "SERVER_ANSWER_LOST"); }
+      rmSync(problemPath, { force: true });
+      return answer;
     };
 
     const known = state.parcels;
@@ -126,7 +133,7 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
           const parcel = slice.find((item) => item.tracking === result.tracking);
           if (!parcel) continue;
           if (result.decision === "SETTLED") summary.settled += 1;
-          else if (result.decision !== "ALREADY_SETTLED") { summary.held += 1; exceptions.push(`${result.tracking},${result.decision}`); }
+          else if (!["ALREADY_SETTLED", "RECEIPT_DATE_RECORDED"].includes(result.decision)) { summary.held += 1; exceptions.push(`${result.tracking},${result.decision}`); }
           known[parcel.tracking] = remembered(parcel, result.final ? result.decision : "RETRY");
           summary.uploaded += 1;
         }
@@ -152,6 +159,15 @@ export async function runSync({ root, secret, baseline = false, read = readWorkb
   } catch (error) {
     summary.result = error instanceof Stop ? error.message : "UNEXPECTED_ERROR";
     log();
+    // Told once, without a retry loop. If the server cannot be told now, the next successful run carries it.
+    if (!baseline && config?.endpoint && secret) {
+      const problem = { code: summary.result, at: summary.at };
+      try {
+        writeAtomic(problemPath, JSON.stringify(problem));
+        const response = await transport(config.endpoint, { ...signedRequest(secret, JSON.stringify({ workbookSha256: "0".repeat(64), records: [], failed: true, problem }), now().getTime()), signal: AbortSignal.timeout(30_000) });
+        if (response.ok) rmSync(problemPath, { force: true });
+      } catch { /* kept in state/problem.json */ }
+    }
     return { code: error instanceof Stop ? error.code : EXIT.CONFIGURATION, summary };
   } finally {
     rmSync(lockPath, { force: true });

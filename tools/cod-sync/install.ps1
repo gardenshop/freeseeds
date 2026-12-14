@@ -35,7 +35,7 @@ $node = (Get-Command node).Source
 $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "--headless `"$node`" `"$(Join-Path $Root 'app\sync.mjs')`"" -WorkingDirectory (Join-Path $Root 'app')
 # Once a day. A run missed because the computer was off starts when it can. No retry loop, never two at once.
 $trigger = New-ScheduledTaskTrigger -Daily -At '23:00'
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -Description 'Free Seeds: daily COD received synchronisation (GFS-COD-SYNC-001). Reads the dispatch workbook only.' | Out-Null
 "installed $Root; task '$TaskName' daily at 23:00 (time zone $((Get-TimeZone).Id))"

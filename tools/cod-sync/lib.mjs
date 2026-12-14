@@ -22,7 +22,7 @@ const COLUMNS = {
   contact: /contact|mobile|phone/i,
   net: /^rcv$/i,
   returned: /^(rtn|return(ed)?)$/i,
-  receiptDate: /(rcv|receipt|received).*date/i,
+  receiptDate: /(rcv|receipt|received).*date|date.*(rcv|receipt|received)/i,
 };
 
 /** Columns are found by their heading, so a sheet with a shifted layout is still read correctly. */
