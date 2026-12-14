@@ -3990,3 +3990,85 @@ describe("ad measurement opt-out by message", () => {
     expect(JSON.stringify(sends.at(-1))).toContain(confirmation);
   });
 });
+
+describe("GFS-REPLY-RECOVERY-001 a message that was left without a reply", () => {
+  const run = () => api.scheduled({ scheduledTime: Date.now(), cron: "* * * * *", noRetry: vi.fn() } as unknown as ScheduledController, env());
+  const queue = (...ids: string[]) => sqlite.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('whatsapp.reply_recovery',?,'production',?)").run(JSON.stringify(ids), new Date().toISOString());
+  const outcomes = () => sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='WHATSAPP_REPLY_RECOVERY' ORDER BY rowid").all().map((row) => (JSON.parse(String(row.metadata_json)) as { outcome: string }).outcome);
+  const lastInboundId = () => String((sqlite.prepare("SELECT last_inbound_message_id AS id FROM whatsapp_conversations WHERE wa_id=?").get(sender) as { id: string }).id);
+  // A recovery runs later than the message it answers.
+  const age = () => sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(new Date(Date.now() - 60_000).toISOString(), sender);
+  const file = (id: string) => ({ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "image", image: { id: `${id}-media`, mime_type: "image/png" } });
+
+  it("sends the language choice once to a new customer whose first reply was rejected", async () => {
+    failNextSend = true;
+    await callback([{ from: sender, id: "synthetic-rejected-start", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "START" } }]);
+    expect(sends).toHaveLength(0);
+    const id = lastInboundId();
+    age();
+    queue(id);
+    await run();
+    expect(sends).toHaveLength(1);
+    expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
+    expect(outcomes()).toEqual(["REPLIED"]);
+    await run();
+    queue(id);
+    await run();
+    expect(sends).toHaveLength(1);
+    await inbound(tap("LANG_EN"));
+    expect(conversation()?.state).toBe("OFFER");
+  });
+
+  it("repeats the order status to a customer with a confirmed order", async () => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview("en");
+    await inbound(tap("CONFIRM_ORDER"));
+    await inbound(tap("COD"));
+    expect(conversation()?.state).toBe("COD_PENDING");
+    const before = sends.length;
+    age();
+    queue(lastInboundId());
+    await run();
+    expect(outcomes()).toEqual(["REPLIED"]);
+    expect(sends).toHaveLength(before + 1);
+    expect(conversation()?.state).toBe("COD_PENDING");
+  });
+
+  it.each([
+    ["OPTED_OUT", () => sqlite.prepare("INSERT INTO payment_reminder_v2_opt_outs(wa_id,opted_out_at) VALUES(?,?)").run(sender, new Date().toISOString())],
+    ["WINDOW_CLOSED", () => sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(new Date(Date.now() - 25 * 60 * 60_000).toISOString(), sender)],
+    ["NOT_LATEST_MESSAGE", () => sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_message_id='synthetic-newer-message' WHERE wa_id=?").run(sender)]
+  ])("sends nothing when the outcome is %s", async (outcome, arrange) => {
+    await inbound("START");
+    const id = lastInboundId();
+    arrange();
+    const before = sends.length;
+    queue(id);
+    await run();
+    expect(sends).toHaveLength(before);
+    expect(outcomes()).toEqual([outcome]);
+  });
+
+  it("does not call a rejected resend a reply", async () => {
+    await inbound("START");
+    age();
+    failNextSend = true;
+    queue(lastInboundId());
+    sqlite.prepare("DELETE FROM outbound_messages").run();
+    await run();
+    expect(outcomes()).toEqual(["NOT_SENT"]);
+  });
+
+  it("asks for a typed answer when a file arrives at a question step", async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    const before = sends.length;
+    await callback([file("synthetic-file-at-question")]);
+    expect(sends).toHaveLength(before + 1);
+    expect(body()).toContain("type your answer");
+    expect(conversation()?.state).toBe("OFFER");
+  });
+});

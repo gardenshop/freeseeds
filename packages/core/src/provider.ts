@@ -217,7 +217,8 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
       const numeric = (value: unknown) => typeof value === "number" ? value : null;
       // eslint-disable-next-line no-console -- the only record of why Meta refused a send
       console.warn("META_SEND_REJECTED", response.status, numeric(rejection?.error?.code), numeric(rejection?.error?.error_subcode));
-      throw new Error(`META_MESSAGE_SEND_${response.status}`);
+      // The numeric codes travel with the error so the rejection record can keep them.
+      throw Object.assign(new Error(`META_MESSAGE_SEND_${response.status}`), { meta: { metaCode: numeric(rejection?.error?.code), metaSubcode: numeric(rejection?.error?.error_subcode) } });
     }
     let data: { messages?: Array<{ id?: string }> };
     try { data = await response.json() as { messages?: Array<{ id?: string }> }; }
