@@ -66,6 +66,11 @@ const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // Meta rejects the whole request for an event over seven days old, so stop an hour short.
 const SEND_AGE_MS = MAX_EVENT_AGE_MS - 60 * 60 * 1000;
 const MAX_SENDS_PER_RUN = 20;
+// A temporary Meta or network fault pauses sending and resumes by itself with the next new event. The event that hit it
+// stays claimed and is never resent. A third such fault within a day is no longer temporary and halts.
+const TRANSIENT = "META_CAPI_TRANSIENT_";
+const TRANSIENT_LIMIT = 3;
+const TRANSIENT_WAIT_MS = [60 * 60 * 1000, 6 * 60 * 60 * 1000];
 
 export function pakistanE164Digits(value: string | null | undefined): string | undefined {
   let digits = String(value ?? "").replace(/\D/g, "");
@@ -207,14 +212,16 @@ async function deliveryOnSince(db: CapiDb): Promise<string | undefined> {
   return row?.value === "ON" ? row.updated_at : undefined;
 }
 
-async function halt(db: CapiDb, stamp: string): Promise<void> {
+async function halt(db: CapiDb, stamp: string, reason: string): Promise<void> {
   await db.prepare("UPDATE configuration SET value='HALTED',updated_by='capi',updated_at=? WHERE key=?").bind(stamp, CAPI_DELIVERY_KEY).run();
+  await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'CAPI_DELIVERY_HALTED','SYSTEM','capi','CAPI','delivery',?,?,?)")
+    .bind(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ reason }), stamp).run();
 }
 
 /**
  * Sends events that happened after startAt and within seven days. Each event is claimed in capi_events before the
- * network call, so it is attempted at most once: a failed or uncertain send is never retried automatically, and it
- * halts delivery until someone switches it on again.
+ * network call, so it is attempted at most once and never resent. A temporary fault pauses delivery for a while; a
+ * rejection, an unreceived or unfinished send, or repeated faults halt it until someone switches it on again.
  */
 export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = new Date(), transport: typeof fetch = fetch): Promise<{ sent: number; failed: number; unknown: number }> {
   const result = { sent: 0, failed: 0, unknown: 0 };
@@ -225,8 +232,13 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   if (!since) return result;
   const stamp = now.toISOString();
   // A run that died mid-send, or any problem recorded since delivery was switched on, keeps it stopped.
-  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? LIMIT 1`).bind(since).first();
-  if (problem) { await halt(db, stamp); return result; }
+  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? AND COALESCE(last_error,'') NOT LIKE '${TRANSIENT}%' LIMIT 1`).bind(since).first();
+  if (problem) { await halt(db, stamp, "PERSISTENT_OR_UNFINISHED_SEND"); return result; }
+  const dayFloor = new Date(Math.max(Date.parse(since), now.getTime() - 86_400_000)).toISOString();
+  const faults = await db.prepare(`SELECT COUNT(*) AS n,MAX(updated_at) AS latest FROM capi_events WHERE substr(event_id,1,3)='bm_' AND last_error LIKE '${TRANSIENT}%' AND updated_at>=?`).bind(dayFloor).first<{ n: number; latest: string | null }>();
+  const failures = Number(faults?.n ?? 0);
+  if (failures >= TRANSIENT_LIMIT) { await halt(db, stamp, "REPEATED_TEMPORARY_FAULTS"); return result; }
+  if (failures && now.getTime() - Date.parse(String(faults!.latest)) < TRANSIENT_WAIT_MS[failures - 1]!) return result;
   let limit = Math.min(Math.max(Math.trunc(settings.maxPerRun || MAX_SENDS_PER_RUN), 1), MAX_SENDS_PER_RUN);
   if (settings.maxPerHour && settings.maxPerHour > 0) {
     const recent = await db.prepare("SELECT COUNT(*) AS n FROM capi_events WHERE substr(event_id,1,3)='bm_' AND created_at>?").bind(new Date(now.getTime() - 3_600_000).toISOString()).first<{ n: number }>();
@@ -252,25 +264,30 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
       let error: string | null = null;
       let trace: string | null = null;
       let evidence: string | null = null;
+      let temporary = false;
       try {
         const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${datasetId}/events`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ data: [await buildCapiPayload(event, wabaId)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) })
         });
-        const body = await response.json().catch(() => ({})) as { events_received?: number; fbtrace_id?: string; error?: { code?: number; fbtrace_id?: string } };
+        const body = await response.json().catch(() => ({})) as { events_received?: number; fbtrace_id?: string; error?: { code?: number; error_subcode?: number; is_transient?: boolean; fbtrace_id?: string } };
         trace = body.fbtrace_id ?? body.error?.fbtrace_id ?? null;
-        evidence = JSON.stringify({ httpStatus: response.status, eventsReceived: body.events_received, errorCode: body.error?.code, traceId: trace });
+        evidence = JSON.stringify({ httpStatus: response.status, eventsReceived: body.events_received, errorCode: body.error?.code, errorSubcode: body.error?.error_subcode, isTransient: body.error?.is_transient, traceId: trace });
+        temporary = response.status >= 500 || response.status === 429 || body.error?.is_transient === true;
         if (response.ok && body.events_received === 1) status = "SENT";
-        else if (response.status < 500) { status = "FAILED"; error = `META_CAPI_${response.status}_${body.error?.code ?? "REJECTED"}`; }
-        else error = `META_CAPI_${response.status}`;
+        else {
+          if (response.status < 500) status = "FAILED";
+          error = temporary ? `${TRANSIENT}${response.status}` : `META_CAPI_${response.status}_${body.error?.code ?? "REJECTED"}`;
+        }
       } catch {
-        error = "META_CAPI_NETWORK";
+        temporary = true;
+        error = `${TRANSIENT}NETWORK`;
       }
       await db.prepare("UPDATE capi_events SET send_status=?,last_error=?,last_response=?,provider_response_id=?,sent_at=?,updated_at=? WHERE event_id=?")
         .bind(status, error, evidence, status === "SENT" ? trace : null, status === "SENT" ? stamp : null, stamp, event.eventId).run();
       result[status === "SENT" ? "sent" : status === "FAILED" ? "failed" : "unknown"] += 1;
-      if (status !== "SENT") { await halt(db, stamp); return result; }
+      if (status !== "SENT") { if (!temporary) await halt(db, stamp, error ?? "NOT_ACCEPTED"); return result; }
     }
   }
   return result;

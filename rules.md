@@ -519,7 +519,7 @@ No production test runs during the freeze. Before any future authorized producti
 - **Privacy**: opted-out senders are never reported; send only what the published notice lists.
 - **Destination**: dataset `1618774386685895` only.
 - **Activation** needs all of: `META_CAPI_ENABLED=true`, `META_CAPI_DRY_RUN=false`, `META_CAPI_START_AT`, and the D1 `configuration` row `capi.delivery` = `ON`. Start with `META_CAPI_MAX_PER_RUN=1` and `META_CAPI_MAX_PER_HOUR=1`, and reconcile accepted events before raising either.
-- **Kill switch** (immediate, no deploy): `UPDATE configuration SET value='OFF', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key='capi.delivery'`. A rejected, unreceived, uncertain or unfinished send sets it to `HALTED`; investigate in Events Manager before writing `ON` again, and never resend that event.
+- **Kill switch** (immediate, no deploy): `UPDATE configuration SET value='OFF', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key='capi.delivery'`. A rejected, unreceived or unfinished send sets it to `HALTED`; a temporary fault only pauses it (see `GFS-CAPI-RECOVERY-001`). Investigate in Events Manager before writing `ON` again, and never resend that event.
 - **Rollback**: switch off first, then deploy the previous version with sending disabled. Never enable sending on a rolled-back version.
 
 ## GFS-CUSTOMER-MESSAGE-001: no technical testing messages to customers (owner instruction, 2026-12-13)
@@ -596,3 +596,14 @@ No production test runs during the freeze. Before any future authorized producti
 - Reports show customer payment, commission and net received separately.
 - Conversion eligibility and deduplication stay under GFS-CAPI-CONVERSIONS-001. A halted delivery is switched on only after Events Manager is checked, and the uncertain event is never resent.
 - Rollback: deploy the previous API and Admin versions; D1 migrations are never reversed.
+
+## GFS-CAPI-RECOVERY-001: delivery recovery and campaign attribution (owner brief, 2026-12-14, AUTH-031)
+
+- Temporary faults (network failure, HTTP 5xx or 429, or Meta is_transient) pause delivery: one hour after the first, six after the second, and a third within 24 hours halts. Sending resumes only with a different event.
+- A rejection, an unreceived 200 answer, an authorization, destination or payload error, or an unfinished send halts at once.
+- Every event is claimed before sending and is never resent, whatever the outcome. Meta does not deduplicate business-messaging events.
+- Hourly and per-run limits are unchanged. Admin, COD Sync, shows the switch, the accepted count and every unconfirmed send with Meta's answer.
+- Events Manager counts and "last received" follow the event time (when the customer confirmed), not the send time. Reconcile by event-time buckets.
+- Campaign attribution is claimed only from Meta reporting or a stored referral source ID that resolves to that ad. No event is assigned to a campaign by guess. Both campaigns are read-only.
+- Events: see GFS-CAPI-CONVERSIONS-001. Rollback: set capi.delivery to OFF, then deploy the previous version.
+
