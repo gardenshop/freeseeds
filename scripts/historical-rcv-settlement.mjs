@@ -7,6 +7,11 @@ export const COD_FEE_PKR = 125;
 export const ESTIMATE_DAYS = 3;
 /** Pakistan Post money-order commission for principals of Rs1 to Rs10,000 under TARIFF_VERSION. */
 export const commissionFor = (net) => (Number.isSafeInteger(net) && net >= 1 && net <= 10000 ? 75 : null);
+// GFS-COD-FINANCE-001. What the customer pays at the door: the COD quote, which already includes the COD fee,
+// or the order amount plus the fee once when COD was never quoted. The order amount itself is never edited.
+export const grossCodPkr = (order) => (order.cod_total != null ? Number(order.cod_total) : Number(order.total_payable) + COD_FEE_PKR);
+/** What Pakistan Post remits: the customer's payment less the money-order commission. */
+export const expectedRcvPkr = (order) => grossCodPkr(order) - 75;
 const OPEN_STATES = ["DETAILS_COMPLETED", "PAYMENT_PENDING", "COD_PENDING", "PACKING", "DISPATCHED", "DELIVERED", "COLLECTION_PENDING"];
 
 /** One row per order, everything the plan needs and no personal data. `ids` is a quoted SQL list. */
@@ -46,7 +51,7 @@ export function planSettlement(record, order, today) {
   const gross = record.net + commission;
   const isCod = order.cod_total != null;
   if (isCod && (!["COD_PENDING", "PACKING", "DISPATCHED", "DELIVERED", "COLLECTION_PENDING"].includes(order.cod_status) || !["PENDING", "COD_PENDING", null, undefined].includes(order.review_state))) return hold("COD_RECORD_NOT_OPEN");
-  if (gross !== (isCod ? Number(order.cod_total) : Number(order.total_payable) + COD_FEE_PKR)) return hold("AMOUNT_INCONSISTENT");
+  if (gross !== grossCodPkr(order)) return hold("AMOUNT_INCONSISTENT");
   const basis = record.receiptDate ? "ACTUAL" : "ESTIMATED";
   const paymentDate = record.receiptDate || addDays(record.dispatchDate, ESTIMATE_DAYS);
   if (paymentDate > today) return hold("PAYMENT_DATE_IN_FUTURE");

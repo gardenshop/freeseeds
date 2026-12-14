@@ -3,6 +3,8 @@ export type SettlementPlan = { decision: string; isCod?: boolean; commission?: n
 export const TARIFF_VERSION: string;
 export const COD_FEE_PKR: number;
 export function commissionFor(net: number): number | null;
+export function grossCodPkr(order: { cod_total: number | null; total_payable: number }): number;
+export function expectedRcvPkr(order: { cod_total: number | null; total_payable: number }): number;
 export function addDays(day: string, days: number): string;
 export function snapshotSql(orderNumbers: string[]): string;
 export function planSettlement(record: SettlementRecord, order: Record<string, unknown> | undefined, today: string): SettlementPlan;

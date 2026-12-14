@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadCapiOrders, type CapiDb } from "../packages/core/src/capi-bm";
-import { addDays, commissionFor, planSettlement, settlementSql, snapshotSql } from "../scripts/historical-rcv-settlement.mjs";
+import { addDays, commissionFor, expectedRcvPkr, grossCodPkr, planSettlement, settlementSql, snapshotSql } from "../scripts/historical-rcv-settlement.mjs";
 
 const at = "2026-11-10T10:00:00.000Z";
 const now = "2026-12-13T18:00:00.000Z";
@@ -120,5 +120,35 @@ describe("historical RCV settlement", () => {
     expect(await listed()).toEqual(["o-1", "o-2"]);
     settle("1");
     expect(await listed()).toEqual(["o-2"]);
+  });
+});
+
+describe("GFS-COD-FINANCE-001", () => {
+  // Order amount = province delivery, plus 250 when fertilizer was ordered. Product price is zero.
+  it.each([
+    ["Punjab, seeds", 250, 300], ["Punjab, fertilizer", 500, 550],
+    ["Sindh, seeds", 300, 350], ["Sindh, fertilizer", 550, 600],
+    ["Balochistan, seeds", 350, 400], ["Balochistan, fertilizer", 600, 650],
+  ])("%s: the COD fee is added once and the commission taken off", (_name, amount, rcv) => {
+    const unquoted = { cod_total: null, total_payable: amount }, quoted = { cod_total: amount + 125, total_payable: amount };
+    for (const order of [unquoted, quoted]) {
+      expect(grossCodPkr(order)).toBe(amount + 125);
+      expect(expectedRcvPkr(order)).toBe(rcv);
+      expect(expectedRcvPkr(order)).toBe(grossCodPkr(order) - 75);
+    }
+  });
+
+  it("holds partial, excess and double-charged amounts", () => {
+    seed("1"); seed("2", { cod: false });
+    for (const id of ["1", "2"]) {
+      for (const net of [250, 299, 301, 350, 425]) expect(planSettlement(record(id, { net }), snapshot(id), "2026-12-13").decision).toBe("AMOUNT_INCONSISTENT");
+      expect(planSettlement(record(id), snapshot(id), "2026-12-13")).toMatchObject({ decision: "SETTLE", gross: 375 });
+    }
+  });
+
+  it("records the fee adjustment beside the order, never on it", () => {
+    seed("1", { cod: false }); settle("1");
+    expect(sqlite.prepare("SELECT total_payable,delivery_fee FROM orders WHERE id='o-1'").get()).toMatchObject({ total_payable: 250, delivery_fee: 250 });
+    expect(sqlite.prepare("SELECT gross_pkr,commission_pkr,net_received_pkr,gross_basis FROM historical_rcv_settlements").get()).toMatchObject({ gross_pkr: 375, commission_pkr: 75, net_received_pkr: 300, gross_basis: "ORDER_PRICE_PLUS_COD_FEE" });
   });
 });

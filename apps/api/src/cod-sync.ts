@@ -3,7 +3,7 @@
 // ledger and guards as GFS-HISTORICAL-RCV-SETTLEMENT-001. No name, phone or address is stored by this module.
 import type { Context, Hono } from "hono";
 import { PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
-import { commissionFor, COD_FEE_PKR, planSettlement, settlementSql, snapshotSql } from "../../../scripts/historical-rcv-settlement.mjs";
+import { commissionFor, planSettlement, settlementSql, snapshotSql, grossCodPkr } from "../../../scripts/historical-rcv-settlement.mjs";
 
 export const COD_SYNC_PATH = "/api/cod-sync/v1";
 export const COD_SYNC_MAX_RECORDS = 50;
@@ -77,7 +77,7 @@ export async function matchOrder(db: D1Database, record: CodSyncRecord): Promise
   const known = scored.filter((item) => item.name >= 0.5 || item.address >= 0.5);
   if (!known.length) return { reason: "PHONE_ONLY" };
   const gross = Number(record.net) + Number(commissionFor(Number(record.net)) ?? 0);
-  const fitting = known.filter(({ o }) => gross === (o.cod_total != null ? Number(o.cod_total) : Number(o.total_payable) + COD_FEE_PKR));
+  const fitting = known.filter(({ o }) => gross === grossCodPkr(o));
   if (!fitting.length) return { reason: "AMOUNT_INCONSISTENT" };
   if (fitting.length > 1) return { reason: "MULTIPLE_ORDERS" };
   const best = fitting[0]!;
@@ -121,6 +121,8 @@ async function settleRecord(db: D1Database, record: CodSyncRecord, workbookSha25
     sheet: `${record.sheet} @${workbookSha256.slice(0, 12)}`, row: record.row, matchClass: match.matchClass };
   const today = new Date(now.getTime() + 5 * 3_600_000).toISOString().slice(0, 10);
   const plan = planSettlement(item, order, today);
+  // This parcel has no settlement of its own, so money for a settled order is a second payment. It stays visible.
+  if (plan.decision === "ALREADY_SETTLED") return stop("SECOND_PAYMENT_SAME_ORDER", order?.order_id as string | undefined);
   if (plan.decision !== "SETTLE" || !order) return stop(plan.decision, order?.order_id as string | undefined);
   const batchId = `sync-${record.fingerprint.slice(0, 24)}`;
   const statements = settlementSql(item, order, plan, { batchId, operator: "cod-sync", now: now.toISOString(), sourceSha256: workbookSha256, reason: "Owner-confirmed COD received, from the daily workbook synchronisation (GFS-COD-SYNC-001)" });
