@@ -616,3 +616,11 @@ No production test runs during the freeze. Before any future authorized producti
 - A received-money parcel dated today waits for the next run while the UTC date is still a day behind (00:00 to 05:00 Pakistan time); it is never held for good for that reason.
 - The reply watchdog does not count a repeated button tap or a message delivered too late for a free reply as unanswered.
 - Rollback: deploy the previous API version with delivery OFF first. An ad goal changed under this exception is restored to conversations.
+
+## GFS-REPLY-RECOVERY-001: every actionable message gets a reply or a recorded reason (owner brief, 2026-12-15, AUTH-034)
+
+- A file or photo sent while the bot is asking a question gets the typed-answer guidance, with the same 10-minute quiet period. Receipt handling while payment proof is expected is unchanged.
+- A rejected send records Meta's numeric error code and subcode only.
+- One-time recovery: inbound message ids queued in configuration `whatsapp.reply_recovery` are removed before sending, and answered only while the message is still the chat's latest, inside the free window, from a number that has not sent STOP. Each id gets an audit record; only a send Meta accepted counts as replied. No old payment instruction is resent.
+- A watchdog alert is never suppressed to clear a missing reply.
+- Campaign measurement: compare campaigns on the same dates, count confirmed orders and received money from our own records, and never credit an unmatched or older order to a campaign. All advertising inspection is read-only (GFS-ADS-READONLY-001).

@@ -1002,6 +1002,50 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   return sent;
 }
 
+// GFS-REPLY-RECOVERY-001: answers a message whose reply failed, once, from a queue of inbound message ids.
+const REPLY_RECOVERY_KEY = "whatsapp.reply_recovery";
+// The steps at which a customer is answering a question, so a file there is a mistake that needs an answer.
+const QUESTION_STEPS = new Set(["NEW", "LANGUAGE", "OFFER", "FERTILIZER", "FULL_NAME", "ADDRESS", "NEARBY", "CITY", "PROVINCE", "CONTACT", "REVIEW"]);
+
+async function recoverQueuedReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const db = env.DB;
+  const queued = await db.prepare("SELECT value FROM configuration WHERE key=?").bind(REPLY_RECOVERY_KEY).first<{ value: string }>();
+  if (!queued) return;
+  // Removed before sending: a crash can lose a recovery but can never repeat one.
+  const taken = await db.prepare("DELETE FROM configuration WHERE key=? AND value=?").bind(REPLY_RECOVERY_KEY, queued.value).run();
+  if (Number(taken.meta?.changes ?? 0) < 1) return;
+  const provider = whatsappProvider(env);
+  const reactiveBudget = parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>);
+  for (const inboundId of JSON.parse(queued.value) as string[]) {
+    // Only while it is still the chat's latest message, inside the free window, from someone who has not sent STOP.
+    const chat = await db.prepare("SELECT wa_id,state,last_inbound_at FROM whatsapp_conversations WHERE last_inbound_message_id=?").bind(inboundId).first<{ wa_id: string; state: string; last_inbound_at: string | null }>();
+    let outcome = "NOT_LATEST_MESSAGE";
+    if (chat?.last_inbound_at) {
+      const stopped = await db.prepare("SELECT 1 AS n FROM payment_reminder_v2_opt_outs WHERE ltrim(wa_id,'+')=ltrim(?,'+')").bind(chat.wa_id).first();
+      outcome = stopped ? "OPTED_OUT" : !isInsideWhatsAppServiceWindow(chat.last_inbound_at) ? "WINDOW_CLOSED" : "ATTEMPTED";
+    }
+    if (chat?.last_inbound_at && outcome === "ATTEMPTED") {
+      const id = `recovery:${inboundId}`;
+      const sentAt = Math.floor(Date.parse(chat.last_inbound_at) / 1000) + 1;
+      const synthetic = (body: string) => ({ id, kind: "text", from: chat.wa_id, providerTimestamp: new Date(sentAt * 1000).toISOString(), payload: { type: "text", timestamp: String(sentAt), text: { body } } }) as unknown as InboundEvent;
+      await db.prepare("INSERT OR IGNORE INTO whatsapp_events (id,provider_event_id,event_type,payload_hash,status,correlation_id,created_at) VALUES (?,?,'MESSAGE',?,'RECEIVED',?,?)")
+        .bind(crypto.randomUUID(), `message:${id}`, await hashSourceEvidence(id), crypto.randomUUID(), new Date(scheduledTime).toISOString()).run();
+      const guided = (input: InboundEvent) => processGuidedConversation(db, env.RECEIPTS, provider, input, env.META_FLOW_ID ?? "1133458765899784", env.META_APP_SECRET, env.WHATSAPP_CHECKOUT_MODE ?? "guided", env.EVENTS, env.COD_V1_ENABLED === "true", env.COD_ROLLOUT_MODE, env.COD_TESTER_WA_ID, env.PAYMENT_REMINDERS_V2_ENABLED === "true", env.PAYMENT_AUTOMATION_V2_ENABLED === "true", false, reactiveBudget, false, 0, env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true");
+      try {
+        if (chat.state === "COD_PENDING") {
+          await persistInboundConversationActivity(db, [synthetic("STATUS")]);
+          await guided(synthetic("STATUS"));
+        } else await answerUnsupportedInput(db, provider, synthetic("START"), reactiveBudget, () => guided(synthetic("START")));
+      } catch { /* The record below says whether a reply went out. */ }
+      // Only a send that Meta accepted counts; a handled event alone does not prove a reply.
+      const event = await db.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${id}`).first<{ status: string }>();
+      outcome = event?.status === "RESPONSE_ACCEPTED" ? "REPLIED" : "NOT_SENT";
+    }
+    await db.prepare("INSERT INTO audit_log (id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,'WHATSAPP_REPLY_RECOVERY','SYSTEM','INBOUND_MESSAGE',?,?,?,?)")
+      .bind(crypto.randomUUID(), await hashSourceEvidence(inboundId), crypto.randomUUID(), JSON.stringify({ outcome, state: chat?.state ?? null }), new Date(scheduledTime).toISOString()).run();
+  }
+}
+
 function keepEarlierLanguage(data: ConversationData, originalStateData: string): void {
   const target = data as ConversationData & { previousLanguage?: string };
   if (target.language) { delete target.previousLanguage; return; }
@@ -1134,7 +1178,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       await db.batch([
         db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE idempotency_key=? AND provider_message_id IS NULL").bind(failure.kind==="UNKNOWN"?"UNKNOWN_ACCEPTANCE":failure.kind==="PERMANENT"||failure.kind==="POLICY"?"PERMANENT_FAILURE":"FAILED",failure.reason,failedAt,key),
         ...(isInitialLeadResponse?[db.prepare("UPDATE outbox_jobs SET status=?,attempts=attempts+1,last_error=?,available_at=?,updated_at=? WHERE idempotency_key=? AND kind='WHATSAPP_INITIAL_LEAD_REPLY' AND status='PROCESSING'").bind(outboxStatus,failure.reason,availableAt,failedAt,key)]:[]),
-        db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),failure.kind==="UNKNOWN"?"WHATSAPP_PROVIDER_ACCEPTANCE_UNKNOWN":failure.kind==="RETRYABLE"?"WHATSAPP_PROVIDER_RETRYABLE_FAILURE":"WHATSAPP_PROVIDER_SEND_REJECTED","SYSTEM","OUTBOUND_MESSAGE",outboundId,crypto.randomUUID(),JSON.stringify({reason:failure.reason,kind:association.kind??"CONVERSATION_REPLY"}),failedAt)
+        db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),failure.kind==="UNKNOWN"?"WHATSAPP_PROVIDER_ACCEPTANCE_UNKNOWN":failure.kind==="RETRYABLE"?"WHATSAPP_PROVIDER_RETRYABLE_FAILURE":"WHATSAPP_PROVIDER_SEND_REJECTED","SYSTEM","OUTBOUND_MESSAGE",outboundId,crypto.randomUUID(),JSON.stringify({reason:failure.reason,kind:association.kind??"CONVERSATION_REPLY",...((error as {meta?:object}|null)?.meta??{})}),failedAt)
       ]);
       await recordOutcome(db,inboundId,failure.kind==="UNKNOWN"?"UNRESOLVED_UNKNOWN_ACCEPTANCE":failure.kind==="RETRYABLE"?"RETRYABLE_PROVIDER_REJECTION":failure.kind==="POLICY"?"SUPPRESSED_TEST_POLICY":"UNRESOLVED_PROVIDER_REJECTION",failure.reason);
       return { sent: false };
@@ -2754,7 +2798,14 @@ app.post("/webhooks/whatsapp", async (c) => {
       // The reply path already recorded the outcome; the audit row keeps the late receipt countable.
       if (receiptHandled === "REQUEST_EXPIRED" || receiptHandled === "FILE_NOT_ACCEPTED") handledEvents += 1;
       else if (receiptHandled) { await recordInboundLeadOutcome(c.env.DB, event.id, "PROCESSED_RECEIPT_INPUT", "RECEIPT_WORKFLOW_RECONCILED"); handledEvents += 1; }
-      else { await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW"); handledEvents += 1; }
+      else {
+        // A file sent while a question is waiting gets the same "please type your answer" reply as a sticker.
+        const step = await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>();
+        const sentAt = Number((event.payload as { timestamp?: unknown } | undefined)?.timestamp) || 0;
+        if (step && QUESTION_STEPS.has(step.state) && await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } })))) autoReplies += 1;
+        else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW");
+        handledEvents += 1;
+      }
       continue;
     }
     const sentAt = Number((event.payload as { timestamp?: unknown } | undefined)?.timestamp) || 0;
@@ -3194,6 +3245,8 @@ export default {
       return;
     }
     if(!(await recoveryAccountingAvailable(env.DB)))return;
+    // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+    await recoverQueuedReplies(env, controller.scheduledTime).catch(() => console.error("REPLY_RECOVERY_FAILED"));
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";
     const recoveryEnabled = env.PAYMENT_CHOICE_RECOVERY_ENABLED === "true";
      const orderIntentAutomationEnabled = env.ORDER_INTENT_AUTOMATION_ENABLED === "true";

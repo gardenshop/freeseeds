@@ -21,3 +21,4 @@ Read `rules.md` before doing anything.
 - **GFS-COD-SYNC-004:** catch-up after a missed run; an amount difference settles only with the owner's recorded acceptance. Full rule in `rules.md`.
 - **GFS-CAPI-RECOVERY-001:** temporary Meta faults pause and resume with a new event; persistent errors halt; no event is ever resent; campaign attribution only from evidence. Full rule in `rules.md`.
 - **GFS-ADS-OPT-033:** a limited exception allows only the two named campaigns' performance goal to change to messaging leads; it is locked in Ads Manager today, and replacements need approval. Full rule in `rules.md`.
+- **GFS-REPLY-RECOVERY-001:** unanswered actionable messages are recovered once, inside the free window, never after STOP; campaign results are compared from matched records only. Full rule in `rules.md`.
