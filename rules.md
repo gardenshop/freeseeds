@@ -607,3 +607,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Campaign attribution is claimed only from Meta reporting or a stored referral source ID that resolves to that ad. No event is assigned to a campaign by guess. Both campaigns are read-only.
 - Events: see GFS-CAPI-CONVERSIONS-001. Rollback: set capi.delivery to OFF, then deploy the previous version.
 
+## GFS-ADS-OPT-033: lead optimization exception and event priority (owner brief, 2026-12-15, AUTH-033)
+
+- Limited exception to GFS-ADS-READONLY-001: the performance goal of campaigns 120256745562880054 and 120255790574660054 may be changed to leads through messaging. Nothing else changes: budgets, creatives, audience, placements, destination, other drafts and spending stay as they are. Every other ad stays read-only.
+- As checked 2026-12-15, both published ad sets have the performance goal locked, so no change was made. A new campaign, ad set or duplicate needs separate owner approval.
+- Primary events: confirmed COD is LeadSubmitted; verified advance or COD money is Purchase. An eligibility threshold alone never proves Meta will offer a goal.
+- Waiting conversion events are sent oldest first. Limits, deduplication and quarantine are unchanged.
+- A received-money parcel dated today waits for the next run while the UTC date is still a day behind (00:00 to 05:00 Pakistan time); it is never held for good for that reason.
+- The reply watchdog does not count a repeated button tap or a message delivered too late for a free reply as unanswered.
+- Rollback: deploy the previous API version with delivery OFF first. An ad goal changed under this exception is restored to conversations.

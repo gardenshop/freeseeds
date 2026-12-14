@@ -58,8 +58,18 @@ export type ReplyWatchdogOptions = {
   send?: ((to: string, body: string) => Promise<unknown>) | undefined;
 };
 
+// Messages that are answered by design with silence: a repeated button tap, or one delivered too late for a free reply.
+async function readIntendedSilence(db: D1Database, now: Date): Promise<number> {
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM whatsapp_lead_accounting WHERE received_at>=? AND received_at<=?
+    AND reason_code IN ('DUPLICATE_BUTTON_TAP','WHATSAPP_SERVICE_WINDOW_CLOSED','WHATSAPP_INBOUND_MESSAGE_STALE')`)
+    .bind(new Date(now.getTime() - WINDOW_MS).toISOString(), new Date(now.getTime() - GRACE_MS).toISOString()).first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}
+
 export async function runReplyWatchdog(db: D1Database, options: ReplyWatchdogOptions): Promise<ReplyAlertReason[]> {
   const health = await readReplyHealth(db, options.now);
+  // Read only when an alert is otherwise due, to spare database reads.
+  if (health.inbound > 0 && health.sent === 0) health.inbound = Math.max(0, health.inbound - await readIntendedSilence(db, options.now));
   const raised: ReplyAlertReason[] = [];
   for (const reason of evaluateReplyHealth(health)) {
     // At most one alert per reason per hour.

@@ -128,6 +128,8 @@ async function settleRecord(db: D1Database, record: CodSyncRecord, workbookSha25
   // This parcel has no settlement of its own, so money for a settled order is a second payment. It stays visible.
   if (plan.decision === "ALREADY_SETTLED") return stop("SECOND_PAYMENT_SAME_ORDER", order?.order_id as string | undefined);
   if (plan.decision !== "SETTLE" || !order) return stop(plan.decision, order?.order_id as string | undefined);
+  // The ledger guard compares against the UTC date, a day behind Pakistan until 05:00. Such a parcel waits for the next run.
+  if (plan.paymentDate! > now.toISOString().slice(0, 10)) return stop("PAYMENT_DATE_IN_FUTURE", order.order_id as string);
   const batchId = `sync-${record.fingerprint.slice(0, 24)}`;
   const statements = settlementSql(item, order, plan, { batchId, operator: "cod-sync", now: now.toISOString(), sourceSha256: workbookSha256, reason: "Owner-confirmed COD received, from the daily workbook synchronisation (GFS-COD-SYNC-001)" });
   try {

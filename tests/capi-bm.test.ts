@@ -53,6 +53,16 @@ beforeEach(() => {
   delivery("ON");
 });
 
+describe("business messaging CAPI send order", () => {
+  it("sends the longest-waiting event first", async () => {
+    seed("newer", { at: hoursAgo(1) });
+    seed("older", { at: hoursAgo(20) });
+    const transport = accepted();
+    await sendCapiEvents(db, { ...settings, maxPerRun: 1 }, now, transport);
+    expect(stored()).toEqual([{ event_id: "bm_leadsubmitted_SIM-older", send_status: "SENT" }]);
+  });
+});
+
 describe("business messaging CAPI planning", () => {
   const row: CapiOrderRow = { order_id: "o", order_number: "SIM-1", customer_id: "c", state: "COD_PENDING", payment_status: "COD_PENDING", created_at: hoursAgo(3), sender_wa_id: "923001234567", cod_confirmed_at: hoursAgo(1), ad_referral: 1, submitted_at: null, ctwa_clid: "clid", review_state: "COD_PENDING", approved_amount: null, approved_at: null, historical_amount: null, historical_received_at: null };
   const stages = (patch: Partial<CapiOrderRow>) => planCapiEvents({ ...row, ...patch }).map((event) => event.stage);

@@ -248,7 +248,8 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   const floor = Math.max(start, now.getTime() - SEND_AGE_MS);
   const options = { phoneMatchPageId };
   const orders = await loadCapiOrders(db, new Date(floor).toISOString(), 500, options);
-  for (const row of orders) {
+  // Oldest first, so an event waiting behind the hourly limit is not overtaken until it expires.
+  for (const row of [...orders].reverse()) {
     // An order the old pipeline already tried to report as a Purchase is never reported again.
     const legacyPurchase = await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${row.order_number}`).first();
     for (const event of planCapiEvents(row, options)) {
