@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import { COD_SYNC_PATH, registerCodSyncRoute } from "../apps/api/src/cod-sync";
-import { codSyncStatus } from "../apps/admin/src/cod-sync";
+import { codSyncStatus, registerCodSyncAdminRoutes } from "../apps/admin/src/cod-sync";
 import { loadCapiOrders, planCapiEvents, sendCapiEvents, type CapiDb } from "../packages/core/src/capi-bm";
 // @ts-expect-error plain script without type declarations
-import { EXIT, runSync, signedRequest, caughtUp } from "../tools/cod-sync/sync.mjs";
+import { EXIT, runSync, signedRequest, caughtUp, catchUp } from "../tools/cod-sync/sync.mjs";
 
 const SECRET = "synthetic-cod-sync-secret-0123456789abcdef";
 const URL_ = `https://synthetic.example${COD_SYNC_PATH}`;
@@ -390,5 +390,78 @@ describe("sign-in catch-up", () => {
     expect(caughtUp(root, new Date("2026-12-14T18:01:00.000Z"))).toBe(false);
     ran("2026-12-12T18:00:05.000Z"); // the 13th was missed
     expect(caughtUp(root, new Date("2026-12-14T03:00:00.000Z"))).toBe(false);
+  });
+
+  const at = () => new Date("2026-12-14T03:00:00.000Z");
+  const logged = () => readFileSync(join(root, "logs", `sync-${new Date().toISOString().slice(0, 7)}.log`), "utf8").trim().split("\n").map((entry) => JSON.parse(entry) as Record<string, unknown>);
+
+  it("recovers several missed days in one run, then leaves a trace and does nothing", async () => {
+    seed("1"); seed("2", { phone: "03001234502" });
+    const two = { tracking: "VPL26110002", phone: "03001234502" };
+    await baseline(line(1), line(2, two));
+    const state = JSON.parse(readFileSync(join(root, "state", "state.json"), "utf8")) as Record<string, unknown>;
+    writeFileSync(join(root, "state", "state.json"), JSON.stringify({ ...state, lastSuccess: "2026-12-10T18:00:05.000Z" }));
+    save(book(line(1, { rcv: 300 }), line(2, { ...two, rcv: 300 })));
+    const options = { root, secret: SECRET, read: async () => sheets, transport, now: () => new Date() }; // the server checks the request time
+    expect((await catchUp(options)).summary).toMatchObject({ trigger: "CATCH_UP", settled: 2 });
+    expect(JSON.parse(readFileSync(join(root, "state", "state.json"), "utf8"))).toMatchObject({ lastSuccess: expect.not.stringContaining("2026-12-10") });
+    expect((await catchUp(options)).summary).toMatchObject({ result: "NOT_NEEDED" });
+    expect(logged().at(-1)).toMatchObject({ trigger: "CATCH_UP", result: "NOT_NEEDED" });
+    expect(settledCount()).toBe(2);
+  });
+
+  it("tries three times while the server cannot be reached, then waits for the next run", async () => {
+    await baseline(line(1));
+    const state = JSON.parse(readFileSync(join(root, "state", "state.json"), "utf8")) as Record<string, unknown>;
+    writeFileSync(join(root, "state", "state.json"), JSON.stringify({ ...state, lastSuccess: "2026-12-10T18:00:05.000Z" }));
+    let waits = 0;
+    const offline = async (): Promise<Response> => { throw new Error("offline"); };
+    const outcome = await catchUp({ root, secret: SECRET, read: async () => sheets, transport: offline, now: at }, async () => { waits += 1; });
+    expect(outcome.code).toBe(EXIT.SERVER_UNREACHABLE);
+    expect(waits).toBe(2);
+    expect(caughtUp(root, at())).toBe(false);
+  });
+
+  it("ignores a lock left from before the computer started", async () => {
+    await baseline(line(1));
+    writeFileSync(join(root, "state", "sync.lock"), "");
+    expect((await run()).code).toBe(EXIT.BUSY);
+    const before = new Date(Date.now() - uptime() * 1000 - 60_000);
+    utimesSync(join(root, "state", "sync.lock"), before, before);
+    expect((await run()).code).toBe(EXIT.OK);
+  });
+});
+
+describe("accepted collection difference", () => {
+  const admin = new Hono<{ Bindings: { DB: D1Database; ADMIN_EMAIL: string } }>();
+  registerCodSyncAdminRoutes(admin, { validCsrf: () => true });
+  const accept = (tracking = "VPL26110001") => admin.request("/api/cod-sync/accept-difference", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tracking, reason: "Post office collected the other delivery rate" }) }, { DB: d1(), ADMIN_EMAIL: "owner@synthetic.example" });
+
+  it("settles the accepted amount once, beside an unchanged order", async () => {
+    seed("1");
+    await baseline(line(1));
+    save(book(line(1, { rcv: 250 }))); // 300 expected
+    expect((await run()).summary).toMatchObject({ settled: 0, held: 1 });
+    expect(decision()).toBe("AMOUNT_INCONSISTENT");
+    expect((await accept()).status).toBe(200);
+    expect((await accept()).status).toBe(409);
+    expect((await run()).summary).toMatchObject({ settled: 1 });
+    expect(settledCount()).toBe(1);
+    expect(sqlite.prepare("SELECT total_payable,state FROM orders WHERE id='o-1'").get()).toMatchObject({ total_payable: 250, state: "PAID" });
+    expect(sqlite.prepare("SELECT status,quoted_total_pkr FROM cod_order_details WHERE order_id='o-1'").get()).toMatchObject({ status: "PAID", quoted_total_pkr: 375 });
+    expect(sqlite.prepare("SELECT gross_pkr,net_received_pkr FROM historical_rcv_settlements").get()).toMatchObject({ gross_pkr: 325, net_received_pkr: 250 });
+    expect(sqlite.prepare("SELECT quoted_gross_pkr,collected_gross_pkr FROM cod_collection_adjustments").get()).toMatchObject({ quoted_gross_pkr: 375, collected_gross_pkr: 325 });
+    expect(() => sqlite.exec("DELETE FROM cod_collection_adjustments")).toThrow(/IMMUTABLE/);
+  });
+
+  it("accepts only that exact amount and only a genuine difference", async () => {
+    seed("1");
+    await baseline(line(1));
+    expect((await accept()).status).toBe(409);
+    save(book(line(1, { rcv: 250 }))); await run();
+    await accept();
+    save(book(line(1, { rcv: 200 })));
+    expect((await run()).summary).toMatchObject({ settled: 0, held: 1 });
+    expect(settledCount()).toBe(0);
   });
 });

@@ -18,7 +18,14 @@ icacls $Root /inheritance:r /grant:r "${me}:(OI)(CI)F" 'SYSTEM:(OI)(CI)F' | Out-
 
 Copy-Item (Join-Path $PSScriptRoot 'sync.mjs'), (Join-Path $PSScriptRoot 'lib.mjs'), (Join-Path $PSScriptRoot 'package.json'), (Join-Path $PSScriptRoot 'package-lock.json'), (Join-Path $PSScriptRoot 'run-signed-out.ps1') (Join-Path $Root 'app') -Force
 Push-Location (Join-Path $Root 'app')
-try { npm ci --ignore-scripts --omit=dev --no-audit --no-fund | Out-Null; if ($LASTEXITCODE) { throw 'npm ci failed' } } finally { Pop-Location }
+try {
+  # npm writes warnings to the error stream; under a redirect Windows PowerShell would stop halfway through the install.
+  $ErrorActionPreference = 'Continue'
+  npm ci --ignore-scripts --omit=dev --no-audit --no-fund | Out-Null
+  if ($LASTEXITCODE) { throw 'npm ci failed' }
+  node -e "require('exceljs')"
+  if ($LASTEXITCODE) { throw 'The spreadsheet library does not load. Run the installer again.' }
+} finally { $ErrorActionPreference = 'Stop'; Pop-Location }
 
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText((Join-Path $Root 'config\config.json'), (@{ workbook = $Workbook; endpoint = $Endpoint } | ConvertTo-Json), $utf8)

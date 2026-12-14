@@ -18,3 +18,4 @@ Read `rules.md` before doing anything.
 - **GFS-COD-FINANCE-001:** COD fee Rs 125 added once, commission Rs 75, RCV is net; mismatches held; one order settled once; conversion value is the customer payment. Full rule in `rules.md`.
 - **GFS-COD-SYNC-003:** the installer keeps an existing task; only the owner enables signed-out running. Full rule in `rules.md`.
 - **GFS-CUSTOMER-MESSAGE-001:** never message customers about measurement or testing, and add no consent step to checkout. Full rule in `rules.md`.
+- **GFS-COD-SYNC-004:** catch-up after a missed run; an amount difference settles only with the owner's recorded acceptance. Full rule in `rules.md`.

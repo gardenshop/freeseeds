@@ -47,7 +47,7 @@ export const COD_SYNC_PAGE = `<!doctype html><html lang="en"><head><meta charset
 <nav><a href="/">Return to Admin</a></nav><h1>COD Sync</h1>
 <p>Once a day the owner's computer checks the dispatch workbook and sends only new or changed received amounts. Retry asks that computer to send a held parcel again on its next run. Nothing here messages a customer or reverses a settlement.</p>
 <div id="health">Loading…</div><h2>Settled from the workbook</h2><div id="settled"></div><h2>Conversion events</h2><div id="capi"></div>
-<h2>Held for review</h2><p><a href="/api/cod-sync/report.csv">Download private report (CSV)</a></p><p><button id="retry">Retry ticked</button> <span id="note" role="status"></span></p><div id="held"></div>
+<h2>Held for review</h2><p><a href="/api/cod-sync/report.csv">Download private report (CSV)</a></p><p><button id="retry">Retry ticked</button> <button id="accept">Accept amount difference for ticked</button> <span id="note" role="status"></span></p><p><label>Why the difference is accepted <input id="why" size="60" maxlength="300"></label></p><div id="held"></div>
 <script>
 const when=(v)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'})+' PKT':'never';
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>'&#'+c.charCodeAt(0)+';');
@@ -59,11 +59,15 @@ capi.innerHTML='<p>Delivery: <b>'+esc(d.capi.delivery)+'</b> · settlements with
 held.innerHTML=table(['','Tracking','Reason','Order','Net PKR','Expected PKR','Sheet','Row','Dispatched','First seen'],d.exceptions.map((x)=>['<input type="checkbox" value="'+esc(x.tracking)+'"'+(x.retryRequested?' checked disabled':'')+'>',esc(x.tracking),esc(x.decision)+(x.retryRequested?' (retry requested)':''),esc(x.orderNumber),esc(x.netPkr),esc(x.expectedPkr),esc(x.sheet),esc(x.row),esc(x.dispatchDate),esc(x.firstDetectedAt)]))}
 retry.onclick=async()=>{const picked=[...held.querySelectorAll('input:checked:not(:disabled)')].map((i)=>i.value);if(!picked.length){note.textContent='Tick at least one parcel.';return}
 const csrf=(await (await fetch('/api/csrf')).json()).csrfToken;const res=await fetch('/api/cod-sync/retry',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({tracking:picked})});const d=await res.json();note.textContent=res.ok?d.requested+' parcel(s) will be retried on the next run.':(d.error||'Failed');load()};
+accept.onclick=async()=>{const picked=[...held.querySelectorAll('input:checked:not(:disabled)')].map((i)=>i.value);if(picked.length!==1){note.textContent='Tick exactly one parcel.';return}
+if(why.value.trim().length<10){note.textContent='Write the reason first.';return}
+if(!confirm('Record the collected amount of '+picked[0]+' as accepted? This cannot be undone.'))return;
+const csrf=(await (await fetch('/api/csrf')).json()).csrfToken;const res=await fetch('/api/cod-sync/accept-difference',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({tracking:picked[0],reason:why.value.trim()})});const d=await res.json();note.textContent=res.ok?'Recorded. It settles on the next run.':(d.error||'Failed');why.value='';load()};
 load();
 </script></body></html>`;
 
 export function registerCodSyncAdminRoutes<E extends CodSyncAdminEnv>(app: Hono<E>, deps: { validCsrf: (c: Context<E>) => boolean }): void {
-  const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0073'").first());
+  const ready = async (db: D1Database | undefined) => Boolean(db && await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0074'").first());
   const headers = (c: Context<E>) => { c.header("Cache-Control", "private, no-store, max-age=0"); c.header("X-Content-Type-Options", "nosniff"); };
 
   app.get("/cod-sync", (c) => { headers(c as Context<E>); return c.html(COD_SYNC_PAGE); });
@@ -94,5 +98,27 @@ export function registerCodSyncAdminRoutes<E extends CodSyncAdminEnv>(app: Hono<
     await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'COD_SYNC_RETRY_REQUESTED','ADMIN',?,'COD_SYNC','retry',?,?,?)")
       .bind(crypto.randomUUID(), String(c.env.ADMIN_EMAIL), crypto.randomUUID(), JSON.stringify({ requested }), new Date().toISOString()).run();
     return c.json({ ok: true, requested });
+  });
+  app.post("/api/cod-sync/accept-difference", async (c) => {
+    if (!deps.validCsrf(c as Context<E>)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
+    if (!await ready(c.env.DB)) return c.json({ error: "COD_SYNC_NOT_AVAILABLE" }, 503);
+    const body = await c.req.json().catch(() => ({})) as { tracking?: unknown; reason?: unknown };
+    const tracking = String(body.tracking ?? ""), reason = String(body.reason ?? "").trim().slice(0, 300);
+    if (!/^[A-Z]{3}\d{8,9}$/.test(tracking) || reason.length < 10) return c.json({ error: "SELECTION_INVALID" }, 400);
+    const db = c.env.DB as D1Database;
+    // The amounts come from the held record and the order, never from the request.
+    const held = await db.prepare(`SELECT r.order_id,r.net_pkr,COALESCE(q.quoted_total_pkr,o.total_payable+125) AS quoted FROM cod_sync_records r JOIN orders o ON o.id=r.order_id LEFT JOIN cod_order_details q ON q.order_id=o.id
+      WHERE r.tracking_number=? AND r.decision='AMOUNT_INCONSISTENT' AND r.net_pkr>0 AND o.test_order=0`).bind(tracking).first<{ order_id: string; net_pkr: number; quoted: number }>();
+    if (!held || Number(held.net_pkr) + 75 === Number(held.quoted)) return c.json({ error: "NOT_AN_AMOUNT_DIFFERENCE" }, 409);
+    const now = new Date().toISOString(), actor = String(c.env.ADMIN_EMAIL);
+    const written = await db.batch([
+      db.prepare("INSERT OR IGNORE INTO cod_collection_adjustments(tracking_number,order_id,quoted_gross_pkr,collected_gross_pkr,net_received_pkr,reason,approved_by,approved_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(tracking, held.order_id, held.quoted, Number(held.net_pkr) + 75, held.net_pkr, reason, actor, now),
+      db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,'COD_COLLECTION_DIFFERENCE_ACCEPTED','ADMIN',?,'ORDER',?,?,?,? WHERE changes()=1")
+        .bind(crypto.randomUUID(), actor, held.order_id, tracking, JSON.stringify({ quotedGrossPkr: held.quoted, collectedGrossPkr: Number(held.net_pkr) + 75 }), now),
+      db.prepare("UPDATE cod_sync_records SET retry_requested=1 WHERE tracking_number=?").bind(tracking),
+    ]);
+    if (!Number(written[0]?.meta?.changes ?? 0)) return c.json({ error: "ALREADY_ACCEPTED" }, 409);
+    return c.json({ ok: true });
   });
 }
