@@ -624,3 +624,11 @@ No production test runs during the freeze. Before any future authorized producti
 - One-time recovery: inbound message ids queued in configuration `whatsapp.reply_recovery` are removed before sending, and answered only while the message is still the chat's latest, inside the free window, from a number that has not sent STOP. Each id gets an audit record; only a send Meta accepted counts as replied. No old payment instruction is resent.
 - A watchdog alert is never suppressed to clear a missing reply.
 - Campaign measurement: compare campaigns on the same dates, count confirmed orders and received money from our own records, and never credit an unmatched or older order to a campaign. All advertising inspection is read-only (GFS-ADS-READONLY-001).
+
+## GFS-PAYMENT-EVIDENCE-001: payment review and purchase reporting (owner brief, 2026-12-15, AUTH-035)
+
+- A receipt image is never proof of money. A payment is approved only when the credit appears in the receiving wallet or bank history: same transaction ID, amount and destination, and not already used on another order.
+- A customer typed reference is not a transaction ID unless it matches the receipt and the account history.
+- Receipts that are not payments to us (test images, card charges, other purchases, pictures) are rejected only by the owner.
+- Purchase is reported only for verified money on an order with a Meta click ID and a payment dated within seven days. It never depends on LeadSubmitted. No click ID, date or event is invented, and hashed-phone matching stays off until the owner switches it on.
+- Campaigns are never published, reactivated or changed without the owner approving that exact action. Rollback of a Worker release never reverses D1.
