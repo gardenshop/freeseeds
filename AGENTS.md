@@ -24,3 +24,5 @@ Read `rules.md` before doing anything.
 - **GFS-REPLY-RECOVERY-001:** unanswered actionable messages are recovered once, inside the free window, never after STOP; campaign results are compared from matched records only. Full rule in `rules.md`.
 - **GFS-PAYMENT-EVIDENCE-001:** approve money only against wallet or bank history; Purchase only for verified, click-identified, recent payments. Full rule in `rules.md`.
 - **GFS-CAPI-RECOVERY-001:** click id first; hashed-phone matching only while the owner has set `capi.phone_match` to `ON`; WhatsApp replies are free-only. Full rules in `rules.md`.
+- **GFS-FREE-MESSAGING-001:** free-only replies; an ad referral opens the free window with or without a click ID; a charge pause never stops verified free replies. Full rule in `rules.md`.
+- **GFS-WA-RELIABILITY-001:** a saved step is not a delivered reply; declare recovery only from customer outcomes. Full rule in `rules.md`.

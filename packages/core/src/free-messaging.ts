@@ -142,19 +142,21 @@ export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: s
     (async () => db.prepare("SELECT EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=? OR EXISTS(SELECT 1 FROM customers c WHERE c.id=x.customer_id AND c.wa_id=?)) AS opted_out").bind(recipientWaId,recipientWaId).first<{ opted_out: number }>())()
   ]);
   if (holdsRead.status === "rejected") return { eligible: false, reason: "BILLING_BLOCK_STORAGE_UNAVAILABLE" };
-  if (Number(holdsRead.value?.paused) === 1) return { eligible: false, reason: "GLOBAL_BILLING_INCIDENT_PAUSE" };
-  if (Number(holdsRead.value?.blocked) === 1) return { eligible: false, reason: "UNEXPECTED_BILLABLE_MESSAGE_PAUSE" };
-  if (conversationRead.status === "rejected") return { eligible: false, reason: "FREE_EVIDENCE_STORAGE_UNAVAILABLE" };
+  // After an unexpected charge only replies proven free by an ad's free entry point may continue; everything else waits for the owner.
+  const paused = Number(holdsRead.value?.paused) === 1;
+  const underPause = (decision: FreeMessagingDecision): FreeMessagingDecision => !paused || (decision.eligible && (decision.basis === "FEP" || decision.basis === "FEP_OPENING_RESPONSE")) ? decision : { eligible: false, reason: "GLOBAL_BILLING_INCIDENT_PAUSE" };
+  if (Number(holdsRead.value?.blocked) === 1) return underPause({ eligible: false, reason: "UNEXPECTED_BILLABLE_MESSAGE_PAUSE" });
+  if (conversationRead.status === "rejected") return underPause({ eligible: false, reason: "FREE_EVIDENCE_STORAGE_UNAVAILABLE" });
   const conversation = conversationRead.value;
-  if (!conversation) return { eligible: false, reason: "CUSTOMER_CONVERSATION_UNKNOWN" };
+  if (!conversation) return underPause({ eligible: false, reason: "CUSTOMER_CONVERSATION_UNKNOWN" });
   let state: { language?: unknown; freeMessagingEvidence?: unknown; blocked?: unknown; leadAccounting?: { billingIncidentActive?: unknown } } = {};
-  try { state = JSON.parse(conversation.state_data ?? "{}") as typeof state; } catch { return { eligible: false, reason: "CUSTOMER_STATE_INVALID" }; }
-  if (optOutRead.status === "rejected") return { eligible: false, reason: "FREE_OPT_OUT_STATE_UNKNOWN" };
+  try { state = JSON.parse(conversation.state_data ?? "{}") as typeof state; } catch { return underPause({ eligible: false, reason: "CUSTOMER_STATE_INVALID" }); }
+  if (optOutRead.status === "rejected") return underPause({ eligible: false, reason: "FREE_OPT_OUT_STATE_UNKNOWN" });
   const optedOut = Number(optOutRead.value?.opted_out) === 1;
   const locale = localeHint ?? state.language;
-  if (locale !== "en" && locale !== "ur") return { eligible: false, reason: "CUSTOMER_LOCALE_UNKNOWN" };
+  if (locale !== "en" && locale !== "ur") return underPause({ eligible: false, reason: "CUSTOMER_LOCALE_UNKNOWN" });
   // An approved Utility template is billed unless a verified free entry point covers it.
   const template = options.template;
-  if (template) return evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "TEMPLATE", category: "UTILITY", locale, templateId: template.id, evidence: { ...(state.freeMessagingEvidence && typeof state.freeMessagingEvidence === "object" ? state.freeMessagingEvidence : {}), template: { approved: true, id: template.id, locale, category: "UTILITY", verifiedAt: template.verifiedAt, validUntil: template.validUntil } } });
-  return evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash });
+  if (template) return underPause(evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "TEMPLATE", category: "UTILITY", locale, templateId: template.id, evidence: { ...(state.freeMessagingEvidence && typeof state.freeMessagingEvidence === "object" ? state.freeMessagingEvidence : {}), template: { approved: true, id: template.id, locale, category: "UTILITY", verifiedAt: template.verifiedAt, validUntil: template.validUntil } } }));
+  return underPause(evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash }));
 }

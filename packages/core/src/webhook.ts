@@ -384,10 +384,11 @@ export async function persistInboundConversationActivity(db: D1Database, events:
     const providerTimestamp=event.providerTimestamp&&Number.isFinite(Date.parse(event.providerTimestamp))?event.providerTimestamp:null;
     const ctwaClid=event.referral?.ctwaClid?.trim();
     let openingResponse:Record<string,unknown>|undefined;
-    if(sourceType==="ad"&&ctwaClid&&referralAt){
+    // Meta omits the click id on some ad placements. The free entry point depends on the ad referral, not on the id.
+    if(sourceType==="ad"&&referralAt){
       const source=await db.prepare("SELECT payload_hash FROM whatsapp_events WHERE provider_event_id=?").bind(`message:${event.id}`).first<{payload_hash:string}>();
       if(source?.payload_hash){
-        const clickDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ctwaClid)));
+        const clickDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ctwaClid||`ad-referral-without-click-id:${source.payload_hash}`)));
         const clickIdHash=[...clickDigest].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
         openingResponse={sourceType:"CTWA_AD",clickIdHash,referralAt,policyVerified:true,policyRef:FEP_OPENING_POLICY_VERSION,sourceEvidenceRef:source.payload_hash};
       }
