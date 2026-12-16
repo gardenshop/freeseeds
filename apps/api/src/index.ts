@@ -1040,7 +1040,7 @@ async function flushHeldReplies(env: Env["Bindings"], scheduledTime: number): Pr
     if (sent.sent && sent.messageId) {
       const actionIds = [...(held.options.buttons ?? []).map(({ id }) => id), ...(held.options.list?.rows ?? []).map(({ id }) => id)];
       const at = new Date().toISOString();
-      await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
+      await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.unseenPromptState'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
         WHERE wa_id=? AND last_inbound_message_id=? AND state=?`).bind(await hashSourceEvidence(sent.messageId), JSON.stringify(actionIds), held.state, at, at, held.waId, held.inboundId, held.state).run();
     }
     await finish(job.idempotency_key, sent.sent ? "SENT" : "PERMANENT_FAILURE", sent.sent ? null : "HELD_REPLY_NOT_SENT");
@@ -1053,6 +1053,14 @@ const REPLY_RECOVERY_KEY = "whatsapp.reply_recovery";
 const QUESTION_STEPS = new Set(["NEW", "LANGUAGE", "OFFER", "FERTILIZER", "FULL_NAME", "ADDRESS", "NEARBY", "CITY", "PROVINCE", "CONTACT", "REVIEW"]);
 
 const BUTTON_STEPS = new Set(["OFFER", "FERTILIZER", "PROVINCE"]);
+
+const TYPED_STEP_PROMPTS = {
+  FULL_NAME: { key: "FIELD_FULL_NAME", fallback: "Please reply with your full name." },
+  ADDRESS: { key: "FIELD_DELIVERY_ADDRESS", fallback: "Please reply with your complete delivery address." },
+  NEARBY: { key: "FIELD_NEARBY_PLACE", fallback: "Please reply with a nearby famous place." },
+  CITY: { key: "FIELD_CITY", fallback: "Please reply with your city." },
+  CONTACT: { key: "FIELD_CONTACT_NUMBER", fallback: "Please reply with your contact number." }
+} as const;
 
 async function recoverQueuedReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
   const db = env.DB;
@@ -2098,6 +2106,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "LANGUAGE") { reply = LANGUAGE_SELECTION_PROMPT; }
   else if ((state === "OFFER" || state === "FERTILIZER") && normalized === "CONTINUE_ORDER") { if (state === "OFFER" && orderIntentAutomationEnabled && checkoutMode === "guided") data.checkoutId ??= crypto.randomUUID(); nextState = checkoutMode === "guided" ? "FERTILIZER" : "FLOW_ACTIVE"; reply = (await sessionContent("FERTILIZER", "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?")).text; }
   else if (state === "OFFER" && normalized === "CANCEL_ORDER") { nextState = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = data.language === "ur" ? "یہ غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔ دوبارہ شروع کرنے کے لیے START لکھیں۔" : "This unsubmitted order entry is cancelled. No order or payment was created. Reply START to begin again."; }
+  // The question for this step was blocked and never reached the customer, so this message cannot be its answer.
+  else if ((data as { unseenPromptState?: unknown }).unseenPromptState === state && state in TYPED_STEP_PROMPTS) {
+    const prompt = TYPED_STEP_PROMPTS[state as keyof typeof TYPED_STEP_PROMPTS];
+    reply = (await sessionContent(prompt.key, prompt.fallback)).text;
+  }
   else if (state === "FULL_NAME") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid full name.")).text; else { data.fullName = text; nextState = "ADDRESS"; reply = (await sessionContent("FIELD_DELIVERY_ADDRESS", "Please reply with your complete delivery address.")).text; } }
   else if (state === "ADDRESS") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a complete delivery address.")).text; else { data.deliveryAddress = text; nextState = "NEARBY"; reply = (await sessionContent("FIELD_NEARBY_PLACE", "Please reply with a nearby famous place.")).text; } }
   else if (state === "NEARBY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a nearby famous place.")).text; else { data.nearbyPlace = text; nextState = "CITY"; reply = (await sessionContent("FIELD_CITY", "Please reply with your city.")).text; } }
@@ -2379,6 +2392,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   // Recorded only when the step advances: that is when another message can lose the save.
   if (typedInput && nextState !== state) (data as ConversationData & { lastTypedInput?: typeof typedInput }).lastTypedInput = typedInput;
   keepEarlierLanguage(data, originalStateData);
+  // No step, cancellation or reset may drop the chat's proof of a free entry point: without it every later reply is blocked.
+  if (!data.freeMessagingEvidence && sessionFreeMessagingEvidence) data.freeMessagingEvidence = sessionFreeMessagingEvidence;
   const conversationStatement = db.prepare(`INSERT INTO whatsapp_conversations (id,wa_id,state,state_data,last_inbound_message_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,state_data=excluded.state_data,last_inbound_message_id=excluded.last_inbound_message_id,updated_at=excluded.updated_at
     WHERE whatsapp_conversations.state=? AND whatsapp_conversations.state_data=?
@@ -2447,6 +2462,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (freePolicyBlocked && !data.orderId && !options.flow && !options.image && association.kind && HELD_REPLY_MESSAGE_KINDS.has(association.kind) && data.language) {
     await holdBlockedReply(db, { waId: event.from, inboundId: event.id, state: nextState, reply, options, kind: association.kind, locale: data.language }, sendIdempotencyKey);
   }
+  if (freePolicyBlocked && nextState in TYPED_STEP_PROMPTS) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.unseenPromptState',?) WHERE wa_id=? AND last_inbound_message_id=? AND state=?").bind(nextState, event.from, event.id, nextState).run();
   if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(storedState, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
   if (sent.sent && sent.messageId) {
     const promptHash = await hashSourceEvidence(sent.messageId);
@@ -2456,7 +2472,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         .bind(`flow-v2:${conversationId}`, conversationId, event.id, new Date().toISOString()).run();
     }
     const actionIds = [...(options.buttons ?? []).map(({ id }) => id), ...(options.list?.rows ?? []).map(({ id }) => id)];
-    await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
+    await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.unseenPromptState'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
       WHERE wa_id=? AND last_inbound_message_id=? AND state=?`)
       .bind(promptHash, JSON.stringify(actionIds), nextState, new Date().toISOString(), new Date().toISOString(), event.from, event.id, nextState).run();
   }

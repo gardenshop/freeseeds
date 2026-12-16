@@ -2801,7 +2801,7 @@ app.post("/api/test-controls/conversations/:waId/reset", async (c) => {
   if (!current) return c.json({ error: "CONVERSATION_NOT_FOUND" }, 404);
   const now = new Date().toISOString();
   const result = await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE whatsapp_conversations SET state='NEW',state_data='{}',last_inbound_message_id=NULL,last_inbound_at=NULL,updated_at=? WHERE wa_id=?").bind(now, current.wa_id),
+    c.env.DB.prepare("UPDATE whatsapp_conversations SET state='NEW',state_data=CASE WHEN json_valid(state_data) AND json_type(state_data,'$.freeMessagingEvidence')='object' THEN json_object('freeMessagingEvidence',json(json_extract(state_data,'$.freeMessagingEvidence'))) ELSE '{}' END,last_inbound_message_id=NULL,last_inbound_at=NULL,updated_at=? WHERE wa_id=?").bind(now, current.wa_id),
     auditStatement(c.env.DB, "WHATSAPP_CONVERSATION_RESET", "WHATSAPP_CONVERSATION", current.wa_id, { previousState: current.state, preservedHistory: true }, now, c.env.ADMIN_EMAIL)
   ]);
   return result[0].meta.changes >= 1 ? c.json({ ok: true, waId: current.wa_id, state: "NEW", historyPreserved: true }) : c.json({ error: "CONVERSATION_STATE_CONFLICT" }, 409);

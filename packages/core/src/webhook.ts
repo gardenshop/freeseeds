@@ -405,7 +405,6 @@ export async function persistInboundConversationActivity(db: D1Database, events:
         last_inbound_at=CASE WHEN excluded.last_inbound_at IS NULL THEN NULL WHEN whatsapp_conversations.last_inbound_at IS NULL OR excluded.last_inbound_at>=whatsapp_conversations.last_inbound_at THEN excluded.last_inbound_at ELSE whatsapp_conversations.last_inbound_at END,
         state_data=CASE
           WHEN ? IS NULL OR json_valid(whatsapp_conversations.state_data)=0 THEN whatsapp_conversations.state_data
-          WHEN excluded.last_inbound_at IS NULL OR excluded.last_inbound_at<COALESCE(whatsapp_conversations.last_inbound_at,'') THEN whatsapp_conversations.state_data
           WHEN json_extract(whatsapp_conversations.state_data,'$.freeMessagingEvidence.fep.verifiedExpiresAt')>? THEN whatsapp_conversations.state_data
           WHEN json_extract(whatsapp_conversations.state_data,'$.freeMessagingEvidence.openingResponse.referralAt')>=? THEN whatsapp_conversations.state_data
           ELSE json_set(COALESCE(whatsapp_conversations.state_data,'{}'),'$.freeMessagingEvidence.openingResponse',json(?)) END,
