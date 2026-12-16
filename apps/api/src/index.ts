@@ -1052,6 +1052,8 @@ const REPLY_RECOVERY_KEY = "whatsapp.reply_recovery";
 // The steps at which a customer is answering a question, so a file there is a mistake that needs an answer.
 const QUESTION_STEPS = new Set(["NEW", "LANGUAGE", "OFFER", "FERTILIZER", "FULL_NAME", "ADDRESS", "NEARBY", "CITY", "PROVINCE", "CONTACT", "REVIEW"]);
 
+const BUTTON_STEPS = new Set(["OFFER", "FERTILIZER", "PROVINCE"]);
+
 async function recoverQueuedReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
   const db = env.DB;
   const queued = await db.prepare("SELECT value FROM configuration WHERE key=?").bind(REPLY_RECOVERY_KEY).first<{ value: string }>();
@@ -1077,7 +1079,11 @@ async function recoverQueuedReplies(env: Env["Bindings"], scheduledTime: number)
         .bind(crypto.randomUUID(), `message:${id}`, await hashSourceEvidence(id), crypto.randomUUID(), new Date(scheduledTime).toISOString()).run();
       const guided = (input: InboundEvent) => processGuidedConversation(db, env.RECEIPTS, provider, input, env.META_FLOW_ID ?? "1133458765899784", env.META_APP_SECRET, env.WHATSAPP_CHECKOUT_MODE ?? "guided", env.EVENTS, env.COD_V1_ENABLED === "true", env.COD_ROLLOUT_MODE, env.COD_TESTER_WA_ID, env.PAYMENT_REMINDERS_V2_ENABLED === "true", env.PAYMENT_AUTOMATION_V2_ENABLED === "true", false, reactiveBudget, false, 0, env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true");
       try {
-        if (chat.state === "COD_PENDING") {
+        if (BUTTON_STEPS.has(chat.state)) {
+          // A step answered by buttons or a list: START resumes an open checkout at this same step.
+          await persistInboundConversationActivity(db, [synthetic("START")]);
+          await guided(synthetic("START"));
+        } else if (chat.state === "COD_PENDING") {
           await persistInboundConversationActivity(db, [synthetic("STATUS")]);
           await guided(synthetic("STATUS"));
         } else await answerUnsupportedInput(db, provider, synthetic("START"), reactiveBudget, () => guided(synthetic("START")));
