@@ -674,3 +674,17 @@ No production test runs during the freeze. Before any future authorized producti
 - A Meta test number, when used, lives in its own QA app so production webhook subscriptions are never changed. No payment method and no paid test messages.
 - Simulated purchases and QA events never go to the production conversion dataset. A STOP opt-out is never removed to enable a test.
 - Rollback: deleting the QA Worker and its four resources has no effect on production.
+
+## GFS-WA-QA-001 addendum (WA-TEST-040, 2026-12-16): real Meta handset QA
+
+- The Free Seeds QA app is `1719046063273181`. It has no token, webhook subscription or test traffic as of this entry.
+- An app created in the business portfolio is offered the portfolio's existing WhatsApp numbers, which are Hoja numbers (including the Meta +1 555 test numbers) and the production sender. Never select, tokenise or send from any of them in QA. Check the owner of every number in the From list before generating any token.
+- There is no clean Meta-provided test number. Real handset acceptance needs a spare number the owner controls, registered in its own QA WABA with no payment method; the owner enters the OTP.
+- A mocked QA pass and a handset pass are reported separately. Without a handset run, handset acceptance is NOT TESTED.
+
+## GFS-CAPI-ACCEPTANCE-001 (WA-TEST-040, 2026-12-16): phone-matching activation
+
+- `capi.phone_match=ON` is not a per-event or Purchase-only switch. It queues every eligible phone-matched event, LeadSubmitted included, oldest first under the shared hourly limit.
+- Before asking the owner to authorise it, dry-run the live sender read-only and state the exact event count by type, each Purchase's queue position and its send-before time. Re-run the dry-run immediately before switching it on.
+- A Purchase canary means: switch on, switch off as soon as the first Purchase has a claim, then verify API acceptance. Events Manager processing and ad attribution are separate, later checks. Expansion to the rest is a separate step after the canary is accepted.
+- Production isolation during QA and acceptance work: no production deploy, variable, credential or webhook change. The only production write this protocol allows is the owner-authorised `capi.phone_match` value.
