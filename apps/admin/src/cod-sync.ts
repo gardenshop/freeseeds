@@ -1,6 +1,10 @@
 // GFS-COD-SYNC-001: the Admin view of the daily COD synchronisation. Behind the same Access check as all of Admin.
 // It shows order numbers, tracking numbers and amounts, never a name, phone or address.
 import type { Context, Hono } from "hono";
+import { capiReconciliation } from "@gfs/core";
+
+/** Matches META_CAPI_START_AT of the API Worker. */
+const CAPI_START_AT = "2026-12-12T00:00:00.000Z";
 
 /** The task runs at 23:00 in Pakistan, which is 18:00 UTC. */
 export const COD_SYNC_UTC_HOUR = 18;
@@ -22,6 +26,11 @@ export async function codSyncStatus(db: D1Database, now = new Date()) {
   const accepted = await db.prepare("SELECT COUNT(*) AS n,MAX(sent_at) AS latest FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status='SENT'").first<{ n: number; latest: string | null }>();
   // Every send that was not accepted, with what Meta answered. These are never resent.
   const problems = await db.prepare("SELECT event_name AS event,send_status AS status,last_error AS error,last_response AS response,updated_at AS at FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') ORDER BY updated_at DESC LIMIT 10").all();
+  const reconciliation = await capiReconciliation(db as never, CAPI_START_AT, now);
+  const review = await db.prepare("SELECT COUNT(*) AS n FROM payments WHERE review_state='REVIEW'").first<{ n: number }>();
+  const replies = await db.prepare(`SELECT COALESCE(e.status,'NO_RECORD') AS status,COUNT(*) AS count FROM whatsapp_conversations w LEFT JOIN whatsapp_events e ON e.provider_event_id='message:'||w.last_inbound_message_id
+    WHERE w.last_inbound_at>=? AND COALESCE(e.status,'') NOT IN ('RESPONSE_ACCEPTED','RESPONSE_SENT','RESPONSE_DELIVERED','RESPONSE_READ') GROUP BY 1 ORDER BY 2 DESC`).bind(new Date(now.getTime() - 86_400_000).toISOString()).all();
+  const paused = await db.prepare("SELECT created_at FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL' AND status='ACTIVE'").first<{ created_at: string }>();
   const due = new Date(now);
   due.setUTCHours(COD_SYNC_UTC_HOUR, 0, 0, 0);
   if (due.getTime() > now.getTime()) due.setUTCDate(due.getUTCDate() - 1);
@@ -36,6 +45,9 @@ export async function codSyncStatus(db: D1Database, now = new Date()) {
     lastSync: lastSync ?? null,
     settlements: settled.results ?? [],
     exceptions: exceptions.results ?? [],
+    reconciliation,
+    paymentReviews: Number(review?.n ?? 0),
+    whatsapp: { pausedSince: paused?.created_at ?? null, unanswered: replies.results ?? [] },
     capi: { delivery: delivery?.value ?? "OFF", since: delivery?.updated_at ?? null, accepted: Number(accepted?.n ?? 0), lastAccepted: accepted?.latest ?? null, problems: problems.results ?? [], actualDatedWithinSevenDays: Number(eligible?.n ?? 0), events: capi.results ?? [] },
   };
 }
@@ -49,7 +61,7 @@ export const COD_SYNC_PAGE = `<!doctype html><html lang="en"><head><meta charset
 <style>body{font:15px system-ui,sans-serif;margin:16px;color:#172b1f}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccd8cf;padding:5px;text-align:left}button{padding:8px 12px;font-weight:600}.FAILING,.MISSED,.NEVER_RUN{color:#a12020}.OK{color:#146c2e}</style></head><body>
 <nav><a href="/">Return to Admin</a></nav><h1>COD Sync</h1>
 <p>Once a day the owner's computer checks the dispatch workbook and sends only new or changed received amounts. Retry asks that computer to send a held parcel again on its next run. Nothing here messages a customer or reverses a settlement.</p>
-<div id="health">Loading…</div><h2>Settled from the workbook</h2><div id="settled"></div><h2>Conversion events</h2><div id="capi"></div>
+<div id="health">Loading…</div><h2>Needs attention</h2><div id="attention"></div><h2>Settled from the workbook</h2><div id="settled"></div><h2>Conversion events</h2><div id="capi"></div>
 <h2>Held for review</h2><p><a href="/api/cod-sync/report.csv">Download private report (CSV)</a></p><p><button id="retry">Retry ticked</button> <button id="accept">Accept amount difference for ticked</button> <span id="note" role="status"></span></p><p><label>Why the difference is accepted <input id="why" size="60" maxlength="300"></label></p><div id="held"></div>
 <script>
 const when=(v)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'})+' PKT':'never';
@@ -57,6 +69,8 @@ const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>'&#'+c.charCodeAt(0)+';');
 const table=(head,rows)=>rows.length?'<table><tr>'+head.map((h)=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map((r)=>'<tr>'+r.map((v)=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>':'<p>None.</p>';
 async function load(){const res=await fetch('/api/cod-sync/status');const d=await res.json();if(!res.ok){health.textContent=d.error||'Unavailable';return}
 const r=d.lastRun||{};health.innerHTML='<p><b class="'+d.scheduler.health+'">Scheduler: '+d.scheduler.health+'</b> · last check '+when(d.scheduler.lastCheck)+' · next run due '+when(d.scheduler.nextDue)+' · last settlement by the daily run '+when(d.lastSync&&d.lastSync.ran_at)+'</p>'+(d.scheduler.lastProblem?'<p>Last reported failure: '+esc(d.scheduler.lastProblem.code)+' at '+when(d.scheduler.lastProblem.at)+'</p>':'')+table(['Parcels','Unchanged','Duplicate rows','Sent','Settled','Settled net PKR','Held'],d.lastRun?[[esc(r.parcels),esc(r.unchanged),esc(r.duplicates),esc(r.records),esc(r.settled),esc(r.settled_net_pkr),esc(r.exceptions)]]:[]);
+const q=d.reconciliation,names={ACCEPTED:'Accepted by Meta',UNCERTAIN:'Sent, answer unknown',FAILED:'Refused by Meta',QUEUED:'Queued',AWAITING_PHONE_APPROVAL:'Waiting for phone-matching approval',MISSING_MATCHING_DATA:'No ad evidence',OPTED_OUT:'Customer opted out',DUPLICATE:'Reported by the old system',EXPIRED:'Older than 7 days',BEFORE_START:'Before reporting began',HELD:'On hold',RECEIPT_DATE_MISSING:'Paid, receipt date missing'};
+attention.innerHTML='<p>WhatsApp replies: <b class="'+(d.whatsapp.pausedSince?'FAILING':'OK')+'">'+(d.whatsapp.pausedSince?'PAUSED after a charged message, since '+when(d.whatsapp.pausedSince):'running')+'</b> · payments waiting for your verification: <b>'+esc(d.paymentReviews)+'</b></p><p>Chats whose last message in the past 24 hours has no reply recorded: <b>'+esc(d.whatsapp.unanswered.reduce((s,r)=>s+Number(r.count),0))+'</b></p>'+table(['Reason','Chats'],d.whatsapp.unanswered.map((r)=>[esc(r.status),esc(r.count)]))+'<p>Phone matching: <b>'+esc(q.phoneMatch)+'</b> · oldest queued event: '+(q.oldestQueued?when(q.oldestQueued):'none')+' · first expiry among events waiting for approval: '+(q.nextPhoneExpiry?when(q.nextPhoneExpiry):'none')+'</p>'+table(['Outcome since reporting began','Leads','Purchases'],Object.keys(names).filter((k)=>q.counts.LeadSubmitted[k]||q.counts.Purchase[k]).map((k)=>[names[k],esc(q.counts.LeadSubmitted[k]||0),esc(q.counts.Purchase[k]||0)]))+'<p>Whether Meta processed or attributed an accepted event is shown only in Events Manager.</p>';
 settled.innerHTML=table(['Source','Payment date','Orders','Customer paid PKR','Post commission PKR','Net received PKR'],d.settlements.map((s)=>[esc(s.source),esc(s.basis),esc(s.orders),esc(s.grossPkr),esc(s.commissionPkr),esc(s.netPkr)]));
 capi.innerHTML='<p>Delivery: <b>'+esc(d.capi.delivery)+'</b> since '+when(d.capi.since)+' · accepted by Meta: '+esc(d.capi.accepted)+', last '+when(d.capi.lastAccepted)+' · settlements with an actual receipt date in the last 7 days: '+esc(d.capi.actualDatedWithinSevenDays)+'. Estimated dates are never sent.</p>'+table(['Event','Status','Count'],d.capi.events.map((e)=>[esc(e.event),esc(e.status),esc(e.count)]))+'<h3>Sends Meta did not confirm (never resent)</h3>'+table(['Time','Event','Status','Reason','Meta answer'],d.capi.problems.map((p)=>[when(p.at),esc(p.event),esc(p.status),esc(p.error),esc(p.response)]));
 held.innerHTML=table(['','Tracking','Reason','Order','Net PKR','Expected PKR','Sheet','Row','Dispatched','First seen'],d.exceptions.map((x)=>['<input type="checkbox" value="'+esc(x.tracking)+'"'+(x.retryRequested?' checked disabled':'')+'>',esc(x.tracking),esc(x.decision)+(x.retryRequested?' (retry requested)':''),esc(x.orderNumber),esc(x.netPkr),esc(x.expectedPkr),esc(x.sheet),esc(x.row),esc(x.dispatchDate),esc(x.firstDetectedAt)]))}

@@ -633,3 +633,11 @@ No production test runs during the freeze. Before any future authorized producti
 - Receipts that are not payments to us (test images, card charges, other purchases, pictures) are rejected only by the owner.
 - Purchase is reported only for verified money on an order with a Meta click ID and a payment dated within seven days. It never depends on LeadSubmitted. No click ID, date or event is invented, and hashed-phone matching stays off until the owner switches it on.
 - Campaigns are never published, reactivated or changed without the owner approving that exact action. Rollback of a Worker release never reverses D1.
+
+## GFS-CAPI-RECOVERY-001 (AUTH-036): matching, eligibility, synchronisation, recovery, rollback
+
+- Matching: a genuine `ctwa_clid` is always preferred and never invented. Without one, only an order whose Meta-verified sender came from an ad within seven days may be matched by the SHA-256 of that sender number plus the Page ID, and only while D1 `configuration` key `capi.phone_match` is `ON`. An absent key or any other value is off. Only the owner authorises setting it to `ON`. The old `META_CAPI_PHONE_MATCH` variable is not read.
+- Eligibility: an explicit customer COD confirmation is LeadSubmitted; verified received money is Purchase, with or without a lead. Estimated receipt dates, unverified proofs, opted-out senders and events older than seven days are never sent.
+- Synchronisation: a workbook settlement becomes a Purchase candidate only when the workbook supplies the actual receipt date in a receipt-date column.
+- Recovery: events are sent earliest first, within the hourly limit, each at most once. A refused or unanswered phone-matched send sets `capi.phone_match` to `HALTED` and leaves click-id delivery running; a refused click-id send still halts `capi.delivery`. Every conversion has one outcome in Admin, COD Sync, Needs attention.
+- Rollback: phone matching off with `capi.phone_match=OFF`, all sending off with `capi.delivery=OFF`, both without a deploy. Events already accepted by Meta cannot be withdrawn.
