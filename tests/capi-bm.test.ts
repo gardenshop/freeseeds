@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildCapiPayload, pakistanE164Digits, planCapiEvents, runCapiDryRun, sendCapiEvents, type CapiDb, type CapiOrderRow, type CapiSettings } from "../packages/core/src/capi-bm";
+import { buildCapiPayload, capiReconciliation, pakistanE164Digits, planCapiEvents, runCapiDryRun, sendCapiEvents, type CapiDb, type CapiOrderRow, type CapiSettings } from "../packages/core/src/capi-bm";
 import { isAdOptOutText, recordAdOptOuts } from "../packages/core/src/ad-optout";
 
 const now = new Date("2026-12-12T10:00:00.000Z");
@@ -372,6 +372,29 @@ describe("business messaging CAPI hashed-phone switch", () => {
     const transport = accepted();
     await sendCapiEvents(db, { ...settings, startAt: hoursAgo(160), maxPerRun: 1 }, now, transport);
     expect(stored()).toEqual([{ event_id: "bm_purchase_SIM-late-approval", send_status: "SENT" }]);
+  });
+});
+
+describe("business messaging CAPI reconciliation", () => {
+  it("puts every conversion into exactly one outcome and writes nothing", async () => {
+    const start = hoursAgo(300);
+    seed("sent", { at: hoursAgo(30) });
+    await sendCapiEvents(db, { ...settings, startAt: hoursAgo(31), maxPerRun: 1 }, now, accepted());
+    seed("queued");
+    seed("expired", { at: hoursAgo(200) });
+    seed("organic", { clid: null });
+    seed("referred", { clid: null });
+    sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) SELECT wa_id,'FIRST',NULL,'ad','ref',? FROM customers WHERE id='c-referred'").run(hoursAgo(3));
+    seed("stopped");
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT 'stop','AD_OPT_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT',wa_id,'x','{}',? FROM customers WHERE id='c-stopped'").run(hoursAgo(1));
+    const before = stored();
+    const off = await capiReconciliation(db, start, now);
+    expect(off.counts).toEqual({ LeadSubmitted: { ACCEPTED: 1, QUEUED: 1, EXPIRED: 1, MISSING_MATCHING_DATA: 1, AWAITING_PHONE_APPROVAL: 1, OPTED_OUT: 1 }, Purchase: {} });
+    expect(off.phoneMatch).toBe("OFF");
+    sqlite.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('capi.phone_match','ON','production',?)").run(hoursAgo(1));
+    expect((await capiReconciliation(db, start, now)).counts.LeadSubmitted).toMatchObject({ QUEUED: 2 });
+    expect(stored()).toEqual(before);
+    expect(JSON.stringify(off)).not.toMatch(/923000|SIM-/);
   });
 });
 

@@ -184,6 +184,63 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
   return rows.results ?? [];
 }
 
+export type CapiOutcome = "ACCEPTED" | "UNCERTAIN" | "FAILED" | "QUEUED" | "AWAITING_PHONE_APPROVAL" | "MISSING_MATCHING_DATA" | "OPTED_OUT" | "DUPLICATE" | "EXPIRED" | "BEFORE_START" | "HELD" | "RECEIPT_DATE_MISSING";
+
+/**
+ * Read-only: puts every conversion this system knows of since startAt into exactly one outcome, with the sender's own rules,
+ * so nothing is left out silently. Returns counts and times only, no identifiers.
+ */
+export async function capiReconciliation(db: CapiDb, startAt: string, now = new Date()) {
+  const phoneMatch = (await db.prepare("SELECT value FROM configuration WHERE key=?").bind(CAPI_PHONE_MATCH_KEY).first<{ value: string }>())?.value ?? "OFF";
+  const rows = (await db.prepare(`SELECT o.id AS order_id,o.order_number,o.customer_id,o.state,o.payment_status,o.created_at,
+      p.review_state,p.approved_amount,p.approved_at,
+      h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
+      rcv.gross_pkr AS rcv_gross,COALESCE(actual.receipt_date,rcv.payment_date) AS rcv_date,CASE WHEN actual.order_id IS NOT NULL THEN 'ACTUAL' ELSE rcv.payment_date_basis END AS rcv_basis,
+      ${CAPI_EVIDENCE_SQL},${ORDER_CLICK} AS ctwa_clid,
+      ${OPTED_OUT} AS opted_out,${SAME_SENDER} AS same_sender,o.financial_fulfillment_hold AS hold,${historicallyConfirmedSql("o.id")} AS historical
+    FROM orders o
+    JOIN customers c ON c.id=o.customer_id
+    ${IDENTITY_JOIN}
+    LEFT JOIN payments p ON p.order_id=o.id
+    LEFT JOIN cod_historical_mo_receipts h ON h.order_id=o.id
+    LEFT JOIN historical_rcv_settlements rcv ON rcv.order_id=o.id
+    LEFT JOIN historical_rcv_receipt_dates actual ON actual.order_id=o.id
+    WHERE o.updated_at>=? AND o.test_order=0 AND o.payment_status IN ('PAID','COD_PENDING')
+    ORDER BY o.updated_at DESC LIMIT 2000`).bind(startAt).all<CapiOrderRow & { opted_out: number; same_sender: number; hold: number; historical: number }>()).results ?? [];
+  const ids = (await db.prepare("SELECT event_id,send_status FROM capi_events WHERE substr(event_id,1,3)='bm_' OR substr(event_id,1,9)='purchase_'").bind().all<{ event_id: string; send_status: string }>()).results ?? [];
+  const known = new Map(ids.map((row) => [row.event_id, row.send_status]));
+  const counts: Record<CapiStage, Partial<Record<CapiOutcome, number>>> = { LeadSubmitted: {}, Purchase: {} };
+  let oldestQueued: string | null = null;
+  let nextPhoneExpiry: string | null = null;
+  const add = (stage: CapiStage, outcome: CapiOutcome) => { counts[stage][outcome] = (counts[stage][outcome] ?? 0) + 1; };
+  for (const row of rows) {
+    if (row.payment_status === "PAID" && row.rcv_basis && row.rcv_basis !== "ACTUAL") add("Purchase", "RECEIPT_DATE_MISSING");
+    // Planned with a placeholder identity only to learn the stages and their times; nothing is sent from here.
+    for (const event of planCapiEvents({ ...row, ctwa_clid: "reconciliation" })) {
+      const status = known.get(event.eventId);
+      const at = Date.parse(event.occurredAt);
+      let outcome: CapiOutcome;
+      if (status) outcome = status === "SENT" ? "ACCEPTED" : status === "FAILED" ? "FAILED" : "UNCERTAIN";
+      else if (event.stage === "Purchase" && known.has(`purchase_${row.order_number}`)) outcome = "DUPLICATE";
+      else if (Number(row.opted_out)) outcome = "OPTED_OUT";
+      else if (Number(row.hold) || (Number(row.historical) && row.rcv_basis !== "ACTUAL")) outcome = "HELD";
+      else if (at < Date.parse(startAt)) outcome = "BEFORE_START";
+      else if (at < now.getTime() - SEND_AGE_MS) outcome = "EXPIRED";
+      else if (!Number(row.same_sender)) outcome = "MISSING_MATCHING_DATA";
+      else if (row.ctwa_clid || (phoneMatch === "ON" && row.ad_referral && pakistanE164Digits(row.sender_wa_id))) {
+        outcome = "QUEUED";
+        if (!oldestQueued || event.occurredAt < oldestQueued) oldestQueued = event.occurredAt;
+      } else if (row.ad_referral && pakistanE164Digits(row.sender_wa_id)) {
+        outcome = "AWAITING_PHONE_APPROVAL";
+        const expires = new Date(at + SEND_AGE_MS).toISOString();
+        if (!nextPhoneExpiry || expires < nextPhoneExpiry) nextPhoneExpiry = expires;
+      } else outcome = "MISSING_MATCHING_DATA";
+      add(event.stage, outcome);
+    }
+  }
+  return { startAt, phoneMatch, counts, oldestQueued, nextPhoneExpiry };
+}
+
 async function isOptedOut(db: CapiDb, orderId: string): Promise<boolean> {
   return Boolean(await db.prepare(`SELECT 1 AS found FROM orders o JOIN customers c ON c.id=o.customer_id ${IDENTITY_JOIN} WHERE o.id=? AND ${OPTED_OUT}`).bind(orderId).first());
 }
