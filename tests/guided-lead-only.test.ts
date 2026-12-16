@@ -3796,6 +3796,53 @@ describe("Task073 held test orders and the 30-minute workflow", () => {
   });
 });
 
+describe("cancelling an order request keeps the chat's free-window record", () => {
+  afterEach(() => { intentEnabled = false; injectSyntheticFreeEvidence = true; });
+
+  it.each(["en", "ur"] as const)("%s", async (locale) => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true; intentEnabled = true;
+    await reachReview(locale);
+    await inbound(tap("PLACE_ORDER"));
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_confirmation_intents").get()).toEqual({ count: 1 });
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence.marker','original') WHERE wa_id=?").run(sender);
+    injectSyntheticFreeEvidence = false;
+    await inbound("CANCEL");
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(sqlite.prepare("SELECT state FROM order_confirmation_intents").get()).toEqual({ state: "CANCELLED" });
+    expect((conversation()?.data.freeMessagingEvidence as { marker?: string } | undefined)?.marker).toBe("original");
+  });
+});
+
+describe("a question that could not be sent is asked again before an answer is taken", () => {
+  afterEach(() => { injectSyntheticFreeEvidence = true; });
+
+  it.each(["en", "ur"] as const)("%s", async (locale) => {
+    await inbound("START");
+    await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
+    await inbound(tap("CONTINUE_ORDER"));
+    await inbound(tap("SEEDS_ONLY"));
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } });
+    expect(conversation()?.state).toBe("FULL_NAME");
+    injectSyntheticFreeEvidence = false;
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.freeMessagingEvidence') WHERE wa_id=?").run(sender);
+    let before = sends.length;
+    await inbound("Synthetic Customer");
+    expect(sends).toHaveLength(before);
+    expect(conversation()).toMatchObject({ state: "ADDRESS", data: { fullName: "Synthetic Customer", unseenPromptState: "ADDRESS" } });
+    injectSyntheticFreeEvidence = true;
+    before = sends.length;
+    await inbound("Hello, can I get more info on this");
+    expect(sends).toHaveLength(before + 1);
+    expect(conversation()?.state).toBe("ADDRESS");
+    expect(conversation()?.data.deliveryAddress).toBeUndefined();
+    expect(conversation()?.data.unseenPromptState).toBeUndefined();
+    await inbound("123 Synthetic Street");
+    expect(conversation()).toMatchObject({ state: "NEARBY", data: { deliveryAddress: "123 Synthetic Street" } });
+  });
+});
+
 describe("Task074 tester-only rollout and the language of earlier orders", () => {
   afterEach(() => { intentEnabled = false; });
 

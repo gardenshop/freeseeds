@@ -43,8 +43,12 @@ function outbound(status: string, minutes = 3, lastError: string | null = null, 
   sqlite.prepare("INSERT INTO outbound_messages(id,idempotency_key,kind,status,attempt_count,last_error,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?)")
     .run(`o${seq}`, `k${seq}`, kind, status, lastError, ago(minutes), ago(minutes));
 }
-const openWindow = (minutes = 60) => sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at,last_inbound_at) VALUES('owner',?,'LANGUAGE','{}',?,?,?)")
-  .run(OWNER, ago(minutes), ago(minutes), ago(minutes));
+const freeEvidence = JSON.stringify({ freeMessagingEvidence: {
+  fep: { sourceType: "CTWA_AD", clickIdHash: "a".repeat(64), referralAt: ago(3 * 24 * 60 + 5), firstBusinessResponseAt: ago(3 * 24 * 60), expiryVerified: true, verifiedAt: ago(3 * 24 * 60), verifiedExpiresAt: ago(-3 * 24 * 60), expiryEvidenceRef: "synthetic" },
+  pricing: { verified: true, billable: false, basis: "FEP", type: "free_entry_point", category: "REFERRAL_CONVERSION", messageCategory: "SERVICE", pricingModel: "PMP", evidenceRef: "synthetic", observedAt: ago(3 * 24 * 60), verifiedAt: ago(3 * 24 * 60), validUntil: ago(-3 * 24 * 60), form: "FREEFORM" }
+} });
+const openWindow = (minutes = 60, stateData = freeEvidence) => sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at,last_inbound_at) VALUES('owner',?,'LANGUAGE',?,?,?,?)")
+  .run(OWNER, stateData, ago(minutes), ago(minutes), ago(minutes));
 const alerts = () => sqlite.prepare("SELECT id FROM audit_log WHERE action='REPLY_WATCHDOG_ALERT'").all().length;
 const run = (send = vi.fn(async () => undefined), now = NOW) => runReplyWatchdog(db, { now, alertWaId: OWNER, send }).then((raised) => ({ raised, send }));
 
@@ -125,7 +129,14 @@ describe("reply watchdog on the database", () => {
     expect(raised).toEqual(["NO_REPLIES"]);
     expect(send).not.toHaveBeenCalled();
     // eslint-disable-next-line no-console -- asserting on the spy
-    expect(console.error).toHaveBeenCalledWith("REPLY_WATCHDOG_WHATSAPP_SKIPPED_NO_OPEN_WINDOW");
+    expect(console.error).toHaveBeenCalledWith("REPLY_WATCHDOG_WHATSAPP_SKIPPED_NOT_FREE");
+  });
+
+  it("logs but does not send inside the window when no free entry point is proven", async () => {
+    openWindow(60, "{}"); inbound(5);
+    const { raised, send } = await run();
+    expect(raised).toEqual(["NO_REPLIES"]);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("survives a failing alert send", async () => {

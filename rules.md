@@ -649,12 +649,16 @@ No production test runs during the freeze. Before any future authorized producti
 - The first non-proactive reply after that referral is free at any step, once. Later replies need the stored Meta pricing proof (`free_entry_point`, not billable, unexpired). The 24-hour service window alone is never proof.
 - A guided reply blocked only for missing proof is held and sent once when the proof arrives, only while that message is still the chat latest and the step is unchanged. Order and payment messages are never held or replayed.
 - An unexpected charge sets the `WABA_GLOBAL` pause: it stops every paid-risk path and the monthly allowance, and never stops replies proven free by an ad free entry point. A recipient block stays in force for that recipient.
+- FEP eligibility (INCIDENT-038): the chat's stored `freeMessagingEvidence` is preserved by every step, cancellation and Admin reset. An ad referral is recorded even when its message arrives after a later-sent message; the 24-hour limit is measured from the referral's own timestamp.
+- Every outbound path, including owner alerts, passes the same stored free-message guard. No sender may treat an open service window as proof of a free message.
+- Quota verification: monthly figures come from Meta `pricing_analytics` in the WhatsApp account's own timezone, and are treated as delayed. Remaining allowance is never inferred by subtraction from a live snapshot.
 - The 1,000 monthly free service messages are not used until metered from Meta `pricing_analytics` (stored hourly in `configuration` `whatsapp.pricing_month`) and shown to have headroom. D1 outbound counts are never used as the quota.
 
 ## GFS-WA-RELIABILITY-001 (owner, INCIDENT-037, 2026-12-16; permanent)
 
 - A saved conversation step is not evidence that the customer received anything. Recovery is declared from customer outcomes (reply accepted by Meta per inbound message, and a checkout that reaches an order), never from send counts.
 - Every inbound message ends as replied, held for proof, blocked as paid, or suppressed with a named reason. Stuck chats are repaired at their current step; never restart everyone from WELCOME.
+- Pending reply recovery: a question blocked by the free-only guard is asked again before any typed message is accepted as its answer. Recovery re-sends only the current step, once, and never an order or payment message.
 - Alerts: oldest held reply over 15 minutes, language-menu blocks, high blocked volume and an active charge pause are recorded hourly. A policy block is never hidden to clear an alert.
 - CAPI delivery, free replies, charge-risk paths, held-reply recovery and alerts are separate controls. A failure in conversion reporting never stops checkout.
-- Rollback: never to a version or configuration with `WHATSAPP_REACTIVE_RESPONSE_ENABLED` other than `false` (API `913a0a9e` and older).
+- Safe rollback: only to a tagged `gfs-lkg-*` version whose `WHATSAPP_REACTIVE_RESPONSE_ENABLED` is `false`, checked before deploying it. Never API `913a0a9e` or older.

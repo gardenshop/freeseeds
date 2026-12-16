@@ -64,6 +64,31 @@ describe("ad referrals and charge pauses", () => {
   });
 });
 
+describe("ad referral that arrives after the customer's next message", () => {
+  // WhatsApp can deliver two quick messages in reverse order: the ad click is sent first and arrives second.
+  const arrive = async (referralAgeSeconds: number) => {
+    const { db } = await setup(7 * DAY - 60);
+    const from = "920000000002";
+    const now = Math.floor(Date.now() / 1000);
+    for (const message of [
+      { id: "synthetic-second-sent", at: now, referral: undefined },
+      { id: "synthetic-first-sent", at: now - referralAgeSeconds, referral: { source_type: "ad", ctwa_clid: "synthetic-click" } }
+    ]) {
+      const payload = { entry: [{ changes: [{ value: { messages: [{ id: message.id, from, type: "text", timestamp: String(message.at), text: { body: "hello" }, ...(message.referral ? { referral: message.referral } : {}) }] } }] }] };
+      await persistWebhookRecords(db, payload, new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer, crypto.randomUUID());
+      await persistInboundConversationActivity(db, [{ id: message.id, from, kind: "text", providerTimestamp: new Date(message.at * 1000).toISOString(), ...(message.referral ? { referral: { sourceType: "ad", ctwaClid: "synthetic-click" } } : {}) }]);
+    }
+    const row = await db.prepare("SELECT last_inbound_message_id AS id FROM whatsapp_conversations WHERE wa_id=?").bind(from).first<{ id: string }>();
+    return { latest: row?.id, decision: await evaluateStoredFreeWhatsAppOutbound(db, from, "en", new Date(), { allowFepOpeningResponse: true }) };
+  };
+  it("keeps the ad click, without moving the latest message back", async () => {
+    expect(await arrive(2)).toMatchObject({ latest: "synthetic-second-sent", decision: { eligible: true, basis: "FEP_OPENING_RESPONSE" } });
+  });
+  it("gives nothing when the late ad click is more than 24 hours old", async () => {
+    expect(await arrive(DAY + 60)).toMatchObject({ latest: "synthetic-second-sent", decision: { eligible: false } });
+  });
+});
+
 describe("free entry point evidence", () => {
   it.each([["inside seven days", 7 * DAY - 60], ["rounded up to the next minute", 7 * DAY + 60]])("is accepted when the window ends %s", async (_name, seconds) => {
     const { db } = await setup(seconds);

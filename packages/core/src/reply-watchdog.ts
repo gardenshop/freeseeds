@@ -1,3 +1,5 @@
+import { evaluateStoredFreeWhatsAppOutbound } from "./free-messaging";
+
 // REPLY-WATCHDOG: alerts when customers write in and nothing goes out, or sends start failing, and
 // records the WhatsApp number's quality rating once a day. Counts only; no customer data is logged.
 
@@ -7,7 +9,6 @@ const GRACE_MS = 2 * 60_000;
 const FAILURE_RATE_LIMIT = 0.05;
 // Bounded reads: D1 row quota matters. Well above 15 minutes of webhook rows at peak traffic.
 const EVENT_SCAN_LIMIT = 2000;
-const SERVICE_WINDOW_MS = 23 * 60 * 60_000;
 
 export type ReplyHealth = { inbound: number; sent: number; failed: number };
 export type ReplyAlertReason = "NO_REPLIES" | "SEND_FAILURES";
@@ -44,12 +45,11 @@ async function recordOnce(db: D1Database, id: string, action: string, entityType
   return Number(result.meta?.changes ?? 0) > 0;
 }
 
-// A free-form text is only deliverable (and free) inside the recipient's open service window.
+// An open service window alone does not make a message free. The alert passes the same guard as a customer reply.
 async function canMessage(db: D1Database, waId: string, now: Date): Promise<boolean> {
   const paused = await db.prepare("SELECT 1 AS n FROM whatsapp_system_send_pauses WHERE status='ACTIVE' LIMIT 1").first();
   if (paused) return false;
-  const row = await db.prepare("SELECT last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(waId).first<{ last_inbound_at: string | null }>();
-  return Boolean(row?.last_inbound_at) && now.getTime() - Date.parse(row!.last_inbound_at!) < SERVICE_WINDOW_MS;
+  return (await evaluateStoredFreeWhatsAppOutbound(db, waId, "en", now)).eligible;
 }
 
 export type ReplyWatchdogOptions = {
@@ -83,7 +83,7 @@ export async function runReplyWatchdog(db: D1Database, options: ReplyWatchdogOpt
     try {
       if (!(await canMessage(db, to, options.now))) {
         // eslint-disable-next-line no-console -- visible reason the WhatsApp alert was not sent
-        console.error("REPLY_WATCHDOG_WHATSAPP_SKIPPED_NO_OPEN_WINDOW");
+        console.error("REPLY_WATCHDOG_WHATSAPP_SKIPPED_NOT_FREE");
         continue;
       }
       await options.send(to, `Get Free Seeds bot alert: ${reason === "NO_REPLIES" ? "messages are arriving but no replies are going out" : "message sending is failing"}. Last 15 minutes: received ${health.inbound}, sent ${health.sent}, failed ${health.failed}.`);
