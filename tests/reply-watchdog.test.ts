@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../apps/api/src/index";
-import { evaluateReplyHealth, readReplyHealth, recordDailyPhoneQuality, runReplyWatchdog } from "../packages/core/src/reply-watchdog";
+import { evaluateReplyHealth, readReplyHealth, recordDailyPhoneQuality, recordPricingSnapshot, runReplyWatchdog } from "../packages/core/src/reply-watchdog";
 
 const NOW = new Date("2026-12-12T10:00:00.000Z");
 const OWNER = "923001234567";
@@ -200,5 +200,25 @@ describe("daily phone quality log", () => {
     const ratingOnly = vi.fn(async (url: string) => url.includes("messaging_limit_tier") ? new Response("", { status: 400 }) : Response.json({ quality_rating: "GREEN" })) as unknown as typeof fetch;
     expect(await recordDailyPhoneQuality(db, config(ratingOnly), NOW)).toBe(true);
     expect(JSON.parse(rows()[0]!.metadata_json)).toEqual({ qualityRating: "GREEN", messagingLimitTier: null });
+  });
+});
+
+describe("Meta pricing snapshot", () => {
+  it("keeps the account timezone and Meta's own day boundaries, and leaves the day before the month out of the totals", async () => {
+    const at = (iso: string) => Date.parse(iso) / 1000;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).includes("timezone_id")
+      ? Response.json({ timezone_id: "0" })
+      : Response.json({ pricing_analytics: { data: [{ data_points: [
+        { start: at("2026-11-29T19:00:00Z"), pricing_type: "FREE_CUSTOMER_SERVICE", pricing_category: "SERVICE", volume: 7 },
+        { start: at("2026-11-30T19:00:00Z"), pricing_type: "FREE_CUSTOMER_SERVICE", pricing_category: "SERVICE", volume: 42 },
+        { start: at("2026-12-11T19:00:00Z"), pricing_type: "REGULAR", pricing_category: "SERVICE", volume: 1, cost: 0.015 }
+      ] }] } })) as unknown as typeof fetch;
+    expect(await recordPricingSnapshot(db, { accessToken: "synthetic", wabaId: "1", graphVersion: "v26.0", fetcher }, NOW)).toBe(true);
+    const row = sqlite.prepare("SELECT value FROM configuration WHERE key='whatsapp.pricing_month'").get() as { value: string };
+    expect(JSON.parse(row.value)).toMatchObject({
+      timezoneId: "0",
+      totals: { "FREE_CUSTOMER_SERVICE:SERVICE": { volume: 42 }, "REGULAR:SERVICE": { volume: 1, cost: 0.015 } },
+      days: { "2026-11-29T19:00": { "FREE_CUSTOMER_SERVICE:SERVICE": 7 }, "2026-11-30T19:00": { "FREE_CUSTOMER_SERVICE:SERVICE": 42 } }
+    });
   });
 });

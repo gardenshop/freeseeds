@@ -150,21 +150,31 @@ export async function recordPricingSnapshot(db: D1Database, config: { accessToke
   const key = "whatsapp.pricing_month";
   const current = await db.prepare("SELECT updated_at FROM configuration WHERE key=?").bind(key).first<{ updated_at: string }>();
   if (current && now.getTime() - Date.parse(current.updated_at) < 60 * 60_000) return false;
-  const start = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000);
+  // Meta's month starts at midnight in the account's timezone, so read from a day earlier and keep the raw day boundaries.
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000;
+  const start = monthStart - 86_400;
+  const headers = { authorization: `Bearer ${config.accessToken}` };
+  const account = await (config.fetcher ?? fetch)(`https://graph.facebook.com/${config.graphVersion}/${encodeURIComponent(config.wabaId)}?fields=timezone_id`, { headers })
+    .then((reply) => reply.json() as Promise<{ timezone_id?: unknown }>).catch(() => ({ timezone_id: undefined }));
   const fields = `pricing_analytics.start(${start}).end(${Math.floor(now.getTime() / 1000)}).granularity(DAILY).metric_types(COST,VOLUME).dimensions(PRICING_CATEGORY,PRICING_TYPE)`;
-  const response = await (config.fetcher ?? fetch)(`https://graph.facebook.com/${config.graphVersion}/${encodeURIComponent(config.wabaId)}?fields=${fields}`, { headers: { authorization: `Bearer ${config.accessToken}` } });
+  const response = await (config.fetcher ?? fetch)(`https://graph.facebook.com/${config.graphVersion}/${encodeURIComponent(config.wabaId)}?fields=${fields}`, { headers });
   const body = await response.json().catch(() => ({})) as { pricing_analytics?: { data?: Array<{ data_points?: Array<Record<string, unknown>> }> }; error?: { code?: number; error_subcode?: number } };
   let value: Record<string, unknown>;
   if (response.ok && body.pricing_analytics) {
     const totals: Record<string, { volume: number; cost: number }> = {};
     const paidByDay: Record<string, number> = {};
+    const days: Record<string, Record<string, number>> = {};
     for (const point of body.pricing_analytics.data?.flatMap((item) => item.data_points ?? []) ?? []) {
       const name = `${String(point.pricing_type ?? "UNKNOWN")}:${String(point.pricing_category ?? "UNKNOWN")}`;
+      const bucket = days[new Date(Number(point.start) * 1000).toISOString().slice(0, 16)] ??= {};
+      bucket[name] = (bucket[name] ?? 0) + Number(point.volume ?? 0);
+      // The month begins within 14 hours either side of the UTC boundary, whatever the account's timezone.
+      if (Number(point.start) < monthStart - 14 * 3600) continue;
       const total = totals[name] ??= { volume: 0, cost: 0 };
       total.volume += Number(point.volume ?? 0); total.cost += Number(point.cost ?? 0);
       if (point.pricing_type === "REGULAR") { const day = new Date(Number(point.start) * 1000).toISOString().slice(0, 10); paidByDay[day] = (paidByDay[day] ?? 0) + Number(point.volume ?? 0); }
     }
-    value = { monthStart: new Date(start * 1000).toISOString(), totals, paidByDay };
+    value = { monthStart: new Date(monthStart * 1000).toISOString(), timezoneId: account?.timezone_id ?? null, totals, paidByDay, days };
   } else value = { error: { httpStatus: response.status, code: body.error?.code, subcode: body.error?.error_subcode } };
   await db.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES(?,?,'production',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(key, JSON.stringify(value), now.toISOString()).run();
   return true;
