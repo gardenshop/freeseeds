@@ -1302,7 +1302,7 @@ describe("frozen V1 receipt hotfix", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM capi_events").get()).toEqual({ count: 0 });
   });
 
-  it("keeps the WABA-wide billing pause active for the isolated relay response", async () => {
+  it("lets the free ad opening reply through an active WABA-wide billing pause and leaves the pause in place", async () => {
     const testRuntime = { ...(env() as unknown as Record<string, unknown>), DEPLOYMENT_STATE: "ISOLATED_WHATSAPP_TEST", RECOVERY_MODE: "true", WHATSAPP_TEST_MODE: "true", WHATSAPP_TEST_RECIPIENT: sender, WHATSAPP_TEST_WINDOW_START: new Date(Date.now() - 1_000).toISOString(), WHATSAPP_TEST_RELAY_SECRET: relaySecret } as never;
     const incidentHash = "d".repeat(64);
     const now = new Date().toISOString();
@@ -1311,8 +1311,8 @@ describe("frozen V1 receipt hotfix", () => {
     const opening = { from: sender, id: "synthetic-global-pause-opening", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Synthetic greeting" }, referral: { ctwa_clid: "synthetic-global-pause-click", source_type: "ad" } };
     const response = await relayCallback([opening], [], testRuntime as unknown as Record<string, unknown>);
     expect(response.status).toBe(200);
-    expect(sends).toHaveLength(0);
-    expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("welcome_reply:synthetic-global-pause-opening")).toMatchObject({ status: "PERMANENT_FAILURE", last_error: "FREE_MESSAGE_BLOCKED:GLOBAL_BILLING_INCIDENT_PAUSE" });
+    expect(sends).toHaveLength(1);
+    expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").get("welcome_reply:synthetic-global-pause-opening")).not.toMatchObject({ last_error: "FREE_MESSAGE_BLOCKED:GLOBAL_BILLING_INCIDENT_PAUSE" });
     expect(sqlite.prepare("SELECT status FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL'").get()).toEqual({ status: "ACTIVE" });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payments").get()).toEqual({ count: 0 });
@@ -4070,5 +4070,59 @@ describe("GFS-REPLY-RECOVERY-001 a message that was left without a reply", () =>
     expect(sends).toHaveLength(before + 1);
     expect(body()).toContain("type your answer");
     expect(conversation()?.state).toBe("OFFER");
+  });
+});
+
+describe("GFS-FREE-MESSAGING-001 a reply waiting for Meta's free-window proof", () => {
+  const run = () => api.scheduled({ scheduledTime: Date.now(), cron: "* * * * *", noRetry: vi.fn() } as unknown as ScheduledController, env());
+  const jobs = () => sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE kind='WHATSAPP_HELD_FREE_REPLY'").all().map((row) => ({ ...row }));
+  const due = () => sqlite.prepare("UPDATE outbox_jobs SET available_at=? WHERE kind='WHATSAPP_HELD_FREE_REPLY'").run(new Date(Date.now() - 1000).toISOString());
+  const prove = () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.freeMessagingEvidence',json(?)) WHERE wa_id=?").run(JSON.stringify({
+      fep: { sourceType: "CTWA_AD", clickIdHash: "a".repeat(64), referralAt: at(-120_000), firstBusinessResponseAt: at(-60_000), expiryVerified: true, verifiedAt: at(-30_000), verifiedExpiresAt: at(86_400_000), expiryEvidenceRef: "synthetic" },
+      pricing: { verified: true, billable: false, basis: "FEP", type: "free_entry_point", category: "REFERRAL_CONVERSION", messageCategory: "SERVICE", pricingModel: "PMP", form: "FREEFORM", evidenceRef: "synthetic", observedAt: at(-30_000), verifiedAt: at(-30_000), validUntil: at(86_400_000) }
+    }), sender);
+  };
+  const blockedOffer = async (locale: "EN" | "UR") => {
+    await inbound("START");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.freeMessagingEvidence') WHERE wa_id=?").run(sender);
+    injectSyntheticFreeEvidence = false;
+    const before = sends.length;
+    await inbound(tap(`LANG_${locale}`));
+    expect(sends).toHaveLength(before);
+    expect(conversation()?.state).toBe("OFFER");
+    expect(jobs()).toEqual([{ status: "PENDING", last_error: null }]);
+    return before;
+  };
+  afterEach(() => { injectSyntheticFreeEvidence = true; });
+
+  it.each(["EN", "UR"] as const)("sends nothing until the proof exists, then sends the offer once and its buttons work (%s)", async (locale) => {
+    const before = await blockedOffer(locale);
+    due();
+    await run();
+    expect(sends).toHaveLength(before);
+    expect(jobs()).toEqual([{ status: "PENDING", last_error: null }]);
+    prove();
+    due();
+    await run();
+    expect(sends).toHaveLength(before + 1);
+    expect(jobs()).toEqual([{ status: "SENT", last_error: null }]);
+    expect(buttons()).toContain("CONTINUE_ORDER");
+    due();
+    await run();
+    expect(sends).toHaveLength(before + 1);
+    await inbound(tap("CONTINUE_ORDER"));
+    expect(conversation()?.state).toBe("FERTILIZER");
+  });
+
+  it("is dropped, not sent late, once the customer has written again", async () => {
+    const before = await blockedOffer("EN");
+    sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_message_id='synthetic-newer' WHERE wa_id=?").run(sender);
+    prove();
+    due();
+    await run();
+    expect(sends).toHaveLength(before);
+    expect(jobs()).toEqual([{ status: "PERMANENT_FAILURE", last_error: "HELD_REPLY_SUPERSEDED" }]);
   });
 });

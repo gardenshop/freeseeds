@@ -201,7 +201,7 @@ No production test runs during the freeze. Before any future authorized producti
 - Customer copy follows the pinned English or Urdu choice; Urdu is RTL with Latin tokens isolated; no HTML/CSS in payloads. No stock or scarcity claims.
 - CAPI, relay, reminder and order-intent automation stay OFF unless separately authorized. Automated postal tracking and paid notifications stay OFF.
 - Every reply to a customer's own message, including a receipt acknowledgement, may use the reactive reply budget. Reminders, recovery messages and notices never use it.
-- Owner decision 2026-12-16, after Meta first charged for a reactive reply: replies are free-only and `WHATSAPP_REACTIVE_RESPONSE_ENABLED=false`. Turning paid replies on again needs a new owner decision. A billable delivery sets the `WABA_GLOBAL` pause; it is lifted only after owner review, by deleting that row (which re-arms the guard).
+- Owner decision 2026-12-16, after Meta first charged for a reactive reply: replies are free-only and `WHATSAPP_REACTIVE_RESPONSE_ENABLED=false`. Turning paid replies on again needs a new owner decision. A billable delivery sets the `WABA_GLOBAL` pause; see GFS-FREE-MESSAGING-001 for what it blocks. It is lifted only after owner review, by deleting that row (which re-arms the guard).
 - Free entry point proof: Meta ends the window seven days after the first reply, rounded up to the next minute. Accept at most two minutes over, and never send past the seven days.
 - 30-minute workflow: the payment options are a reply, so every customer gets them and the deadline starts at their earliest delivery or read. The +10, +25 and expiry messages are proactive and go only where verified free; a skipped one records its reason and rewrites no reply accounting. Expiry never depends on a message.
 - Meta pricing since 2026-10-01: replies in the 24-hour window are free only for the first 1,000 per number per month; Utility templates are billed. A click-to-WhatsApp free window remains free. An open service window alone is not free. Using the monthly free tier needs an owner decision.
@@ -641,3 +641,20 @@ No production test runs during the freeze. Before any future authorized producti
 - Synchronisation: a workbook settlement becomes a Purchase candidate only when the workbook supplies the actual receipt date in a receipt-date column.
 - Recovery: events are sent earliest first, within the hourly limit, each at most once. A refused or unanswered phone-matched send sets `capi.phone_match` to `HALTED` and leaves click-id delivery running; a refused click-id send still halts `capi.delivery`. Every conversion has one outcome in Admin, COD Sync, Needs attention.
 - Rollback: phone matching off with `capi.phone_match=OFF`, all sending off with `capi.delivery=OFF`, both without a deploy. Events already accepted by Meta cannot be withdrawn.
+
+## GFS-FREE-MESSAGING-001 (owner, INCIDENT-037, 2026-12-16; permanent)
+
+- Replies are free-only. No paid reply, paid fallback or paid rollback without a new owner decision.
+- The free entry point comes from a signed webhook referral with `source_type` `ad`, with or without `ctwa_clid`. A missing click ID affects attribution only, never free-message eligibility. No referral, or a non-ad referral, gives nothing.
+- The first non-proactive reply after that referral is free at any step, once. Later replies need the stored Meta pricing proof (`free_entry_point`, not billable, unexpired). The 24-hour service window alone is never proof.
+- A guided reply blocked only for missing proof is held and sent once when the proof arrives, only while that message is still the chat latest and the step is unchanged. Order and payment messages are never held or replayed.
+- An unexpected charge sets the `WABA_GLOBAL` pause: it stops every paid-risk path and the monthly allowance, and never stops replies proven free by an ad free entry point. A recipient block stays in force for that recipient.
+- The 1,000 monthly free service messages are not used until metered from Meta `pricing_analytics` (stored hourly in `configuration` `whatsapp.pricing_month`) and shown to have headroom. D1 outbound counts are never used as the quota.
+
+## GFS-WA-RELIABILITY-001 (owner, INCIDENT-037, 2026-12-16; permanent)
+
+- A saved conversation step is not evidence that the customer received anything. Recovery is declared from customer outcomes (reply accepted by Meta per inbound message, and a checkout that reaches an order), never from send counts.
+- Every inbound message ends as replied, held for proof, blocked as paid, or suppressed with a named reason. Stuck chats are repaired at their current step; never restart everyone from WELCOME.
+- Alerts: oldest held reply over 15 minutes, language-menu blocks, high blocked volume and an active charge pause are recorded hourly. A policy block is never hidden to clear an alert.
+- CAPI delivery, free replies, charge-risk paths, held-reply recovery and alerts are separate controls. A failure in conversion reporting never stops checkout.
+- Rollback: never to a version or configuration with `WHATSAPP_REACTIVE_RESPONSE_ENABLED` other than `false` (API `913a0a9e` and older).

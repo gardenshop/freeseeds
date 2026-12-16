@@ -1,6 +1,6 @@
 import { registerCodSyncRoute } from "./cod-sync";
 import { formatPkr } from "../../../packages/core/src/currency";
-import { recordDailyPhoneQuality, runReplyWatchdog } from "../../../packages/core/src/reply-watchdog";
+import { recordDailyPhoneQuality, recordPricingSnapshot, runReplyWatchdog, runStalledReplyWatch } from "../../../packages/core/src/reply-watchdog";
 import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, runCapiDryRun, sendCapiEvents } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
@@ -1002,6 +1002,51 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   return sent;
 }
 
+// GFS-FREE-MESSAGING-001: a reply blocked only because Meta's free-window proof has not arrived yet is held and sent
+// once the proof is stored, while the message is still the chat's latest. Order and payment messages are never held.
+const HELD_REPLY_KIND = "WHATSAPP_HELD_FREE_REPLY";
+const HELD_REPLY_MESSAGE_KINDS = new Set(["LANGUAGE_SELECTION", "CONVERSATION_OFFER", "CONVERSATION_REVIEW", "CONVERSATION_REPLY"]);
+const HELD_REPLY_MAX_AGE_MS = 23 * 60 * 60 * 1000;
+type HeldReply = { waId: string; inboundId: string; state: string; reply: string; options: ConversationReplyOptions; kind: string; locale: "en" | "ur" };
+
+async function holdBlockedReply(db: D1Database, held: HeldReply, sourceKey: string): Promise<void> {
+  const now = new Date().toISOString();
+  const options = { ...(held.options.buttons ? { buttons: held.options.buttons } : {}), ...(held.options.list ? { list: held.options.list } : {}) };
+  await db.prepare("INSERT OR IGNORE INTO outbox_jobs (id,idempotency_key,kind,entity_id,payload_json,status,attempts,last_error,available_at,created_at,updated_at) VALUES (?,?,?,?,?,'PENDING',0,NULL,?,?,?)")
+    .bind(crypto.randomUUID(), `held:${sourceKey}`, HELD_REPLY_KIND, held.inboundId, JSON.stringify({ ...held, options }), now, now, now).run();
+}
+
+async function flushHeldReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const db = env.DB;
+  const now = new Date(scheduledTime);
+  const jobs = await db.prepare("SELECT idempotency_key,payload_json,created_at FROM outbox_jobs WHERE kind=? AND status='PENDING' AND available_at<=? ORDER BY available_at,id LIMIT 25").bind(HELD_REPLY_KIND, now.toISOString()).all<{ idempotency_key: string; payload_json: string; created_at: string }>();
+  if (!jobs.results?.length) return;
+  const provider = whatsappProvider(env);
+  const finish = (key: string, status: string, reason: string | null) => db.prepare("UPDATE outbox_jobs SET status=?,last_error=?,payload_json='{}',updated_at=? WHERE idempotency_key=?").bind(status, reason, now.toISOString(), key).run();
+  for (const job of jobs.results) {
+    const held = JSON.parse(job.payload_json) as HeldReply;
+    const chat = await db.prepare("SELECT state,last_inbound_message_id FROM whatsapp_conversations WHERE wa_id=?").bind(held.waId).first<{ state: string; last_inbound_message_id: string | null }>();
+    if (!chat || chat.last_inbound_message_id !== held.inboundId || chat.state !== held.state) { await finish(job.idempotency_key, "PERMANENT_FAILURE", "HELD_REPLY_SUPERSEDED"); continue; }
+    if (now.getTime() - Date.parse(job.created_at) > HELD_REPLY_MAX_AGE_MS) { await finish(job.idempotency_key, "PERMANENT_FAILURE", "HELD_REPLY_EXPIRED_WITHOUT_FREE_PROOF"); continue; }
+    const decision = await evaluateConversationFreeMessage(db, held.waId, held.locale);
+    if (!decision.eligible || decision.basis !== "FEP") {
+      // Looked at again later; rotating it keeps newer held replies from waiting behind it.
+      await db.prepare("UPDATE outbox_jobs SET available_at=?,updated_at=? WHERE idempotency_key=?").bind(new Date(now.getTime() + 120_000).toISOString(), now.toISOString(), job.idempotency_key).run();
+      continue;
+    }
+    const claimed = await db.prepare("UPDATE outbox_jobs SET status='PROCESSING',updated_at=? WHERE idempotency_key=? AND status='PENDING'").bind(now.toISOString(), job.idempotency_key).run();
+    if (Number(claimed.meta?.changes ?? 0) < 1) continue;
+    const sent = await sendConversationReply(db, provider, held.waId, held.inboundId, held.reply, held.options, job.idempotency_key, { kind: held.kind, locale: held.locale });
+    if (sent.sent && sent.messageId) {
+      const actionIds = [...(held.options.buttons ?? []).map(({ id }) => id), ...(held.options.list?.rows ?? []).map(({ id }) => id)];
+      const at = new Date().toISOString();
+      await db.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.currentPromptHash',?,'$.currentPromptActionIds',json(?),'$.currentPromptState',?,'$.currentPromptPresentedAt',?),updated_at=?
+        WHERE wa_id=? AND last_inbound_message_id=? AND state=?`).bind(await hashSourceEvidence(sent.messageId), JSON.stringify(actionIds), held.state, at, at, held.waId, held.inboundId, held.state).run();
+    }
+    await finish(job.idempotency_key, sent.sent ? "SENT" : "PERMANENT_FAILURE", sent.sent ? null : "HELD_REPLY_NOT_SENT");
+  }
+}
+
 // GFS-REPLY-RECOVERY-001: answers a message whose reply failed, once, from a queue of inbound message ids.
 const REPLY_RECOVERY_KEY = "whatsapp.reply_recovery";
 // The steps at which a customer is answering a question, so a file there is a mistake that needs an answer.
@@ -1099,7 +1144,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   // Both are reads; the window is still judged first below.
   const [inboundContext,freeDecision]=await Promise.all([
     db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>(),
-    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), association.kind === "LANGUAGE_SELECTION" || association.kind === "WELCOME_REPLY", knownRetry, knownRetryKeyHash, recipientWaId)
+    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), !association.proactive, knownRetry, knownRetryKeyHash, recipientWaId)
   ]);
   // A late-input notice answers an older message by definition; the window is still the chat's own latest inbound.
   const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE?inboundContext?.last_inbound_at??null:null;
@@ -2393,6 +2438,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply, options, sendIdempotencyKey, association);
   const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string;last_error:string|null}>();
   const freePolicyBlocked = failedReply?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") ?? false;
+  if (freePolicyBlocked && !data.orderId && !options.flow && !options.image && association.kind && HELD_REPLY_MESSAGE_KINDS.has(association.kind) && data.language) {
+    await holdBlockedReply(db, { waId: event.from, inboundId: event.id, state: nextState, reply, options, kind: association.kind, locale: data.language }, sendIdempotencyKey);
+  }
   if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(storedState, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
   if (sent.sent && sent.messageId) {
     const promptHash = await hashSourceEvidence(sent.messageId);
@@ -3213,10 +3261,21 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
   }
 }
 
+// Meta's month-to-date free and paid message counts. Read-only, at most once an hour.
+async function snapshotPricing(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const now = new Date(scheduledTime);
+  if (!env.DB || isRecoveryMode(env) || env.META_PROVIDER_ENABLED !== "true" || now.getUTCMinutes() % 10 !== 7) return;
+  try { await recordPricingSnapshot(env.DB, { accessToken: env.META_ACCESS_TOKEN, wabaId: env.META_WABA_ID, graphVersion: env.META_GRAPH_VERSION ?? "v26.0" }, now); }
+  // eslint-disable-next-line no-console -- a failed read must be visible; no customer data
+  catch { console.error("PRICING_SNAPSHOT_FAILED"); }
+}
+
 async function watchReplies(env: Env["Bindings"], scheduledTime: number): Promise<void> {
   const now = new Date(scheduledTime);
   if (env.REPLY_WATCHDOG === "false" || !env.DB || now.getUTCMinutes() % 5 !== 0) return;
   try {
+    // eslint-disable-next-line no-console -- a failed check must be visible; no customer data
+    await runStalledReplyWatch(env.DB, now).catch(() => console.error("STALLED_REPLY_WATCH_FAILED"));
     await runReplyWatchdog(env.DB, { now, alertWaId: env.REPLY_WATCHDOG_ALERT_WA_ID, send: (to, body) => whatsappProvider(env).sendText(to, body) });
     // Recovery mode makes no Graph calls. The owner alert is sent only when its recipient secret is set.
     if (now.getUTCMinutes() === 0 && env.WHATSAPP_QUALITY_LOG === "true" && !isRecoveryMode(env) && env.META_PROVIDER_ENABLED === "true") {
@@ -3236,6 +3295,7 @@ export default {
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
     // Before the recovery-mode exit: silence during recovery is exactly what must be reported.
     await watchReplies(env, controller.scheduledTime);
+    await snapshotPricing(env, controller.scheduledTime);
     await reportCapi(env, controller.scheduledTime);
     if (isRecoveryMode(env)) {
       if (env.DB && env.RECEIPTS) {
@@ -3247,6 +3307,8 @@ export default {
     if(!(await recoveryAccountingAvailable(env.DB)))return;
     // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
     await recoverQueuedReplies(env, controller.scheduledTime).catch(() => console.error("REPLY_RECOVERY_FAILED"));
+    // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+    await flushHeldReplies(env, controller.scheduledTime).catch(() => console.error("HELD_REPLY_FLUSH_FAILED"));
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";
     const recoveryEnabled = env.PAYMENT_CHOICE_RECOVERY_ENABLED === "true";
      const orderIntentAutomationEnabled = env.ORDER_INTENT_AUTOMATION_ENABLED === "true";

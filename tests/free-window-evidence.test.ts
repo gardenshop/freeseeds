@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { evaluateStoredFreeWhatsAppOutbound, FEP_OPENING_POLICY_VERSION } from "../packages/core/src/free-messaging";
-import { persistWebhookRecords } from "../packages/core/src/webhook";
+import { persistInboundConversationActivity, persistWebhookRecords } from "../packages/core/src/webhook";
 import { d1Changes } from "./helpers/d1-changes";
 
 const sender = "920000000000";
@@ -33,6 +33,36 @@ async function setup(windowSeconds: number) {
   await callback({ status: "delivered", timestamp: String(replied + 2) });
   return { db, replied };
 }
+
+describe("ad referrals and charge pauses", () => {
+  const inbound = async (referral: Record<string, string> | undefined) => {
+    const { db } = await setup(7 * DAY - 60);
+    const from = "920000000001";
+    const now = Math.floor(Date.now() / 1000);
+    const payload = { entry: [{ changes: [{ value: { messages: [{ id: "synthetic-inbound", from, type: "text", timestamp: String(now), text: { body: "hello" }, ...(referral ? { referral } : {}) }] } }] }] };
+    await persistWebhookRecords(db, payload, new TextEncoder().encode(JSON.stringify(payload)).buffer as ArrayBuffer, crypto.randomUUID());
+    await persistInboundConversationActivity(db, [{ id: "synthetic-inbound", from, kind: "text", providerTimestamp: new Date(now * 1000).toISOString(), ...(referral ? { referral: { sourceType: referral.source_type!, ...(referral.ctwa_clid ? { ctwaClid: referral.ctwa_clid } : {}) } } : {}) }]);
+    return evaluateStoredFreeWhatsAppOutbound(db, from, "en", new Date(), { allowFepOpeningResponse: true });
+  };
+  it("gives the free first reply to an ad referral that has no click id", async () => {
+    expect(await inbound({ source_type: "ad", source_id: "synthetic-ad" })).toMatchObject({ eligible: true, basis: "FEP_OPENING_RESPONSE" });
+  });
+  it("still gives it to an ad referral with a click id", async () => {
+    expect(await inbound({ source_type: "ad", ctwa_clid: "synthetic-click" })).toMatchObject({ eligible: true, basis: "FEP_OPENING_RESPONSE" });
+  });
+  it.each([["no referral", undefined], ["a post referral", { source_type: "post" }]])("gives nothing to %s", async (_name, referral) => {
+    expect(await inbound(referral)).toMatchObject({ eligible: false });
+  });
+  it("keeps verified free replies going while a charge pause is active, and nothing else", async () => {
+    const { db } = await setup(7 * DAY - 60);
+    const hash = "b".repeat(64), at = new Date().toISOString();
+    await db.prepare("INSERT INTO whatsapp_billing_incidents(provider_message_hash,recipient_hash,category_hash,evidence_hash,detected_at,status) VALUES(?,?,?,?,?,'ACTIVE')").bind(hash, "c".repeat(64), hash, hash, at).run();
+    await db.prepare("INSERT INTO whatsapp_system_send_pauses(pause_key,incident_provider_message_hash,reason_code,status,created_at) VALUES('WABA_GLOBAL',?,'CONFIRMED_BILLABLE_DELIVERY_REQUIRES_OWNER_REVIEW','ACTIVE',?)").bind(hash, at).run();
+    expect(await evaluateStoredFreeWhatsAppOutbound(db, sender)).toMatchObject({ eligible: true, basis: "FEP" });
+    await db.prepare("UPDATE whatsapp_conversations SET state_data='{\"language\":\"en\"}' WHERE wa_id=?").bind(sender).run();
+    expect(await evaluateStoredFreeWhatsAppOutbound(db, sender)).toEqual({ eligible: false, reason: "GLOBAL_BILLING_INCIDENT_PAUSE" });
+  });
+});
 
 describe("free entry point evidence", () => {
   it.each([["inside seven days", 7 * DAY - 60], ["rounded up to the next minute", 7 * DAY + 60]])("is accepted when the window ends %s", async (_name, seconds) => {

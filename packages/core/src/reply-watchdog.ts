@@ -121,3 +121,51 @@ export async function recordDailyPhoneQuality(db: D1Database, config: PhoneQuali
   if (inserted) console.log("WHATSAPP_QUALITY_DAILY", JSON.stringify(metadata));
   return inserted;
 }
+
+/** GFS-WA-RELIABILITY-001: alerts for chats that are waiting on us. A policy block is not a send failure, so the health check above cannot see these. */
+export async function runStalledReplyWatch(db: D1Database, now: Date): Promise<string[]> {
+  const since = new Date(now.getTime() - 30 * 60_000).toISOString();
+  const held = await db.prepare("SELECT COUNT(*) AS n,MIN(created_at) AS oldest FROM outbox_jobs WHERE kind='WHATSAPP_HELD_FREE_REPLY' AND status='PENDING'").first<{ n: number; oldest: string | null }>();
+  const blocked = await db.prepare(`SELECT COALESCE(SUM(kind='LANGUAGE_SELECTION'),0) AS language,COUNT(*) AS n FROM (SELECT kind,last_error,created_at FROM outbound_messages ORDER BY rowid DESC LIMIT 600)
+    WHERE created_at>=? AND last_error LIKE 'FREE_MESSAGE_BLOCKED%'`).bind(since).first<{ language: number; n: number }>();
+  const paused = await db.prepare("SELECT created_at FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL' AND status='ACTIVE'").first<{ created_at: string }>();
+  const found: Array<[string, Record<string, unknown>]> = [];
+  if (held?.oldest && now.getTime() - Date.parse(held.oldest) > 15 * 60_000) found.push(["OLDEST_PENDING_REPLY", { pending: Number(held.n), oldest: held.oldest }]);
+  if (Number(blocked?.language ?? 0) >= 5) found.push(["LANGUAGE_STAGE_BLOCKED", { last30Minutes: Number(blocked!.language) }]);
+  if (Number(blocked?.n ?? 0) >= 20) found.push(["STALLED_CONVERSATIONS", { blockedLast30Minutes: Number(blocked!.n) }]);
+  if (paused) found.push(["FREE_QUOTA_OR_CHARGE_PAUSE", { since: paused.created_at }]);
+  const raised: string[] = [];
+  for (const [reason, detail] of found) {
+    if (!(await recordOnce(db, `reply-watchdog:${reason}:${now.toISOString().slice(0, 13)}`, "REPLY_WATCHDOG_ALERT", "REPLY_WATCHDOG", { reason, ...detail }, now))) continue;
+    raised.push(reason);
+    // eslint-disable-next-line no-console -- the alert itself; counts only
+    console.error("REPLY_WATCHDOG_ALERT", JSON.stringify({ reason, ...detail }));
+  }
+  return raised;
+}
+
+/** Meta's own month-to-date volume and cost by pricing type, refreshed hourly. Aggregate numbers only. */
+export async function recordPricingSnapshot(db: D1Database, config: { accessToken?: string | undefined; wabaId?: string | undefined; graphVersion: string; fetcher?: typeof fetch | undefined }, now: Date): Promise<boolean> {
+  if (!config.accessToken || !config.wabaId) return false;
+  const key = "whatsapp.pricing_month";
+  const current = await db.prepare("SELECT updated_at FROM configuration WHERE key=?").bind(key).first<{ updated_at: string }>();
+  if (current && now.getTime() - Date.parse(current.updated_at) < 60 * 60_000) return false;
+  const start = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000);
+  const fields = `pricing_analytics.start(${start}).end(${Math.floor(now.getTime() / 1000)}).granularity(DAILY).metric_types(COST,VOLUME).dimensions(PRICING_CATEGORY,PRICING_TYPE)`;
+  const response = await (config.fetcher ?? fetch)(`https://graph.facebook.com/${config.graphVersion}/${encodeURIComponent(config.wabaId)}?fields=${fields}`, { headers: { authorization: `Bearer ${config.accessToken}` } });
+  const body = await response.json().catch(() => ({})) as { pricing_analytics?: { data?: Array<{ data_points?: Array<Record<string, unknown>> }> }; error?: { code?: number; error_subcode?: number } };
+  let value: Record<string, unknown>;
+  if (response.ok && body.pricing_analytics) {
+    const totals: Record<string, { volume: number; cost: number }> = {};
+    const paidByDay: Record<string, number> = {};
+    for (const point of body.pricing_analytics.data?.flatMap((item) => item.data_points ?? []) ?? []) {
+      const name = `${String(point.pricing_type ?? "UNKNOWN")}:${String(point.pricing_category ?? "UNKNOWN")}`;
+      const total = totals[name] ??= { volume: 0, cost: 0 };
+      total.volume += Number(point.volume ?? 0); total.cost += Number(point.cost ?? 0);
+      if (point.pricing_type === "REGULAR") { const day = new Date(Number(point.start) * 1000).toISOString().slice(0, 10); paidByDay[day] = (paidByDay[day] ?? 0) + Number(point.volume ?? 0); }
+    }
+    value = { monthStart: new Date(start * 1000).toISOString(), totals, paidByDay };
+  } else value = { error: { httpStatus: response.status, code: body.error?.code, subcode: body.error?.error_subcode } };
+  await db.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES(?,?,'production',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(key, JSON.stringify(value), now.toISOString()).run();
+  return true;
+}
