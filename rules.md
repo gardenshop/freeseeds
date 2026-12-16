@@ -662,3 +662,15 @@ No production test runs during the freeze. Before any future authorized producti
 - Alerts: oldest held reply over 15 minutes, language-menu blocks, high blocked volume and an active charge pause are recorded hourly. A policy block is never hidden to clear an alert.
 - CAPI delivery, free replies, charge-risk paths, held-reply recovery and alerts are separate controls. A failure in conversion reporting never stops checkout.
 - Safe rollback: only to a tagged `gfs-lkg-*` version whose `WHATSAPP_REACTIVE_RESPONSE_ENABLED` is `false`, checked before deploying it. Never API `913a0a9e` or older.
+
+## GFS-WA-QA-001 (owner, WA-TEST-039, 2026-12-16; permanent)
+
+- WhatsApp checkout changes are tested on the isolated QA environment, never with production chats or test messages from the production sender: Worker `getfreeseeds-api-qa`, D1 `getfreeseeds-qa`, R2 `getfreeseeds-qa-receipts`, queue `getfreeseeds-qa-events` and its `-dlq`.
+- The QA Worker runs the production API code unmodified through `scripts/qa/api-qa.ts`. Meta calls are answered and recorded inside it; no other outbound request is allowed.
+- It fails closed: it serves nothing if its configuration contains a production or Hoja identifier, if CAPI is not off, or if its database does not carry the QA marker. It accepts and answers only synthetic `92000…` numbers.
+- QA never receives a production token, app secret, dataset id, database, bucket or queue, and never customer data. Its secrets are random, set with `wrangler secret`, and kept outside Git.
+- Acceptance run: `node scripts/qa/acceptance.mjs <qa-secrets.json>` (English and Urdu, COD and advance, STOP, CANCEL, duplicates, delayed webhooks, provider failure, reminders, expiry, pricing guards). Guard tests: `tests/qa-isolation.test.ts`.
+- A QA or Meta sandbox pass proves checkout behaviour only. It never counts as proof that a production message is free, and QA pricing fixtures are never treated as Meta billing evidence.
+- A Meta test number, when used, lives in its own QA app so production webhook subscriptions are never changed. No payment method and no paid test messages.
+- Simulated purchases and QA events never go to the production conversion dataset. A STOP opt-out is never removed to enable a test.
+- Rollback: deleting the QA Worker and its four resources has no effect on production.
