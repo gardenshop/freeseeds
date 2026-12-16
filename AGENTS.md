@@ -26,3 +26,4 @@ Read `rules.md` before doing anything.
 - **GFS-CAPI-RECOVERY-001:** click id first; hashed-phone matching only while the owner has set `capi.phone_match` to `ON`; WhatsApp replies are free-only. Full rules in `rules.md`.
 - **GFS-FREE-MESSAGING-001:** free-only replies; an ad referral opens the free window with or without a click ID; a charge pause never stops verified free replies; the free-window record is never dropped mid-chat; monthly quota is read in the WhatsApp account timezone. Full rule in `rules.md`.
 - **GFS-WA-RELIABILITY-001:** a saved step is not a delivered reply; declare recovery only from customer outcomes; re-ask a blocked question before taking an answer; roll back only to a tagged free-only version. Full rule in `rules.md`.
+- **GFS-WA-QA-001:** test WhatsApp checkout only on the isolated `getfreeseeds-api-qa` environment (mocked Meta, synthetic numbers, fail-closed); a QA pass is never proof of free production delivery. Full rule in `rules.md`.

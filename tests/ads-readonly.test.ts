@@ -31,7 +31,7 @@ const GRAPH_CALLERS = [
   "packages/core/src/meta-activation.ts",
   "packages/core/src/provider.ts",
   "packages/core/src/reply-watchdog.ts",
-  "scripts/runtime/api-mock-graph.ts"
+  "scripts/qa/api-qa.ts", "scripts/runtime/api-mock-graph.ts"
 ];
 
 describe("GFS-ADS-READONLY-001", () => {
