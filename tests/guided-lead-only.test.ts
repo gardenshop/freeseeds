@@ -4126,3 +4126,28 @@ describe("GFS-FREE-MESSAGING-001 a reply waiting for Meta's free-window proof", 
     expect(jobs()).toEqual([{ status: "PERMANENT_FAILURE", last_error: "HELD_REPLY_SUPERSEDED" }]);
   });
 });
+
+describe("GFS-WA-RELIABILITY-001 recovering a chat stuck at a button step", () => {
+  const run = () => api.scheduled({ scheduledTime: Date.now(), cron: "* * * * *", noRetry: vi.fn() } as unknown as ScheduledController, env());
+  const stuck = async (taps: string[], state: string) => {
+    await inbound("START");
+    for (const id of taps) await inbound(tap(id));
+    expect(conversation()?.state).toBe(state);
+    const id = String((sqlite.prepare("SELECT last_inbound_message_id AS id FROM whatsapp_conversations WHERE wa_id=?").get(sender) as { id: string }).id);
+    sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(new Date(Date.now() - 60_000).toISOString(), sender);
+    sqlite.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('whatsapp.reply_recovery',?,'production',?)").run(JSON.stringify([id]), new Date().toISOString());
+    return sends.length;
+  };
+  it.each([
+    ["EN", "OFFER", ["LANG_EN"]], ["UR", "OFFER", ["LANG_UR"]],
+    ["EN", "FERTILIZER", ["LANG_EN", "CONTINUE_ORDER"]], ["UR", "FERTILIZER", ["LANG_UR", "CONTINUE_ORDER"]],
+    ["EN", "PROVINCE", ["LANG_EN", "CONTINUE_ORDER", "SEEDS_ONLY"]], ["UR", "PROVINCE", ["LANG_UR", "CONTINUE_ORDER", "SEEDS_ONLY"]]
+  ])("%s %s gets the same step again and stays on it", async (_locale, state, taps) => {
+    const before = await stuck(taps, state);
+    const shown = JSON.stringify((sends.at(-1) as { interactive?: { action?: unknown } }).interactive?.action);
+    await run();
+    expect(sends).toHaveLength(before + 1);
+    expect(conversation()?.state).toBe(state);
+    expect(JSON.stringify((sends.at(-1) as { interactive?: { action?: unknown } }).interactive?.action)).toBe(shown);
+  });
+});
