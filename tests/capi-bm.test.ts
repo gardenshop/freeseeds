@@ -299,6 +299,82 @@ describe("business messaging CAPI sending", () => {
   });
 });
 
+describe("business messaging CAPI hashed-phone switch", () => {
+  const phoneSwitch = (value: string) => sqlite.prepare("INSERT INTO configuration(key,value,environment,updated_at) VALUES('capi.phone_match',?,'production',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(value, hoursAgo(48));
+  const phoneState = () => (sqlite.prepare("SELECT value FROM configuration WHERE key='capi.phone_match'").get() as { value: string } | undefined)?.value;
+  const withPage = { ...settings, phoneMatchPageId: "synthetic-page" };
+  const noClick = (id: string, at = hoursAgo(3)) => {
+    seed(id, { clid: null, at });
+    sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,ctwa_clid,source_type,inbound_event_id,received_at) SELECT wa_id,'FIRST',NULL,'ad',?,? FROM customers WHERE id=?").run(`ref-${id}`, new Date(Date.parse(at) - 60_000).toISOString(), `c-${id}`);
+  };
+
+  it.each([undefined, "OFF", "HALTED", "on", "true"])("sends nothing without a click id while the switch is %s", async (value) => {
+    if (value) phoneSwitch(value);
+    noClick("p");
+    const transport = accepted();
+    await sendCapiEvents(db, withPage, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it("sends a referred order by hashed sender number once the switch is ON, with no click id and no raw number", async () => {
+    phoneSwitch("ON");
+    noClick("p");
+    const transport = accepted();
+    expect(await sendCapiEvents(db, withPage, now, transport)).toMatchObject({ sent: 1 });
+    const [body] = sentBodies(transport);
+    expect(Object.keys(body.user_data).sort()).toEqual(["page_id", "ph", "whatsapp_business_account_id"]);
+    expect(body.user_data.ph).toEqual([Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("923000000000"))).toString("hex")]);
+    expect(JSON.stringify(body)).not.toMatch(/923000000000|03001234567|Synthetic/);
+  });
+  it("prefers the genuine click id when there is one", async () => {
+    phoneSwitch("ON");
+    seed("c");
+    const transport = accepted();
+    await sendCapiEvents(db, withPage, now, transport);
+    expect(sentBodies(transport)[0].user_data).toMatchObject({ ctwa_clid: "clid-c" });
+    expect(sentBodies(transport)[0].user_data).not.toHaveProperty("page_id");
+  });
+  it("sends nothing for an order with no ad evidence, or for an opted-out sender", async () => {
+    phoneSwitch("ON");
+    seed("organic", { clid: null });
+    noClick("stopped");
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT 'stop','AD_OPT_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT',wa_id,'x','{}',? FROM customers WHERE id='c-stopped'").run(hoursAgo(1));
+    const transport = accepted();
+    await sendCapiEvents(db, withPage, now, transport);
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it("a rejected phone-matched send stops phone matching only; click-id delivery continues", async () => {
+    phoneSwitch("ON");
+    noClick("p", hoursAgo(5));
+    noClick("p2", hoursAgo(4));
+    seed("c", { at: hoursAgo(2) });
+    const rejected = vi.fn(async () => new Response(JSON.stringify({ error: { code: 100 } }), { status: 400 }));
+    expect(await sendCapiEvents(db, withPage, now, rejected)).toMatchObject({ failed: 1 });
+    expect(phoneState()).toBe("HALTED");
+    expect(switchState()).toBe("ON");
+    const transport = accepted();
+    expect(await sendCapiEvents(db, withPage, now, transport)).toMatchObject({ sent: 1 });
+    expect(stored()).toEqual([{ event_id: "bm_leadsubmitted_SIM-c", send_status: "SENT" }, { event_id: "bm_leadsubmitted_SIM-p", send_status: "FAILED" }]);
+    expect(switchState()).toBe("ON");
+  });
+  it("stops phone-matched sends at once when the switch is turned off during a run", async () => {
+    phoneSwitch("ON");
+    noClick("p", hoursAgo(5));
+    noClick("p2", hoursAgo(4));
+    const transport = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => { phoneSwitch("OFF"); return new Response(JSON.stringify({ events_received: 1 }), { status: 200 }); });
+    expect(await sendCapiEvents(db, withPage, now, transport)).toMatchObject({ sent: 1 });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+  it("sends the earliest event first even when its order changed last", async () => {
+    seed("late-approval", { confirmed: false, state: "PAID", paymentStatus: "PAID", review: "APPROVED", approved: 250, submittedAt: hoursAgo(100), at: hoursAgo(120) });
+    seed("lead", { at: hoursAgo(10) });
+    sqlite.prepare("UPDATE orders SET updated_at=? WHERE id='o-late-approval'").run(hoursAgo(0.5));
+    sqlite.prepare("UPDATE payments SET approved_at=?,updated_at=? WHERE id='p-late-approval'").run(hoursAgo(0.5), hoursAgo(0.5));
+    const transport = accepted();
+    await sendCapiEvents(db, { ...settings, startAt: hoursAgo(160), maxPerRun: 1 }, now, transport);
+    expect(stored()).toEqual([{ event_id: "bm_purchase_SIM-late-approval", send_status: "SENT" }]);
+  });
+});
+
 describe("business messaging CAPI dry run", () => {
   it("builds and counts payloads without network calls, event rows or identifiers in logs", async () => {
     seed("1", { clid: "synthetic-secret-clid" });

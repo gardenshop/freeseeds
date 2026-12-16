@@ -58,6 +58,10 @@ export type CapiSettings = {
 
 /** Kill switch in the configuration table. Sending needs the value ON; a failed or uncertain send sets HALTED. */
 export const CAPI_DELIVERY_KEY = "capi.delivery";
+/** Owner switch for the hashed-phone path. Only the value ON enables it; a rejected phone-matched send sets HALTED. */
+export const CAPI_PHONE_MATCH_KEY = "capi.phone_match";
+// A phone-matched event that Meta did not accept stops phone matching only, never click-id delivery.
+const PHONE_FAULT = "META_CAPI_PHONE_";
 
 export const CAPI_GRAPH_VERSION = "v27.0";
 /** Owner decision (AUTH-028R6): the only destination for conversion events. Anything else sends nothing. */
@@ -212,10 +216,14 @@ async function deliveryOnSince(db: CapiDb): Promise<string | undefined> {
   return row?.value === "ON" ? row.updated_at : undefined;
 }
 
-async function halt(db: CapiDb, stamp: string, reason: string): Promise<void> {
-  await db.prepare("UPDATE configuration SET value='HALTED',updated_by='capi',updated_at=? WHERE key=?").bind(stamp, CAPI_DELIVERY_KEY).run();
-  await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'CAPI_DELIVERY_HALTED','SYSTEM','capi','CAPI','delivery',?,?,?)")
-    .bind(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ reason }), stamp).run();
+async function phoneMatchOn(db: CapiDb): Promise<boolean> {
+  return (await db.prepare("SELECT value FROM configuration WHERE key=?").bind(CAPI_PHONE_MATCH_KEY).first<{ value: string }>())?.value === "ON";
+}
+
+async function halt(db: CapiDb, stamp: string, reason: string, key = CAPI_DELIVERY_KEY): Promise<void> {
+  await db.prepare("UPDATE configuration SET value='HALTED',updated_by='capi',updated_at=? WHERE key=?").bind(stamp, key).run();
+  await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'SYSTEM','capi','CAPI',?,?,?,?)")
+    .bind(crypto.randomUUID(), key === CAPI_DELIVERY_KEY ? "CAPI_DELIVERY_HALTED" : "CAPI_PHONE_MATCH_HALTED", key === CAPI_DELIVERY_KEY ? "delivery" : "phone_match", crypto.randomUUID(), JSON.stringify({ reason }), stamp).run();
 }
 
 /**
@@ -232,7 +240,7 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   if (!since) return result;
   const stamp = now.toISOString();
   // A run that died mid-send, or any problem recorded since delivery was switched on, keeps it stopped.
-  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? AND COALESCE(last_error,'') NOT LIKE '${TRANSIENT}%' LIMIT 1`).bind(since).first();
+  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? AND COALESCE(last_error,'') NOT LIKE '${TRANSIENT}%' AND COALESCE(last_error,'') NOT LIKE '${PHONE_FAULT}%' LIMIT 1`).bind(since).first();
   if (problem) { await halt(db, stamp, "PERSISTENT_OR_UNFINISHED_SEND"); return result; }
   const dayFloor = new Date(Math.max(Date.parse(since), now.getTime() - 86_400_000)).toISOString();
   const faults = await db.prepare(`SELECT COUNT(*) AS n,MAX(updated_at) AS latest FROM capi_events WHERE substr(event_id,1,3)='bm_' AND last_error LIKE '${TRANSIENT}%' AND updated_at>=?`).bind(dayFloor).first<{ n: number; latest: string | null }>();
@@ -246,18 +254,21 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
     if (limit <= 0) return result;
   }
   const floor = Math.max(start, now.getTime() - SEND_AGE_MS);
-  const options = { phoneMatchPageId };
+  // The hashed-phone path needs a Page ID and the owner's switch.
+  const options = { phoneMatchPageId: phoneMatchPageId && await phoneMatchOn(db) ? phoneMatchPageId : undefined };
   const orders = await loadCapiOrders(db, new Date(floor).toISOString(), 500, options);
-  // Oldest first, so an event waiting behind the hourly limit is not overtaken until it expires.
-  for (const row of [...orders].reverse()) {
-    // An order the old pipeline already tried to report as a Purchase is never reported again.
-    const legacyPurchase = await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${row.order_number}`).first();
-    for (const event of planCapiEvents(row, options)) {
+  // Earliest event first, so the event closest to Meta's seven-day limit goes first, whenever its order last changed.
+  const queue = orders.flatMap((row) => planCapiEvents(row, options).map((event) => ({ event, orderNumber: row.order_number })))
+    .filter(({ event }) => Date.parse(event.occurredAt) >= floor && Date.parse(event.occurredAt) <= now.getTime())
+    .sort((a, b) => Date.parse(a.event.occurredAt) - Date.parse(b.event.occurredAt));
+  for (const { event, orderNumber } of queue) {
       if (result.sent >= limit) return result;
-      if (Date.parse(event.occurredAt) < floor || Date.parse(event.occurredAt) > now.getTime() || (event.stage === "Purchase" && legacyPurchase)) continue;
-      // Checked again here: the opt-out or the kill switch may have arrived after the orders were loaded.
-      if (await isOptedOut(db, event.orderId)) break;
+      // An order the old pipeline already tried to report as a Purchase is never reported again.
+      if (event.stage === "Purchase" && await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${orderNumber}`).first()) continue;
+      // Checked again here: the opt-out or a kill switch may have arrived after the orders were loaded.
+      if (await isOptedOut(db, event.orderId)) continue;
       if (!(await deliveryOnSince(db))) return result;
+      if (event.pageId && !(await phoneMatchOn(db))) continue;
       const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
         VALUES (?,?,?,?,?,'SENDING',1,?,?)`).bind(crypto.randomUUID(), event.eventId, event.stage, event.orderId, event.customerId, stamp, stamp).run();
       if (!claim.meta?.changes) continue;
@@ -285,11 +296,11 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
         temporary = true;
         error = `${TRANSIENT}NETWORK`;
       }
+      if (event.pageId && status !== "SENT" && !temporary) error = `${PHONE_FAULT}${(error ?? "META_CAPI_NOT_ACCEPTED").replace(/^META_CAPI_/, "")}`;
       await db.prepare("UPDATE capi_events SET send_status=?,last_error=?,last_response=?,provider_response_id=?,sent_at=?,updated_at=? WHERE event_id=?")
         .bind(status, error, evidence, status === "SENT" ? trace : null, status === "SENT" ? stamp : null, stamp, event.eventId).run();
       result[status === "SENT" ? "sent" : status === "FAILED" ? "failed" : "unknown"] += 1;
-      if (status !== "SENT") { if (!temporary) await halt(db, stamp, error ?? "NOT_ACCEPTED"); return result; }
-    }
+      if (status !== "SENT") { if (!temporary) await halt(db, stamp, error ?? "NOT_ACCEPTED", event.pageId ? CAPI_PHONE_MATCH_KEY : CAPI_DELIVERY_KEY); return result; }
   }
   return result;
 }
