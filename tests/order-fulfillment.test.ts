@@ -115,6 +115,21 @@ describe("Task108 fulfillment: label generation and the article notice", () => {
     expect(count(sqlite, "outbound_messages WHERE status='UNKNOWN_ACCEPTANCE'")).toBe(1);
   });
 
+  // GFS-WEB-006: a website order has no WhatsApp identity. It gets its label and a suppressed job, never a message.
+  it("never messages a website order, even when its phone number already has an open WhatsApp chat", async () => {
+    const { sqlite, db } = database(), r2 = createMemoryR2(); let calls = 0;
+    const known = order(sqlite, "o20", "COD"); order(sqlite, "o21", "COD", { language: "ur" });
+    sqlite.prepare("UPDATE customers SET contact_number=?, wa_id=NULL, whatsapp_number=NULL, normalized_whatsapp_number=NULL WHERE id='c-o21'").run(known);
+    sqlite.prepare("DELETE FROM whatsapp_conversations WHERE id='w-o21'").run();
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('web-order:o21','WEB_ORDER_ACCEPTED','SYSTEM','ORDER','o21','corr-web','{}',?)").run(NOW.toISOString());
+    await allocate(sqlite, "o21", "VPL");
+    const provider = { sendImage: async () => { calls += 1; return { providerMessageId: "x" }; } };
+    for (let run = 0; run < 3; run += 1) await runOrderFulfillment(db, r2.bucket as never, provider, { from: FROM, sender: SENDER, now: new Date(NOW.getTime() + run * 3_600_000), evaluate: allow, noticeFrom: FROM });
+    expect(calls).toBe(0);
+    expect(count(sqlite, "outbound_messages")).toBe(0);
+    expect(sqlite.prepare("SELECT status,last_error FROM outbox_jobs WHERE entity_id='o21'").get()).toMatchObject({ status: "SUPPRESSED", last_error: "RECIPIENT_UNAVAILABLE" });
+  });
+
   it("makes labels for the backlog but never messages an order allocated before the notice cutoff, and fails closed without a cutoff", async () => {
     const { sqlite, db } = database(), r2 = createMemoryR2(); let calls = 0;
     order(sqlite, "o10", "ADVANCE"); order(sqlite, "o11", "ADVANCE"); order(sqlite, "o12", "ADVANCE");
