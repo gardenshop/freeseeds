@@ -1,0 +1,21 @@
+// GFS-WEB-004: SeedExpress sandbox Admin. Sandbox bindings only; never point this at the live database or receipt bucket.
+{
+  "name": "gfs-seedexpress-admin-sandbox",
+  "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "main": "index.ts",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "DEPLOYMENT_STATE": "SEEDEXPRESS_SANDBOX",
+    "ADMIN_EMAIL": "sandbox-admin@seedexpress.invalid",
+    "META_PROVIDER_ENABLED": "false",
+    "REFERENCE_REQUESTS_ENABLED": "false",
+    "WHATSAPP_TEST_RELAY_ENABLED": "false",
+    "META_CAPI_ENABLED": "false",
+    "LABEL_SENDER": "SANDBOX - do not ship"
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "gfs-seedexpress-admin-sandbox", "database_id": "f75f0618-759a-4255-b5d0-124b40d3eef7" }],
+  "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "gfs-seedexpress-receipts-staging" }]
+}

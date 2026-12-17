@@ -5,6 +5,9 @@
  * It writes the same order, payment and COD rows the existing WhatsApp checkout writes, so packing, tracking
  * allocation, labels and COD settlement work unchanged. It needs no migration.
  *
+ * It also serves the content published in Admin (content.ts). The offer version a customer accepts covers both the
+ * canonical prices and the published content version, and both are recorded on the order.
+ *
  * Invariants (see tests/web-intake.test.ts):
  * - A web customer row never carries wa_id, whatsapp_number, normalized_whatsapp_number or bsuid. Those columns are
  *   what messaging paths resolve a recipient from; the typed phone number is a contact number only.
@@ -20,6 +23,7 @@ import {
   normalizePaymentMethodRow,
   quoteOrder,
 } from "@gfs/core";
+import { imageKey, imageMime, readPublished } from "./content";
 
 export type Env = {
   DB: D1Database;
@@ -123,9 +127,12 @@ async function catalog(env: Env) {
     if (rate) delivery[key] = Number(rate.delivery_fee_pkr);
   }
   const tariff = { delivery, seeds: Number(seeds), fertilizer: Number(fertilizer), cod: Number(cod.fee_pkr) };
-  const offerVersion = (await sha256(JSON.stringify(tariff))).slice(0, 16);
+  // Without verifiable published content there is no offer a customer could accept.
+  const published = await readPublished(env.DB);
+  if (!published) throw new Refusal(503, "CONTENT_UNAVAILABLE");
+  const offerVersion = (await sha256(JSON.stringify([tariff, published.version]))).slice(0, 16);
   const methods = env.WEB_ADVANCE_ENABLED === "true" ? (await verifiedMethods(env)).map((m) => ({ id: m.method, displayName: m.displayName })) : [];
-  return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods };
+  return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods, contentVersion: published.version, content: published.content };
 }
 
 /** The same ownership gate Admin approval and the WhatsApp selector apply: enabled, complete, QR independently verified. */
@@ -206,6 +213,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   if (payment === "advance" && !current.advanceEnabled) throw new Refusal(409, "ADVANCE_UNAVAILABLE");
   if (payment === "cod" && !current.codEnabled) throw new Refusal(409, "COD_UNAVAILABLE");
   if (current.offerVersion !== offerVersion) throw new Refusal(409, "OFFER_CHANGED");
+  if (!current.content.active) throw new Refusal(409, "OFFER_INACTIVE");
   let quote;
   try { quote = await quoteOrder(env.DB, { productCode: PRODUCT_CODE, province: PROVINCES[province], fertilizerSelected: fertilizer }); }
   catch { throw new Refusal(409, "OFFER_CHANGED"); }
@@ -247,7 +255,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
       ...quote.items.map((item) => db.prepare(`INSERT INTO order_items(id,order_id,product_id,item_type,product_code,description,quantity,unit_price_pkr,line_total_pkr,created_at)
         VALUES(?,?,(SELECT id FROM products WHERE code=?),?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), orderId, item.code, item.type, item.code, item.name, item.quantity, item.unitPricePkr, item.lineTotalPkr, now)),
       db.prepare("INSERT INTO payments(id,order_id,expected_amount,review_state,created_at,updated_at) VALUES(?,?,?,'PENDING',?,?)").bind(`${orderId}-payment`, orderId, base, now, now),
-      audit(`web-order:${orderId}`, "WEB_SEEDEXPRESS_ORDER", { source: "WEB_SEEDEXPRESS", payment, locale, offerVersion, offerAccepted: true, termsAccepted: true }),
+      audit(`web-order:${orderId}`, "WEB_SEEDEXPRESS_ORDER", { source: "WEB_SEEDEXPRESS", payment, locale, offerVersion, contentVersion: current.contentVersion, tariff: current.tariff, offerAccepted: true, termsAccepted: true }),
       db.prepare("UPDATE order_eligibility_locks SET order_number=? WHERE household_key=? AND order_id=?").bind(identity.orderNumber, household, orderId),
       ...(payment === "cod" ? codStatements(env, orderId, payable, now) : []),
     ]);
@@ -358,6 +366,18 @@ async function methodDetails(env: Env, id: string, qr: boolean): Promise<Respons
   return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
+/** Only images referenced by the published version are served, and only if the stored bytes still match their hash. */
+async function contentImage(env: Env, hash: string): Promise<Response> {
+  const published = await readPublished(env.DB);
+  if (!published?.content.images.some((image) => image.sha256 === hash)) throw new Refusal(404, "NOT_FOUND");
+  const object = await env.RECEIPTS.get(imageKey(hash));
+  if (!object) throw new Refusal(404, "NOT_FOUND");
+  const bytes = await object.arrayBuffer();
+  const mime = imageMime(new Uint8Array(bytes));
+  if (!mime || (await sha256(bytes)) !== hash) throw new Refusal(404, "NOT_FOUND");
+  return new Response(bytes, { headers: { "content-type": mime, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
@@ -377,6 +397,8 @@ export default {
         if (post && order[2] === "/cod") return await switchToCod(env, order[1], body);
         if (post && order[2] === "/receipt") return await submitReceipt(env, order[1], url, body);
       }
+      const media = /^\/v1\/media\/([0-9a-f]{64})$/.exec(path);
+      if (get && media) return await contentImage(env, media[1]);
       const method = /^\/v1\/methods\/([A-Z_]+)(\/qr)?$/.exec(path);
       if (get && method) return await methodDetails(env, method[1], Boolean(method[2]));
       throw new Refusal(404, "NOT_FOUND");

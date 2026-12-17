@@ -10,6 +10,14 @@ import { orderChatWaIdSql } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../packages/core/src/tracking-allocation";
 import admin from "../apps/admin/src/index";
 import { d1Changes } from "./helpers/d1-changes";
+import type { Content } from "../apps/web-intake/src/content";
+
+const CONTENT = JSON.parse(readFileSync("tests/fixtures/seedexpress-content.json", "utf8")) as Content;
+function publishContent(content: unknown, version: number) {
+  const put = sqlite.prepare("INSERT INTO configuration(key,value,environment,is_secret,updated_by,updated_at) VALUES(?,?,'test',0,'test','2026-12-01T00:00:00.000Z') ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+  put.run(`seedexpress_content:v:${version}`, JSON.stringify(content));
+  put.run("seedexpress_content:published", String(version));
+}
 
 const KEY = "k".repeat(40);
 let sqlite: DatabaseSync;
@@ -98,6 +106,7 @@ beforeEach(async () => {
     sqlite.prepare("INSERT INTO province_delivery_rates(id,province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES(?,?,?,1,?,?)").run(`rate-${name}`, name, fee, at, at);
   }
   sqlite.prepare("UPDATE cod_configuration SET enabled=1,revision='synthetic-1' WHERE id='default'").run();
+  publishContent(CONTENT, 1);
   objects = new Map();
   afterCommit = null;
   env = { DB: d1(), RECEIPTS: bucket, INTAKE_KEY: KEY, WEB_INTAKE_ENABLED: "true", WEB_ADVANCE_ENABLED: "true" };
@@ -142,6 +151,87 @@ describe("catalog", () => {
     const before = await offerVersion();
     sqlite.prepare("UPDATE province_delivery_rates SET delivery_fee_pkr=260 WHERE province='Punjab'").run();
     expect(await offerVersion()).not.toBe(before);
+  });
+});
+
+describe("published content", () => {
+  it("serves the published version and nothing from the draft", async () => {
+    sqlite.prepare("INSERT INTO configuration(key,value,environment,is_secret,updated_at) VALUES('seedexpress_content:draft',?,'test',0,'x')").run(JSON.stringify({ ...CONTENT, title: { en: "Unpublished", ur: "Unpublished" } }));
+    const { body } = await call("GET", "/v1/catalog");
+    expect(body.contentVersion).toBe(1);
+    expect(body.content).toEqual(CONTENT);
+  });
+
+  it("gives no offer when nothing is published", async () => {
+    sqlite.prepare("DELETE FROM configuration WHERE key='seedexpress_content:published'").run();
+    expect(await call("GET", "/v1/catalog")).toMatchObject({ status: 503, body: { error: { code: "CONTENT_UNAVAILABLE" } } });
+  });
+
+  for (const [label, sql] of [
+    ["the pointer names a missing version", "UPDATE configuration SET value='9' WHERE key='seedexpress_content:published'"],
+    ["the pointer is not a number", "UPDATE configuration SET value='latest' WHERE key='seedexpress_content:published'"],
+  ]) {
+    it(`gives no offer when ${label}`, async () => {
+      sqlite.prepare(sql).run();
+      expect((await call("GET", "/v1/catalog")).body.error.code).toBe("CONTENT_UNAVAILABLE");
+    });
+  }
+
+  it("gives no offer when the published row does not validate", async () => {
+    publishContent({ ...CONTENT, stockNotice: { en: "English only" } }, 2);
+    expect((await call("GET", "/v1/catalog")).body.error.code).toBe("CONTENT_UNAVAILABLE");
+  });
+
+  it("never returns fields outside the content schema", async () => {
+    publishContent({ ...CONTENT, internalNote: "synthetic-private" }, 2);
+    expect(JSON.stringify((await call("GET", "/v1/catalog")).body)).not.toContain("synthetic-private");
+  });
+
+  it("changes the offer version on publish, and refuses an order accepted under the old one", async () => {
+    const stale = await order(1);
+    publishContent({ ...CONTENT, season: { en: "Spring", ur: "بہار" } }, 2);
+    expect(await offerVersion()).not.toBe(stale.offerVersion);
+    expect(await call("POST", "/v1/orders", stale)).toMatchObject({ status: 409, body: { error: { code: "OFFER_CHANGED" } } });
+    expect(count("orders")).toBe(0);
+  });
+
+  it("gives a rollback a new offer version even though the text is the same", async () => {
+    const first = await offerVersion();
+    publishContent(CONTENT, 2);
+    expect(await offerVersion()).not.toBe(first);
+  });
+
+  it("refuses new orders while the offer is inactive, but still returns an order placed before", async () => {
+    const placed = await create(1);
+    expect(placed.status).toBe(201);
+    publishContent({ ...CONTENT, active: false }, 2);
+    expect(await create(2)).toMatchObject({ status: 409, body: { error: { code: "OFFER_INACTIVE" } } });
+    expect(count("orders")).toBe(1);
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body.orderNumber).toBe(placed.body.orderNumber);
+  });
+
+  it("records the content version and the prices the customer accepted, and keeps them after later changes", async () => {
+    await create(1);
+    publishContent(CONTENT, 2);
+    sqlite.prepare("UPDATE cod_configuration SET fee_pkr=200 WHERE id='default'").run();
+    const row = sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='WEB_SEEDEXPRESS_ORDER'").get() as { metadata_json: string };
+    expect(JSON.parse(row.metadata_json)).toMatchObject({ contentVersion: 1, tariff: { cod: 125, seeds: 0 } });
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body.total).toBe(375);
+  });
+
+  it("serves an image only while the published version references it and its bytes match", async () => {
+    const bytes = png(7);
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    objects.set(`seedexpress-content/${hash}`, bytes.slice().buffer);
+    const get = async () => {
+      const ts = Math.floor(Date.now() / 1000), path = `/v1/media/${hash}`;
+      return (await worker.fetch(new Request(`https://web-intake.internal${path}`, { headers: { "x-gfs-intake": `${ts}.${await signRequest(KEY, ts, "GET", path, new ArrayBuffer(0))}` } }), env)).status;
+    };
+    expect(await get()).toBe(404);
+    publishContent({ ...CONTENT, images: [{ sha256: hash, alt: { en: "Synthetic", ur: "نمونہ" } }] }, 2);
+    expect(await get()).toBe(200);
+    objects.set(`seedexpress-content/${hash}`, png(8).slice().buffer);
+    expect(await get()).toBe(404);
   });
 });
 
