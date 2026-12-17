@@ -1,0 +1,14 @@
+// GFS-WEB-005 SeedExpress production intake. Private: no public route. Bound to the live Admin database and receipt bucket.
+// The committed state is the safe one: intake off, advance off. INTAKE_KEY is a Wrangler secret.
+{
+  "name": "gfs-seedexpress-intake",
+  "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": { "WEB_INTAKE_ENABLED": "false", "WEB_ADVANCE_ENABLED": "false", "WEB_COD_TEST_HOLD": "false" },
+  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-staging", "database_id": "17b7e9f6-e08b-4bff-a756-10de30b49ab1" }],
+  "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "getfreeseeds-receipts-staging" }]
+}
