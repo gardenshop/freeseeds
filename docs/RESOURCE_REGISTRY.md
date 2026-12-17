@@ -3593,3 +3593,14 @@ Registered before creation. Production resources, excluded from the 31 December 
 | Worker, no public route | `gfs-seedexpress-intake` |
 | D1 | `gfs-seedexpress-db` |
 | Turnstile widget | `SeedExpress production` |
+
+## GFS-WEB-006 registrations (2026-12-17, before creation)
+
+Account cb5066a6d71ecdee0bd7ed8aacb4d3c2 (owner). Owner authorization: GFS-WEB-006 brief, 2026-12-17.
+
+| Resource | Purpose | Rollback |
+| --- | --- | --- |
+| Cron trigger `*/10 * * * *` on Worker `gfs-seedexpress-intake` | Send website Lead and Purchase events to Meta | Set `META_CAPI_ENABLED=false`, or deploy with `"crons": []` |
+| D1 binding `WEB_DB` -> `gfs-seedexpress-db` on `gfs-seedexpress-intake` | Read and settle the website event queue | Remove the binding |
+| Tables `meta_events`, `meta_test_sends` in `gfs-seedexpress-db` (migration 0002) and in the staging web database | Event queue without customer contact details | Additive; unused when measurement is off |
+| Secret `META_CAPI_TOKEN` on `gfs-seedexpress-intake` | Conversions API token for dataset 29441865772131916 only | Delete the secret; revoke the token in Events Manager |

@@ -8,7 +8,12 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": false },
-  "vars": { "WEB_INTAKE_ENABLED": "false", "WEB_ADVANCE_ENABLED": "false", "WEB_COD_TEST_HOLD": "false" },
-  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-staging", "database_id": "17b7e9f6-e08b-4bff-a756-10de30b49ab1" }],
+  "vars": { "WEB_INTAKE_ENABLED": "false", "WEB_ADVANCE_ENABLED": "false", "WEB_COD_TEST_HOLD": "false", "META_CAPI_ENABLED": "false", "META_EVENT_SOURCE_URL": "https://freeseeds-seedexpress.pages.dev/" },
+  // GFS-WEB-006: Lead and Purchase sender. It does nothing until META_CAPI_ENABLED is "true" and the META_CAPI_TOKEN secret exists.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "getfreeseeds-staging", "database_id": "17b7e9f6-e08b-4bff-a756-10de30b49ab1" },
+    { "binding": "WEB_DB", "database_name": "gfs-seedexpress-db", "database_id": "89d2b40b-7a14-4ebb-b973-3c9ac7499a7b" }
+  ],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "getfreeseeds-receipts-staging" }]
 }
