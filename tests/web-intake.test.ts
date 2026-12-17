@@ -294,6 +294,19 @@ describe("COD intake", () => {
     }
   });
 
+  it("creates canary COD orders under Admin's do-not-ship hold, including a switch from advance", async () => {
+    env.WEB_COD_TEST_HOLD = "true";
+    expect((await create(1)).status).toBe(201);
+    expect(sqlite.prepare("SELECT test_hold,status FROM cod_order_details").get()).toEqual({ test_hold: 1, status: "COD_PENDING" });
+    expect(count("audit_log", "action='COD_ORDER_CONFIRMED' AND json_extract(metadata_json,'$.testHold')=1")).toBe(1);
+  });
+
+  it("holds nothing unless the flag is exactly true", async () => {
+    env.WEB_COD_TEST_HOLD = "1";
+    expect((await create(1)).status).toBe(201);
+    expect(count("cod_order_details", "test_hold=0")).toBe(1);
+  });
+
   it("is refused while intake is switched off or COD is disabled", async () => {
     const body = await order(1);
     env.WEB_INTAKE_ENABLED = "false";

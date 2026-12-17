@@ -31,6 +31,8 @@ export type Env = {
   INTAKE_KEY?: string;
   WEB_INTAKE_ENABLED?: string;
   WEB_ADVANCE_ENABLED?: string;
+  /** Release canaries only: COD orders are created under Admin's existing do-not-ship hold. */
+  WEB_COD_TEST_HOLD?: string;
 };
 
 const PRODUCT_CODE = "FREE_5_PACK_VEGETABLE_SEEDS";
@@ -170,21 +172,22 @@ const assertInBatch = (db: D1Database, condition: string, ...args: unknown[]) =>
 /** The statements that turn an unpaid DETAILS_COMPLETED order into a confirmed COD order, as the existing checkout does. */
 function codStatements(env: Env, orderId: string, expectedTotal: number, now: string): D1PreparedStatement[] {
   const db = env.DB;
+  const hold = env.WEB_COD_TEST_HOLD === "true" ? 1 : 0;
   return [
     db.prepare(`INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,status,created_at,updated_at)
-      SELECT o.id,o.total_payable,cfg.fee_pkr,o.total_payable+cfg.fee_pkr,cfg.revision,cfg.collection_policy_hash,cfg.remittance_policy_hash,0,'COD_PENDING',?,?
+      SELECT o.id,o.total_payable,cfg.fee_pkr,o.total_payable+cfg.fee_pkr,cfg.revision,cfg.collection_policy_hash,cfg.remittance_policy_hash,?,'COD_PENDING',?,?
       FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_configuration cfg ON cfg.id='default' AND cfg.enabled=1
       WHERE o.id=? AND o.state='DETAILS_COMPLETED' AND o.payment_status='PENDING' AND o.archived_at IS NULL AND o.cancelled_at IS NULL
         AND o.total_payable+cfg.fee_pkr=? AND p.expected_amount=o.total_payable
         AND p.method IS NULL AND p.review_state='PENDING' AND p.approved_amount IS NULL AND p.approved_by IS NULL AND p.approved_at IS NULL AND p.submitted_at IS NULL AND p.customer_transaction_reference IS NULL
         AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)
-        AND NOT EXISTS(SELECT 1 FROM tracking_references t WHERE t.order_id=o.id)`).bind(now, now, orderId, expectedTotal),
-    assertInBatch(db, "EXISTS(SELECT 1 FROM cod_order_details WHERE order_id=? AND test_hold=0 AND status='COD_PENDING')", orderId),
+        AND NOT EXISTS(SELECT 1 FROM tracking_references t WHERE t.order_id=o.id)`).bind(hold, now, now, orderId, expectedTotal),
+    assertInBatch(db, "EXISTS(SELECT 1 FROM cod_order_details WHERE order_id=? AND test_hold=? AND status='COD_PENDING')", orderId, hold),
     db.prepare("UPDATE orders SET state='COD_PENDING',payment_status='COD_PENDING',updated_at=? WHERE id=? AND state='DETAILS_COMPLETED'").bind(now, orderId),
     db.prepare("UPDATE payments SET review_state='COD_PENDING',updated_at=? WHERE order_id=? AND review_state='PENDING'").bind(now, orderId),
     assertInBatch(db, "EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='COD_PENDING' AND o.payment_status='COD_PENDING' AND p.review_state='COD_PENDING')", orderId),
     db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
-      SELECT ?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',order_id,?,json_object('orderId',order_id,'baseAmountPkr',base_amount_pkr,'codFeePkr',cod_fee_pkr,'totalPkr',quoted_total_pkr,'policyRevision',policy_revision,'admission','PUBLIC','testHold',0,'consentSource','WEB_SEEDEXPRESS'),?
+      SELECT ?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',order_id,?,json_object('orderId',order_id,'baseAmountPkr',base_amount_pkr,'codFeePkr',cod_fee_pkr,'totalPkr',quoted_total_pkr,'policyRevision',policy_revision,'admission','PUBLIC','testHold',test_hold,'consentSource','WEB_SEEDEXPRESS'),?
       FROM cod_order_details WHERE order_id=?`).bind(`web-cod:${orderId}`, `web:${orderId}`, now, orderId),
   ];
 }
