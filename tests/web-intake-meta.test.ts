@@ -1,0 +1,168 @@
+/** GFS-WEB-006: the website's Lead and Purchase sender, against the deployed Admin migrations in real SQLite. Synthetic data only. */
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { beforeEach, describe, expect, it } from "vitest";
+import { orderIdOfAttempt, processMetaEvents, SEEDEXPRESS_DATASET, type MetaEnv } from "../apps/web-intake/src/meta";
+
+const d1 = (sqlite: DatabaseSync) => {
+  const statement = (sql: string, args: SQLInputValue[]) => ({
+    bind: (...values: SQLInputValue[]) => statement(sql, values),
+    first: async () => sqlite.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }),
+  });
+  return { prepare: (sql: string) => statement(sql, []) } as unknown as D1Database;
+};
+
+let admin: DatabaseSync, web: DatabaseSync, env: MetaEnv;
+let calls: Array<{ url: string; auth: string; body: { data: Array<Record<string, unknown>>; test_event_code?: string } }>;
+let status: number;
+const fetcher = (async (input: unknown, init?: RequestInit) => {
+  calls.push({ url: String(input), auth: (init!.headers as Record<string, string>).authorization!, body: JSON.parse(String(init!.body)) });
+  return new Response("{}", { status });
+}) as typeof fetch;
+const NOW = 1_797_500_000;
+const run = (now = NOW) => processMetaEvents(env, now, fetcher);
+const attempt = (n: number) => String(n).padStart(32, "0");
+const row = (n: number) => web.prepare("SELECT * FROM meta_events WHERE attempt_id=?").get(attempt(n)) as Record<string, unknown>;
+
+async function order(n: number, patch: { kind?: "cod" | "advance"; hold?: number; contact?: string; name?: string } = {}) {
+  const id = await orderIdOfAttempt(attempt(n)), now = "2026-12-17T06:00:00.000Z";
+  admin.prepare("INSERT INTO customers(id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at) VALUES(?,?,'Synthetic address','Synthetic landmark','Synthetic city',?,'synthetic','synthetic',?,?)").run(`${id}-c`, patch.name ?? "Synthetic Gardener", patch.contact ?? "03001234567", now, now);
+  admin.prepare("INSERT INTO orders(id,order_number,customer_id,internal_sequence,internal_sequence_date,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,created_at,updated_at) VALUES(?,?,?,abs(random() % 1000000000),'2026-12-17','SYNTHETIC',1,0,250,0,250,'Punjab',0,'DETAILS_COMPLETED','PENDING',?,?)").run(id, `FS-SYNTH-${n}`, `${id}-c`, now, now);
+  admin.prepare("INSERT INTO payments(id,order_id,expected_amount,review_state,created_at,updated_at) VALUES(?,?,250,'PENDING',?,?)").run(`${id}-p`, id, now, now);
+  admin.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'WEB_SEEDEXPRESS_ORDER','CUSTOMER','ORDER',?,'synthetic','{}',?)").run(`web-order:${id}`, id, now);
+  if ((patch.kind ?? "cod") === "cod") admin.prepare("INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,status,created_at,updated_at) VALUES(?,250,125,375,1,'h','h',?,'COD_PENDING',?,?)").run(id, patch.hold ?? 0, now, now);
+  web.prepare("INSERT INTO meta_events(attempt_id,lead_event_id,purchase_event_id,ip,user_agent,fbp,fbc,created_at) VALUES(?,?,?,'203.0.113.7','SyntheticBrowser/1.0','fb.1.1797499000000.123',NULL,?)").run(attempt(n), `lead.${n}`, `purchase.${n}`, NOW - 600);
+  return id;
+}
+const paid = (id: string, review = "APPROVED") => {
+  admin.exec("PRAGMA ignore_check_constraints=ON");
+  admin.prepare("UPDATE orders SET payment_status='PAID' WHERE id=?").run(id);
+  admin.prepare("UPDATE payments SET review_state=? WHERE order_id=?").run(review, id);
+};
+
+beforeEach(() => {
+  admin = new DatabaseSync(":memory:");
+  for (const file of readdirSync("migrations").filter((name) => /^\d+.*\.sql$/.test(name)).sort()) admin.exec(readFileSync(`migrations/${file}`, "utf8"));
+  // Only what the sender reads is under test; Admin's write guards have their own suites.
+  for (const { name } of admin.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as Array<{ name: string }>) admin.exec(`DROP TRIGGER "${name}"`);
+  admin.exec("PRAGMA foreign_keys=OFF");
+  web = new DatabaseSync(":memory:");
+  // The website repository's migration 0002, without its foreign key to a table this suite does not need.
+  web.exec(`CREATE TABLE meta_events (attempt_id TEXT PRIMARY KEY, lead_event_id TEXT NOT NULL UNIQUE, purchase_event_id TEXT NOT NULL UNIQUE, ip TEXT, user_agent TEXT, fbp TEXT, fbc TEXT,
+    lead_state TEXT NOT NULL DEFAULT 'PENDING', purchase_state TEXT NOT NULL DEFAULT 'PENDING', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+    CREATE TABLE meta_test_sends (code TEXT PRIMARY KEY, sent_at INTEGER NOT NULL, status INTEGER NOT NULL);`);
+  env = { DB: d1(admin), WEB_DB: d1(web), META_CAPI_ENABLED: "true", META_CAPI_TOKEN: "synthetic-token-0123456789", META_EVENT_SOURCE_URL: "https://shop.example.test/" };
+  calls = []; status = 200;
+});
+
+describe("SeedExpress Conversions API sender", () => {
+  it("sends nothing unless it is switched on and fully configured", async () => {
+    await order(1);
+    for (const patch of [{ META_CAPI_ENABLED: "false" }, { META_CAPI_TOKEN: "" }, { WEB_DB: undefined }, { META_EVENT_SOURCE_URL: "http://insecure.test/" }]) {
+      expect(await processMetaEvents({ ...env, ...patch }, NOW, fetcher)).toEqual({ sent: 0, skipped: 0, failed: 0 });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("sends Lead once for an accepted COD order, to the SeedExpress dataset, in PKR, and no Purchase", async () => {
+    await order(1);
+    await run();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`https://graph.facebook.com/v27.0/${SEEDEXPRESS_DATASET}/events`);
+    expect(calls[0]!.body.data).toEqual([{ event_name: "Lead", event_time: NOW - 600, event_id: "lead.1", action_source: "website", event_source_url: "https://shop.example.test/", user_data: { client_ip_address: "203.0.113.7", client_user_agent: "SyntheticBrowser/1.0", fbp: "fb.1.1797499000000.123" }, custom_data: { currency: "PKR", value: 375 } }]);
+    expect(row(1)).toMatchObject({ lead_state: "SENT", purchase_state: "PENDING" });
+    await run(NOW + 3600);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps the token out of the URL and sends no name, phone, address or order number", async () => {
+    await order(1);
+    await run();
+    expect(calls[0]!.url).not.toContain("synthetic-token");
+    expect(calls[0]!.auth).toBe("Bearer synthetic-token-0123456789");
+    const body = JSON.stringify(calls[0]!.body);
+    for (const secret of ["Synthetic Gardener", "03001234567", "Synthetic address", "Synthetic city", "FS-SYNTH", "web-"]) expect(body).not.toContain(secret);
+  });
+
+  it("sends Purchase only after COD money is recorded, once", async () => {
+    const id = await order(1);
+    await run();
+    await run(NOW + 3600);
+    expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead"]);
+    paid(id, "COD_PAID");
+    await run(NOW + 7200);
+    await run(NOW + 10800);
+    expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead", "Purchase"]);
+    expect(calls[1]!.body.data[0]).toMatchObject({ event_id: "purchase.1", event_time: NOW + 7200, custom_data: { currency: "PKR", value: 375 } });
+  });
+
+  it("does not send Purchase for a receipt that is only under review, and does once the payment is approved", async () => {
+    const id = await order(1, { kind: "advance" });
+    admin.prepare("UPDATE payments SET review_state='REVIEW' WHERE order_id=?").run(id);
+    admin.prepare("UPDATE orders SET state='PAYMENT_REVIEW' WHERE id=?").run(id);
+    await run();
+    expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead"]);
+    paid(id);
+    await run(NOW + 3600);
+    expect(calls.at(-1)!.body.data).toEqual([expect.objectContaining({ event_name: "Purchase", custom_data: { currency: "PKR", value: 250 } })]);
+  });
+
+  it("does not treat a PAID flag without an approval as a purchase", async () => {
+    const id = await order(1, { kind: "advance" });
+    admin.prepare("UPDATE orders SET payment_status='PAID' WHERE id=?").run(id);
+    await run();
+    expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead"]);
+  });
+
+  it("never sends a held, canary or classified test order, and clears the stored IP and browser", async () => {
+    await order(1, { hold: 1 });
+    await order(2, { contact: "03000000000" });
+    await order(3, { name: "CANARY DO NOT SHIP" });
+    const id = await order(4);
+    admin.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('t','ORDER_CLASSIFIED_TEST','ADMIN','ORDER',?,'synthetic','{}','2026-12-17')").run(id);
+    await run();
+    expect(calls).toEqual([]);
+    for (const n of [1, 2, 3, 4]) expect(row(n)).toMatchObject({ lead_state: "SKIPPED", purchase_state: "SKIPPED", ip: null, user_agent: null, fbp: null });
+  });
+
+  it("drops the Purchase of a cancelled order and clears the stored IP and browser", async () => {
+    const id = await order(1);
+    await run();
+    admin.prepare("UPDATE orders SET cancelled_at='2026-12-17' WHERE id=?").run(id);
+    await run(NOW + 3600);
+    expect(row(1)).toMatchObject({ lead_state: "SENT", purchase_state: "SKIPPED", ip: null, user_agent: null });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("retries a failed send with the same event ID and gives up after twelve tries", async () => {
+    await order(1);
+    status = 500;
+    for (let i = 0; i < 12; i += 1) await run(NOW + i * 600);
+    expect(calls).toHaveLength(12);
+    expect(new Set(calls.map((c) => c.body.data[0]!.event_id))).toEqual(new Set(["lead.1"]));
+    expect(row(1)).toMatchObject({ lead_state: "FAILED", tries: 12 });
+  });
+
+  it("sends one labelled verification pair per test event code, and nothing with that code afterwards", async () => {
+    env.META_TEST_EVENT_CODE = "TEST12345";
+    await run();
+    await run(NOW + 600);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.test_event_code).toBe("TEST12345");
+    expect(calls[0]!.body.data.map((e) => e.event_name)).toEqual(["Lead", "Purchase"]);
+    await order(1);
+    await run(NOW + 1200);
+    expect(calls[1]!.body.test_event_code).toBeUndefined();
+  });
+
+  it("does not write the Admin database", async () => {
+    const id = await order(1);
+    paid(id, "COD_PAID");
+    const snapshot = () => JSON.stringify(["orders", "payments", "audit_log", "customers", "outbox_jobs", "capi_events"].map((t) => admin.prepare(`SELECT * FROM ${t}`).all()));
+    const before = snapshot();
+    await run();
+    expect(snapshot()).toBe(before);
+  });
+});

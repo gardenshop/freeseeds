@@ -23,9 +23,11 @@ import {
   normalizePaymentMethodRow,
   quoteOrder,
 } from "@gfs/core";
+import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 import { imageKey, imageMime, readPublished } from "./content";
+import { processMetaEvents, type MetaEnv } from "./meta";
 
-export type Env = {
+export type Env = MetaEnv & {
   DB: D1Database;
   RECEIPTS: R2Bucket;
   INTAKE_KEY?: string;
@@ -145,7 +147,11 @@ async function verifiedMethods(env: Env) {
   return (rows.results ?? []).map((row) => normalizePaymentMethodRow(row)).filter((m) => m.qrOwnerVerified && isPaymentMethodComplete(m));
 }
 
-type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; method?: string };
+/**
+ * `tracking` is the order's one article number: VPL once COD is confirmed, RGL only once an advance payment is verified.
+ * It is allocated, not dispatched. `verified` and `rejected` describe an advance payment after Admin's decision.
+ */
+type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; method?: string; tracking?: string; verified?: true; rejected?: true };
 
 const requestKey = (ref: string) => `web-request:seedexpress:${ref}`;
 
@@ -155,14 +161,39 @@ async function findRequest(env: Env, ref: string): Promise<{ orderId: string; fi
 }
 
 async function view(env: Env, orderId: string): Promise<OrderView> {
-  const row = await env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.cancelled_at,o.archived_at,p.method,p.review_state,cod.quoted_total_pkr
-    FROM orders o JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id WHERE o.id=?`).bind(orderId)
-    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null }>();
+  const row = await env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.cancelled_at,o.archived_at,p.method,p.review_state,cod.quoted_total_pkr,t.prefix,t.sequence,${PUBLIC_ARTICLE_SQL("t")} AS article
+    FROM orders o JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id LEFT JOIN tracking_references t ON t.order_id=o.id WHERE o.id=?`).bind(orderId)
+    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null; prefix: string | null; sequence: number | null; article: string | null }>();
   if (!row) throw new Refusal(503, "ORDER_INCONSISTENT");
   const closed = Boolean(row.cancelled_at || row.archived_at) || row.state === "CANCELLED" || row.state === "EXPIRED";
-  if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr) };
+  const tracking = (prefix: string) => !closed && row.article && row.prefix === prefix && Number(row.sequence) >= ARTICLE_SERIES_START ? { tracking: row.article } : {};
+  if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr), ...tracking("VPL") };
   const state = closed ? "CLOSED" : row.state === "DETAILS_COMPLETED" && row.review_state === "PENDING" ? "AWAITING_PAYMENT" : "RECEIPT_REVIEW";
-  return { orderNumber: row.order_number, state, total: Number(row.total_payable), ...(row.method ? { method: row.method } : {}) };
+  const verified = !closed && row.payment_status === "PAID" && row.review_state === "APPROVED";
+  return {
+    orderNumber: row.order_number, state, total: Number(row.total_payable), ...(row.method ? { method: row.method } : {}),
+    ...(verified ? { verified: true as const, ...tracking("RGL") } : {}),
+    ...(!closed && row.state === "PAYMENT_REJECTED" ? { rejected: true as const } : {}),
+  };
+}
+
+/**
+ * The view a customer is answered with. A confirmed COD order or verified advance order that has no number yet gets
+ * one here, from the allocator fulfillment uses; the minute job and every later status read retry a failed attempt.
+ * A release canary (held COD order, created only while WEB_COD_TEST_HOLD is on) is numbered under the same rules.
+ */
+async function answer(env: Env, orderId: string): Promise<OrderView> {
+  const before = await view(env, orderId);
+  if (before.tracking || (before.state !== "COD_CONFIRMED" && !before.verified)) return before;
+  const actor = "web-seedexpress";
+  const allocation = await autoAllocateTrackingReference(env.DB, orderId, actor);
+  if (allocation.status === "NOT_ELIGIBLE" && before.state === "COD_CONFIRMED" && env.WEB_COD_TEST_HOLD === "true") {
+    try {
+      const held = await allocateTrackingReference(env.DB, { orderId, prefix: "VPL", actor: `${actor}:canary`, eligibilitySql: TRACKING_ELIGIBILITY_SQL.VPL.replace("cod.test_hold=0", "cod.test_hold=1") });
+      if (held.status !== "ALLOCATED" && held.status !== "EXISTING") return before;
+    } catch { return before; }
+  } else if (allocation.status !== "ALLOCATED" && allocation.status !== "EXISTING") return before;
+  return view(env, orderId);
 }
 
 /** Aborts the surrounding batch (which is one transaction) unless the condition holds. */
@@ -205,7 +236,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
     const found = await findRequest(env, ref);
     if (!found) return null;
     if (found.fingerprint !== fingerprint) throw new Refusal(409, "CONFLICT");
-    return json(await view(env, found.orderId));
+    return json(await answer(env, found.orderId));
   };
   // A committed order is returned even if intake was switched off or prices changed since.
   const existing = await replay();
@@ -268,7 +299,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
     await db.prepare("DELETE FROM order_eligibility_locks WHERE household_key=? AND order_id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(household, orderId, orderId).run();
     throw error;
   }
-  return json(await view(env, orderId), 201);
+  return json(await answer(env, orderId), 201);
 }
 
 async function switchToCod(env: Env, ref: string, body: ArrayBuffer): Promise<Response> {
@@ -279,7 +310,7 @@ async function switchToCod(env: Env, ref: string, body: ArrayBuffer): Promise<Re
   const before = await view(env, found.orderId);
   if (before.state === "COD_CONFIRMED") {
     if (before.total !== data.expectedTotal) throw new Refusal(409, "OFFER_CHANGED");
-    return json(before);
+    return json(await answer(env, found.orderId));
   }
   if (before.state !== "AWAITING_PAYMENT") throw new Refusal(409, "SWITCH_NOT_ALLOWED");
   if (env.WEB_INTAKE_ENABLED !== "true") throw new Refusal(503, "INTAKE_DISABLED");
@@ -290,10 +321,10 @@ async function switchToCod(env: Env, ref: string, body: ArrayBuffer): Promise<Re
     await env.DB.batch(codStatements(env, found.orderId, Number(data.expectedTotal), new Date().toISOString()));
   } catch {
     const after = await view(env, found.orderId);
-    if (after.state === "COD_CONFIRMED") return json(after);
+    if (after.state === "COD_CONFIRMED") return json(await answer(env, found.orderId));
     throw new Refusal(409, "SWITCH_NOT_ALLOWED");
   }
-  return json(await view(env, found.orderId));
+  return json(await answer(env, found.orderId));
 }
 
 function receiptMime(bytes: Uint8Array): "image/png" | "image/jpeg" {
@@ -382,6 +413,9 @@ async function contentImage(env: Env, hash: string): Promise<Response> {
 }
 
 export default {
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await processMetaEvents(env);
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -395,7 +429,7 @@ export default {
         if (get && !order[2]) {
           const found = await findRequest(env, order[1]);
           if (!found) throw new Refusal(404, "NOT_FOUND");
-          return json(await view(env, found.orderId));
+          return json(await answer(env, found.orderId));
         }
         if (post && order[2] === "/cod") return await switchToCod(env, order[1], body);
         if (post && order[2] === "/receipt") return await submitReceipt(env, order[1], url, body);

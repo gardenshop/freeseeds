@@ -25,6 +25,8 @@ const MARKETING_API = /ads_management|\bact_(\d|\$|\{)|\/(adaccounts|campaigns|a
 const GRAPH_CALLERS = [
   "apps/admin/src/index.ts",
   "apps/api/src/index.ts",
+  // GFS-WEB-006: conversion events only, POST /<SeedExpress dataset>/events with the dataset fixed in code.
+  "apps/web-intake/src/meta.ts",
   "packages/core/src/capi-bm.ts",
   "packages/core/src/capi-provider.ts",
   "packages/core/src/capi-test.ts",

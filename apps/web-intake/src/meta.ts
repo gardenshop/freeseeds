@@ -1,0 +1,131 @@
+/**
+ * GFS-WEB-006: Lead and Purchase events for the SeedExpress website, sent from the server to Meta's Conversions API.
+ *
+ * Separate from the WhatsApp conversion pipeline: its own dataset, token, queue table (in the website's database) and
+ * cron. It reads the Admin database and never writes it. The dataset ID is fixed in code.
+ *
+ * - Lead: once per accepted order, with the event ID the browser also sent, so Meta deduplicates the pair.
+ * - Purchase: once per order, only after Admin records the money: a verified advance payment or a collected COD.
+ * - Held, test and canary orders are never sent. No name, phone, address, order number or tracking number is sent.
+ */
+export const SEEDEXPRESS_DATASET = "29441865772131916";
+const GRAPH = "https://graph.facebook.com/v27.0";
+const DAY = 86400;
+const MAX_TRIES = 12;
+
+export type MetaEnv = {
+  DB: D1Database;
+  /** The website's own database. Holds the meta_events queue. */
+  WEB_DB?: D1Database;
+  META_CAPI_ENABLED?: string;
+  META_CAPI_TOKEN?: string;
+  META_EVENT_SOURCE_URL?: string;
+  /** Set only while verifying in Events Manager > Test events. */
+  META_TEST_EVENT_CODE?: string;
+};
+
+type Row = {
+  attempt_id: string; lead_event_id: string; purchase_event_id: string;
+  ip: string | null; user_agent: string | null; fbp: string | null; fbc: string | null;
+  lead_state: string; purchase_state: string; tries: number; created_at: number;
+};
+type Facts = {
+  state: string; payment_status: string; test_order: number; cancelled_at: string | null; archived_at: string | null;
+  total_payable: number; review_state: string; cod_total: number | null; test_hold: number | null;
+  contact_number: string | null; full_name: string | null; classified_test: number;
+};
+type Event = {
+  event_name: "Lead" | "Purchase"; event_time: number; event_id: string; action_source: "website"; event_source_url: string;
+  user_data: Record<string, string>; custom_data: { currency: "PKR"; value: number };
+};
+
+const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** The same derivation the intake uses when it creates the order. */
+export async function orderIdOfAttempt(attemptId: string): Promise<string> {
+  const id = attemptId;
+  const ref = `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
+  return `web-${hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`web-request:seedexpress:${ref}`))).slice(0, 32)}`;
+}
+
+function event(name: Event["event_name"], id: string, time: number, value: number, url: string, row: Row): Event {
+  return {
+    event_name: name, event_time: time, event_id: id, action_source: "website", event_source_url: url,
+    user_data: {
+      ...(row.ip ? { client_ip_address: row.ip } : {}), ...(row.user_agent ? { client_user_agent: row.user_agent } : {}),
+      ...(row.fbp ? { fbp: row.fbp } : {}), ...(row.fbc ? { fbc: row.fbc } : {}),
+    },
+    custom_data: { currency: "PKR", value },
+  };
+}
+
+async function send(token: string, events: Event[], testCode: string | undefined, fetcher: typeof fetch): Promise<number> {
+  try {
+    const response = await fetcher(`${GRAPH}/${SEEDEXPRESS_DATASET}/events`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ data: events, ...(testCode ? { test_event_code: testCode } : {}) }),
+    });
+    return response.status;
+  } catch { return 0; }
+}
+
+export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now() / 1000), fetcher: typeof fetch = (input, init) => fetch(input, init)): Promise<{ sent: number; skipped: number; failed: number }> {
+  const done = { sent: 0, skipped: 0, failed: 0 };
+  const web = env.WEB_DB, token = env.META_CAPI_TOKEN ?? "", url = env.META_EVENT_SOURCE_URL ?? "";
+  if (env.META_CAPI_ENABLED !== "true" || !web || token.length < 20 || !/^https:\/\/[^/]+\/$/.test(url)) return done;
+
+  const code = env.META_TEST_EVENT_CODE;
+  if (code && /^TEST[0-9A-Z]{1,20}$/.test(code)) {
+    const first = await web.prepare("INSERT OR IGNORE INTO meta_test_sends(code,sent_at,status) VALUES(?,?,0)").bind(code, now).run();
+    if (Number(first.meta?.changes ?? 0) === 1) {
+      const synthetic = { ip: "203.0.113.10", user_agent: "SeedExpress-CAPI-verification/1.0", fbp: null, fbc: null } as Row;
+      const status = await send(token, [event("Lead", `lead.verification.${code}`, now, 375, url, synthetic), event("Purchase", `purchase.verification.${code}`, now, 375, url, synthetic)], code, fetcher);
+      await web.prepare("UPDATE meta_test_sends SET status=? WHERE code=?").bind(status, code).run();
+    }
+  }
+
+  const due = await web.prepare(`SELECT * FROM meta_events WHERE (lead_state='PENDING' OR purchase_state='PENDING') AND checked_at<=? ORDER BY checked_at LIMIT 20`).bind(now - 300).all<Row>();
+  for (const row of due.results ?? []) {
+    let lead = row.lead_state, purchase = row.purchase_state, tries = Number(row.tries);
+    const facts = await env.DB.prepare(`SELECT o.state,o.payment_status,o.test_order,o.cancelled_at,o.archived_at,o.total_payable,p.review_state,cod.quoted_total_pkr AS cod_total,cod.test_hold,c.contact_number,c.full_name,
+        EXISTS(SELECT 1 FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action='ORDER_CLASSIFIED_TEST') AS classified_test
+      FROM orders o JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
+      WHERE o.id=? AND EXISTS(SELECT 1 FROM audit_log w WHERE w.id='web-order:'||o.id)`).bind(await orderIdOfAttempt(row.attempt_id)).first<Facts>();
+    const skip = () => { if (lead === "PENDING") { lead = "SKIPPED"; done.skipped += 1; } if (purchase === "PENDING") { purchase = "SKIPPED"; done.skipped += 1; } };
+    if (!facts) { if (now - row.created_at > DAY) skip(); }
+    else if (Number(facts.test_order) === 1 || Number(facts.test_hold ?? 0) === 1 || Number(facts.classified_test) === 1 || facts.contact_number === "03000000000" || /\bcanary\b/i.test(facts.full_name ?? "")) skip();
+    else {
+      const value = Number(facts.cod_total ?? facts.total_payable);
+      const events: Event[] = [];
+      if (lead === "PENDING") {
+        if (now - row.created_at > 6 * DAY) { lead = "SKIPPED"; done.skipped += 1; }
+        else events.push(event("Lead", row.lead_event_id, row.created_at, value, url, row));
+      }
+      if (purchase === "PENDING") {
+        const paid = facts.payment_status === "PAID" && (facts.cod_total !== null || facts.review_state === "APPROVED");
+        if (paid) events.push(event("Purchase", row.purchase_event_id, now, value, url, row));
+        else if (facts.cancelled_at || facts.archived_at || facts.state === "CANCELLED" || facts.state === "EXPIRED" || now - row.created_at > 120 * DAY) { purchase = "SKIPPED"; done.skipped += 1; }
+      }
+      if (events.length) {
+        const status = await send(token, events, undefined, fetcher);
+        const names = new Set(events.map((e) => e.event_name));
+        if (status >= 200 && status < 300) {
+          if (names.has("Lead")) lead = "SENT";
+          if (names.has("Purchase")) purchase = "SENT";
+          done.sent += events.length;
+        } else {
+          tries += 1;
+          if (tries >= MAX_TRIES) {
+            if (names.has("Lead")) lead = "FAILED";
+            if (names.has("Purchase")) purchase = "FAILED";
+            done.failed += events.length;
+          }
+        }
+      }
+    }
+    const finished = lead !== "PENDING" && purchase !== "PENDING";
+    await web.prepare(`UPDATE meta_events SET lead_state=?,purchase_state=?,tries=?,checked_at=?${finished ? ",ip=NULL,user_agent=NULL,fbp=NULL,fbc=NULL" : ""} WHERE attempt_id=?`)
+      .bind(lead, purchase, tries, now, row.attempt_id).run();
+  }
+  return done;
+}

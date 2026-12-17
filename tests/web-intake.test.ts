@@ -7,7 +7,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import worker, { signRequest, type Env } from "../apps/web-intake/src/index";
 import { orderChatWaIdSql } from "@gfs/core";
-import { allocatePendingTrackingReferences } from "../packages/core/src/tracking-allocation";
+import { allocatePendingTrackingReferences, allocateTrackingReference, ARTICLE_NUMBER_PATTERN } from "../packages/core/src/tracking-allocation";
 import admin from "../apps/admin/src/index";
 import { d1Changes } from "./helpers/d1-changes";
 import type { Content } from "../apps/web-intake/src/content";
@@ -239,7 +239,7 @@ describe("COD intake", () => {
   it("creates one confirmed COD order in the shape the existing checkout produces", async () => {
     const { status, body } = await create(1);
     expect(status).toBe(201);
-    expect(body).toEqual({ orderNumber: expect.stringMatching(/^FS-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/), state: "COD_CONFIRMED", total: 375 });
+    expect(body).toEqual({ orderNumber: expect.stringMatching(/^FS-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/), state: "COD_CONFIRMED", total: 375, tracking: expect.stringMatching(/^VPL\d{8}$/) });
     expect(sqlite.prepare("SELECT state,payment_status,seed_price,delivery_fee,fertilizer_fee,total_payable,province,offer_code FROM orders").get())
       .toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING", seed_price: 0, delivery_fee: 250, fertilizer_fee: 0, total_payable: 250, province: "Punjab", offer_code: "FREE_5_PACK_VEGETABLE_SEEDS" });
     expect(sqlite.prepare("SELECT expected_amount,review_state,method,approved_amount FROM payments").get()).toEqual({ expected_amount: 250, review_state: "COD_PENDING", method: null, approved_amount: null });
@@ -319,7 +319,7 @@ describe("COD intake", () => {
 });
 
 describe("WhatsApp isolation", () => {
-  const allowed = new Set(["customers", "orders", "order_items", "payments", "payment_receipts", "audit_log", "cod_order_details", "order_eligibility_locks", "order_counters", "order_number_sequences"]);
+  const allowed = new Set(["customers", "orders", "order_items", "payments", "payment_receipts", "audit_log", "cod_order_details", "order_eligibility_locks", "order_counters", "order_number_sequences", "tracking_references", "tracking_reference_sequences"]);
   const tables = () => (sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map((t) => t.name);
   const snapshot = () => Object.fromEntries(tables().filter((t) => !allowed.has(t)).map((t) => [t, JSON.stringify(sqlite.prepare(`SELECT * FROM "${t}"`).all())]));
 
@@ -519,7 +519,7 @@ describe("switching from advance to COD", () => {
   it("converts an unpaid order in place, keeping its number, and is idempotent", async () => {
     const created = await advance(1);
     const switched = await toCod(1);
-    expect(switched).toEqual({ status: 200, body: { orderNumber: created.body.orderNumber, state: "COD_CONFIRMED", total: 375 } });
+    expect(switched).toEqual({ status: 200, body: { orderNumber: created.body.orderNumber, state: "COD_CONFIRMED", total: 375, tracking: expect.stringMatching(/^VPL\d{8}$/) } });
     expect(await toCod(1)).toEqual(switched);
     expect(count("orders")).toBe(1);
     expect(count("audit_log", "action='COD_ORDER_CONFIRMED'")).toBe(1);
@@ -585,12 +585,124 @@ describe("switching from advance to COD", () => {
 });
 
 describe("tracking allocation", () => {
-  it("is picked up by the existing automatic allocator once COD is confirmed, and not while unpaid", async () => {
+  const refs = () => sqlite.prepare("SELECT prefix,month,sequence FROM tracking_references ORDER BY prefix,month,sequence").all();
+  const orderIds = () => (sqlite.prepare("SELECT id FROM orders ORDER BY created_at,id").all() as Array<{ id: string }>).map((o) => o.id);
+  const confirmed = async (n: number) => {
+    // Created with allocation unavailable, so each test decides when and how the number is taken.
+    sqlite.exec("CREATE TABLE parked_migration AS SELECT * FROM cod_schema_migrations WHERE version='0054'; DELETE FROM cod_schema_migrations WHERE version='0054';");
+    const created = await create(n);
+    sqlite.exec("INSERT INTO cod_schema_migrations SELECT * FROM parked_migration; DROP TABLE parked_migration;");
+    expect(created.status).toBe(201);
+    expect(created.body.tracking).toBeUndefined();
+    return (sqlite.prepare("SELECT id FROM orders WHERE order_number=?").get(created.body.orderNumber) as { id: string }).id;
+  };
+  const VPL = (orderId: string, now: string) => allocateTrackingReference(env.DB, { orderId, prefix: "VPL", actor: "synthetic", eligibilitySql: "1=1", now: new Date(now) });
+
+  it("answers a confirmed COD order with its VPL number straight away", async () => {
+    const created = await create(1);
+    expect(created.status).toBe(201);
+    expect(created.body.tracking).toMatch(ARTICLE_NUMBER_PATTERN);
+    expect(created.body.tracking).toMatch(/^VPL\d{4}1000$/);
+    expect(created.body.tracking).toHaveLength(11);
+    expect(count("audit_log", "action='TRACKING_REFERENCE_ALLOCATED'")).toBe(1);
+  });
+
+  it("keeps the same number on retry, on refresh and when the minute job runs", async () => {
+    const first = await create(1);
+    expect((await create(1)).body.tracking).toBe(first.body.tracking);
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toBe(first.body.tracking);
+    expect((await allocatePendingTrackingReferences(env.DB, { fromIso: "2026-12-10T00:00:00.000Z", actor: "synthetic" })).allocated).toBe(0);
+    expect(refs()).toHaveLength(1);
+  });
+
+  it("allocates nothing while an advance order is unpaid or its receipt is only submitted", async () => {
     verifyMethod("JAZZCASH");
-    await create(1); await advance(2);
-    const result = await allocatePendingTrackingReferences(env.DB, { fromIso: "2026-12-10T00:00:00.000Z", actor: "synthetic" });
-    expect(result.allocated).toBe(1);
-    expect(sqlite.prepare("SELECT o.state,t.prefix FROM tracking_references t JOIN orders o ON o.id=t.order_id").all()).toEqual([{ state: expect.any(String), prefix: "VPL" }]);
+    expect((await advance(1)).body.tracking).toBeUndefined();
+    expect((await receipt(1)).body.tracking).toBeUndefined();
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toBeUndefined();
+    expect((await allocatePendingTrackingReferences(env.DB, { fromIso: "2026-12-10T00:00:00.000Z", actor: "synthetic" })).allocated).toBe(0);
+    expect(refs()).toEqual([]);
+  });
+
+  it("still accepts the order when the allocator is unavailable, and numbers it on a later status read", async () => {
+    await confirmed(1);
+    expect(refs()).toEqual([]);
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toMatch(/^VPL\d{4}1000$/);
+  });
+
+  it("does not number a held order unless release canaries are switched on", async () => {
+    env.WEB_COD_TEST_HOLD = "true";
+    const canary = await create(1);
+    expect(canary.body.tracking).toMatch(/^VPL\d{4}1000$/);
+    await confirmed(2);
+    env.WEB_COD_TEST_HOLD = "false";
+    expect((await call("GET", `/v1/orders/${ref(2)}`)).body.tracking).toBeUndefined();
+    expect(refs()).toHaveLength(1);
+  });
+
+  it("gives concurrent website and other-channel allocations different numbers from one sequence", async () => {
+    const web = [await confirmed(1), await confirmed(2), await confirmed(3)];
+    const other = [await confirmed(4), await confirmed(5)];
+    const results = await Promise.all([
+      call("GET", `/v1/orders/${ref(1)}`), call("GET", `/v1/orders/${ref(2)}`), call("GET", `/v1/orders/${ref(3)}`),
+      allocatePendingTrackingReferences(env.DB, { fromIso: "2026-12-10T00:00:00.000Z", actor: "synthetic" }),
+    ]);
+    expect(results).toHaveLength(4);
+    for (const id of [...web, ...other]) expect(count("tracking_references", `order_id='${id}'`)).toBe(1);
+    expect((refs() as Array<{ sequence: number }>).map((r) => r.sequence)).toEqual([1000, 1001, 1002, 1003, 1004]);
+  });
+
+  it("uses the Asia/Karachi month across month and year boundaries", async () => {
+    const [a, b, c, d] = [await confirmed(1), await confirmed(2), await confirmed(3), await confirmed(4)];
+    expect(await VPL(a, "2026-12-31T18:59:59.000Z")).toEqual({ status: "ALLOCATED", reference: "VPL26121000" });
+    expect(await VPL(b, "2026-12-31T19:00:00.000Z")).toEqual({ status: "ALLOCATED", reference: "VPL27011000" });
+    expect(await VPL(c, "2027-01-31T19:00:00.000Z")).toEqual({ status: "ALLOCATED", reference: "VPL27021000" });
+    expect(await VPL(d, "2027-01-15T06:00:00.000Z")).toEqual({ status: "ALLOCATED", reference: "VPL27011001" });
+  });
+
+  it("keeps RGL in the owner's pinned 2611 series", async () => {
+    const id = await confirmed(1);
+    expect(await allocateTrackingReference(env.DB, { orderId: id, prefix: "RGL", actor: "synthetic", eligibilitySql: "1=1", now: new Date("2027-03-10T06:00:00.000Z") })).toEqual({ status: "ALLOCATED", reference: "RGL26111000" });
+  });
+
+  it("pads the month with a leading zero and never changes the 11-character form", async () => {
+    const id = await confirmed(1);
+    const result = await VPL(id, "2027-03-10T06:00:00.000Z");
+    expect(result).toEqual({ status: "ALLOCATED", reference: "VPL27031000" });
+  });
+
+  it("fails safely at 9999 without wrapping, widening or losing the order", async () => {
+    const [a, b] = [await confirmed(1), await confirmed(2)];
+    sqlite.exec("INSERT INTO tracking_reference_sequences(prefix,month,next_sequence) VALUES('VPL','2612',9999)");
+    expect(await VPL(a, "2026-12-17T06:00:00.000Z")).toEqual({ status: "ALLOCATED", reference: "VPL26129999" });
+    expect(await VPL(b, "2026-12-17T06:00:00.000Z")).toEqual({ status: "SEQUENCE_EXHAUSTED" });
+    expect(count("tracking_references", `order_id='${b}'`)).toBe(0);
+    expect(count("orders")).toBe(2);
+  });
+
+  it("hides the number of a cancelled order and never gives it to another order", async () => {
+    const first = await create(1);
+    sqlite.prepare("UPDATE orders SET cancelled_at=?").run("2026-12-17T06:00:00.000Z");
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: first.body.orderNumber, state: "CLOSED", total: 375 });
+    const second = await create(2);
+    expect(second.body.tracking).toMatch(/^VPL\d{4}1001$/);
+    expect(() => sqlite.exec("DELETE FROM tracking_references")).toThrow();
+    expect(orderIds()).toHaveLength(2);
+  });
+
+  it("refuses a change of payment method once a number exists", async () => {
+    verifyMethod("JAZZCASH");
+    await advance(1);
+    const [id] = orderIds();
+    sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic','2026-12-17T06:00:00.000Z')").run(id!);
+    expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
+    expect(count("cod_order_details")).toBe(0);
+  });
+
+  it("records the order language once and does not change it on a retry in the other language", async () => {
+    expect((await create(1, { locale: "ur" })).status).toBe(201);
+    expect((await create(1, { locale: "en" })).body.error.code).toBe("CONFLICT");
+    expect(sqlite.prepare("SELECT json_extract(metadata_json,'$.locale') AS locale FROM audit_log WHERE action='WEB_SEEDEXPRESS_ORDER'").all()).toEqual([{ locale: "ur" }]);
   });
 });
 
@@ -634,6 +746,18 @@ describe("existing Admin, unmodified workflows", () => {
     expect(body.orders[0].source).toBeUndefined();
   });
 
+  it("shows, filters and exports the language each website order was placed in", async () => {
+    const english = await create(1), urdu = await create(2, { locale: "ur" });
+    expect((await get("/api/orders?source=web_ur")).body.orders).toEqual([expect.objectContaining({ orderNumber: urdu.body.orderNumber, language: "ur" })]);
+    expect((await get("/api/orders?source=web_en")).body.orders).toEqual([expect.objectContaining({ orderNumber: english.body.orderNumber, language: "en" })]);
+    const id = (sqlite.prepare("SELECT id FROM orders WHERE order_number=?").get(urdu.body.orderNumber) as { id: string }).id;
+    expect((await get(`/api/orders/${id}`)).body.order.language).toBe("ur");
+    const csv = (await get("/api/orders/export?source=web")).text;
+    expect(csv).toContain('"Website Order Language"');
+    expect(csv.split("\r\n").find((line) => line.includes(urdu.body.orderNumber))).toMatch(/"Urdu"$/);
+    expect(csv.split("\r\n").find((line) => line.includes(english.body.orderNumber))).toMatch(/"English"$/);
+  });
+
   it("offers the source filter on the orders page", async () => {
     const { status, text } = await get("/orders");
     expect(status).toBe(200);
@@ -656,7 +780,10 @@ describe("existing Admin, unmodified workflows", () => {
     expect(await move("DELIVERED", "COLLECTION_PENDING")).toMatchObject({ status: 200 });
     expect(await post(`/api/orders/${id}/mark-payment-received`, { confirmation: number, amountPkr: 375, moNumber: "SYNTHETIC-MO-0001", confirmed: true })).toMatchObject({ status: 200, body: { paymentStatus: "PAID" } });
     expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
-    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: number, state: "COD_CONFIRMED", total: 375 });
+    // Settlement leaves the VPL number the customer was shown unchanged.
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: number, state: "COD_CONFIRMED", total: 375, tracking: created.body.tracking });
+    expect(article).toMatch(/^(GFS-)?VPL/);
+    expect(count("tracking_references")).toBe(1);
     expect(whatsappRows()).toBe(0);
     expect(count("capi_events")).toBe(0);
   });
@@ -668,8 +795,13 @@ describe("existing Admin, unmodified workflows", () => {
     const number = created.body.orderNumber as string, id = orderId(), payment = `${id}-payment`;
     expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number })).toMatchObject({ status: 409, body: { error: "SETTLEMENT_EVIDENCE_REQUIRED" } });
     expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0001" }))
-      .toMatchObject({ status: 200, body: { paymentStatus: "PAID", paymentConfirmationQueue: "SUPPRESSED_LOCALE_UNKNOWN" } });
+      .toMatchObject({ status: 200, body: { paymentStatus: "PAID", paymentConfirmationQueue: "SUPPRESSED_WEB_ORDER" } });
     expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
+    // RGL exists as soon as the approval returns, before any status read or minute job.
+    expect(sqlite.prepare("SELECT prefix,month,sequence FROM tracking_references").all()).toEqual([{ prefix: "RGL", month: "2611", sequence: 1000 }]);
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toMatchObject({ state: "RECEIPT_REVIEW", verified: true, tracking: "RGL26111000" });
+    expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number })).toMatchObject({ status: 200, body: { alreadyApproved: true, paymentConfirmationQueue: "SUPPRESSED_WEB_ORDER" } });
+    expect(count("tracking_references")).toBe(1);
     expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
     expect(whatsappRows()).toBe(0);
     expect(count("capi_events")).toBe(0);
