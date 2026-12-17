@@ -9,7 +9,8 @@
  * - advance receipt that Admin rejected: does not count;
  * - advance order with no receipt yet: does not count, but reserves the number for `holdMinutes` so that two checkouts
  *   cannot both be asked to pay;
- * - an order created through a test link: counts like any other until Admin records a reset for that test number.
+ * - an order created through a test link: counts like any other until Admin records a reset for that test number;
+ * - an ordinary order that Admin reviewed and released as the operator's own accidental test (GFS-WEB-008): does not count.
  */
 import type { RepeatRule } from "./content";
 
@@ -17,6 +18,9 @@ const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 
 export const testOrderKey = (orderId: string) => `web-test:${orderId}`;
+/** Written only by Admin's controlled review of one order. */
+export const releaseKey = (orderId: string) => `web-test-release:${orderId}`;
+export const isReleasedOrderSql = (orderIdSql: string) => `EXISTS(SELECT 1 FROM audit_log web_release WHERE web_release.id='web-test-release:'||${orderIdSql})`;
 export const isTestOrderSql = (orderIdSql: string) => `EXISTS(SELECT 1 FROM audit_log web_test WHERE web_test.id='web-test:'||${orderIdSql})`;
 
 export const RESET_ACTION = "WEB_TEST_ELIGIBILITY_RESET";
@@ -40,6 +44,7 @@ const BLOCKING_SQL = `SELECT accepted_at, reserved_at FROM (
     FROM customers c JOIN orders o ON o.customer_id=c.id JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
     WHERE c.normalized_contact_number=?1 AND o.id<>?2
       AND EXISTS(SELECT 1 FROM audit_log web WHERE web.id='web-order:'||o.id)
+      AND NOT ${isReleasedOrderSql("o.id")}
       AND NOT (${isTestOrderSql("o.id")} AND o.created_at<=COALESCE((SELECT MAX(x.created_at) FROM audit_log x WHERE x.action='${RESET_ACTION}' AND x.entity_type='${TEST_PHONE_ENTITY}' AND x.entity_id=?1),''))
   ) WHERE accepted_at>?3 OR reserved_at>?4`;
 
@@ -68,7 +73,8 @@ export function assertEligible(db: D1Database, rule: RepeatRule, phone: string, 
 
 export const numberKey = (phone: string) => `seedexpress_test:number:${phone}`;
 export const linkKey = (tokenSha256: string) => `seedexpress_test:link:${tokenSha256}`;
-export type TestLink = { phone: string; advance: boolean; expiresAt: string; revoked?: boolean };
+/** `auto`: issued by the one-field reset. The next reset of the number replaces it. */
+export type TestLink = { phone: string; advance: boolean; expiresAt: string; revoked?: boolean; auto?: boolean };
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export async function tokenHash(token: string): Promise<string> {

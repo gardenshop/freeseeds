@@ -26,7 +26,7 @@ import {
 import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 import { imageKey, imageMime, readPublished } from "./content";
 import { processMetaEvents, type MetaEnv } from "./meta";
-import { activeLink, assertEligible, HOLD_ACTION, nextEligibleAt, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN } from "./eligibility";
+import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN } from "./eligibility";
 
 export type Env = MetaEnv & {
   DB: D1Database;
@@ -152,7 +152,10 @@ async function verifiedMethods(env: Env) {
  * `tracking` is the order's one article number: VPL once COD is confirmed, RGL only once an advance payment is verified.
  * It is allocated, not dispatched. `verified` and `rejected` describe an advance payment after Admin's decision.
  */
-type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; method?: string; tracking?: string; verified?: true; rejected?: true };
+type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; contact?: string; test?: true; method?: string; tracking?: string; verified?: true; rejected?: true };
+
+/** Enough for a customer to recognise their own number, and nothing more. */
+const maskContact = (value: string | null) => value && /^03\d{9}$/.test(value) ? { contact: `03••••••${value.slice(-3)}` } : {};
 
 const requestKey = (ref: string) => `web-request:seedexpress:${ref}`;
 
@@ -162,17 +165,19 @@ async function findRequest(env: Env, ref: string): Promise<{ orderId: string; fi
 }
 
 async function view(env: Env, orderId: string): Promise<OrderView> {
-  const row = await env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.cancelled_at,o.archived_at,p.method,p.review_state,cod.quoted_total_pkr,t.prefix,t.sequence,${PUBLIC_ARTICLE_SQL("t")} AS article
-    FROM orders o JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id LEFT JOIN tracking_references t ON t.order_id=o.id WHERE o.id=?`).bind(orderId)
-    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null; prefix: string | null; sequence: number | null; article: string | null }>();
+  const row = await env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.cancelled_at,o.archived_at,p.method,p.review_state,cod.quoted_total_pkr,t.prefix,t.sequence,${PUBLIC_ARTICLE_SQL("t")} AS article,
+      c.contact_number,(${isTestOrderSql("o.id")} OR COALESCE(cod.test_hold,0)<>0) AS test
+    FROM orders o JOIN customers c ON c.id=o.customer_id JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id LEFT JOIN tracking_references t ON t.order_id=o.id WHERE o.id=?`).bind(orderId)
+    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null; prefix: string | null; sequence: number | null; article: string | null; contact_number: string | null; test: number }>();
   if (!row) throw new Refusal(503, "ORDER_INCONSISTENT");
+  const about = { ...maskContact(row.contact_number), ...(Number(row.test) ? { test: true as const } : {}) };
   const closed = Boolean(row.cancelled_at || row.archived_at) || row.state === "CANCELLED" || row.state === "EXPIRED";
   const tracking = (prefix: string) => !closed && row.article && row.prefix === prefix && Number(row.sequence) >= ARTICLE_SERIES_START ? { tracking: row.article } : {};
-  if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr), ...tracking("VPL") };
+  if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr), ...about, ...tracking("VPL") };
   const state = closed ? "CLOSED" : row.state === "DETAILS_COMPLETED" && row.review_state === "PENDING" ? "AWAITING_PAYMENT" : "RECEIPT_REVIEW";
   const verified = !closed && row.payment_status === "PAID" && row.review_state === "APPROVED";
   return {
-    orderNumber: row.order_number, state, total: Number(row.total_payable), ...(row.method ? { method: row.method } : {}),
+    orderNumber: row.order_number, state, total: Number(row.total_payable), ...about, ...(row.method ? { method: row.method } : {}),
     ...(verified ? { verified: true as const, ...tracking("RGL") } : {}),
     ...(!closed && row.state === "PAYMENT_REJECTED" ? { rejected: true as const } : {}),
   };

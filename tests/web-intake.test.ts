@@ -239,7 +239,7 @@ describe("COD intake", () => {
   it("creates one confirmed COD order in the shape the existing checkout produces", async () => {
     const { status, body } = await create(1);
     expect(status).toBe(201);
-    expect(body).toEqual({ orderNumber: expect.stringMatching(/^FS-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/), state: "COD_CONFIRMED", total: 375, tracking: expect.stringMatching(/^VPL\d{8}$/) });
+    expect(body).toEqual({ orderNumber: expect.stringMatching(/^FS-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/), state: "COD_CONFIRMED", total: 375, contact: "03••••••567", tracking: expect.stringMatching(/^VPL\d{8}$/) });
     expect(sqlite.prepare("SELECT state,payment_status,seed_price,delivery_fee,fertilizer_fee,total_payable,province,offer_code FROM orders").get())
       .toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING", seed_price: 0, delivery_fee: 250, fertilizer_fee: 0, total_payable: 250, province: "Punjab", offer_code: "FREE_5_PACK_VEGETABLE_SEEDS" });
     expect(sqlite.prepare("SELECT expected_amount,review_state,method,approved_amount FROM payments").get()).toEqual({ expected_amount: 250, review_state: "COD_PENDING", method: null, approved_amount: null });
@@ -519,7 +519,7 @@ describe("switching from advance to COD", () => {
   it("converts an unpaid order in place, keeping its number, and is idempotent", async () => {
     const created = await advance(1);
     const switched = await toCod(1);
-    expect(switched).toEqual({ status: 200, body: { orderNumber: created.body.orderNumber, state: "COD_CONFIRMED", total: 375, tracking: expect.stringMatching(/^VPL\d{8}$/) } });
+    expect(switched).toEqual({ status: 200, body: { orderNumber: created.body.orderNumber, state: "COD_CONFIRMED", total: 375, contact: "03••••••567", tracking: expect.stringMatching(/^VPL\d{8}$/) } });
     expect(await toCod(1)).toEqual(switched);
     expect(count("orders")).toBe(1);
     expect(count("audit_log", "action='COD_ORDER_CONFIRMED'")).toBe(1);
@@ -683,7 +683,7 @@ describe("tracking allocation", () => {
   it("hides the number of a cancelled order and never gives it to another order", async () => {
     const first = await create(1);
     sqlite.prepare("UPDATE orders SET cancelled_at=?").run("2026-12-17T06:00:00.000Z");
-    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: first.body.orderNumber, state: "CLOSED", total: 375 });
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: first.body.orderNumber, state: "CLOSED", total: 375, contact: "03••••••567" });
     const second = await create(2);
     expect(second.body.tracking).toMatch(/^VPL\d{4}1001$/);
     expect(() => sqlite.exec("DELETE FROM tracking_references")).toThrow();
@@ -781,7 +781,7 @@ describe("existing Admin, unmodified workflows", () => {
     expect(await post(`/api/orders/${id}/mark-payment-received`, { confirmation: number, amountPkr: 375, moNumber: "SYNTHETIC-MO-0001", confirmed: true })).toMatchObject({ status: 200, body: { paymentStatus: "PAID" } });
     expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
     // Settlement leaves the VPL number the customer was shown unchanged.
-    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: number, state: "COD_CONFIRMED", total: 375, tracking: created.body.tracking });
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: number, state: "COD_CONFIRMED", total: 375, contact: "03••••••567", tracking: created.body.tracking });
     expect(article).toMatch(/^(GFS-)?VPL/);
     expect(count("tracking_references")).toBe(1);
     expect(whatsappRows()).toBe(0);
@@ -1191,6 +1191,196 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
       expect(body.rule).toEqual({ enabled: true, days: 15, holdMinutes: 120 });
       expect(body.numbers).toEqual([expect.objectContaining({ phone: PHONE, orders: [expect.objectContaining({ orderNumber: created.body.orderNumber })] })]);
       expect(body.numbers[0].history.map((h: { action: string }) => h.action)).toEqual(expect.arrayContaining(["WEB_TEST_NUMBER_ADDED", "WEB_TEST_LINK_CREATED"]));
+    });
+  });
+
+  describe("GFS-WEB-008 one-field reset and order identification", () => {
+    const reset = (query: string, headers?: Record<string, string>) => post("/api/seedexpress-test-controls/reset-order", { query }, headers);
+    const release = (orderNumber: string, confirmation = orderNumber) => post("/api/seedexpress-test-controls/review/release", { orderNumber, confirmation });
+    const tokenOf = (body: Record<string, unknown>) => String(body.url).split("#test=")[1]!;
+    const later = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+    const realOrder = (nth: number, phone = "+923001234567") => create(nth, { shipping: { name: "Real Gardener", phone, city: "Lakeview", address: `House ${nth} Orchard Lane`, landmark: "Near the park" } });
+    const placed = async () => { const created = await testOrder(await link()); expect(created.status).toBe(201); await later(); return created.body.orderNumber as string; };
+
+    it.each(["03111111111", "0311-1111111", "0311 111 1111", "+923111111111", "923111111111", "00923111111111", " +92 (311) 1111111 ", "۰۳۱۱۱۱۱۱۱۱۱"])("resets by mobile number typed as %s, with no reason or confirmation", async (typed) => {
+      const orderNumber = await placed();
+      expect(await reset(typed)).toMatchObject({ status: 200, body: { ok: true, phone: PHONE, matchedOrder: orderNumber } });
+    });
+    it.each([(v: string) => v, (v: string) => v.toLowerCase(), (v: string) => v.replace(/^FS-/, "TEST-"), (v: string) => v.replace(/-/g, " ")])("resets by internal or test reference (%#)", async (form) => {
+      const orderNumber = await placed();
+      expect(await reset(form(orderNumber))).toMatchObject({ status: 200, body: { phone: PHONE, matchedOrder: orderNumber } });
+    });
+    it("resets by an RGL number that belongs to a test order", async () => {
+      const orderNumber = await placed();
+      sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic','2026-12-17T06:00:00.000Z')").run(idOf(orderNumber));
+      expect(await reset("RGL26111000")).toMatchObject({ status: 200, body: { matchedOrder: orderNumber } });
+      expect(count("tracking_references")).toBe(1);
+    });
+    it("records ADMIN_TEST_RESET, the administrator, the time, the matched order and the previous eligibility", async () => {
+      const orderNumber = await placed();
+      const { body } = await reset(LOCAL);
+      expect(body.previousNextEligibleAt).toMatch(/^\d{4}-/);
+      const row = sqlite.prepare("SELECT actor_type,actor_id,entity_id,metadata_json,created_at FROM audit_log WHERE action='WEB_TEST_ELIGIBILITY_RESET'").get() as Record<string, string>;
+      expect(row).toMatchObject({ actor_type: "ADMIN", actor_id: "admin@example.test", entity_id: PHONE, created_at: expect.stringMatching(/Z$/) });
+      expect(JSON.parse(row.metadata_json!)).toEqual({ reason: "ADMIN_TEST_RESET", matchedBy: "phone", matchedOrder: orderNumber, previousNextEligibleAt: body.previousNextEligibleAt });
+    });
+    it("never answers REASON_REQUIRED or CONFIRMATION_REQUIRED", async () => {
+      for (const query of [LOCAL, "nonsense", "", "03222222222", "FS-0000-0000-0000"]) expect(["REASON_REQUIRED", "CONFIRMATION_REQUIRED"]).not.toContain((await reset(query)).body.error);
+    });
+    it("returns a link that places the next test order with the same number, repeatedly", async () => {
+      await placed();
+      for (let round = 0; round < 3; round += 1) {
+        const done = await reset(LOCAL);
+        expect(done.status).toBe(200);
+        await later();
+        const again = await testOrder(tokenOf(done.body));
+        expect(again).toMatchObject({ status: 201, body: { state: "COD_CONFIRMED", test: true } });
+        expect((await testOrder(tokenOf(done.body))).body.error.code).toBe("REPEAT_LIMIT");
+        await later();
+      }
+      expect(count("orders")).toBe(4);
+      expect(count("tracking_references")).toBe(0);
+    });
+    it("issues a COD-only link, stores only its hash, and replaces the link of the previous reset", async () => {
+      const first = tokenOf((await reset(LOCAL)).body), second = tokenOf((await reset(LOCAL)).body);
+      expect((await call("GET", `/v1/catalog?test=${first}`)).body.test).toBeUndefined();
+      expect((await call("GET", `/v1/catalog?test=${second}`)).body.test).toEqual({ advance: false });
+      const stored = JSON.stringify([sqlite.prepare("SELECT * FROM configuration").all(), sqlite.prepare("SELECT * FROM audit_log").all()]);
+      expect(stored).not.toContain(first);
+      expect(stored).not.toContain(second);
+    });
+    it("leaves a link created under Advanced alone", async () => {
+      const manual = await link(true);
+      expect((await reset(LOCAL)).status).toBe(200);
+      expect((await call("GET", `/v1/catalog?test=${manual}`)).body.test).toEqual({ advance: true });
+    });
+    it("releases the unpaid checkout hold of the test number", async () => {
+      verifyMethod("JAZZCASH");
+      expect((await testOrder(await link(true), { payment: "advance", expectedTotal: 250 })).status).toBe(201);
+      await later();
+      expect((await testOrder(await link())).body.error.code).toBe("REPEAT_LIMIT");
+      const done = await reset(LOCAL);
+      await later();
+      expect((await testOrder(tokenOf(done.body))).status).toBe(201);
+    });
+    it("does not release any other number", async () => {
+      expect((await realOrder(90)).status).toBe(201);
+      expect((await reset(LOCAL)).status).toBe(200);
+      expect((await realOrder(91)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("of two simultaneous orders after one reset, only one is accepted", async () => {
+      await placed();
+      const token = tokenOf((await reset(LOCAL)).body);
+      await later();
+      const both = await Promise.all([testOrder(token), testOrder(token)]);
+      expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    });
+    it("is refused without an Admin session and without the CSRF token", async () => {
+      expect([401, 403]).toContain((await reset(LOCAL, {})).status);
+      expect((await reset(LOCAL, auth)).status).toBe(403);
+      expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET'")).toBe(0);
+    });
+    it("is refused for a number that was never designated, and writes nothing", async () => {
+      const before = count("audit_log");
+      expect(await reset("03222222222")).toEqual({ status: 409, body: { error: "NOT_A_TEST_NUMBER" } });
+      expect(count("audit_log")).toBe(before);
+    });
+    it("is refused for a genuine order by its FS number and by its VPL, and offers the order for review", async () => {
+      const real = await realOrder(90);
+      for (const query of [real.body.orderNumber as string, real.body.tracking as string]) {
+        expect(await reset(query)).toEqual({ status: 409, body: { error: "ORDER_IS_NOT_A_TEST", orders: [expect.objectContaining({ orderNumber: real.body.orderNumber, tracking: real.body.tracking, releasable: true })] } });
+      }
+      expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET'")).toBe(0);
+    });
+    it("is refused for a number with a genuine order, even if it was designated earlier", async () => {
+      expect((await realOrder(90, PHONE)).status).toBe(201);
+      expect(await reset(LOCAL)).toMatchObject({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+    });
+    it.each(["", "abc", "12345", "FS-12", "VPL123", "'; DROP TABLE orders; --"])("refuses unreadable input %j", async (typed) => {
+      expect(await reset(typed)).toEqual({ status: 422, body: { error: "QUERY_INVALID" } });
+    });
+    it("says so when no order has the reference", async () => {
+      expect(await reset("FS-0000-0000-0000")).toEqual({ status: 404, body: { error: "ORDER_NOT_FOUND" } });
+    });
+    it("serves the one-field page with the advanced controls folded away", async () => {
+      const page = (await get("/seedexpress-test-controls")).text;
+      expect(page).toContain("Contact number or order number");
+      expect(page).toContain(">Reset Order</button>");
+      expect(page.indexOf("Type the same number again")).toBeGreaterThan(page.indexOf("<details"));
+      const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
+      expect(() => new Function(script)).not.toThrow();
+    });
+
+    describe("controlled review of an order accidentally created while testing", () => {
+      it("archives the one order as a test, keeps its tracking number, and lets the number be designated", async () => {
+        const real = await realOrder(90);
+        const orderNumber = real.body.orderNumber as string;
+        expect(await release(orderNumber)).toEqual({ status: 200, body: { ok: true, orderNumber } });
+        expect(sqlite.prepare("SELECT archive_reason FROM orders WHERE order_number=?").get(orderNumber)).toEqual({ archive_reason: "ADMIN_TEST_REVIEW" });
+        expect(count("audit_log", "action='WEB_TEST_ORDER_REVIEW_RELEASED' AND actor_id='admin@example.test'")).toBe(1);
+        expect(count("orders")).toBe(1);
+        expect(count("tracking_references")).toBe(1);
+        expect((await controls("numbers", { phone: "03001234567", confirmation: "03001234567" })).status).toBe(200);
+        expect((await reset("03001234567")).status).toBe(200);
+      });
+      it("needs the order number typed back and the CSRF token", async () => {
+        const orderNumber = (await realOrder(90)).body.orderNumber as string;
+        expect(await release(orderNumber, "FS-0000-0000-0000")).toMatchObject({ status: 400 });
+        expect((await post("/api/seedexpress-test-controls/review/release", { orderNumber, confirmation: orderNumber }, auth)).status).toBe(403);
+        expect(count("audit_log", "action='WEB_TEST_ORDER_REVIEW_RELEASED'")).toBe(0);
+      });
+      it("cancelling or archiving alone still releases nothing", async () => {
+        expect((await realOrder(90)).status).toBe(201);
+        sqlite.exec("UPDATE orders SET archived_at='2026-12-17T10:00:00.000Z'");
+        expect((await realOrder(91)).body.error.code).toBe("REPEAT_LIMIT");
+      });
+      it.each([
+        ["already being packed", "UPDATE orders SET state='PACKING'"],
+        ["under a financial hold", "UPDATE orders SET financial_fulfillment_hold=1"],
+      ])("refuses an order that is %s", async (_name, sql) => {
+        const orderNumber = (await realOrder(90)).body.orderNumber as string;
+        sqlite.exec(sql);
+        expect(await release(orderNumber)).toEqual({ status: 409, body: { error: "ORDER_NOT_RELEASABLE" } });
+        expect(count("orders", "archived_at IS NOT NULL")).toBe(0);
+      });
+      it("refuses an advance order whose receipt is under review", async () => {
+        env.WEB_ADVANCE_ENABLED = "true"; verifyMethod("JAZZCASH");
+        const created = await advance(1);
+        expect((await receipt(1)).status).toBe(201);
+        expect(await release(created.body.orderNumber as string)).toEqual({ status: 409, body: { error: "ORDER_NOT_RELEASABLE" } });
+      });
+      it("refuses an order that did not come from the website", async () => {
+        const orderNumber = (await realOrder(90)).body.orderNumber as string;
+        sqlite.exec("DELETE FROM audit_log WHERE id LIKE 'web-order:%'");
+        expect(await release(orderNumber)).toEqual({ status: 409, body: { error: "ORDER_NOT_RELEASABLE" } });
+      });
+    });
+
+    describe("what the website is told about an order", () => {
+      it("a genuine COD order has its VPL in the confirmation answer and is not a test", async () => {
+        const real = await realOrder(90);
+        expect(real.body).toEqual({ orderNumber: expect.any(String), state: "COD_CONFIRMED", total: 375, contact: "03••••••567", tracking: expect.stringMatching(/^VPL\d{8}$/) });
+      });
+      it("a test order is marked as a test and takes no postal number", async () => {
+        const created = await testOrder(await link());
+        expect(created.body).toEqual({ orderNumber: expect.any(String), state: "COD_CONFIRMED", total: 375, contact: "03••••••111", test: true });
+        expect(count("tracking_references") + count("tracking_reference_sequences")).toBe(0);
+      });
+      it("never contains the full contact number", async () => {
+        expect(JSON.stringify((await realOrder(90)).body)).not.toContain("3001234567");
+      });
+      it("an allocation that failed is completed by the same retry, once", async () => {
+        sqlite.exec("CREATE TRIGGER synthetic_outage BEFORE INSERT ON tracking_references BEGIN SELECT RAISE(ABORT,'synthetic'); END");
+        const first = await realOrder(90);
+        expect(first.status).toBe(201);
+        expect(first.body.tracking).toBeUndefined();
+        expect(first.body.test).toBeUndefined();
+        sqlite.exec("DROP TRIGGER synthetic_outage");
+        const retried = await call("GET", `/v1/orders/${ref(90)}`);
+        expect(retried.body.tracking).toMatch(/^VPL\d{4}1000$/);
+        expect((await call("GET", `/v1/orders/${ref(90)}`)).body.tracking).toBe(retried.body.tracking);
+        expect(count("tracking_references")).toBe(1);
+      });
     });
   });
 
