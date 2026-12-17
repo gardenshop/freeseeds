@@ -127,6 +127,15 @@ describe("SeedExpress Conversions API sender", () => {
     for (const n of [1, 2, 3, 4]) expect(row(n)).toMatchObject({ lead_state: "SKIPPED", purchase_state: "SKIPPED", ip: null, user_agent: null, fbp: null });
   });
 
+  it("never sends an order placed through an Admin test link, including a paid advance one", async () => {
+    const id = await order(1, { kind: "advance" });
+    paid(id);
+    admin.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'WEB_SEEDEXPRESS_TEST_ORDER','CUSTOMER','ORDER',?,'synthetic','{}','2026-12-17')").run(`web-test:${id}`, id);
+    await run();
+    expect(calls).toEqual([]);
+    expect(row(1)).toMatchObject({ lead_state: "SKIPPED", purchase_state: "SKIPPED" });
+  });
+
   it("drops the Purchase of a cancelled order and clears the stored IP and browser", async () => {
     const id = await order(1);
     await run();

@@ -88,7 +88,7 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
   for (const row of due.results ?? []) {
     let lead = row.lead_state, purchase = row.purchase_state, tries = Number(row.tries);
     const facts = await env.DB.prepare(`SELECT o.state,o.payment_status,o.test_order,o.cancelled_at,o.archived_at,o.total_payable,p.review_state,cod.quoted_total_pkr AS cod_total,cod.test_hold,c.contact_number,c.full_name,
-        EXISTS(SELECT 1 FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action='ORDER_CLASSIFIED_TEST') AS classified_test
+        EXISTS(SELECT 1 FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action IN ('ORDER_CLASSIFIED_TEST','WEB_SEEDEXPRESS_TEST_ORDER')) AS classified_test
       FROM orders o JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
       WHERE o.id=? AND EXISTS(SELECT 1 FROM audit_log w WHERE w.id='web-order:'||o.id)`).bind(await orderIdOfAttempt(row.attempt_id)).first<Facts>();
     const skip = () => { if (lead === "PENDING") { lead = "SKIPPED"; done.skipped += 1; } if (purchase === "PENDING") { purchase = "SKIPPED"; done.skipped += 1; } };

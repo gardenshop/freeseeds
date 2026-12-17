@@ -23,7 +23,10 @@ export type Content = {
   images: { sha256: string; alt: Text }[];
   /** Set by the owner. A production site takes no orders while this is false. */
   policiesApproved: boolean;
+  /** One order per contact number per interval (GFS-WEB-007). Absent: not enforced and nothing is shown. */
+  repeat?: RepeatRule;
 };
+export type RepeatRule = { enabled: boolean; days: number; holdMinutes: number; notice: Text; blocked: Text };
 export type Published = { version: number; content: Content };
 
 export const TEXT_FIELDS = {
@@ -85,6 +88,18 @@ export function parseContent(value: unknown): Content {
     if (!image || typeof image.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(image.sha256)) throw new ContentInvalid(`images.${index}`);
     return { sha256: image.sha256, alt: text(image.alt, `images.${index}.alt`, 200) };
   });
+  if (data.repeat !== undefined) {
+    const raw = data.repeat as Record<string, unknown>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.enabled !== "boolean") throw new ContentInvalid("repeat");
+    const whole = (field: string, min: number, max: number) => {
+      const n = raw[field];
+      if (typeof n !== "number" || !Number.isSafeInteger(n) || n < min || n > max) throw new ContentInvalid(`repeat.${field}`);
+      return n;
+    };
+    const blocked = text(raw.blocked, "repeat.blocked", 500);
+    for (const locale of ["en", "ur"] as const) if (!blocked[locale].includes("{date}")) throw new ContentInvalid(`repeat.blocked.${locale}`);
+    out.repeat = { enabled: raw.enabled, days: whole("days", 1, 365), holdMinutes: whole("holdMinutes", 5, 1440), notice: text(raw.notice, "repeat.notice", 400), blocked };
+  }
   if (JSON.stringify(out).length > MAX_CONTENT_BYTES) throw new ContentInvalid("size");
   return out as Content;
 }

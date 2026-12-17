@@ -4,7 +4,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { signRequest, type Env } from "../apps/web-intake/src/index";
 import { orderChatWaIdSql } from "@gfs/core";
 import { allocatePendingTrackingReferences, allocateTrackingReference, ARTICLE_NUMBER_PATTERN } from "../packages/core/src/tracking-allocation";
@@ -805,5 +805,441 @@ describe("existing Admin, unmodified workflows", () => {
     expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
     expect(whatsappRows()).toBe(0);
     expect(count("capi_events")).toBe(0);
+  });
+});
+
+describe("GFS-WEB-007 repeat-order rule", () => {
+  const rule = {
+    enabled: true, days: 15, holdMinutes: 120,
+    notice: { en: "Each customer can receive five free seed packets once every 15 days.", ur: "ہر صارف پندرہ دن میں ایک مرتبہ بیجوں کے پانچ مفت پیکٹ حاصل کر سکتا ہے۔" },
+    blocked: { en: "You can order again on {date}.", ur: "آپ {date} کو دوبارہ آرڈر کر سکتے ہیں۔" },
+  };
+  const T0 = Date.parse("2026-12-20T07:00:00.000Z");
+  const DAY = 86_400_000, MIN = 60_000;
+  const at = (ms: number) => vi.setSystemTime(ms);
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    at(T0);
+    publishContent({ ...CONTENT, repeat: rule }, 2);
+    verifyMethod("JAZZCASH");
+    verifyMethod("EASYPAISA");
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("serves the EN and UR notice with the catalog", async () => {
+    expect((await call("GET", "/v1/catalog")).body.content.repeat).toEqual(rule);
+  });
+
+  it("accepts the first order and blocks the second for the same number, at another address", async () => {
+    expect((await create(1)).status).toBe(201);
+    expect(await create(2)).toEqual({ status: 409, body: { error: { code: "REPEAT_LIMIT", nextEligibleAt: iso(T0 + 15 * DAY) } } });
+    expect(count("orders")).toBe(1);
+  });
+
+  it("says nothing about the earlier order beyond the next eligible time", async () => {
+    const first = await create(1);
+    const refused = JSON.stringify((await create(2)).body);
+    expect(refused).not.toContain(first.body.orderNumber);
+    expect(refused).not.toMatch(/Orchard|Synthetic|923001234567/);
+  });
+
+  it("lets a different number order", async () => {
+    expect((await create(1)).status).toBe(201);
+    expect((await create(2, { shipping: { name: "Other Gardener", phone: "+923009876543", city: "Lakeview", address: "House 2 Orchard Lane", landmark: "Near the park" } })).status).toBe(201);
+  });
+
+  it("opens at exactly 15 complete days and not one millisecond earlier", async () => {
+    expect((await create(1)).status).toBe(201);
+    at(T0 + 15 * DAY - 1);
+    expect((await create(2)).body.error.code).toBe("REPEAT_LIMIT");
+    at(T0 + 15 * DAY);
+    expect((await create(3)).status).toBe(201);
+  });
+
+  it("takes the interval from the published content", async () => {
+    expect((await create(1)).status).toBe(201);
+    publishContent({ ...CONTENT, repeat: { ...rule, days: 30 } }, 3);
+    at(T0 + 20 * DAY);
+    expect((await create(2)).body.error).toEqual({ code: "REPEAT_LIMIT", nextEligibleAt: iso(T0 + 30 * DAY) });
+  });
+
+  it("enforces nothing while the published rule is off or absent", async () => {
+    expect((await create(1)).status).toBe(201);
+    publishContent({ ...CONTENT, repeat: { ...rule, enabled: false } }, 3);
+    expect((await create(2)).status).toBe(201);
+    publishContent(CONTENT, 4);
+    expect((await create(3)).status).toBe(201);
+  });
+
+  it.each([
+    ["interval of zero", { days: 0 }], ["fractional interval", { days: 1.5 }], ["no hold", { holdMinutes: 0 }],
+    ["message without a date", { blocked: { en: "Come back later.", ur: "بعد میں آئیں۔" } }], ["missing Urdu notice", { notice: { en: "x", ur: "" } }],
+  ])("gives no offer at all when the published rule is invalid: %s", async (_name, patch) => {
+    publishContent({ ...CONTENT, repeat: { ...rule, ...patch } }, 3);
+    expect((await call("GET", "/v1/catalog")).body.error.code).toBe("CONTENT_UNAVAILABLE");
+  });
+
+  it("matches the number across stored formats", async () => {
+    expect((await create(1)).status).toBe(201);
+    // The same number as an older row or an Admin correction would hold it.
+    expect(sqlite.prepare("SELECT contact_number,normalized_contact_number FROM customers").get()).toEqual({ contact_number: "03001234567", normalized_contact_number: "+923001234567" });
+    expect((await create(2)).body.error.code).toBe("REPEAT_LIMIT");
+  });
+
+  it("is not reset by the other language or the other payment method", async () => {
+    expect((await create(1)).status).toBe(201);
+    expect((await create(2, { locale: "ur" })).body.error.code).toBe("REPEAT_LIMIT");
+    expect((await advance(3)).body.error.code).toBe("REPEAT_LIMIT");
+  });
+
+  it("returns the original order to an identical retry", async () => {
+    const first = await create(1);
+    expect(await create(1)).toEqual({ status: 200, body: first.body });
+  });
+
+  it("lets one of several simultaneous checkouts for a number through", async () => {
+    const bodies = await Promise.all([1, 2, 3, 4].map((n) => order(n)));
+    const results = await Promise.all(bodies.map((body) => call("POST", "/v1/orders", body)));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(results.filter((r) => r.body.error?.code === "REPEAT_LIMIT")).toHaveLength(3);
+    expect(count("orders")).toBe(1);
+    expect(count("order_eligibility_locks")).toBe(1);
+  });
+
+  it("refuses inside the transaction even if the earlier check saw nothing", async () => {
+    const real = env.DB;
+    let hide = false;
+    expect((await create(1)).status).toBe(201);
+    env.DB = new Proxy(real, { get(target, key) {
+      if (key !== "prepare") return Reflect.get(target, key);
+      return (sql: string) => {
+        if (hide && sql.startsWith("SELECT accepted_at")) { hide = false; return { bind: () => ({ all: async () => ({ results: [] }) }) }; }
+        return target.prepare(sql);
+      };
+    } });
+    hide = true;
+    expect((await create(2)).body.error.code).toBe("REPEAT_LIMIT");
+    env.DB = real;
+    expect(hide).toBe(false);
+    expect(count("orders")).toBe(1);
+    expect(count("order_eligibility_locks")).toBe(1);
+  });
+
+  describe("how each outcome counts", () => {
+    it("cancelled after acceptance still counts", async () => {
+      expect((await create(1)).status).toBe(201);
+      sqlite.exec("DROP TRIGGER IF EXISTS cod_order_state_guard");
+      sqlite.prepare("UPDATE orders SET cancelled_at=?,cancelled_by='synthetic',cancellation_reason='synthetic'").run(iso(T0));
+      expect((await create(2)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("archived after acceptance still counts", async () => {
+      expect((await create(1)).status).toBe(201);
+      sqlite.prepare("UPDATE orders SET archived_at=?,archived_by='synthetic',archive_reason='synthetic'").run(iso(T0));
+      expect((await create(2)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("a submitted receipt counts from the time it was submitted", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 30 * MIN);
+      expect((await receipt(1)).status).toBe(201);
+      at(T0 + 5 * DAY);
+      expect((await create(2)).body.error).toEqual({ code: "REPEAT_LIMIT", nextEligibleAt: iso(T0 + 30 * MIN + 15 * DAY) });
+    });
+    it("a receipt Admin rejected does not count", async () => {
+      expect((await advance(1)).status).toBe(201);
+      expect((await receipt(1)).status).toBe(201);
+      sqlite.prepare("UPDATE payments SET review_state='REJECTED'").run();
+      sqlite.prepare("UPDATE orders SET state='PAYMENT_REJECTED',payment_status='REJECTED'").run();
+      expect((await create(2)).status).toBe(201);
+    });
+    it("an orders row that did not come from SeedExpress does not count", async () => {
+      expect((await create(1)).status).toBe(201);
+      sqlite.prepare("DELETE FROM audit_log WHERE action='WEB_SEEDEXPRESS_ORDER'").run();
+      expect((await create(2)).status).toBe(201);
+    });
+  });
+
+  describe("unpaid advance checkouts", () => {
+    it("hold the number for the published minutes and do not consume the 15 days", async () => {
+      expect((await advance(1)).status).toBe(201);
+      expect((await create(2)).body.error).toEqual({ code: "REPEAT_LIMIT", nextEligibleAt: iso(T0 + 120 * MIN) });
+      at(T0 + 120 * MIN);
+      expect((await create(3)).status).toBe(201);
+    });
+    it("can still switch to COD themselves", async () => {
+      expect((await advance(1)).status).toBe(201);
+      expect((await toCod(1)).body.state).toBe("COD_CONFIRMED");
+    });
+    it("are not shown payee details once the number has another accepted order", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 121 * MIN);
+      expect((await create(2)).status).toBe(201);
+      expect((await call("GET", `/v1/methods/JAZZCASH?ref=${ref(1)}`)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("are not shown payee details while a newer checkout holds the number", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 121 * MIN);
+      expect((await advance(2)).status).toBe(201);
+      expect((await call("GET", `/v1/methods/JAZZCASH?ref=${ref(1)}`)).body.error.code).toBe("REPEAT_LIMIT");
+      expect((await call("GET", `/v1/methods/JAZZCASH?ref=${ref(2)}`)).status).toBe(200);
+    });
+    it("renew their hold each time payee details are shown", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 110 * MIN);
+      expect((await call("GET", `/v1/methods/JAZZCASH?ref=${ref(1)}`)).status).toBe(200);
+      at(T0 + 200 * MIN);
+      expect((await create(2)).body.error).toEqual({ code: "REPEAT_LIMIT", nextEligibleAt: iso(T0 + 230 * MIN) });
+    });
+    it("cannot submit a receipt after the number took another order, and leave no file behind", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 121 * MIN);
+      expect((await create(2)).status).toBe(201);
+      expect((await receipt(1)).body.error.code).toBe("REPEAT_LIMIT");
+      expect(count("payment_receipts")).toBe(0);
+      expect([...objects.keys()].filter((key) => key.startsWith("receipts/"))).toEqual([]);
+    });
+    it("cannot switch to COD after the number took another order", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 121 * MIN);
+      expect((await create(2)).status).toBe(201);
+      expect((await toCod(1)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("accept only one of two receipts for the same number", async () => {
+      expect((await advance(1)).status).toBe(201);
+      at(T0 + 121 * MIN);
+      expect((await advance(2)).status).toBe(201);
+      const results = await Promise.all([receipt(1, { tid: "TID900001", bytes: png(1) }), receipt(2, { tid: "TID900002", bytes: png(2) })]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(count("payment_receipts")).toBe(1);
+    });
+  });
+});
+
+describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
+  const PHONE = "+923111111111", LOCAL = "03111111111";
+  const rule = {
+    enabled: true, days: 15, holdMinutes: 120,
+    notice: { en: "Once every 15 days.", ur: "پندرہ دن میں ایک مرتبہ۔" },
+    blocked: { en: "Order again on {date}.", ur: "{date} کو دوبارہ آرڈر کریں۔" },
+  };
+  const origin = "https://admin.example.test";
+  const auth = { "cf-access-authenticated-user-email": "admin@example.test" };
+  let session: Record<string, string>;
+  const adminEnv = () => ({ DB: env.DB, RECEIPTS: bucket, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", COD_REFERENCE_HMAC_KEY: "synthetic-cod-reference-key-0123456789" }) as never;
+  const get = async (path: string) => {
+    const response = await admin.fetch(new Request(`${origin}${path}`, { headers: auth }), adminEnv());
+    const text = await response.text();
+    return { status: response.status, text, body: text.startsWith("{") ? JSON.parse(text) : null };
+  };
+  const post = async (path: string, body: unknown, headers: Record<string, string> = { ...auth, ...session }) => {
+    const response = await admin.fetch(new Request(`${origin}${path}`, { method: "POST", headers: { ...headers, origin, "content-type": "application/json" }, body: JSON.stringify(body) }), adminEnv());
+    const text = await response.text();
+    return { status: response.status, body: (text.startsWith("{") ? JSON.parse(text) : {}) as Record<string, unknown> };
+  };
+  const controls = (path: string, patch: Record<string, unknown> = {}) => post(`/api/seedexpress-test-controls/${path}`, { phone: LOCAL, confirmation: LOCAL, reason: "synthetic test run", ...patch });
+  const link = async (advance = false) => {
+    const created = await controls("links", { hours: 2, advance });
+    expect(created.status).toBe(200);
+    return String(created.body.url).split("#test=")[1]!;
+  };
+  let n = 0;
+  const testOrder = (token: string, patch: Record<string, unknown> = {}, phone = PHONE) => {
+    n += 1;
+    return create(n, { testToken: token, shipping: { name: "Owner Test", phone, city: "Lakeview", address: "House 9 Orchard Lane", landmark: "Near the park" }, ...patch });
+  };
+  const idOf = (orderNumber: string) => (sqlite.prepare("SELECT id FROM orders WHERE order_number=?").get(orderNumber) as { id: string }).id;
+
+  beforeEach(async () => {
+    n = 0;
+    publishContent({ ...CONTENT, repeat: rule }, 2);
+    const response = await admin.fetch(new Request(`${origin}/api/csrf`, { headers: auth }), adminEnv());
+    session = { "x-csrf-token": (await response.json() as { csrfToken: string }).csrfToken, cookie: response.headers.get("set-cookie")!.split(";", 1)[0]! };
+    expect((await controls("numbers")).status).toBe(200);
+  });
+
+  describe("authorization", () => {
+    const actions = ["numbers", "numbers/remove", "links", "links/revoke", "reset", "orders/cancel", "orders/archive"];
+    it.each(actions)("%s is refused without an Admin session", async (action) => {
+      const refused = await post(`/api/seedexpress-test-controls/${action}`, { phone: LOCAL, confirmation: LOCAL, reason: "synthetic", hours: 2, advance: true }, {});
+      expect([401, 403]).toContain(refused.status);
+    });
+    it.each(actions)("%s is refused without a CSRF token", async (action) => {
+      expect(await post(`/api/seedexpress-test-controls/${action}`, { phone: LOCAL, confirmation: LOCAL, reason: "synthetic" }, auth)).toMatchObject({ status: 403 });
+    });
+    it.each(["numbers", "numbers/remove", "links", "links/revoke", "reset"])("%s needs the number typed back and a reason", async (action) => {
+      expect(await controls(action, { confirmation: "03000000001", hours: 2, advance: false })).toMatchObject({ status: 400, body: { error: "CONFIRMATION_REQUIRED" } });
+      expect(await controls(action, { reason: "", hours: 2, advance: false })).toMatchObject({ status: 400, body: { error: "REASON_REQUIRED" } });
+    });
+  });
+
+  describe("designation", () => {
+    it("refuses a number that has an ordinary customer order", async () => {
+      expect((await create(90)).status).toBe(201);
+      expect(await controls("numbers", { phone: "03001234567", confirmation: "03001234567" })).toMatchObject({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+    });
+    it("refuses a link or a reset for a number that is not designated", async () => {
+      const other = { phone: "03222222222", confirmation: "03222222222" };
+      expect(await controls("links", { ...other, hours: 2, advance: false })).toMatchObject({ status: 409, body: { error: "NOT_A_TEST_NUMBER" } });
+      expect(await controls("reset", other)).toMatchObject({ status: 409, body: { error: "NOT_A_TEST_NUMBER" } });
+    });
+    it("does not classify any existing order as a test", async () => {
+      expect((await create(90)).status).toBe(201);
+      expect(count("audit_log", "action='WEB_SEEDEXPRESS_TEST_ORDER'")).toBe(0);
+    });
+  });
+
+  describe("links", () => {
+    it("stores only a hash of the token", async () => {
+      const token = await link();
+      expect(JSON.stringify(sqlite.prepare("SELECT * FROM configuration").all())).not.toContain(token);
+      expect(JSON.stringify(sqlite.prepare("SELECT * FROM audit_log").all())).not.toContain(token);
+    });
+    it("an invented token is refused", async () => {
+      expect(await testOrder("A".repeat(43))).toEqual({ status: 403, body: { error: { code: "TEST_LINK_INVALID" } } });
+      expect(count("orders")).toBe(0);
+    });
+    it("a valid token cannot be used for another number", async () => {
+      expect((await testOrder(await link(), {}, "+923009999999")).body.error.code).toBe("TEST_LINK_INVALID");
+    });
+    it("a revoked token is refused", async () => {
+      const token = await link();
+      expect((await controls("links/revoke")).status).toBe(200);
+      expect((await testOrder(token)).body.error.code).toBe("TEST_LINK_INVALID");
+    });
+    it("an expired token is refused", async () => {
+      const token = await link();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 3 * 3_600_000);
+      try { expect((await testOrder(token)).body.error.code).toBe("TEST_LINK_INVALID"); } finally { vi.useRealTimers(); }
+    });
+    it("removing the number kills its links, also after it is added again", async () => {
+      const token = await link();
+      expect((await controls("numbers/remove")).status).toBe(200);
+      expect((await controls("numbers")).status).toBe(200);
+      expect((await testOrder(token)).body.error.code).toBe("TEST_LINK_INVALID");
+    });
+    it("no public field can classify an order as a test", async () => {
+      for (const patch of [{ test: true }, { testOrder: true }, { test_hold: 1 }]) expect((await create(50, patch)).body.error.code).toBe("INVALID_INPUT");
+    });
+  });
+
+  describe("test orders", () => {
+    it("are COD under the do-not-ship hold, unnumbered, and take no household claim", async () => {
+      const created = await testOrder(await link());
+      expect(created.status).toBe(201);
+      expect(created.body.tracking).toBeUndefined();
+      expect(sqlite.prepare("SELECT test_hold FROM cod_order_details").get()).toEqual({ test_hold: 1 });
+      expect(count("tracking_references")).toBe(0);
+      expect(count("order_eligibility_locks")).toBe(0);
+    });
+    it("stay unnumbered when the minute job runs", async () => {
+      expect((await testOrder(await link())).status).toBe(201);
+      await allocatePendingTrackingReferences(env.DB, { fromIso: "2026-01-01T00:00:00.000Z", actor: "synthetic" });
+      expect(count("tracking_references")).toBe(0);
+    });
+    it("are labelled in Admin and cannot be packed, confirmed, numbered or released", async () => {
+      const created = await testOrder(await link());
+      const number = created.body.orderNumber as string, id = idOf(number);
+      expect((await get("/api/orders?source=web")).body.orders).toEqual([expect.objectContaining({ orderNumber: number, testOrder: true })]);
+      expect((await get(`/api/orders/${id}`)).body.order).toMatchObject({ testOrder: true, canPrintShippingLabel: false, canConfirmOrder: false });
+      expect((await get("/api/orders/export?source=web")).text).toContain("TEST - DO NOT SHIP");
+      expect(await post(`/api/orders/${id}/transition`, { from: "COD_PENDING", to: "PACKING", confirmation: number })).toMatchObject({ status: 409, body: { error: "WEB_TEST_ORDER_DO_NOT_SHIP" } });
+      expect(await post(`/api/orders/${id}/cod-hold-release`, { confirmation: number, provenanceVerified: true, provenanceReference: "SYNTHETIC-REF-0001", reason: "synthetic" })).toMatchObject({ status: 409, body: { error: "COD_PROVENANCE_NOT_ELIGIBLE" } });
+      expect((await post(`/api/orders/${id}/tracking`, { trackingNumber: "VPL26121999", confirmation: number, bookingEvidence: "SYNTHETIC-BOOKING-001" })).status).toBe(409);
+      expect((await get(`/api/orders/${id}/shipping-label`)).status).toBe(409);
+    });
+    it("count against the number like any order until Admin resets it, any number of times", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        let t = Date.parse("2026-12-20T07:00:00.000Z");
+        vi.setSystemTime(t);
+        expect((await controls("links", { hours: 2, advance: false })).status).toBe(200);
+        const token = await link();
+        for (let round = 0; round < 3; round += 1) {
+          expect((await testOrder(token)).status).toBe(201);
+          vi.setSystemTime(t += 1000);
+          expect((await testOrder(token)).body.error.code).toBe("REPEAT_LIMIT");
+          expect((await controls("reset")).status).toBe(200);
+          vi.setSystemTime(t += 1000);
+        }
+        expect(count("orders")).toBe(3);
+        expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET' AND actor_id='admin@example.test' AND json_extract(metadata_json,'$.reason')='synthetic test run'")).toBe(3);
+      } finally { vi.useRealTimers(); }
+    });
+    it("a reset does not touch an order that was not placed through a test link", async () => {
+      expect((await create(90, { shipping: { name: "Real Gardener", phone: PHONE, city: "Lakeview", address: "House 90 Orchard Lane", landmark: "Near the park" } })).status).toBe(201);
+      expect((await controls("reset")).status).toBe(200);
+      expect((await create(91, { shipping: { name: "Real Gardener", phone: PHONE, city: "Lakeview", address: "House 91 Orchard Lane", landmark: "Near the park" } })).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("can be archived from Test Controls with history kept, and archiving does not reset eligibility", async () => {
+      const token = await link();
+      const created = await testOrder(token);
+      const orderNumber = created.body.orderNumber as string;
+      expect(await controls("orders/archive", { orderNumber, confirmation: orderNumber })).toMatchObject({ status: 200 });
+      expect(count("orders")).toBe(1);
+      expect(count("audit_log", "action='ORDER_ARCHIVED'")).toBe(1);
+      expect((await testOrder(token)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("Test Controls cannot cancel or archive an ordinary order", async () => {
+      const real = await create(90);
+      for (const action of ["orders/cancel", "orders/archive"]) expect(await controls(action, { orderNumber: real.body.orderNumber, confirmation: real.body.orderNumber })).toMatchObject({ status: 409, body: { error: "NOT_A_TEST_ORDER" } });
+    });
+    it("appear with their history on the Test Controls API", async () => {
+      const created = await testOrder(await link());
+      const { body } = await get("/api/seedexpress-test-controls");
+      expect(body.rule).toEqual({ enabled: true, days: 15, holdMinutes: 120 });
+      expect(body.numbers).toEqual([expect.objectContaining({ phone: PHONE, orders: [expect.objectContaining({ orderNumber: created.body.orderNumber })] })]);
+      expect(body.numbers[0].history.map((h: { action: string }) => h.action)).toEqual(expect.arrayContaining(["WEB_TEST_NUMBER_ADDED", "WEB_TEST_LINK_CREATED"]));
+    });
+  });
+
+  describe("advance canary while public advance is closed", () => {
+    beforeEach(() => { env.WEB_ADVANCE_ENABLED = "false"; verifyMethod("JAZZCASH"); verifyMethod("EASYPAISA"); });
+    const advanceOrder = (token: string) => testOrder(token, { payment: "advance", expectedTotal: 250 });
+
+    it("shows methods only to a link that allows advance", async () => {
+      expect((await call("GET", "/v1/catalog")).body).toMatchObject({ advanceEnabled: false, methods: [] });
+      expect((await call("GET", `/v1/catalog?test=${await link(false)}`)).body).toMatchObject({ advanceEnabled: false, methods: [], test: { advance: false } });
+      expect((await call("GET", `/v1/catalog?test=${await link(true)}`)).body).toMatchObject({ advanceEnabled: true, test: { advance: true } });
+    });
+    it("refuses an advance order without such a link", async () => {
+      expect((await advance(80)).body.error.code).toBe("ADVANCE_UNAVAILABLE");
+      expect((await advanceOrder(await link(false))).body.error.code).toBe("ADVANCE_UNAVAILABLE");
+    });
+    it("serves payee details for that order only, never without a reference", async () => {
+      expect((await advanceOrder(await link(true))).status).toBe(201);
+      expect((await call("GET", `/v1/methods/JAZZCASH?ref=${ref(1)}`)).status).toBe(200);
+      expect((await call("GET", "/v1/methods/JAZZCASH")).body.error.code).toBe("METHOD_UNAVAILABLE");
+      expect((await call("GET", "/v1/methods/JAZZCASH/qr")).body.error.code).toBe("METHOD_UNAVAILABLE");
+    });
+    it("stops the moment the link is revoked", async () => {
+      expect((await advanceOrder(await link(true))).status).toBe(201);
+      expect((await controls("links/revoke")).status).toBe(200);
+      expect((await call("GET", `/v1/methods/JAZZCASH?ref=${ref(1)}`)).body.error.code).toBe("METHOD_UNAVAILABLE");
+      expect((await receipt(1)).body.error.code).toBe("INTAKE_DISABLED");
+    });
+    it("keeps Bank Transfer unavailable", async () => {
+      expect((await advanceOrder(await link(true))).status).toBe(201);
+      expect((await call("GET", `/v1/methods/BANK_TRANSFER?ref=${ref(1)}`)).body.error.code).toBe("METHOD_UNAVAILABLE");
+    });
+    it("needs the normal Admin verification, gets RGL only after it, and still cannot ship", async () => {
+      const created = await advanceOrder(await link(true));
+      const number = created.body.orderNumber as string, id = idOf(number), payment = `${id}-payment`;
+      expect((await receipt(1)).status).toBe(201);
+      expect(count("tracking_references")).toBe(0);
+      expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number })).toMatchObject({ status: 409, body: { error: "SETTLEMENT_EVIDENCE_REQUIRED" } });
+      expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0001" })).toMatchObject({ status: 200, body: { paymentStatus: "PAID", paymentConfirmationQueue: "SUPPRESSED_WEB_ORDER" } });
+      expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toMatchObject({ verified: true, tracking: "RGL26111000" });
+      expect(await post(`/api/orders/${id}/transition`, { from: "PAID", to: "PACKING", confirmation: number })).toMatchObject({ status: 409, body: { error: "WEB_TEST_ORDER_DO_NOT_SHIP" } });
+      expect((await get(`/api/orders/${id}`)).body.order).toMatchObject({ canPrintShippingLabel: false, canConfirmOrder: false });
+      expect((await get(`/api/orders/${id}/shipping-label`)).status).toBe(409);
+      expect(await controls("orders/archive", { orderNumber: number, confirmation: number })).toMatchObject({ status: 409, body: { error: "ORDER_NOT_ELIGIBLE_FOR_ARCHIVE" } });
+    });
+    it("writes nothing to any WhatsApp table or queue", async () => {
+      expect((await advanceOrder(await link(true))).status).toBe(201);
+      expect((await receipt(1)).status).toBe(201);
+      expect(count("outbox_jobs") + count("outbound_messages") + count("whatsapp_events") + count("whatsapp_conversations") + count("capi_events")).toBe(0);
+    });
   });
 });

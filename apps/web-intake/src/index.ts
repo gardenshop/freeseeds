@@ -26,6 +26,7 @@ import {
 import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 import { imageKey, imageMime, readPublished } from "./content";
 import { processMetaEvents, type MetaEnv } from "./meta";
+import { activeLink, assertEligible, HOLD_ACTION, nextEligibleAt, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN } from "./eligibility";
 
 export type Env = MetaEnv & {
   DB: D1Database;
@@ -50,7 +51,7 @@ const MAX_RECEIPT = 5 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 class Refusal extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  constructor(readonly status: number, readonly code: string, readonly nextEligibleAt?: string) { super(code); }
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -116,7 +117,7 @@ function parseShipping(value: unknown): Shipping {
   return { name: text("name", 2, 120), contact: `0${phone.slice(3)}`, city: text("city", 2, 100), address: text("address", 5, 500), landmark: text("landmark", 2, 160) };
 }
 
-async function catalog(env: Env) {
+async function catalog(env: Env, testAdvance = false) {
   const [rates, products, cod] = await Promise.all([
     env.DB.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1").all<{ province: string; delivery_fee_pkr: number }>(),
     env.DB.prepare("SELECT code,price_pkr FROM products WHERE enabled=1 AND code IN (?,?)").bind(PRODUCT_CODE, FERTILIZER_CODE).all<{ code: string; price_pkr: number }>(),
@@ -135,7 +136,7 @@ async function catalog(env: Env) {
   const published = await readPublished(env.DB);
   if (!published) throw new Refusal(503, "CONTENT_UNAVAILABLE");
   const offerVersion = (await sha256(JSON.stringify([tariff, published.version]))).slice(0, 16);
-  const methods = env.WEB_ADVANCE_ENABLED === "true" ? (await verifiedMethods(env)).map((m) => ({ id: m.method, displayName: m.displayName })) : [];
+  const methods = env.WEB_ADVANCE_ENABLED === "true" || testAdvance ? (await verifiedMethods(env)).map((m) => ({ id: m.method, displayName: m.displayName })) : [];
   return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods, contentVersion: published.version, content: published.content };
 }
 
@@ -201,9 +202,10 @@ const assertInBatch = (db: D1Database, condition: string, ...args: unknown[]) =>
   db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('WEB_INTAKE_ASSERTION_FAILED') END`).bind(...args);
 
 /** The statements that turn an unpaid DETAILS_COMPLETED order into a confirmed COD order, as the existing checkout does. */
-function codStatements(env: Env, orderId: string, expectedTotal: number, now: string): D1PreparedStatement[] {
+function codStatements(env: Env, orderId: string, expectedTotal: number, now: string, test: boolean): D1PreparedStatement[] {
   const db = env.DB;
-  const hold = env.WEB_COD_TEST_HOLD === "true" ? 1 : 0;
+  // A test order is always created under the do-not-ship hold.
+  const hold = test || env.WEB_COD_TEST_HOLD === "true" ? 1 : 0;
   return [
     db.prepare(`INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,status,created_at,updated_at)
       SELECT o.id,o.total_payable,cfg.fee_pkr,o.total_payable+cfg.fee_pkr,cfg.revision,cfg.collection_policy_hash,cfg.remittance_policy_hash,?,'COD_PENDING',?,?
@@ -223,15 +225,39 @@ function codStatements(env: Env, orderId: string, expectedTotal: number, now: st
   ];
 }
 
+/** The published repeat-order rule, or null while it is switched off. */
+async function repeatRule(env: Env) {
+  const rule = (await readPublished(env.DB))?.content.repeat;
+  return rule?.enabled ? rule : null;
+}
+
+/** The contact number of an order and whether it was created through a test link. */
+async function orderIdentity(env: Env, orderId: string): Promise<{ phone: string; test: boolean }> {
+  const row = await env.DB.prepare(`SELECT c.normalized_contact_number AS phone,EXISTS(SELECT 1 FROM audit_log WHERE id=?2) AS test FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?1`)
+    .bind(orderId, testOrderKey(orderId)).first<{ phone: string | null; test: number }>();
+  if (!row?.phone) throw new Refusal(503, "ORDER_INCONSISTENT");
+  return { phone: row.phone, test: Number(row.test) === 1 };
+}
+
+async function refuseIfBlocked(env: Env, phone: string, orderId: string, reservations: boolean) {
+  const rule = await repeatRule(env);
+  if (!rule) return;
+  const until = await nextEligibleAt(env.DB, rule, phone, orderId, reservations);
+  if (until) throw new Refusal(409, "REPEAT_LIMIT", until);
+}
+
 async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
-  const data = parseObject(body, ["ref", "payment", "province", "fertilizer", "shipping", "offerVersion", "expectedTotal", "locale", "offerAccepted", "termsAccepted"]);
+  let testToken: unknown;
+  try { testToken = (JSON.parse(new TextDecoder().decode(body)) as { testToken?: unknown } | null)?.testToken; } catch { throw new Refusal(422, "INVALID_INPUT"); }
+  const data = parseObject(body, ["ref", "payment", "province", "fertilizer", "shipping", "offerVersion", "expectedTotal", "locale", "offerAccepted", "termsAccepted", ...(testToken === undefined ? [] : ["testToken"])]);
+  if (testToken !== undefined && (typeof testToken !== "string" || !TOKEN_PATTERN.test(testToken))) throw new Refusal(403, "TEST_LINK_INVALID");
   const { ref, payment, province, fertilizer, offerVersion, expectedTotal, locale } = data;
   const shipping = parseShipping(data.shipping);
   if (typeof ref !== "string" || !UUID.test(ref) || (payment !== "cod" && payment !== "advance") || typeof province !== "string" || !Object.hasOwn(PROVINCES, province)
     || typeof fertilizer !== "boolean" || typeof offerVersion !== "string" || !Number.isSafeInteger(expectedTotal) || (locale !== "en" && locale !== "ur")) throw new Refusal(422, "INVALID_INPUT");
   if (data.offerAccepted !== true || data.termsAccepted !== true) throw new Refusal(422, "ACCEPTANCE_REQUIRED");
 
-  const fingerprint = await sha256(JSON.stringify([payment, province, fertilizer, shipping, offerVersion, expectedTotal, locale]));
+  const fingerprint = await sha256(JSON.stringify([payment, province, fertilizer, shipping, offerVersion, expectedTotal, locale, ...(testToken === undefined ? [] : [testToken])]));
   const replay = async (): Promise<Response | null> => {
     const found = await findRequest(env, ref);
     if (!found) return null;
@@ -243,7 +269,17 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   if (existing) return existing;
 
   if (env.WEB_INTAKE_ENABLED !== "true") throw new Refusal(503, "INTAKE_DISABLED");
-  const current = await catalog(env);
+  const phone = normalizeContactNumber(shipping.contact);
+  if (!phone) throw new Refusal(422, "INVALID_SHIPPING");
+  // Only a link issued in Admin, for this exact number, makes an order a test. Nothing the browser says does.
+  let test: { link: string; advance: boolean } | null = null;
+  if (typeof testToken === "string") {
+    const hash = await tokenHash(testToken);
+    const link = await activeLink(env.DB, hash);
+    if (!link || link.phone !== phone) throw new Refusal(403, "TEST_LINK_INVALID");
+    test = { link: hash, advance: link.advance };
+  }
+  const current = await catalog(env, test?.advance === true);
   if (payment === "advance" && !current.advanceEnabled) throw new Refusal(409, "ADVANCE_UNAVAILABLE");
   if (payment === "cod" && !current.codEnabled) throw new Refusal(409, "COD_UNAVAILABLE");
   if (current.offerVersion !== offerVersion) throw new Refusal(409, "OFFER_CHANGED");
@@ -257,10 +293,20 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
 
   const nowDate = new Date(), now = nowDate.toISOString();
   const orderId = `web-${(await sha256(requestKey(ref))).slice(0, 32)}`;
+  const rule = current.content.repeat?.enabled ? current.content.repeat : null;
+  if (rule) {
+    const until = await nextEligibleAt(env.DB, rule, phone, orderId, true);
+    if (until) {
+      const raced = await replay();
+      if (raced) return raced;
+      throw new Refusal(409, "REPEAT_LIMIT", until);
+    }
+  }
   const customerId = `${orderId}-customer`;
   // Same household key and table as the WhatsApp checkout: one claim per household per 14 days across both channels.
   const household = await sha256(`${shipping.address.toLowerCase()}|${shipping.city.toLowerCase()}`);
-  const claim = await env.DB.prepare(`INSERT INTO order_eligibility_locks(household_key,order_id,order_number,last_order_at) VALUES(?,?,NULL,?)
+  // A test order neither needs nor takes the household claim it would share with real customers.
+  const claim = test ? { order_id: orderId } : await env.DB.prepare(`INSERT INTO order_eligibility_locks(household_key,order_id,order_number,last_order_at) VALUES(?,?,NULL,?)
       ON CONFLICT(household_key) DO UPDATE SET order_id=excluded.order_id,order_number=NULL,last_order_at=excluded.last_order_at
       WHERE order_eligibility_locks.last_order_at<=? OR (order_eligibility_locks.order_id=excluded.order_id AND NOT EXISTS(SELECT 1 FROM orders WHERE id=excluded.order_id))
       RETURNING order_id`).bind(household, orderId, now, new Date(nowDate.getTime() - HOUSEHOLD_WINDOW_MS).toISOString()).first();
@@ -279,10 +325,13 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
       .bind(id, action, orderId, `web:${orderId}`, JSON.stringify(metadata), now);
   try {
     await db.batch([
+      // Evaluated inside the transaction, so of two simultaneous checkouts for one number only the first commits.
+      ...(rule ? [assertEligible(db, rule, phone, orderId, true)] : []),
       audit(requestKey(ref), "WEB_SEEDEXPRESS_REQUEST", { fingerprint }),
+      ...(test ? [audit(testOrderKey(orderId), "WEB_SEEDEXPRESS_TEST_ORDER", { link: test.link })] : []),
       db.prepare(`INSERT INTO customers(id,wa_id,bsuid,bsuid_business_id,whatsapp_username,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number)
         VALUES(?,NULL,NULL,NULL,NULL,?,?,?,?,?,?,?,?,?,?,NULL,NULL)`)
-        .bind(customerId, shipping.name, shipping.address, shipping.landmark, shipping.city, shipping.contact, normalizeContactNumber(shipping.contact), household, now, now, normalizeContactNumber(shipping.contact)),
+        .bind(customerId, shipping.name, shipping.address, shipping.landmark, shipping.city, shipping.contact, phone, household, now, now, phone),
       db.prepare(`INSERT INTO orders(id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,created_at,updated_at)
         VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,'DETAILS_COMPLETED','PENDING',?,?)`)
         .bind(orderId, identity.orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, PRODUCT_CODE, product?.lineTotalPkr ?? 0, quote.deliveryPkr, extra?.lineTotalPkr ?? 0, base, quote.province, Number(fertilizer), now, now),
@@ -291,12 +340,13 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
       db.prepare("INSERT INTO payments(id,order_id,expected_amount,review_state,created_at,updated_at) VALUES(?,?,?,'PENDING',?,?)").bind(`${orderId}-payment`, orderId, base, now, now),
       audit(`web-order:${orderId}`, "WEB_SEEDEXPRESS_ORDER", { source: "WEB_SEEDEXPRESS", payment, locale, offerVersion, contentVersion: current.contentVersion, tariff: current.tariff, offerAccepted: true, termsAccepted: true }),
       db.prepare("UPDATE order_eligibility_locks SET order_number=? WHERE household_key=? AND order_id=?").bind(identity.orderNumber, household, orderId),
-      ...(payment === "cod" ? codStatements(env, orderId, payable, now) : []),
+      ...(payment === "cod" ? codStatements(env, orderId, payable, now, test !== null) : []),
     ]);
   } catch (error) {
     const raced = await replay();
     if (raced) return raced;
     await db.prepare("DELETE FROM order_eligibility_locks WHERE household_key=? AND order_id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(household, orderId, orderId).run();
+    await refuseIfBlocked(env, phone, orderId, true);
     throw error;
   }
   return json(await answer(env, orderId), 201);
@@ -317,11 +367,18 @@ async function switchToCod(env: Env, ref: string, body: ArrayBuffer): Promise<Re
   const current = await catalog(env);
   if (!current.codEnabled) throw new Refusal(409, "COD_UNAVAILABLE");
   if (before.total + current.tariff.cod !== data.expectedTotal) throw new Refusal(409, "OFFER_CHANGED");
+  const owner = await orderIdentity(env, found.orderId);
+  const rule = current.content.repeat?.enabled ? current.content.repeat : null;
+  await refuseIfBlocked(env, owner.phone, found.orderId, false);
   try {
-    await env.DB.batch(codStatements(env, found.orderId, Number(data.expectedTotal), new Date().toISOString()));
+    await env.DB.batch([
+      ...(rule ? [assertEligible(env.DB, rule, owner.phone, found.orderId, false)] : []),
+      ...codStatements(env, found.orderId, Number(data.expectedTotal), new Date().toISOString(), owner.test),
+    ]);
   } catch {
     const after = await view(env, found.orderId);
     if (after.state === "COD_CONFIRMED") return json(await answer(env, found.orderId));
+    await refuseIfBlocked(env, owner.phone, found.orderId, false);
     throw new Refusal(409, "SWITCH_NOT_ALLOWED");
   }
   return json(await answer(env, found.orderId));
@@ -350,18 +407,22 @@ async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer)
       WHERE r.order_id=? AND r.sha256=? AND p.method=? AND p.customer_transaction_reference=?`).bind(orderId, hash, method, tid).first());
   if (await sameSubmission()) return json(await view(env, orderId));
 
-  if (env.WEB_INTAKE_ENABLED !== "true" || env.WEB_ADVANCE_ENABLED !== "true") throw new Refusal(503, "INTAKE_DISABLED");
+  if (env.WEB_INTAKE_ENABLED !== "true" || (env.WEB_ADVANCE_ENABLED !== "true" && !(await testAdvanceAllowed(env.DB, orderId)))) throw new Refusal(503, "INTAKE_DISABLED");
   const before = await view(env, orderId);
   if (before.state !== "AWAITING_PAYMENT") throw new Refusal(409, before.state === "COD_CONFIRMED" ? "ORDER_IS_COD" : "RECEIPT_ALREADY_SUBMITTED");
   if (amount !== before.total) throw new Refusal(409, "AMOUNT_MISMATCH");
   if (!(await verifiedMethods(env)).some((m) => m.method === method)) throw new Refusal(409, "METHOD_UNAVAILABLE");
   const duplicate = () => env.DB.prepare(`SELECT 1 FROM payments WHERE order_id<>? AND method=? AND upper(replace(replace(replace(replace(replace(replace(trim(customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=?`).bind(orderId, method, tid).first();
   if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
+  const owner = await orderIdentity(env, orderId);
+  const rule = await repeatRule(env);
+  await refuseIfBlocked(env, owner.phone, orderId, false);
 
   await env.RECEIPTS.put(objectKey, body, { httpMetadata: { contentType: mime } });
   const now = new Date().toISOString(), db = env.DB;
   try {
     await db.batch([
+      ...(rule ? [assertEligible(db, rule, owner.phone, orderId, false)] : []),
       db.prepare(`INSERT INTO payment_receipts(id,payment_id,order_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,submitted_at,created_at)
         SELECT ?,p.id,o.id,?,?,?,?,?,?,? FROM orders o JOIN payments p ON p.order_id=o.id
         WHERE o.id=? AND o.state='DETAILS_COMPLETED' AND o.payment_status='PENDING' AND o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.total_payable=?
@@ -381,6 +442,7 @@ async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer)
     // Only remove the object when no committed row points at it.
     if (!(await db.prepare("SELECT 1 FROM payment_receipts WHERE r2_object_key=?").bind(objectKey).first())) await env.RECEIPTS.delete(objectKey);
     if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
+    await refuseIfBlocked(env, owner.phone, orderId, false);
     const after = await view(env, orderId);
     if (after.state !== "AWAITING_PAYMENT") throw new Refusal(409, after.state === "COD_CONFIRMED" ? "ORDER_IS_COD" : "RECEIPT_ALREADY_SUBMITTED");
     throw new Refusal(503, "UNAVAILABLE");
@@ -388,8 +450,34 @@ async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer)
   return json(await view(env, orderId), 201);
 }
 
-async function methodDetails(env: Env, id: string, qr: boolean): Promise<Response> {
-  if (env.WEB_ADVANCE_ENABLED !== "true") throw new Refusal(409, "METHOD_UNAVAILABLE");
+/**
+ * Payee details and QR. When they are shown for an order, the order's contact number must be free to order, and the
+ * order's reservation of that number is renewed in the same transaction: nobody is asked to pay for an order that
+ * could not be accepted.
+ */
+async function methodDetails(env: Env, id: string, qr: boolean, ref: string | null): Promise<Response> {
+  let orderId: string | null = null;
+  if (ref !== null) {
+    const found = UUID.test(ref) ? await findRequest(env, ref) : null;
+    if (!found) throw new Refusal(404, "NOT_FOUND");
+    orderId = found.orderId;
+  }
+  if (env.WEB_ADVANCE_ENABLED !== "true" && !(orderId && await testAdvanceAllowed(env.DB, orderId))) throw new Refusal(409, "METHOD_UNAVAILABLE");
+  const rule = orderId && !qr ? await repeatRule(env) : null;
+  if (orderId && rule) {
+    const { phone } = await orderIdentity(env, orderId);
+    await refuseIfBlocked(env, phone, orderId, true);
+    const now = new Date().toISOString();
+    try {
+      await env.DB.batch([
+        assertEligible(env.DB, rule, phone, orderId, true),
+        env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'CUSTOMER','ORDER',?,?,'{}',?)").bind(crypto.randomUUID(), HOLD_ACTION, orderId, `web:${orderId}`, now),
+      ]);
+    } catch (error) {
+      await refuseIfBlocked(env, phone, orderId, true);
+      throw error;
+    }
+  }
   const method = (await verifiedMethods(env)).find((m) => m.method === id);
   if (!method) throw new Refusal(409, "METHOD_UNAVAILABLE");
   if (!qr) return json({ id: method.method, displayName: method.displayName, recipientName: method.recipientName, ...(method.tillId ? { tillId: method.tillId } : {}), hasQr: Boolean(method.qrR2Key) });
@@ -422,7 +510,11 @@ export default {
       const body = await readBounded(request, url.pathname.endsWith("/receipt") ? MAX_RECEIPT : MAX_JSON);
       await authenticate(request, env, url, body);
       const path = url.pathname, get = request.method === "GET", post = request.method === "POST";
-      if (get && path === "/v1/catalog") return json({ ...(await catalog(env)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true" });
+      if (get && path === "/v1/catalog") {
+        const token = url.searchParams.get("test");
+        const link = token !== null && TOKEN_PATTERN.test(token) ? await activeLink(env.DB, await tokenHash(token)) : null;
+        return json({ ...(await catalog(env, link?.advance === true)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true", ...(link ? { test: { advance: link.advance } } : {}) });
+      }
       if (post && path === "/v1/orders") return await createOrder(env, body);
       const order = /^\/v1\/orders\/([0-9a-f-]{36})(\/cod|\/receipt)?$/.exec(path);
       if (order && UUID.test(order[1])) {
@@ -437,10 +529,10 @@ export default {
       const media = /^\/v1\/media\/([0-9a-f]{64})$/.exec(path);
       if (get && media) return await contentImage(env, media[1]);
       const method = /^\/v1\/methods\/([A-Z_]+)(\/qr)?$/.exec(path);
-      if (get && method) return await methodDetails(env, method[1], Boolean(method[2]));
+      if (get && method) return await methodDetails(env, method[1], Boolean(method[2]), url.searchParams.get("ref"));
       throw new Refusal(404, "NOT_FOUND");
     } catch (error) {
-      if (error instanceof Refusal) return json({ error: { code: error.code } }, error.status);
+      if (error instanceof Refusal) return json({ error: { code: error.code, ...(error.nextEligibleAt ? { nextEligibleAt: error.nextEligibleAt } : {}) } }, error.status);
       // The error class only: no request data in logs.
       // eslint-disable-next-line no-console
       console.error("WEB_INTAKE_UNEXPECTED", error instanceof Error ? error.name : "unknown");
