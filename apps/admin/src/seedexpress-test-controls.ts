@@ -9,13 +9,16 @@
  * GFS-WEB-008: the routine reset takes one value (mobile number, FS, TEST, VPL or RGL reference) and records the reason
  * itself. It works only for a designated number with no ordinary orders. An ordinary order leaves that protection only
  * through review/release, one order at a time, with its number typed back. The advanced actions are unchanged.
+ *
+ * GFS-WEB-009: the reset also accepts the release canaries placed before Test Controls existed (see CANARY_SQL), and
+ * restores a removed registration for a number that has verified test orders.
  */
 import type { Context, Hono } from "hono";
 import { normalizeContactNumber } from "@gfs/core";
 import { PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
 import { readPublished } from "../../web-intake/src/content";
 import {
-  activeLink, isReleasedOrderSql, isTestOrderSql, linkKey, nextEligibleAt, numberKey, releaseKey, RESET_ACTION, TEST_PHONE_ENTITY, tokenHash, type TestLink,
+  activeLink, assertEligible, isReleasedOrderSql, isTestOrderSql, linkKey, nextEligibleAt, numberKey, releaseKey, RESET_ACTION, TEST_PHONE_ENTITY, tokenHash, type TestLink,
 } from "../../web-intake/src/eligibility";
 
 type Bindings = { DB: D1Database; ADMIN_EMAIL: string; DEPLOYMENT_STATE: string };
@@ -40,6 +43,24 @@ const GENUINE_ORDERS_SQL = `SELECT 1 FROM orders o JOIN customers c ON c.id=o.cu
     AND NOT EXISTS(SELECT 1 FROM cod_order_details held WHERE held.order_id=o.id AND held.test_hold<>0)
     AND NOT EXISTS(SELECT 1 FROM audit_log k WHERE k.entity_type='ORDER' AND k.entity_id=o.id AND k.action='ORDER_CLASSIFIED_TEST')
   LIMIT 1`;
+
+/** The contact number the release canaries were placed with. Real customers have typed it too, so it is never evidence on its own. */
+const CANARY_PHONE = "+923000000000";
+
+/**
+ * A release canary of GFS-WEB-005/006, on order alias `o`: a website order that the intake Worker itself created under
+ * the do-not-ship hold, with the canary contact number, and that is still held, unreleased, unmessaged and without a
+ * WhatsApp identity. Every condition is required. A name, a reference or a hold applied later proves nothing.
+ */
+const CANARY_SQL = `(o.state='COD_PENDING' AND o.payment_status='COD_PENDING'
+    AND EXISTS(SELECT 1 FROM audit_log web WHERE web.id='web-order:'||o.id)
+    AND EXISTS(SELECT 1 FROM audit_log born WHERE born.id='web-cod:'||o.id AND born.action='COD_ORDER_CONFIRMED' AND json_extract(born.metadata_json,'$.testHold')=1)
+    AND EXISTS(SELECT 1 FROM cod_order_details held WHERE held.order_id=o.id AND held.test_hold<>0 AND held.status='COD_PENDING')
+    AND NOT EXISTS(SELECT 1 FROM audit_log freed WHERE freed.entity_type='ORDER' AND freed.entity_id=o.id AND freed.action IN ('COD_TEST_HOLD_RELEASED','COD_TEST_HOLD_RELEASE_APPROVED'))
+    AND NOT EXISTS(SELECT 1 FROM outbound_messages sent WHERE sent.order_id=o.id)
+    AND EXISTS(SELECT 1 FROM customers cc WHERE cc.id=o.customer_id AND cc.normalized_contact_number='${CANARY_PHONE}'
+      AND cc.wa_id IS NULL AND cc.bsuid IS NULL AND cc.whatsapp_number IS NULL AND cc.normalized_whatsapp_number IS NULL))`;
+const VERIFIED_TEST_SQL = `(${isTestOrderSql("o.id")} OR ${CANARY_SQL})`;
 
 const siteOf = (state: string) => SITES[state] ?? STAGING_SITE;
 const newToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -196,38 +217,74 @@ export function registerSeedExpressTestControlRoutes<E extends { Bindings: Bindi
     const input = (await c.req.json().catch(() => null)) as { query?: unknown } | null;
     const query = queryOf(input?.query);
     if (!query) return c.json({ error: "QUERY_INVALID" }, 422);
+    try {
+      return await resetOrder(c, query);
+    } catch (error) {
+      const reference = `R-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const detail = String((error as Error)?.message ?? error).replace(/\d{5,}/g, "#").slice(0, 160);
+      // eslint-disable-next-line no-console
+      console.error("[ERROR] SEEDEXPRESS_TEST_RESET_FAILED", reference, (error as Error)?.name ?? "Error", detail);
+      return c.json({ error: "SERVER_ERROR", reference }, 500);
+    }
+  });
+
+  async function resetOrder(c: Ctx, query: Query): Promise<Response> {
     const db = c.env.DB;
     let phone: string, matchedOrder: string | null = null;
     if (query.kind === "phone") phone = query.phone;
     else {
       const where = query.kind === "order" ? "o.order_number=?" : `EXISTS(SELECT 1 FROM tracking_references a WHERE a.order_id=o.id AND ${PUBLIC_ARTICLE_SQL("a")}=?)`;
-      const found = (await db.prepare(`SELECT o.id,o.order_number,c.normalized_contact_number AS phone,${isTestOrderSql("o.id")} AS web_test FROM orders o JOIN customers c ON c.id=o.customer_id WHERE ${where} LIMIT 2`)
-        .bind(query.kind === "order" ? query.orderNumber : query.article).all<{ id: string; order_number: string; phone: string | null; web_test: number }>()).results ?? [];
+      const found = (await db.prepare(`SELECT o.id,o.order_number,c.normalized_contact_number AS phone,${VERIFIED_TEST_SQL} AS verified FROM orders o JOIN customers c ON c.id=o.customer_id WHERE ${where} LIMIT 2`)
+        .bind(query.kind === "order" ? query.orderNumber : query.article).all<{ id: string; order_number: string; phone: string | null; verified: number }>()).results ?? [];
       if (found.length !== 1) return c.json({ error: found.length ? "REFERENCE_AMBIGUOUS" : "ORDER_NOT_FOUND" }, found.length ? 409 : 404);
       const order = found[0]!;
-      if (!Number(order.web_test)) return c.json({ error: "ORDER_IS_NOT_A_TEST", orders: await reviewList(c, "o.id=?", order.id) }, 409);
+      if (!Number(order.verified)) return c.json({ error: "ORDER_IS_NOT_A_TEST", orders: await reviewList(c, "o.id=?", order.id) }, 409);
       if (!order.phone) return c.json({ error: "ORDER_NOT_FOUND" }, 404);
       phone = order.phone; matchedOrder = order.order_number;
     }
-    if (await db.prepare(GENUINE_ORDERS_SQL).bind(phone).first()) {
+    const newest = await db.prepare(`SELECT o.order_number FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.normalized_contact_number=? AND ${VERIFIED_TEST_SQL} ORDER BY o.created_at DESC LIMIT 1`).bind(phone).first<{ order_number: string }>();
+    matchedOrder ??= newest?.order_number ?? null;
+    // The canary number is shared with other orders, which this reset neither reads as tests nor touches. Every other
+    // number must be free of orders that are not tests.
+    const shared = phone === CANARY_PHONE && newest !== null;
+    if (!shared && await db.prepare(GENUINE_ORDERS_SQL).bind(phone).first()) {
       return c.json({ error: "NUMBER_HAS_CUSTOMER_ORDERS", orders: await reviewList(c, "c.normalized_contact_number=?", phone) }, 409);
     }
-    if (!(await designated(c, phone))) return c.json({ error: "NOT_A_TEST_NUMBER" }, 409);
-    matchedOrder ??= (await db.prepare(`SELECT o.order_number FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.normalized_contact_number=? AND ${isTestOrderSql("o.id")} ORDER BY o.created_at DESC LIMIT 1`).bind(phone).first<{ order_number: string }>())?.order_number ?? null;
+    const registered = await designated(c, phone);
+    if (!registered && !newest) return c.json({ error: "NOT_A_TEST_NUMBER" }, 409);
     const rule = (await readPublished(db))?.content.repeat;
     const previousNextEligibleAt = rule?.enabled ? await nextEligibleAt(db, rule, phone, "", true) : null;
     const token = newToken(), hash = await tokenHash(token);
     const now = new Date().toISOString();
     const link: TestLink = { phone, advance: false, auto: true, expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString() };
     const reason = "ADMIN_TEST_RESET";
-    await db.batch([
+    const statements = [
+      db.prepare(`INSERT OR IGNORE INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
+        SELECT 'web-test:'||o.id,'WEB_SEEDEXPRESS_TEST_ORDER','ADMIN',?1,'ORDER',o.id,?2,json_object('reason','${reason}','classification','HISTORICAL_RELEASE_CANARY','evidence','created and still under the canary hold, canary contact number, no messages, no WhatsApp identity'),?3
+        FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.normalized_contact_number=?4 AND ${CANARY_SQL}`).bind(c.env.ADMIN_EMAIL, crypto.randomUUID(), now, phone),
+      // Only claims owned by this number's test orders.
+      db.prepare(`DELETE FROM order_eligibility_locks WHERE order_id IN (SELECT o.id FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.normalized_contact_number=? AND ${isTestOrderSql("o.id")})`).bind(phone),
+      ...(registered ? [] : [
+        put(c, numberKey(phone), { addedAt: now }, now),
+        audit(c, "WEB_TEST_NUMBER_ADDED", TEST_PHONE_ENTITY, phone, { reason, restoredFromTestOrder: matchedOrder }, now),
+      ]),
       audit(c, RESET_ACTION, TEST_PHONE_ENTITY, phone, { reason, matchedBy: query.kind, matchedOrder, previousNextEligibleAt }, now),
       db.prepare("UPDATE configuration SET value=json_set(value,'$.revoked',json('true')),updated_by=?,updated_at=? WHERE key LIKE 'seedexpress_test:link:%' AND json_extract(value,'$.phone')=? AND json_extract(value,'$.auto')=1").bind(c.env.ADMIN_EMAIL, now, phone),
       put(c, linkKey(hash), link, now),
       audit(c, "WEB_TEST_LINK_CREATED", TEST_PHONE_ENTITY, phone, { reason, advance: false, expiresAt: link.expiresAt }, now),
-    ]);
+      // Last: if an order that is not a test still blocks the number, none of the above happens.
+      ...(rule?.enabled ? [assertEligible(db, rule, phone, "", true)] : []),
+    ];
+    try {
+      await db.batch(statements);
+    } catch (error) {
+      if (rule?.enabled && /malformed JSON|WEB_INTAKE_ASSERTION_FAILED/i.test(String((error as Error)?.message ?? error))) {
+        return c.json({ error: "NUMBER_HAS_CUSTOMER_ORDERS", orders: await reviewList(c, "c.normalized_contact_number=?", phone) }, 409);
+      }
+      throw error;
+    }
     return c.json({ ok: true, phone, matchedOrder, previousNextEligibleAt, url: `${siteOf(c.env.DEPLOYMENT_STATE)}/#test=${token}`, expiresAt: link.expiresAt });
-  });
+  }
 
   app.post("/api/seedexpress-test-controls/review/release", async (c) => {
     if (!helpers.validCsrf(c as never)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
@@ -345,14 +402,24 @@ $('numbers').innerHTML=d.numbers.length?d.numbers.map((n)=>'<div class="card"><h
 +(n.orders.length?'<table><tr><th>Test order</th><th>State</th><th>Placed</th><th></th></tr>'+n.orders.map((o)=>'<tr><td>'+esc(o.orderNumber)+'<br><strong>TEST / DO NOT SHIP</strong></td><td>'+esc(o.state)+(o.archivedAt?' (archived)':'')+'</td><td>'+esc(when(o.createdAt))+'</td><td>'+(o.archivedAt?'':(o.state==='DETAILS_COMPLETED'||o.state==='PAYMENT_REJECTED'?'<button type="button" data-order="'+esc(o.orderNumber)+'" data-do="cancel">Cancel</button>':'')+'<button type="button" data-order="'+esc(o.orderNumber)+'" data-do="archive">Archive</button>')+'</td></tr>').join('')+'</table>':'<p class="muted">No test orders yet.</p>')
 +(n.history.length?'<details><summary>History</summary><table>'+n.history.map((h)=>'<tr><td>'+esc(when(h.at))+'</td><td>'+esc(h.action)+'</td><td>'+esc(h.reason)+'</td><td>'+esc(h.actor)+'</td></tr>').join('')+'</table></details>':'')+'</div>').join(''):'<p class="muted">No test numbers yet.</p>';
 for(const b of $('numbers').querySelectorAll('[data-order]'))b.onclick=async()=>{const typed=prompt('Type '+b.dataset.order+' to '+b.dataset.do+' this test order.');if(typed===null)return;const reason=prompt('Reason (recorded in the audit log):');if(reason===null)return;await send('orders/'+b.dataset.do,{orderNumber:b.dataset.order,confirmation:typed,reason})}}
-const problems={QUERY_INVALID:'Enter a mobile number (03XXXXXXXXX) or an order number (FS-, TEST-, VPL or RGL).',ORDER_NOT_FOUND:'No order has that number. Nothing was changed.',REFERENCE_AMBIGUOUS:'More than one order matches. Use the FS order number.',NOT_A_TEST_NUMBER:'This is not one of your test numbers. Nothing was changed. If it is your own number, add it once under Advanced.',ORDER_IS_NOT_A_TEST:'This is not a test order, so it was not reset.',NUMBER_HAS_CUSTOMER_ORDERS:'This number has an order that is not a test, so it was not reset.',CSRF_VALIDATION_FAILED:'This page has been open too long. Reload it and try again.',ORDER_NOT_RELEASABLE:'This order cannot be released: it has been paid, verified, packed or shipped. Nothing was changed.',CONFIRMATION_REQUIRED:'The order number did not match. Nothing was changed.'};
+const expired='Authorization expired. Reload this page to sign in again, then press Reset Order.';
+const problems={QUERY_INVALID:'Enter a mobile number (03XXXXXXXXX) or an order number (FS-, TEST-, VPL or RGL).',ORDER_NOT_FOUND:'Order not found. Check the number. Nothing was changed.',REFERENCE_AMBIGUOUS:'More than one order matches. Use the FS order number.',NOT_A_TEST_NUMBER:'This is not one of your test numbers. Nothing was changed. If it is your own number, add it once under Advanced.',ORDER_IS_NOT_A_TEST:'Genuine customer order protected. There is no record that this order was a test, so it was not reset.',NUMBER_HAS_CUSTOMER_ORDERS:'Genuine customer order protected. This number has an order that is not a test, so it was not reset.',CSRF_VALIDATION_FAILED:expired,ADMIN_ACCESS_REQUIRED:expired,ORDER_NOT_RELEASABLE:'This order cannot be released: it has been paid, verified, packed or shipped. Nothing was changed.',CONFIRMATION_REQUIRED:'The order number did not match. Nothing was changed.'};
 function outcome(message,ok){$('outcome').textContent=message;$('outcome').className=ok?'ok':'error'}
-async function call(path,payload){try{const r=await fetch('/api/seedexpress-test-controls/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payload)});return{ok:r.ok,data:await r.json().catch(()=>({}))}}catch{return{ok:false,data:{}}}}
+async function signedOut(){try{return(await fetch('/api/seedexpress-test-controls',{redirect:'manual',cache:'no-store'})).type==='opaqueredirect'}catch{return false}}
+async function call(path,payload){for(let attempt=1;;attempt++){const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),20000);
+try{const r=await fetch('/api/seedexpress-test-controls/'+path,{method:'POST',signal:abort.signal,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payload)});return{ok:r.ok,status:r.status,ray:r.headers&&r.headers.get('cf-ray'),data:await r.json().catch(()=>({}))}}
+catch{if(await signedOut())return{ok:false,status:401,data:{}};if(attempt===3)return{ok:false,status:0,data:{}};outcome('The connection dropped. Trying again ('+(attempt+1)+' of 3)...',true);await new Promise((go)=>setTimeout(go,attempt*1500))}
+finally{clearTimeout(timer)}}}
+function problem(res){if(problems[res.data.error])return problems[res.data.error];
+if(res.status===0)return 'No response from Admin after 3 tries: the connection between this computer and Cloudflare dropped. Check the internet connection and press Reset Order again. It is safe to repeat.';
+if(res.status===401||res.status===403)return expired;
+if(res.status>=500)return 'Server error. Diagnostic reference: '+[res.data.reference||res.data.error||'HTTP '+res.status,res.ray].filter(Boolean).join(', ')+'. Press Reset Order again; if it repeats, send this reference.';
+return 'Unexpected answer from Admin (HTTP '+res.status+(res.data.error?', '+res.data.error:'')+'). Nothing is shown as reset.'}
 function review(orders){$('review').innerHTML=(orders||[]).map((o)=>'<div class="review"><strong>'+esc(o.orderNumber)+'</strong> '+esc(o.tracking||'')+'<br>'+esc(o.state)+(o.archivedAt?' (archived)':'')+', placed '+esc(when(o.createdAt))+'<br>'+(o.releasable?'If you placed this order yourself while testing, you can archive it as a test. An order from a real customer must stay as it is.<br><button type="button" data-release="'+esc(o.orderNumber)+'">This was my own test order</button>':'This order has been paid, verified or processed. It cannot be released here.')+'</div>').join('');
-for(const b of $('review').querySelectorAll('[data-release]'))b.onclick=async()=>{const typed=prompt('This archives '+b.dataset.release+'. It will not be shipped, and its tracking number is not reused. Type the order number to confirm.');if(typed===null)return;const res=await call('review/release',{orderNumber:b.dataset.release,confirmation:typed.trim()});if(res.ok){$('review').textContent='';outcome(b.dataset.release+' is archived as your test. To keep testing with this number, add it once under Advanced, then press Reset Order.',true);load()}else outcome(problems[res.data.error]||'The request failed. Nothing was changed.',false)}}
+for(const b of $('review').querySelectorAll('[data-release]'))b.onclick=async()=>{const typed=prompt('This archives '+b.dataset.release+'. It will not be shipped, and its tracking number is not reused. Type the order number to confirm.');if(typed===null)return;const res=await call('review/release',{orderNumber:b.dataset.release,confirmation:typed.trim()});if(res.ok){$('review').textContent='';outcome(b.dataset.release+' is archived as your test. To keep testing with this number, add it once under Advanced, then press Reset Order.',true);load()}else outcome(problem(res),false)}}
 $('reset-form').onsubmit=async(e)=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('open').hidden=true;$('open').removeAttribute('href');review([]);outcome('Working...',true);const res=await call('reset-order',{query:$('query').value});button.disabled=false;
-if(res.ok){outcome('Done. '+res.data.phone.replace('+92','0')+' can place a test order now'+(res.data.matchedOrder?' (last test order '+res.data.matchedOrder+')':'')+'.',true);$('open').href=res.data.url;$('open').hidden=false;load()}
-else{outcome(problems[res.data.error]||'The reset did not go through. Check your connection and try again.',false);review(res.data.orders)}};
+if(res.ok){outcome('Test eligibility reset successfully. Press Open test checkout and use '+res.data.phone.replace('+92','0')+' as the contact number'+(res.data.matchedOrder?' (last test order '+res.data.matchedOrder+')':'')+'.',true);$('open').href=res.data.url;$('open').hidden=false;load()}
+else{outcome(problem(res),false);review(res.data.orders)}};
 load();
 </script></body></html>`;
 }

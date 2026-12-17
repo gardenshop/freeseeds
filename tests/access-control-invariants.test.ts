@@ -85,7 +85,8 @@ describe("no tester identity is hard-coded in application code", () => {
   it("adds no new literal mobile numbers to application source", () => {
     const literalMobile = /\+?92[ -]?3\d{2}[ -]?\d{7}|["'`]03\d{9}["'`]/;
     // The published business contact number is shown to customers on the privacy and data-deletion pages.
-    const offenders = files.map((file) => file.replace(/\\/g, "/")).filter((file) => literalMobile.test(readFileSync(file, "utf8").replaceAll("+92 304 4429933", "")));
+    // The all-zero placeholder is nobody's number: the SeedExpress release canaries were placed with it (GFS-WEB-009).
+    const offenders = files.map((file) => file.replace(/\\/g, "/")).filter((file) => literalMobile.test(readFileSync(file, "utf8").replaceAll("+92 304 4429933", "").replaceAll('const CANARY_PHONE = "+923000000000";', "")));
     expect(offenders).toEqual([]);
   });
 });

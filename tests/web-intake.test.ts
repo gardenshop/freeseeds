@@ -1384,6 +1384,325 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     });
   });
 
+  describe("GFS-WEB-009 production reset failure", () => {
+    const OWNER_FS = "FS-7K3M-20QX-B519", OWNER_TEST = "TEST-7K3M-20QX-B519";
+    const PLACEHOLDER = "+923000000000", PLACEHOLDER_LOCAL = "03000000000";
+    const reset = (query: string, headers?: Record<string, string>) => post("/api/seedexpress-test-controls/reset-order", { query }, headers);
+    const tokenOf = (body: Record<string, unknown>) => String(body.url).split("#test=")[1]!;
+    const later = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+    const order9 = (nth: number, phone = PLACEHOLDER, patch: Record<string, unknown> = {}) => create(nth, { shipping: { name: "Synthetic Gardener", phone, city: "Lakeview", address: `House ${nth} Orchard Lane`, landmark: "Near the park" }, ...patch });
+    const designatedKey = (phone: string) => count("configuration", `key='seedexpress_test:number:${phone}'`);
+    const snapshot = () => JSON.stringify(["orders", "cod_order_details", "payments", "tracking_references", "order_eligibility_locks", "configuration", "audit_log", "customers"].map((t) => sqlite.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()));
+    /** A release canary exactly as production holds it: public checkout during a canary window, born under the hold, no test marker, no registration. */
+    const canary = async (nth = 70, orderNumber = OWNER_FS) => {
+      env.WEB_COD_TEST_HOLD = "true";
+      const created = await order9(nth);
+      delete (env as { WEB_COD_TEST_HOLD?: string }).WEB_COD_TEST_HOLD;
+      expect(created.status).toBe(201);
+      sqlite.prepare("UPDATE orders SET order_number=? WHERE order_number=?").run(orderNumber, created.body.orderNumber as string);
+      await later();
+      return idOf(orderNumber);
+    };
+
+    it("starts from the production shape: held, unmarked, unregistered, and blocking its number", async () => {
+      const id = await canary();
+      expect(sqlite.prepare("SELECT test_hold FROM cod_order_details WHERE order_id=?").get(id)).toEqual({ test_hold: 1 });
+      expect(count("audit_log", `id='web-test:${id}'`)).toBe(0);
+      expect(designatedKey(PLACEHOLDER)).toBe(0);
+      expect((await order9(71)).body.error.code).toBe("REPEAT_LIMIT");
+    });
+    it("resets the owner's exact TEST reference, which production refused with ORDER_IS_NOT_A_TEST", async () => {
+      await canary();
+      expect(await reset(OWNER_TEST)).toMatchObject({ status: 200, body: { ok: true, phone: PLACEHOLDER, matchedOrder: OWNER_FS, url: expect.stringContaining("#test=") } });
+    });
+    it.each([OWNER_FS, "test-7k3m-20qx-b519", " TEST 7K3M 20QX B519 ", PLACEHOLDER_LOCAL, "+92 300 0000000"])("resolves %j to the same order and number", async (typed) => {
+      await canary();
+      expect(await reset(typed)).toMatchObject({ status: 200, body: { phone: PLACEHOLDER } });
+    });
+    it("resolves the VPL number a held canary was given, and keeps that allocation", async () => {
+      const id = await canary();
+      const article = (await call("GET", `/v1/orders/${ref(70)}`)).body.tracking as string;
+      expect(article).toMatch(/^VPL\d{8}$/);
+      expect(await reset(article)).toMatchObject({ status: 200, body: { phone: PLACEHOLDER, matchedOrder: OWNER_FS } });
+      expect(sqlite.prepare("SELECT COUNT(*) AS n FROM tracking_references WHERE order_id=?").get(id)).toEqual({ n: 1 });
+    });
+    it("works when the canary is archived", async () => {
+      await canary();
+      sqlite.prepare("UPDATE orders SET archived_at='2026-12-17T10:00:00.000Z' WHERE order_number=?").run(OWNER_FS);
+      expect((await reset(OWNER_TEST)).status).toBe(200);
+    });
+    it("classifies through the existing test marker, with administrator, evidence and previous eligibility recorded", async () => {
+      const id = await canary();
+      const { body } = await reset(OWNER_TEST);
+      const marker = sqlite.prepare("SELECT action,actor_type,actor_id,entity_id,metadata_json FROM audit_log WHERE id=?").get(`web-test:${id}`) as Record<string, string>;
+      expect(marker).toMatchObject({ action: "WEB_SEEDEXPRESS_TEST_ORDER", actor_type: "ADMIN", actor_id: "admin@example.test", entity_id: id });
+      expect(JSON.parse(marker.metadata_json!)).toMatchObject({ reason: "ADMIN_TEST_RESET", classification: "HISTORICAL_RELEASE_CANARY" });
+      const row = sqlite.prepare("SELECT actor_id,created_at,metadata_json FROM audit_log WHERE action='WEB_TEST_ELIGIBILITY_RESET'").get() as Record<string, string>;
+      expect(row).toMatchObject({ actor_id: "admin@example.test", created_at: expect.stringMatching(/Z$/) });
+      expect(JSON.parse(row.metadata_json!)).toEqual({ reason: "ADMIN_TEST_RESET", matchedBy: "order", matchedOrder: OWNER_FS, previousNextEligibleAt: body.previousNextEligibleAt });
+      expect(body.previousNextEligibleAt).toMatch(/^\d{4}-/);
+    });
+    it("preserves the order, its hold, payment and history, and releases only its own household claim", async () => {
+      const id = await canary();
+      sqlite.prepare("INSERT INTO order_eligibility_locks(household_key,order_id,order_number,last_order_at) VALUES('synthetic-other','another-order',NULL,'2026-12-17T06:00:00.000Z')").run();
+      expect(count("order_eligibility_locks", `order_id='${id}'`)).toBe(1);
+      const kept = () => JSON.stringify([sqlite.prepare("SELECT * FROM orders").all(), sqlite.prepare("SELECT * FROM cod_order_details").all(), sqlite.prepare("SELECT * FROM payments").all(), sqlite.prepare("SELECT * FROM audit_log WHERE entity_id=? AND id NOT LIKE 'web-test:%' ORDER BY rowid").all(id)]);
+      const before = kept();
+      expect((await reset(OWNER_TEST)).status).toBe(200);
+      expect(kept()).toBe(before);
+      expect(count("order_eligibility_locks", `order_id='${id}'`)).toBe(0);
+      expect(count("order_eligibility_locks", "order_id='another-order'")).toBe(1);
+    });
+    it("the generated link places a new test order at once, and a reset by contact number places another", async () => {
+      await canary();
+      const first = await reset(OWNER_TEST);
+      await later();
+      expect(await order9(72, PLACEHOLDER, { testToken: tokenOf(first.body) })).toMatchObject({ status: 201, body: { state: "COD_CONFIRMED", test: true } });
+      await later();
+      expect((await order9(73)).body.error.code).toBe("REPEAT_LIMIT");
+      const second = await reset(PLACEHOLDER_LOCAL);
+      expect(second.status).toBe(200);
+      await later();
+      expect(await order9(74, PLACEHOLDER, { testToken: tokenOf(second.body) })).toMatchObject({ status: 201, body: { test: true } });
+      expect(count("orders")).toBe(3);
+      expect(count("tracking_references"), "only the canary's own earlier allocation").toBe(1);
+    });
+    it("classifies every verified canary on the number, so a second one does not keep blocking", async () => {
+      const first = await canary();
+      publishContent({ ...CONTENT, repeat: { ...rule, enabled: false } }, 3);
+      const second = await canary(76, "FS-9D1V-55RT-N042");
+      publishContent({ ...CONTENT, repeat: rule }, 4);
+      expect((await reset(OWNER_TEST)).status).toBe(200);
+      for (const id of [first, second]) expect(count("audit_log", `id='web-test:${id}'`)).toBe(1);
+    });
+    it("can be repeated any number of times, leaving one active link", async () => {
+      await canary();
+      const tokens = [];
+      for (let round = 0; round < 4; round += 1) tokens.push(tokenOf((await reset(OWNER_TEST)).body));
+      const active = [];
+      for (const token of tokens) active.push((await call("GET", `/v1/catalog?test=${token}`)).body.test !== undefined);
+      expect(active).toEqual([false, false, false, true]);
+      expect(count("audit_log", "action='WEB_SEEDEXPRESS_TEST_ORDER' AND actor_type='ADMIN'")).toBe(1);
+    });
+    it("two simultaneous resets leave one classification and one active link", async () => {
+      await canary();
+      const both = await Promise.all([reset(OWNER_TEST), reset(OWNER_TEST)]);
+      expect(both.map((r) => r.status)).toEqual([200, 200]);
+      const active = [];
+      for (const result of both) active.push((await call("GET", `/v1/catalog?test=${tokenOf(result.body)}`)).body.test !== undefined);
+      expect(active.filter(Boolean)).toHaveLength(1);
+      expect(count("audit_log", "action='WEB_SEEDEXPRESS_TEST_ORDER' AND actor_type='ADMIN'")).toBe(1);
+    });
+
+    describe("removed registration", () => {
+      it("is restored for a number whose orders were all placed through a test link", async () => {
+        const created = await testOrder(await link());
+        await later();
+        expect((await controls("numbers/remove")).status).toBe(200);
+        expect(designatedKey(PHONE)).toBe(0);
+        const done = await reset((created.body.orderNumber as string).replace(/^FS-/, "TEST-"));
+        expect(done.status).toBe(200);
+        expect(designatedKey(PHONE)).toBe(1);
+        expect(count("audit_log", "action='WEB_TEST_NUMBER_ADDED' AND json_extract(metadata_json,'$.reason')='ADMIN_TEST_RESET'")).toBe(1);
+        await later();
+        expect((await testOrder(tokenOf(done.body))).status).toBe(201);
+      });
+      it("is restored by the contact number too", async () => {
+        await testOrder(await link());
+        await later();
+        expect((await controls("numbers/remove")).status).toBe(200);
+        expect((await reset(LOCAL)).status).toBe(200);
+      });
+      it("does not bring back the links that were revoked with it", async () => {
+        const old = await link();
+        await testOrder(old);
+        await later();
+        expect((await controls("numbers/remove")).status).toBe(200);
+        expect((await reset(LOCAL)).status).toBe(200);
+        expect((await call("GET", `/v1/catalog?test=${old}`)).body.test).toBeUndefined();
+      });
+      it("is not restored if a customer has ordered with the number since", async () => {
+        await testOrder(await link());
+        await later();
+        expect((await controls("numbers/remove")).status).toBe(200);
+        sqlite.exec(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT 'web-test-reset-setup','WEB_TEST_ELIGIBILITY_RESET','ADMIN','admin@example.test','SEEDEXPRESS_TEST_PHONE','${PHONE}','x','{}','${new Date().toISOString()}'`);
+        await later();
+        expect((await order9(75, PHONE)).status).toBe(201);
+        const before = snapshot();
+        expect(await reset(LOCAL)).toMatchObject({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+        expect(snapshot()).toBe(before);
+      });
+    });
+
+    describe("genuine customers stay protected", () => {
+      const refusedUntouched = async (query: string, error: string) => {
+        const before = snapshot();
+        expect(await reset(query)).toMatchObject({ status: 409, body: { error } });
+        expect(snapshot()).toBe(before);
+      };
+      it("an ordinary order on the placeholder number is refused by its own reference, and nothing changes", async () => {
+        const real = await order9(80);
+        expect(real.status).toBe(201);
+        await refusedUntouched(real.body.orderNumber as string, "ORDER_IS_NOT_A_TEST");
+      });
+      it("the placeholder number alone is refused when it has no verified canary", async () => {
+        expect((await order9(80)).status).toBe(201);
+        await refusedUntouched(PLACEHOLDER_LOCAL, "NUMBER_HAS_CUSTOMER_ORDERS");
+      });
+      it("a held order on a real mobile number is not a canary", async () => {
+        env.WEB_COD_TEST_HOLD = "true";
+        const held = await order9(81, "+923009876543");
+        delete (env as { WEB_COD_TEST_HOLD?: string }).WEB_COD_TEST_HOLD;
+        await refusedUntouched(held.body.orderNumber as string, "ORDER_IS_NOT_A_TEST");
+        await refusedUntouched("03009876543", "NOT_A_TEST_NUMBER");
+      });
+      it("an order held by staff after it was placed is not a canary", async () => {
+        const real = await order9(82);
+        // The schema forbids this; the classification must not depend on that.
+        for (const { name } of sqlite.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='cod_order_details'").all() as { name: string }[]) sqlite.exec(`DROP TRIGGER "${name}"`);
+        sqlite.prepare("UPDATE cod_order_details SET test_hold=1").run();
+        sqlite.prepare("UPDATE customers SET contact_number=?, normalized_contact_number=?").run(PLACEHOLDER_LOCAL, PLACEHOLDER);
+        await refusedUntouched(real.body.orderNumber as string, "ORDER_IS_NOT_A_TEST");
+      });
+      it.each([
+        ["TEST in the customer name", "UPDATE customers SET full_name='TEST DO NOT SHIP CANARY'"],
+        ["nothing but a TEST- prefix", "SELECT 1"],
+      ])("%s is not evidence", async (_name, sql) => {
+        const real = await order9(83, "+923009876543");
+        sqlite.exec(sql);
+        await refusedUntouched((real.body.orderNumber as string).replace(/^FS-/, "TEST-"), "ORDER_IS_NOT_A_TEST");
+      });
+      it.each([
+        ["whose hold has been released", "INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT 'synthetic-release','COD_TEST_HOLD_RELEASED','ADMIN','x','ORDER',id,'x','{}','2026-12-17T10:00:00.000Z' FROM orders"],
+        ["that is being packed", "UPDATE orders SET state='PACKING'"],
+        ["whose customer has a WhatsApp identity", "UPDATE customers SET wa_id='923000000001'"],
+      ])("a held placeholder order %s is not a canary", async (_name, sql) => {
+        await canary();
+        for (const { name } of sqlite.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='orders'").all() as { name: string }[]) sqlite.exec(`DROP TRIGGER "${name}"`);
+        sqlite.exec(sql);
+        await refusedUntouched(OWNER_TEST, "ORDER_IS_NOT_A_TEST");
+      });
+      it("aborts the whole reset when a customer's website order still blocks the placeholder number", async () => {
+        await canary();
+        sqlite.exec(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT 'synthetic-old-reset','WEB_TEST_ORDER_REVIEW_RELEASED','ADMIN','x','ORDER',id,'x','{}','2026-12-17T10:00:00.000Z' FROM orders`);
+        sqlite.exec("UPDATE audit_log SET id='web-test-release:'||entity_id WHERE id='synthetic-old-reset'");
+        const real = await order9(84);
+        expect(real.status).toBe(201);
+        sqlite.exec("DELETE FROM audit_log WHERE id LIKE 'web-test-release:%'");
+        await refusedUntouched(OWNER_TEST, "NUMBER_HAS_CUSTOMER_ORDERS");
+        expect(count("audit_log", "action='WEB_SEEDEXPRESS_TEST_ORDER'")).toBe(0);
+        expect(designatedKey(PLACEHOLDER)).toBe(0);
+      });
+      it("leaves a WhatsApp customer's order on the same placeholder number completely untouched", async () => {
+        const realId = idOf((await order9(85, "+923005554443")).body.orderNumber as string);
+        sqlite.prepare("DELETE FROM audit_log WHERE id=?").run(`web-order:${realId}`);
+        sqlite.prepare("UPDATE customers SET contact_number=?, normalized_contact_number=?, wa_id='923005554443' WHERE id=(SELECT customer_id FROM orders WHERE id=?)").run(PLACEHOLDER_LOCAL, PLACEHOLDER, realId);
+        await canary();
+        const theirs = () => JSON.stringify([sqlite.prepare("SELECT * FROM orders WHERE id=?").get(realId), sqlite.prepare("SELECT * FROM cod_order_details WHERE order_id=?").get(realId), sqlite.prepare("SELECT * FROM order_eligibility_locks WHERE order_id=?").all(realId), sqlite.prepare("SELECT * FROM audit_log WHERE entity_id=? ORDER BY rowid").all(realId)]);
+        const before = theirs();
+        expect((await reset(OWNER_TEST)).status).toBe(200);
+        expect(theirs()).toBe(before);
+      });
+    });
+
+    describe("authorization", () => {
+      it("is refused without an Admin session, without CSRF and with a stale token, and classifies nothing", async () => {
+        await canary();
+        const before = snapshot();
+        expect([401, 403]).toContain((await reset(OWNER_TEST, {})).status);
+        expect(await reset(OWNER_TEST, auth)).toMatchObject({ status: 403, body: { error: "CSRF_VALIDATION_FAILED" } });
+        expect(await reset(OWNER_TEST, { ...auth, ...session, "x-csrf-token": "0".repeat(64) })).toMatchObject({ status: 403, body: { error: "CSRF_VALIDATION_FAILED" } });
+        expect(snapshot()).toBe(before);
+      });
+    });
+
+    describe("server failures", () => {
+      it("answer with a diagnostic reference, change nothing, and log no customer data", async () => {
+        await canary();
+        sqlite.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON configuration WHEN NEW.key LIKE 'seedexpress_test:link:%' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+          const before = snapshot();
+          const failed = await reset(OWNER_TEST);
+          expect(failed).toEqual({ status: 500, body: { error: "SERVER_ERROR", reference: expect.stringMatching(/^R-[0-9A-F]{8}$/) } });
+          expect(snapshot()).toBe(before);
+          const line = logged.mock.calls.map((args) => args.join(" ")).join("\n");
+          expect(line).toContain(String(failed.body.reference));
+          expect(line).not.toContain("3000000000");
+        } finally { logged.mockRestore(); }
+      });
+    });
+
+    describe("what the page tells the operator", () => {
+      type Answer = { status: number; body?: unknown; ray?: string } | "drop" | "login";
+      const run = async (answers: Answer[]) => {
+        const page = (await get("/seedexpress-test-controls")).text;
+        const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
+        const nodes = new Map<string, Record<string, unknown>>();
+        const node = (id: string) => {
+          if (!nodes.has(id)) nodes.set(id, { id, value: "", textContent: "", innerHTML: "", hidden: false, className: "", removeAttribute() {}, querySelectorAll: () => [] });
+          return nodes.get(id)!;
+        };
+        const posts: string[] = [];
+        const fetchStub = async (input: string, init?: { method?: string; redirect?: string }) => {
+          if (init?.redirect === "manual") return { type: answers.includes("login") ? "opaqueredirect" : "basic", status: 200 };
+          if (init?.method !== "POST") return { ok: true, status: 200, json: async () => ({ rule: null, numbers: [] }) };
+          posts.push(input);
+          const answer = answers[Math.min(posts.length - 1, answers.length - 1)]!;
+          if (answer === "drop" || answer === "login") throw new TypeError("Failed to fetch");
+          return { ok: answer.status < 400, status: answer.status, headers: new Headers(answer.ray ? { "cf-ray": answer.ray } : {}), json: async () => { if (answer.body === undefined) throw new SyntaxError("not json"); return answer.body; } };
+        };
+        new Function("document", "fetch", "setTimeout", "clearTimeout", script)(
+          { getElementById: node, querySelectorAll: () => [] }, fetchStub,
+          (fn: () => void, ms: number) => (ms < 10_000 ? (queueMicrotask(fn), 0) : 0), () => {},
+        );
+        const button = { disabled: false };
+        node("query").value = OWNER_TEST;
+        await (node("reset-form").onsubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, target: { querySelector: () => button } });
+        return { message: String(node("outcome").textContent), posts: posts.length, link: node("open").href, disabled: button.disabled };
+      };
+      const success = { status: 200, body: { ok: true, phone: PLACEHOLDER, matchedOrder: OWNER_FS, url: "https://site.example/#test=synthetic" } };
+
+      it("success names the contact number to use", async () => {
+        const shown = await run([success]);
+        expect(shown).toMatchObject({ posts: 1, link: success.body.url, disabled: false });
+        expect(shown.message).toContain("Test eligibility reset successfully.");
+        expect(shown.message).toContain(PLACEHOLDER_LOCAL);
+      });
+      it("one dropped connection, as at 23:25 on 17 December, is retried and succeeds", async () => {
+        const shown = await run(["drop", success]);
+        expect(shown).toMatchObject({ posts: 2, link: success.body.url });
+        expect(shown.message).toContain("Test eligibility reset successfully.");
+      });
+      it("a connection that stays down says so after three tries, without claiming a result", async () => {
+        const shown = await run(["drop"]);
+        expect(shown.posts).toBe(3);
+        expect(shown.link).toBeUndefined();
+        expect(shown.message).toMatch(/^No response from Admin after 3 tries/);
+        expect(shown.disabled).toBe(false);
+      });
+      it("an expired sign-in is named and not retried", async () => {
+        expect(await run(["login"])).toMatchObject({ posts: 1, message: expect.stringMatching(/^Authorization expired\./) });
+      });
+      it.each([
+        [{ status: 403, body: { error: "CSRF_VALIDATION_FAILED" } }, /^Authorization expired\./],
+        [{ status: 403, body: { error: "ADMIN_ACCESS_REQUIRED" } }, /^Authorization expired\./],
+        [{ status: 401 }, /^Authorization expired\./],
+        [{ status: 404, body: { error: "ORDER_NOT_FOUND" } }, /^Order not found\./],
+        [{ status: 409, body: { error: "ORDER_IS_NOT_A_TEST" } }, /^Genuine customer order protected\./],
+        [{ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } }, /^Genuine customer order protected\./],
+        [{ status: 500, body: { error: "SERVER_ERROR", reference: "R-1A2B3C4D" } }, /^Server error\. Diagnostic reference: R-1A2B3C4D/],
+        [{ status: 500, body: { error: "ADMIN_REQUEST_FAILED" }, ray: "abc123-KHI" }, /^Server error\. Diagnostic reference: ADMIN_REQUEST_FAILED, abc123-KHI/],
+        [{ status: 502, ray: "def456-KHI" }, /^Server error\. Diagnostic reference: HTTP 502, def456-KHI/],
+      ] as [Answer, RegExp][])("%j", async (answer, message) => {
+        expect(await run([answer])).toMatchObject({ posts: 1, message: expect.stringMatching(message) });
+      });
+      it("never shows the old catch-all message", async () => {
+        expect((await get("/seedexpress-test-controls")).text).not.toContain("The reset did not go through");
+      });
+    });
+  });
+
   describe("advance canary while public advance is closed", () => {
     beforeEach(() => { env.WEB_ADVANCE_ENABLED = "false"; verifyMethod("JAZZCASH"); verifyMethod("EASYPAISA"); });
     const advanceOrder = (token: string) => testOrder(token, { payment: "advance", expectedTotal: 250 });
