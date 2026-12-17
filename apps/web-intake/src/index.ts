@@ -1,0 +1,391 @@
+/**
+ * GFS-WEB-003: Admin-owned order intake for the SeedExpress website (source WEB_SEEDEXPRESS).
+ *
+ * A private Worker: no public route, reached only through a service binding, and every request is HMAC-signed.
+ * It writes the same order, payment and COD rows the existing WhatsApp checkout writes, so packing, tracking
+ * allocation, labels and COD settlement work unchanged. It needs no migration.
+ *
+ * Invariants (see tests/web-intake.test.ts):
+ * - A web customer row never carries wa_id, whatsapp_number, normalized_whatsapp_number or bsuid. Those columns are
+ *   what messaging paths resolve a recipient from; the typed phone number is a contact number only.
+ * - Nothing here writes outbox_jobs, outbound_messages, whatsapp_* tables, leads, capi_events or meta_attribution.
+ * - Prices come from D1 at request time. The caller's amount is only compared, never used.
+ * - Idempotency is the primary key of one audit_log row, written in the same batch as the order.
+ */
+import {
+  allocateOrderIdentity,
+  customerTransactionReferenceHash,
+  isPaymentMethodComplete,
+  normalizeContactNumber,
+  normalizePaymentMethodRow,
+  quoteOrder,
+} from "@gfs/core";
+
+export type Env = {
+  DB: D1Database;
+  RECEIPTS: R2Bucket;
+  INTAKE_KEY?: string;
+  WEB_INTAKE_ENABLED?: string;
+  WEB_ADVANCE_ENABLED?: string;
+};
+
+const PRODUCT_CODE = "FREE_5_PACK_VEGETABLE_SEEDS";
+const FERTILIZER_CODE = "MICRO_NUTRIENTS_FERTILIZER";
+const PROVINCES: Record<string, string> = {
+  punjab: "Punjab", sindh: "Sindh", kpk: "KPK", islamabad: "Islamabad",
+  ajk: "AJK", gb: "Gilgit Baltistan", balochistan: "Balochistan",
+};
+const METHODS = ["JAZZCASH", "EASYPAISA", "BANK_TRANSFER"];
+const HOUSEHOLD_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+const MAX_JSON = 8 * 1024;
+const MAX_RECEIPT = 5 * 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+class Refusal extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+});
+const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (value: string | ArrayBuffer) =>
+  hex(await crypto.subtle.digest("SHA-256", typeof value === "string" ? new TextEncoder().encode(value) : value));
+
+/** The string both sides sign. Receipt metadata travels in the query string, so it is covered by the signature. */
+export async function signRequest(key: string, ts: number, method: string, pathAndQuery: string, body: ArrayBuffer): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${ts}\n${method}\n${pathAndQuery}\n${await sha256(body)}`)));
+}
+
+async function authenticate(request: Request, env: Env, url: URL, body: ArrayBuffer): Promise<void> {
+  const key = env.INTAKE_KEY ?? "";
+  if (key.length < 32) throw new Refusal(503, "INTAKE_NOT_CONFIGURED");
+  const match = /^(\d{10})\.([0-9a-f]{64})$/.exec(request.headers.get("x-gfs-intake") ?? "");
+  if (!match || Math.abs(Date.now() / 1000 - Number(match[1])) > 300) throw new Refusal(401, "UNAUTHORIZED");
+  const expected = await signRequest(key, Number(match[1]), request.method, url.pathname + url.search, body);
+  let diff = 0;
+  for (let i = 0; i < 64; i += 1) diff |= expected.charCodeAt(i) ^ match[2].charCodeAt(i);
+  if (diff !== 0) throw new Refusal(401, "UNAUTHORIZED");
+}
+
+async function readBounded(request: Request, max: number): Promise<ArrayBuffer> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > max) throw new Refusal(413, "TOO_LARGE");
+  const body = await request.arrayBuffer();
+  if (body.byteLength > max) throw new Refusal(413, "TOO_LARGE");
+  return body;
+}
+
+function parseObject(body: ArrayBuffer, keys: readonly string[]): Record<string, unknown> {
+  let value: unknown;
+  try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(body)); } catch { throw new Refusal(422, "INVALID_INPUT"); }
+  return exactObject(value, keys);
+}
+
+function exactObject(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Refusal(422, "INVALID_INPUT");
+  const found = Object.keys(value);
+  if (found.some((k) => /wa_?id|whats_?app|bsuid/i.test(k))) throw new Refusal(422, "WHATSAPP_FIELD_FORBIDDEN");
+  if (found.length !== keys.length || keys.some((k) => !Object.hasOwn(value, k))) throw new Refusal(422, "INVALID_INPUT");
+  return value as Record<string, unknown>;
+}
+
+type Shipping = { name: string; contact: string; city: string; address: string; landmark: string };
+
+function parseShipping(value: unknown): Shipping {
+  const data = exactObject(value, ["name", "phone", "city", "address", "landmark"]);
+  const text = (name: string, min: number, max: number) => {
+    const raw = data[name];
+    if (typeof raw !== "string") throw new Refusal(422, "INVALID_SHIPPING");
+    const clean = raw.normalize("NFC").trim();
+    if (clean.length < min || clean.length > max || /[\p{Cc}‪-‮⁦-⁩]/u.test(clean)) throw new Refusal(422, "INVALID_SHIPPING");
+    return clean;
+  };
+  const phone = data.phone;
+  if (typeof phone !== "string" || !/^\+923\d{9}$/.test(phone)) throw new Refusal(422, "INVALID_SHIPPING");
+  // Stored in the same local form as existing orders, so Admin search, labels and COD matching see one format.
+  return { name: text("name", 2, 120), contact: `0${phone.slice(3)}`, city: text("city", 2, 100), address: text("address", 5, 500), landmark: text("landmark", 2, 160) };
+}
+
+async function catalog(env: Env) {
+  const [rates, products, cod] = await Promise.all([
+    env.DB.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1").all<{ province: string; delivery_fee_pkr: number }>(),
+    env.DB.prepare("SELECT code,price_pkr FROM products WHERE enabled=1 AND code IN (?,?)").bind(PRODUCT_CODE, FERTILIZER_CODE).all<{ code: string; price_pkr: number }>(),
+    env.DB.prepare("SELECT enabled,fee_pkr FROM cod_configuration WHERE id='default'").first<{ enabled: number; fee_pkr: number }>(),
+  ]);
+  const price = (code: string) => (products.results ?? []).find((p) => p.code === code)?.price_pkr;
+  const seeds = price(PRODUCT_CODE), fertilizer = price(FERTILIZER_CODE);
+  if (seeds === undefined || fertilizer === undefined || !cod) throw new Refusal(503, "CATALOG_UNAVAILABLE");
+  const delivery: Record<string, number> = {};
+  for (const [key, name] of Object.entries(PROVINCES)) {
+    const rate = (rates.results ?? []).find((r) => r.province === name);
+    if (rate) delivery[key] = Number(rate.delivery_fee_pkr);
+  }
+  const tariff = { delivery, seeds: Number(seeds), fertilizer: Number(fertilizer), cod: Number(cod.fee_pkr) };
+  const offerVersion = (await sha256(JSON.stringify(tariff))).slice(0, 16);
+  const methods = env.WEB_ADVANCE_ENABLED === "true" ? (await verifiedMethods(env)).map((m) => ({ id: m.method, displayName: m.displayName })) : [];
+  return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods };
+}
+
+/** The same ownership gate Admin approval and the WhatsApp selector apply: enabled, complete, QR independently verified. */
+async function verifiedMethods(env: Env) {
+  const rows = await env.DB.prepare(`SELECT pm.* FROM payment_methods pm JOIN payment_qr_assets qa ON qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.derivative_sha256=pm.qr_sha256
+      AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND trim(qa.independent_evidence_ref)<>''
+    WHERE pm.enabled=1 AND pm.qr_owner_verified=1 ORDER BY pm.sort_order,pm.method`).all<Record<string, unknown>>();
+  return (rows.results ?? []).map((row) => normalizePaymentMethodRow(row)).filter((m) => m.qrOwnerVerified && isPaymentMethodComplete(m));
+}
+
+type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; method?: string };
+
+const requestKey = (ref: string) => `web-request:seedexpress:${ref}`;
+
+async function findRequest(env: Env, ref: string): Promise<{ orderId: string; fingerprint: string } | null> {
+  const row = await env.DB.prepare("SELECT entity_id,metadata_json FROM audit_log WHERE id=? AND action='WEB_SEEDEXPRESS_REQUEST'").bind(requestKey(ref)).first<{ entity_id: string; metadata_json: string }>();
+  return row ? { orderId: row.entity_id, fingerprint: String((JSON.parse(row.metadata_json) as { fingerprint?: string }).fingerprint) } : null;
+}
+
+async function view(env: Env, orderId: string): Promise<OrderView> {
+  const row = await env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.cancelled_at,o.archived_at,p.method,p.review_state,cod.quoted_total_pkr
+    FROM orders o JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id WHERE o.id=?`).bind(orderId)
+    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null }>();
+  if (!row) throw new Refusal(503, "ORDER_INCONSISTENT");
+  const closed = Boolean(row.cancelled_at || row.archived_at) || row.state === "CANCELLED" || row.state === "EXPIRED";
+  if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr) };
+  const state = closed ? "CLOSED" : row.state === "DETAILS_COMPLETED" && row.review_state === "PENDING" ? "AWAITING_PAYMENT" : "RECEIPT_REVIEW";
+  return { orderNumber: row.order_number, state, total: Number(row.total_payable), ...(row.method ? { method: row.method } : {}) };
+}
+
+/** Aborts the surrounding batch (which is one transaction) unless the condition holds. */
+const assertInBatch = (db: D1Database, condition: string, ...args: unknown[]) =>
+  db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('WEB_INTAKE_ASSERTION_FAILED') END`).bind(...args);
+
+/** The statements that turn an unpaid DETAILS_COMPLETED order into a confirmed COD order, as the existing checkout does. */
+function codStatements(env: Env, orderId: string, expectedTotal: number, now: string): D1PreparedStatement[] {
+  const db = env.DB;
+  return [
+    db.prepare(`INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,status,created_at,updated_at)
+      SELECT o.id,o.total_payable,cfg.fee_pkr,o.total_payable+cfg.fee_pkr,cfg.revision,cfg.collection_policy_hash,cfg.remittance_policy_hash,0,'COD_PENDING',?,?
+      FROM orders o JOIN payments p ON p.order_id=o.id JOIN cod_configuration cfg ON cfg.id='default' AND cfg.enabled=1
+      WHERE o.id=? AND o.state='DETAILS_COMPLETED' AND o.payment_status='PENDING' AND o.archived_at IS NULL AND o.cancelled_at IS NULL
+        AND o.total_payable+cfg.fee_pkr=? AND p.expected_amount=o.total_payable
+        AND p.method IS NULL AND p.review_state='PENDING' AND p.approved_amount IS NULL AND p.approved_by IS NULL AND p.approved_at IS NULL AND p.submitted_at IS NULL AND p.customer_transaction_reference IS NULL
+        AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)
+        AND NOT EXISTS(SELECT 1 FROM tracking_references t WHERE t.order_id=o.id)`).bind(now, now, orderId, expectedTotal),
+    assertInBatch(db, "EXISTS(SELECT 1 FROM cod_order_details WHERE order_id=? AND test_hold=0 AND status='COD_PENDING')", orderId),
+    db.prepare("UPDATE orders SET state='COD_PENDING',payment_status='COD_PENDING',updated_at=? WHERE id=? AND state='DETAILS_COMPLETED'").bind(now, orderId),
+    db.prepare("UPDATE payments SET review_state='COD_PENDING',updated_at=? WHERE order_id=? AND review_state='PENDING'").bind(now, orderId),
+    assertInBatch(db, "EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='COD_PENDING' AND o.payment_status='COD_PENDING' AND p.review_state='COD_PENDING')", orderId),
+    db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
+      SELECT ?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',order_id,?,json_object('orderId',order_id,'baseAmountPkr',base_amount_pkr,'codFeePkr',cod_fee_pkr,'totalPkr',quoted_total_pkr,'policyRevision',policy_revision,'admission','PUBLIC','testHold',0,'consentSource','WEB_SEEDEXPRESS'),?
+      FROM cod_order_details WHERE order_id=?`).bind(`web-cod:${orderId}`, `web:${orderId}`, now, orderId),
+  ];
+}
+
+async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
+  const data = parseObject(body, ["ref", "payment", "province", "fertilizer", "shipping", "offerVersion", "expectedTotal", "locale", "offerAccepted", "termsAccepted"]);
+  const { ref, payment, province, fertilizer, offerVersion, expectedTotal, locale } = data;
+  const shipping = parseShipping(data.shipping);
+  if (typeof ref !== "string" || !UUID.test(ref) || (payment !== "cod" && payment !== "advance") || typeof province !== "string" || !Object.hasOwn(PROVINCES, province)
+    || typeof fertilizer !== "boolean" || typeof offerVersion !== "string" || !Number.isSafeInteger(expectedTotal) || (locale !== "en" && locale !== "ur")) throw new Refusal(422, "INVALID_INPUT");
+  if (data.offerAccepted !== true || data.termsAccepted !== true) throw new Refusal(422, "ACCEPTANCE_REQUIRED");
+
+  const fingerprint = await sha256(JSON.stringify([payment, province, fertilizer, shipping, offerVersion, expectedTotal, locale]));
+  const replay = async (): Promise<Response | null> => {
+    const found = await findRequest(env, ref);
+    if (!found) return null;
+    if (found.fingerprint !== fingerprint) throw new Refusal(409, "CONFLICT");
+    return json(await view(env, found.orderId));
+  };
+  // A committed order is returned even if intake was switched off or prices changed since.
+  const existing = await replay();
+  if (existing) return existing;
+
+  if (env.WEB_INTAKE_ENABLED !== "true") throw new Refusal(503, "INTAKE_DISABLED");
+  const current = await catalog(env);
+  if (payment === "advance" && !current.advanceEnabled) throw new Refusal(409, "ADVANCE_UNAVAILABLE");
+  if (payment === "cod" && !current.codEnabled) throw new Refusal(409, "COD_UNAVAILABLE");
+  if (current.offerVersion !== offerVersion) throw new Refusal(409, "OFFER_CHANGED");
+  let quote;
+  try { quote = await quoteOrder(env.DB, { productCode: PRODUCT_CODE, province: PROVINCES[province], fertilizerSelected: fertilizer }); }
+  catch { throw new Refusal(409, "OFFER_CHANGED"); }
+  const base = quote.totalPayablePkr;
+  const payable = base + (payment === "cod" ? current.tariff.cod : 0);
+  if (payable !== expectedTotal) throw new Refusal(409, "OFFER_CHANGED");
+
+  const nowDate = new Date(), now = nowDate.toISOString();
+  const orderId = `web-${(await sha256(requestKey(ref))).slice(0, 32)}`;
+  const customerId = `${orderId}-customer`;
+  // Same household key and table as the WhatsApp checkout: one claim per household per 14 days across both channels.
+  const household = await sha256(`${shipping.address.toLowerCase()}|${shipping.city.toLowerCase()}`);
+  const claim = await env.DB.prepare(`INSERT INTO order_eligibility_locks(household_key,order_id,order_number,last_order_at) VALUES(?,?,NULL,?)
+      ON CONFLICT(household_key) DO UPDATE SET order_id=excluded.order_id,order_number=NULL,last_order_at=excluded.last_order_at
+      WHERE order_eligibility_locks.last_order_at<=? OR (order_eligibility_locks.order_id=excluded.order_id AND NOT EXISTS(SELECT 1 FROM orders WHERE id=excluded.order_id))
+      RETURNING order_id`).bind(household, orderId, now, new Date(nowDate.getTime() - HOUSEHOLD_WINDOW_MS).toISOString()).first();
+  if (!claim) {
+    const raced = await replay();
+    if (raced) return raced;
+    throw new Refusal(409, "HOUSEHOLD_LIMIT");
+  }
+
+  const identity = await allocateOrderIdentity(env.DB, nowDate);
+  const db = env.DB;
+  const product = quote.items.find((i) => i.type === "PRODUCT");
+  const extra = quote.items.find((i) => i.type === "FERTILIZER");
+  const audit = (id: string, action: string, metadata: unknown) =>
+    db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'CUSTOMER','ORDER',?,?,?,?)")
+      .bind(id, action, orderId, `web:${orderId}`, JSON.stringify(metadata), now);
+  try {
+    await db.batch([
+      audit(requestKey(ref), "WEB_SEEDEXPRESS_REQUEST", { fingerprint }),
+      db.prepare(`INSERT INTO customers(id,wa_id,bsuid,bsuid_business_id,whatsapp_username,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number)
+        VALUES(?,NULL,NULL,NULL,NULL,?,?,?,?,?,?,?,?,?,?,NULL,NULL)`)
+        .bind(customerId, shipping.name, shipping.address, shipping.landmark, shipping.city, shipping.contact, normalizeContactNumber(shipping.contact), household, now, now, normalizeContactNumber(shipping.contact)),
+      db.prepare(`INSERT INTO orders(id,order_number,internal_sequence,internal_sequence_date,customer_id,offer_code,pack_quantity,seed_price,delivery_fee,fertilizer_fee,total_payable,province,fertilizer_selected,state,payment_status,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,'DETAILS_COMPLETED','PENDING',?,?)`)
+        .bind(orderId, identity.orderNumber, identity.internalSequence, identity.internalSequenceDate, customerId, PRODUCT_CODE, product?.lineTotalPkr ?? 0, quote.deliveryPkr, extra?.lineTotalPkr ?? 0, base, quote.province, Number(fertilizer), now, now),
+      ...quote.items.map((item) => db.prepare(`INSERT INTO order_items(id,order_id,product_id,item_type,product_code,description,quantity,unit_price_pkr,line_total_pkr,created_at)
+        VALUES(?,?,(SELECT id FROM products WHERE code=?),?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), orderId, item.code, item.type, item.code, item.name, item.quantity, item.unitPricePkr, item.lineTotalPkr, now)),
+      db.prepare("INSERT INTO payments(id,order_id,expected_amount,review_state,created_at,updated_at) VALUES(?,?,?,'PENDING',?,?)").bind(`${orderId}-payment`, orderId, base, now, now),
+      audit(`web-order:${orderId}`, "WEB_SEEDEXPRESS_ORDER", { source: "WEB_SEEDEXPRESS", payment, locale, offerVersion, offerAccepted: true, termsAccepted: true }),
+      db.prepare("UPDATE order_eligibility_locks SET order_number=? WHERE household_key=? AND order_id=?").bind(identity.orderNumber, household, orderId),
+      ...(payment === "cod" ? codStatements(env, orderId, payable, now) : []),
+    ]);
+  } catch (error) {
+    const raced = await replay();
+    if (raced) return raced;
+    await db.prepare("DELETE FROM order_eligibility_locks WHERE household_key=? AND order_id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(household, orderId, orderId).run();
+    throw error;
+  }
+  return json(await view(env, orderId), 201);
+}
+
+async function switchToCod(env: Env, ref: string, body: ArrayBuffer): Promise<Response> {
+  const data = parseObject(body, ["expectedTotal", "termsAccepted"]);
+  if (!Number.isSafeInteger(data.expectedTotal) || data.termsAccepted !== true) throw new Refusal(422, "INVALID_INPUT");
+  const found = await findRequest(env, ref);
+  if (!found) throw new Refusal(404, "NOT_FOUND");
+  const before = await view(env, found.orderId);
+  if (before.state === "COD_CONFIRMED") {
+    if (before.total !== data.expectedTotal) throw new Refusal(409, "OFFER_CHANGED");
+    return json(before);
+  }
+  if (before.state !== "AWAITING_PAYMENT") throw new Refusal(409, "SWITCH_NOT_ALLOWED");
+  if (env.WEB_INTAKE_ENABLED !== "true") throw new Refusal(503, "INTAKE_DISABLED");
+  const current = await catalog(env);
+  if (!current.codEnabled) throw new Refusal(409, "COD_UNAVAILABLE");
+  if (before.total + current.tariff.cod !== data.expectedTotal) throw new Refusal(409, "OFFER_CHANGED");
+  try {
+    await env.DB.batch(codStatements(env, found.orderId, Number(data.expectedTotal), new Date().toISOString()));
+  } catch {
+    const after = await view(env, found.orderId);
+    if (after.state === "COD_CONFIRMED") return json(after);
+    throw new Refusal(409, "SWITCH_NOT_ALLOWED");
+  }
+  return json(await view(env, found.orderId));
+}
+
+function receiptMime(bytes: Uint8Array): "image/png" | "image/jpeg" {
+  if (bytes.length >= 45 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
+  if (bytes.length >= 12 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  throw new Refusal(422, "INVALID_RECEIPT");
+}
+
+async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer): Promise<Response> {
+  const method = url.searchParams.get("method") ?? "";
+  const tid = (url.searchParams.get("tid") ?? "").trim().toUpperCase();
+  const amount = Number(url.searchParams.get("amount"));
+  if (!METHODS.includes(method)) throw new Refusal(422, "INVALID_INPUT");
+  if (!/^[A-Z0-9][A-Z0-9-]{2,63}$/.test(tid)) throw new Refusal(422, "INVALID_TID");
+  const mime = receiptMime(new Uint8Array(body));
+  const found = await findRequest(env, ref);
+  if (!found) throw new Refusal(404, "NOT_FOUND");
+  const orderId = found.orderId, paymentId = `${orderId}-payment`;
+  const hash = await sha256(body);
+  const objectKey = `receipts/web-seedexpress/${orderId}/${hash}`;
+
+  const sameSubmission = async () => Boolean(await env.DB.prepare(`SELECT 1 FROM payment_receipts r JOIN payments p ON p.id=r.payment_id
+      WHERE r.order_id=? AND r.sha256=? AND p.method=? AND p.customer_transaction_reference=?`).bind(orderId, hash, method, tid).first());
+  if (await sameSubmission()) return json(await view(env, orderId));
+
+  if (env.WEB_INTAKE_ENABLED !== "true" || env.WEB_ADVANCE_ENABLED !== "true") throw new Refusal(503, "INTAKE_DISABLED");
+  const before = await view(env, orderId);
+  if (before.state !== "AWAITING_PAYMENT") throw new Refusal(409, before.state === "COD_CONFIRMED" ? "ORDER_IS_COD" : "RECEIPT_ALREADY_SUBMITTED");
+  if (amount !== before.total) throw new Refusal(409, "AMOUNT_MISMATCH");
+  if (!(await verifiedMethods(env)).some((m) => m.method === method)) throw new Refusal(409, "METHOD_UNAVAILABLE");
+  const duplicate = () => env.DB.prepare(`SELECT 1 FROM payments WHERE order_id<>? AND method=? AND upper(replace(replace(replace(replace(replace(replace(trim(customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=?`).bind(orderId, method, tid).first();
+  if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
+
+  await env.RECEIPTS.put(objectKey, body, { httpMetadata: { contentType: mime } });
+  const now = new Date().toISOString(), db = env.DB;
+  try {
+    await db.batch([
+      db.prepare(`INSERT INTO payment_receipts(id,payment_id,order_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,submitted_at,created_at)
+        SELECT ?,p.id,o.id,?,?,?,?,?,?,? FROM orders o JOIN payments p ON p.order_id=o.id
+        WHERE o.id=? AND o.state='DETAILS_COMPLETED' AND o.payment_status='PENDING' AND o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.total_payable=?
+          AND p.review_state='PENDING' AND p.method IS NULL
+          AND NOT EXISTS(SELECT 1 FROM cod_order_details c WHERE c.order_id=o.id)
+          AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)`)
+        .bind(crypto.randomUUID(), `web-seedexpress:${orderId}`, objectKey, hash, mime, body.byteLength, now, now, orderId, amount),
+      assertInBatch(db, "EXISTS(SELECT 1 FROM payment_receipts WHERE order_id=? AND r2_object_key=?)", orderId, objectKey),
+      db.prepare("UPDATE payments SET method=?,customer_transaction_reference=?,review_state='REVIEW',submitted_at=?,updated_at=? WHERE id=? AND review_state='PENDING'").bind(method, tid, now, now, paymentId),
+      db.prepare("UPDATE orders SET state='PAYMENT_REVIEW',updated_at=? WHERE id=? AND state='DETAILS_COMPLETED'").bind(now, orderId),
+      assertInBatch(db, "EXISTS(SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? AND o.state='PAYMENT_REVIEW' AND o.payment_status='PENDING' AND p.review_state='REVIEW')", orderId),
+      db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'RECEIPT_SUBMITTED','CUSTOMER','PAYMENT',?,?,?,?)")
+        .bind(`web-receipt:${orderId}`, paymentId, `web:${orderId}`, JSON.stringify({ orderId, source: "WEB_SEEDEXPRESS", transactionReferenceHash: await customerTransactionReferenceHash(tid), declaredAmountPkr: amount }), now),
+    ]);
+  } catch {
+    if (await sameSubmission()) return json(await view(env, orderId));
+    // Only remove the object when no committed row points at it.
+    if (!(await db.prepare("SELECT 1 FROM payment_receipts WHERE r2_object_key=?").bind(objectKey).first())) await env.RECEIPTS.delete(objectKey);
+    if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
+    const after = await view(env, orderId);
+    if (after.state !== "AWAITING_PAYMENT") throw new Refusal(409, after.state === "COD_CONFIRMED" ? "ORDER_IS_COD" : "RECEIPT_ALREADY_SUBMITTED");
+    throw new Refusal(503, "UNAVAILABLE");
+  }
+  return json(await view(env, orderId), 201);
+}
+
+async function methodDetails(env: Env, id: string, qr: boolean): Promise<Response> {
+  if (env.WEB_ADVANCE_ENABLED !== "true") throw new Refusal(409, "METHOD_UNAVAILABLE");
+  const method = (await verifiedMethods(env)).find((m) => m.method === id);
+  if (!method) throw new Refusal(409, "METHOD_UNAVAILABLE");
+  if (!qr) return json({ id: method.method, displayName: method.displayName, recipientName: method.recipientName, ...(method.tillId ? { tillId: method.tillId } : {}), hasQr: Boolean(method.qrR2Key) });
+  const object = method.qrR2Key ? await env.RECEIPTS.get(method.qrR2Key) : null;
+  if (!object) throw new Refusal(404, "NOT_FOUND");
+  const bytes = await object.arrayBuffer();
+  if (!method.qrSha256 || (await sha256(bytes)) !== method.qrSha256) throw new Refusal(409, "METHOD_UNAVAILABLE");
+  return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      const url = new URL(request.url);
+      const body = await readBounded(request, url.pathname.endsWith("/receipt") ? MAX_RECEIPT : MAX_JSON);
+      await authenticate(request, env, url, body);
+      const path = url.pathname, get = request.method === "GET", post = request.method === "POST";
+      if (get && path === "/v1/catalog") return json({ ...(await catalog(env)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true" });
+      if (post && path === "/v1/orders") return await createOrder(env, body);
+      const order = /^\/v1\/orders\/([0-9a-f-]{36})(\/cod|\/receipt)?$/.exec(path);
+      if (order && UUID.test(order[1])) {
+        if (get && !order[2]) {
+          const found = await findRequest(env, order[1]);
+          if (!found) throw new Refusal(404, "NOT_FOUND");
+          return json(await view(env, found.orderId));
+        }
+        if (post && order[2] === "/cod") return await switchToCod(env, order[1], body);
+        if (post && order[2] === "/receipt") return await submitReceipt(env, order[1], url, body);
+      }
+      const method = /^\/v1\/methods\/([A-Z_]+)(\/qr)?$/.exec(path);
+      if (get && method) return await methodDetails(env, method[1], Boolean(method[2]));
+      throw new Refusal(404, "NOT_FOUND");
+    } catch (error) {
+      if (error instanceof Refusal) return json({ error: { code: error.code } }, error.status);
+      // The error class only: no request data in logs.
+      // eslint-disable-next-line no-console
+      console.error("WEB_INTAKE_UNEXPECTED", error instanceof Error ? error.name : "unknown");
+      return json({ error: { code: "UNAVAILABLE" } }, 503);
+    }
+  },
+};

@@ -1,0 +1,574 @@
+/**
+ * GFS-WEB-003: the SeedExpress intake Worker, run against every deployed migration in real SQLite.
+ * All names, numbers and addresses are synthetic.
+ */
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { beforeEach, describe, expect, it } from "vitest";
+import worker, { signRequest, type Env } from "../apps/web-intake/src/index";
+import { orderChatWaIdSql } from "@gfs/core";
+import { allocatePendingTrackingReferences } from "../packages/core/src/tracking-allocation";
+import admin from "../apps/admin/src/index";
+import { d1Changes } from "./helpers/d1-changes";
+
+const KEY = "k".repeat(40);
+let sqlite: DatabaseSync;
+let objects: Map<string, ArrayBuffer>;
+let afterCommit: (() => void) | null;
+
+function d1(): D1Database {
+  const statement = (sql: string, args: SQLInputValue[]) => ({
+    bind: (...values: SQLInputValue[]) => statement(sql, values),
+    first: async () => sqlite.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...args)) } }),
+    exec: () => ({ meta: { changes: d1Changes(sqlite, () => sqlite.prepare(sql).run(...args)) } }),
+  });
+  return {
+    prepare: (sql: string) => statement(sql, []),
+    batch: async (list: Array<{ exec: () => unknown }>) => {
+      sqlite.exec("BEGIN");
+      let out: unknown[];
+      try { out = list.map((item) => item.exec()); sqlite.exec("COMMIT"); }
+      catch (error) { sqlite.exec("ROLLBACK"); throw error; }
+      if (afterCommit) { const hook = afterCommit; afterCommit = null; hook(); }
+      return out;
+    },
+  } as unknown as D1Database;
+}
+
+const bucket = {
+  put: async (key: string, value: ArrayBuffer) => { objects.set(key, value); },
+  get: async (key: string) => { const value = objects.get(key); return value ? { arrayBuffer: async () => value } : null; },
+  delete: async (key: string) => { objects.delete(key); },
+} as unknown as R2Bucket;
+
+let env: Env;
+
+async function call(method: string, path: string, body?: unknown, options: { key?: string; ts?: number; raw?: Uint8Array } = {}) {
+  const bytes = options.raw ?? new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body));
+  const ts = options.ts ?? Math.floor(Date.now() / 1000);
+  const signature = await signRequest(options.key ?? KEY, ts, method, path, bytes.slice().buffer);
+  const response = await worker.fetch(new Request(`https://web-intake.internal${path}`, {
+    method, headers: { "x-gfs-intake": `${ts}.${signature}` }, ...(method === "GET" ? {} : { body: bytes.slice().buffer }),
+  }), env);
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+const ref = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const offerVersion = async () => (await call("GET", "/v1/catalog")).body.offerVersion as string;
+async function order(n: number, patch: Record<string, unknown> = {}) {
+  return {
+    ref: ref(n), payment: "cod", province: "punjab", fertilizer: false,
+    shipping: { name: "Synthetic Gardener", phone: "+923001234567", city: "Lakeview", address: `House ${n} Orchard Lane`, landmark: "Near the park" },
+    offerVersion: await offerVersion(), expectedTotal: 375, locale: "en", offerAccepted: true, termsAccepted: true, ...patch,
+  };
+}
+const create = async (n: number, patch: Record<string, unknown> = {}) => call("POST", "/v1/orders", await order(n, patch));
+const advance = (n: number) => create(n, { payment: "advance", expectedTotal: 250 });
+const count = (table: string, where = "1") => Number((sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get() as { n: number }).n);
+const png = (fill = 1) => { const bytes = new Uint8Array(64).fill(fill); bytes.set([137, 80, 78, 71, 13, 10, 26, 10]); return bytes; };
+const receipt = (n: number, patch: { method?: string; tid?: string; amount?: number; bytes?: Uint8Array } = {}) =>
+  call("POST", `/v1/orders/${ref(n)}/receipt?method=${patch.method ?? "JAZZCASH"}&tid=${encodeURIComponent(patch.tid ?? "TID900001")}&amount=${patch.amount ?? 250}`, undefined, { raw: patch.bytes ?? png() });
+const toCod = (n: number, expectedTotal = 375) => call("POST", `/v1/orders/${ref(n)}/cod`, { expectedTotal, termsAccepted: true });
+
+const QR = new TextEncoder().encode("synthetic qr bytes");
+let qrSha = "";
+function verifyMethod(method: string) {
+  const at = "2026-12-01T00:00:00.000Z", key = `qr/${method}.png`;
+  objects.set(key, QR.slice().buffer);
+  sqlite.prepare(`INSERT INTO payment_qr_assets(id,method,source_r2_key,source_sha256,source_mime_type,source_size_bytes,derivative_r2_key,derivative_sha256,derivative_mime_type,derivative_size_bytes,derivative_width,derivative_height,payload_sha256,decoder_agreement,payload_match,scan_pass,decoder_versions,extractor_version,independent_ownership_verified,independent_evidence_ref,active,created_at,created_by)
+    VALUES(?,?,?,?,'image/png',18,?,?,'image/png',18,10,10,?,1,1,1,'synthetic','synthetic',1,'synthetic-evidence',1,?,'test')`)
+    .run(`qa-${method}`, method, `src/${method}`, "a".repeat(64), key, qrSha, "b".repeat(64), at);
+  sqlite.prepare("UPDATE payment_methods SET recipient_name='Synthetic Recipient',till_id='000000' WHERE method=?").run(method);
+  sqlite.prepare("UPDATE payment_qr_assets SET independent_ownership_verified=1,independent_evidence_ref='synthetic-evidence' WHERE method=?").run(method);
+  sqlite.prepare("UPDATE payment_methods SET instructions='Synthetic instructions',qr_r2_key=?,qr_sha256=?,qr_mime_type='image/png',qr_size_bytes=18,qr_owner_verified=1,enabled=1 WHERE method=?").run(key, qrSha, method);
+}
+
+beforeEach(async () => {
+  qrSha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", QR))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  sqlite = new DatabaseSync(":memory:");
+  for (const file of readdirSync("migrations").filter((name) => /^\d+.*\.sql$/.test(name)).sort()) sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+  const at = "2026-12-01T00:00:00.000Z";
+  const product = sqlite.prepare("INSERT INTO products(id,code,name,price_pkr,enabled,created_at,updated_at) VALUES(?,?,?,?,1,?,?)");
+  product.run("p-seeds", "FREE_5_PACK_VEGETABLE_SEEDS", "Five seed packets", 0, at, at);
+  product.run("p-fert", "MICRO_NUTRIENTS_FERTILIZER", "Fertilizer", 250, at, at);
+  for (const [name, fee] of Object.entries({ Punjab: 250, Sindh: 300, KPK: 300, Islamabad: 300, AJK: 300, "Gilgit Baltistan": 300, Balochistan: 350 })) {
+    sqlite.prepare("INSERT INTO province_delivery_rates(id,province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES(?,?,?,1,?,?)").run(`rate-${name}`, name, fee, at, at);
+  }
+  sqlite.prepare("UPDATE cod_configuration SET enabled=1,revision='synthetic-1' WHERE id='default'").run();
+  objects = new Map();
+  afterCommit = null;
+  env = { DB: d1(), RECEIPTS: bucket, INTAKE_KEY: KEY, WEB_INTAKE_ENABLED: "true", WEB_ADVANCE_ENABLED: "true" };
+});
+
+describe("authentication", () => {
+  it("refuses unsigned, wrongly signed and stale requests", async () => {
+    expect((await worker.fetch(new Request("https://web-intake.internal/v1/catalog"), env)).status).toBe(401);
+    expect((await call("GET", "/v1/catalog", undefined, { key: "another-synthetic-key-0123456789abcd" })).status).toBe(401);
+    expect((await call("GET", "/v1/catalog", undefined, { ts: Math.floor(Date.now() / 1000) - 301 })).status).toBe(401);
+  });
+
+  it("refuses a body or query string changed after signing", async () => {
+    const ts = Math.floor(Date.now() / 1000);
+    const signed = await signRequest(KEY, ts, "POST", "/v1/orders", new TextEncoder().encode("{}").buffer as ArrayBuffer);
+    const send = (path: string, body: string) => worker.fetch(new Request(`https://web-intake.internal${path}`, { method: "POST", headers: { "x-gfs-intake": `${ts}.${signed}` }, body }), env);
+    expect((await send("/v1/orders", '{"x":1}')).status).toBe(401);
+    expect((await send("/v1/orders?amount=1", "{}")).status).toBe(401);
+  });
+
+  it("is closed when no key is configured", async () => {
+    env.INTAKE_KEY = undefined;
+    expect((await call("GET", "/v1/catalog")).body.error.code).toBe("INTAKE_NOT_CONFIGURED");
+  });
+});
+
+describe("catalog", () => {
+  it("serves the canonical prices and no payment method until one is verified", async () => {
+    const { body } = await call("GET", "/v1/catalog");
+    expect(body.tariff).toEqual({ delivery: { punjab: 250, sindh: 300, kpk: 300, islamabad: 300, ajk: 300, gb: 300, balochistan: 350 }, seeds: 0, fertilizer: 250, cod: 125 });
+    expect(body).toMatchObject({ codEnabled: true, advanceEnabled: false, methods: [] });
+  });
+
+  it("lists only verified, enabled methods, and none while advance is switched off", async () => {
+    verifyMethod("JAZZCASH");
+    expect((await call("GET", "/v1/catalog")).body.methods).toEqual([{ id: "JAZZCASH", displayName: "JazzCash" }]);
+    env.WEB_ADVANCE_ENABLED = "false";
+    expect((await call("GET", "/v1/catalog")).body).toMatchObject({ advanceEnabled: false, methods: [] });
+  });
+
+  it("changes the offer version when a price changes", async () => {
+    const before = await offerVersion();
+    sqlite.prepare("UPDATE province_delivery_rates SET delivery_fee_pkr=260 WHERE province='Punjab'").run();
+    expect(await offerVersion()).not.toBe(before);
+  });
+});
+
+describe("COD intake", () => {
+  it("creates one confirmed COD order in the shape the existing checkout produces", async () => {
+    const { status, body } = await create(1);
+    expect(status).toBe(201);
+    expect(body).toEqual({ orderNumber: expect.stringMatching(/^FS-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/), state: "COD_CONFIRMED", total: 375 });
+    expect(sqlite.prepare("SELECT state,payment_status,seed_price,delivery_fee,fertilizer_fee,total_payable,province,offer_code FROM orders").get())
+      .toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING", seed_price: 0, delivery_fee: 250, fertilizer_fee: 0, total_payable: 250, province: "Punjab", offer_code: "FREE_5_PACK_VEGETABLE_SEEDS" });
+    expect(sqlite.prepare("SELECT expected_amount,review_state,method,approved_amount FROM payments").get()).toEqual({ expected_amount: 250, review_state: "COD_PENDING", method: null, approved_amount: null });
+    expect(sqlite.prepare("SELECT base_amount_pkr,cod_fee_pkr,quoted_total_pkr,test_hold,status,policy_revision FROM cod_order_details").get())
+      .toEqual({ base_amount_pkr: 250, cod_fee_pkr: 125, quoted_total_pkr: 375, test_hold: 0, status: "COD_PENDING", policy_revision: "synthetic-1" });
+    expect(count("audit_log", "action='COD_ORDER_CONFIRMED' AND actor_type='CUSTOMER' AND json_extract(metadata_json,'$.totalPkr')=375")).toBe(1);
+    expect(count("audit_log", "id='web-order:'||(SELECT id FROM orders) AND json_extract(metadata_json,'$.source')='WEB_SEEDEXPRESS'")).toBe(1);
+  });
+
+  const provinces = { punjab: 250, sindh: 300, kpk: 300, islamabad: 300, ajk: 300, gb: 300, balochistan: 350 };
+  let n = 100;
+  for (const [province, delivery] of Object.entries(provinces)) for (const fertilizer of [false, true]) for (const payment of ["cod", "advance"] as const) {
+    const id = ++n, total = delivery + (fertilizer ? 250 : 0) + (payment === "cod" ? 125 : 0);
+    it(`prices ${province} ${payment} ${fertilizer ? "with" : "without"} fertilizer at ${total}`, async () => {
+      verifyMethod("JAZZCASH");
+      expect(await create(id, { province, fertilizer, payment, expectedTotal: total })).toMatchObject({ status: 201, body: { total } });
+    });
+  }
+
+  it("refuses a client-chosen amount", async () => {
+    expect((await create(1, { expectedTotal: 1 })).body.error.code).toBe("OFFER_CHANGED");
+    expect(count("orders")).toBe(0);
+  });
+
+  it("refuses a stale offer version", async () => {
+    const stale = await order(1);
+    sqlite.prepare("UPDATE province_delivery_rates SET delivery_fee_pkr=260 WHERE province='Punjab'").run();
+    expect((await call("POST", "/v1/orders", stale)).body.error.code).toBe("OFFER_CHANGED");
+  });
+
+  for (const field of ["offerAccepted", "termsAccepted"]) for (const value of [false, "true", 1, null]) {
+    it(`requires ${field}, not ${JSON.stringify(value)}`, async () => {
+      expect((await create(1, { [field]: value })).body.error.code).toBe("ACCEPTANCE_REQUIRED");
+      expect(count("orders")).toBe(0);
+    });
+  }
+
+  for (const field of ["wa_id", "waId", "whatsapp_number", "whatsappNumber", "normalized_whatsapp_number", "bsuid"]) {
+    it(`rejects ${field} at the top level and inside shipping`, async () => {
+      expect((await create(1, { [field]: "923001234567" })).body.error.code).toBe("WHATSAPP_FIELD_FORBIDDEN");
+      const nested = await order(1);
+      expect((await call("POST", "/v1/orders", { ...nested, shipping: { ...nested.shipping, [field]: "923001234567" } })).body.error.code).toBe("WHATSAPP_FIELD_FORBIDDEN");
+      expect(count("customers")).toBe(0);
+    });
+  }
+
+  it("rejects unknown fields, bad phone numbers and control characters", async () => {
+    expect((await create(1, { price: 0 })).status).toBe(422);
+    const base = await order(1);
+    for (const patch of [{ phone: "03001234567" }, { phone: "+92300123" }, { name: "A\u0000B" }, { address: "x" }, { city: "Lake‮view" }]) {
+      expect((await call("POST", "/v1/orders", { ...base, shipping: { ...base.shipping, ...patch } })).body.error.code).toBe("INVALID_SHIPPING");
+    }
+  });
+
+  it("is refused while intake is switched off or COD is disabled", async () => {
+    const body = await order(1);
+    env.WEB_INTAKE_ENABLED = "false";
+    expect((await call("POST", "/v1/orders", body)).body.error.code).toBe("INTAKE_DISABLED");
+    env.WEB_INTAKE_ENABLED = "true";
+    sqlite.prepare("UPDATE cod_configuration SET enabled=0").run();
+    expect((await call("POST", "/v1/orders", body)).body.error.code).toBe("COD_UNAVAILABLE");
+    expect(count("orders")).toBe(0);
+  });
+});
+
+describe("WhatsApp isolation", () => {
+  const allowed = new Set(["customers", "orders", "order_items", "payments", "payment_receipts", "audit_log", "cod_order_details", "order_eligibility_locks", "order_counters", "order_number_sequences"]);
+  const tables = () => (sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map((t) => t.name);
+  const snapshot = () => Object.fromEntries(tables().filter((t) => !allowed.has(t)).map((t) => [t, JSON.stringify(sqlite.prepare(`SELECT * FROM "${t}"`).all())]));
+
+  it("changes no table outside the order tables, on COD, advance, receipt and switching", async () => {
+    verifyMethod("JAZZCASH");
+    const before = snapshot();
+    expect((await create(1)).status).toBe(201);
+    expect((await advance(2)).status).toBe(201);
+    expect((await receipt(2)).status).toBe(201);
+    expect((await advance(3)).status).toBe(201);
+    expect((await toCod(3)).status).toBe(200);
+    expect(snapshot()).toEqual(before);
+    for (const table of ["outbox_jobs", "outbound_messages", "whatsapp_events", "whatsapp_conversations", "leads", "lead_sources", "capi_events", "meta_attribution", "order_requests"]) expect(count(table), table).toBe(0);
+  });
+
+  it("stores no WhatsApp identity and resolves to no chat recipient", async () => {
+    await create(1);
+    expect(sqlite.prepare("SELECT wa_id,bsuid,bsuid_business_id,whatsapp_username,whatsapp_number,normalized_whatsapp_number,contact_number FROM customers").get())
+      .toEqual({ wa_id: null, bsuid: null, bsuid_business_id: null, whatsapp_username: null, whatsapp_number: null, normalized_whatsapp_number: null, contact_number: "03001234567" });
+    expect(sqlite.prepare(`SELECT ${orderChatWaIdSql("c")} AS recipient FROM orders o JOIN customers c ON c.id=o.customer_id`).get()).toEqual({ recipient: null });
+  });
+
+  it("does not attach to, change or resolve to an existing WhatsApp customer with the same phone number", async () => {
+    const at = "2026-12-10T10:00:00.000Z";
+    sqlite.prepare("INSERT INTO customers(id,wa_id,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number) VALUES('wa-customer','923001234567','Existing Synthetic','Other Road','Mosque','Elsewhere','03001234567','+923001234567','other',?,?,'+923001234567','+923001234567','+923001234567')").run(at, at);
+    const existing = sqlite.prepare("SELECT * FROM customers WHERE id='wa-customer'").get();
+    const before = snapshot();
+    expect((await create(1)).status).toBe(201);
+    expect(sqlite.prepare("SELECT * FROM customers WHERE id='wa-customer'").get()).toEqual(existing);
+    expect(count("customers")).toBe(2);
+    expect(count("orders", "customer_id='wa-customer'")).toBe(0);
+    expect(sqlite.prepare(`SELECT ${orderChatWaIdSql("c")} AS recipient FROM orders o JOIN customers c ON c.id=o.customer_id`).get()).toEqual({ recipient: null });
+    expect(snapshot()).toEqual(before);
+  });
+});
+
+describe("idempotency and recovery", () => {
+  it("returns the same order for a repeated request", async () => {
+    const body = await order(1);
+    const first = await call("POST", "/v1/orders", body);
+    expect(await call("POST", "/v1/orders", body)).toEqual({ status: 200, body: first.body });
+    expect(count("orders")).toBe(1);
+  });
+
+  it("refuses the same reference with different content", async () => {
+    await create(1);
+    expect((await create(1, { fertilizer: true, expectedTotal: 625 })).body.error.code).toBe("CONFLICT");
+    expect(count("orders")).toBe(1);
+  });
+
+  it("creates one order from simultaneous identical requests", async () => {
+    const body = await order(1);
+    const results = await Promise.all(Array.from({ length: 6 }, () => call("POST", "/v1/orders", body)));
+    expect(results.every((r) => r.status === 200 || r.status === 201)).toBe(true);
+    expect(new Set(results.map((r) => r.body.orderNumber)).size).toBe(1);
+    expect(count("orders")).toBe(1);
+    expect(count("order_eligibility_locks")).toBe(1);
+  });
+
+  it("recovers the order when the commit succeeded but its response was lost", async () => {
+    const body = await order(1);
+    afterCommit = () => { throw new Error("connection reset after commit"); };
+    const result = await call("POST", "/v1/orders", body);
+    expect(result).toMatchObject({ status: 200, body: { state: "COD_CONFIRMED" } });
+    expect(count("orders")).toBe(1);
+  });
+
+  it("returns a committed order even after intake is switched off and prices change", async () => {
+    const body = await order(1);
+    const first = await call("POST", "/v1/orders", body);
+    env.WEB_INTAKE_ENABLED = "false";
+    sqlite.prepare("UPDATE province_delivery_rates SET delivery_fee_pkr=999").run();
+    expect(await call("POST", "/v1/orders", body)).toEqual({ status: 200, body: first.body });
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual(first.body);
+  });
+
+  it("leaves nothing behind, including the household claim, when the batch fails", async () => {
+    sqlite.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON payments BEGIN SELECT RAISE(ABORT,'synthetic'); END");
+    expect((await create(1)).status).toBe(503);
+    for (const table of ["customers", "orders", "order_items", "payments", "audit_log", "order_eligibility_locks"]) expect(count(table), table).toBe(0);
+    sqlite.exec("DROP TRIGGER synthetic_failure");
+    expect((await create(1)).status).toBe(201);
+  });
+
+  it("rolls the whole order back if the COD confirmation cannot be written", async () => {
+    sqlite.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON cod_order_details BEGIN SELECT RAISE(IGNORE); END");
+    expect((await create(1)).status).toBe(503);
+    expect(count("orders")).toBe(0);
+  });
+
+  it("answers 404 for an unknown reference", async () => {
+    expect((await call("GET", `/v1/orders/${ref(9)}`)).status).toBe(404);
+  });
+});
+
+describe("household limit", () => {
+  const shipping = { name: "Synthetic Gardener", phone: "+923001234567", city: "Lakeview", address: "House 1 Orchard Lane", landmark: "Near the park" };
+
+  it("allows one order per household in 14 days, whatever the phone number", async () => {
+    expect((await create(1, { shipping })).status).toBe(201);
+    expect((await create(2, { shipping: { ...shipping, phone: "+923007654321", address: "  house 1 orchard LANE " } })).body.error.code).toBe("HOUSEHOLD_LIMIT");
+    expect(count("orders")).toBe(1);
+  });
+
+  it("allows the household again after the window", async () => {
+    expect((await create(1, { shipping })).status).toBe(201);
+    sqlite.prepare("UPDATE order_eligibility_locks SET last_order_at=?").run(new Date(Date.now() - 15 * 86400_000).toISOString());
+    expect((await create(2, { shipping })).status).toBe(201);
+  });
+});
+
+describe("advance payment", () => {
+  beforeEach(() => verifyMethod("JAZZCASH"));
+
+  it("is refused while advance is switched off", async () => {
+    env.WEB_ADVANCE_ENABLED = "false";
+    expect((await advance(1)).body.error.code).toBe("ADVANCE_UNAVAILABLE");
+  });
+
+  it("creates an unpaid order awaiting a receipt", async () => {
+    expect(await advance(1)).toMatchObject({ status: 201, body: { state: "AWAITING_PAYMENT", total: 250 } });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "DETAILS_COMPLETED", payment_status: "PENDING" });
+    expect(count("cod_order_details")).toBe(0);
+  });
+
+  it("serves recipient details and the verified QR for an enabled method only", async () => {
+    expect((await call("GET", "/v1/methods/JAZZCASH")).body).toEqual({ id: "JAZZCASH", displayName: "JazzCash", recipientName: "Synthetic Recipient", tillId: "000000", hasQr: true });
+    expect((await call("GET", "/v1/methods/BANK_TRANSFER")).body.error.code).toBe("METHOD_UNAVAILABLE");
+    objects.set("qr/JAZZCASH.png", new TextEncoder().encode("substituted").buffer as ArrayBuffer);
+    expect((await call("GET", "/v1/methods/JAZZCASH/qr")).body.error.code).toBe("METHOD_UNAVAILABLE");
+  });
+
+  it("puts a receipt into payment review and never marks it paid", async () => {
+    await advance(1);
+    expect(await receipt(1)).toMatchObject({ status: 201, body: { state: "RECEIPT_REVIEW", total: 250, method: "JAZZCASH" } });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAYMENT_REVIEW", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT review_state,method,customer_transaction_reference,approved_amount,approved_at FROM payments").get()).toEqual({ review_state: "REVIEW", method: "JAZZCASH", customer_transaction_reference: "TID900001", approved_amount: null, approved_at: null });
+    const [key] = [...objects.keys()].filter((k) => k.startsWith("receipts/"));
+    expect(key).toMatch(/^receipts\/web-seedexpress\/web-[0-9a-f]{32}\/[0-9a-f]{64}$/);
+    expect(JSON.stringify(sqlite.prepare("SELECT * FROM audit_log").all())).not.toContain("TID900001");
+  });
+
+  it("treats an identical resubmission as the same submission", async () => {
+    await advance(1);
+    const first = await receipt(1);
+    expect(await receipt(1)).toEqual({ status: 200, body: first.body });
+    expect(count("payment_receipts")).toBe(1);
+  });
+
+  it("refuses a second, different receipt while the first is unresolved", async () => {
+    await advance(1);
+    await receipt(1);
+    expect((await receipt(1, { tid: "TID900002", bytes: png(2) })).body.error.code).toBe("RECEIPT_ALREADY_SUBMITTED");
+    expect(count("payment_receipts")).toBe(1);
+  });
+
+  it("refuses a transaction ID already used by another order", async () => {
+    await advance(1); await advance(2);
+    await receipt(1);
+    expect((await receipt(2, { tid: "tid900001", bytes: png(3) })).body.error.code).toBe("DUPLICATE_TID");
+    expect([...objects.keys()].filter((k) => k.startsWith("receipts/"))).toHaveLength(1);
+  });
+
+  it("lets only one of two orders racing with the same transaction ID through, and keeps no orphan file", async () => {
+    await advance(1); await advance(2);
+    const results = await Promise.all([receipt(1), receipt(2, { bytes: png(4) })]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(count("payment_receipts")).toBe(1);
+    expect([...objects.keys()].filter((k) => k.startsWith("receipts/"))).toHaveLength(1);
+  });
+
+  it("refuses a wrong amount, a non-image and a malformed transaction ID", async () => {
+    await advance(1);
+    expect((await receipt(1, { amount: 249 })).body.error.code).toBe("AMOUNT_MISMATCH");
+    expect((await receipt(1, { bytes: new TextEncoder().encode("<svg onload=alert(1)>") })).body.error.code).toBe("INVALID_RECEIPT");
+    expect((await receipt(1, { tid: "a b;" })).body.error.code).toBe("INVALID_TID");
+    expect(count("payment_receipts")).toBe(0);
+  });
+
+  it("refuses a file over 5 MiB", async () => {
+    await advance(1);
+    const big = new Uint8Array(5 * 1024 * 1024 + 1); big.set(png());
+    expect((await receipt(1, { bytes: big })).status).toBe(413);
+  });
+
+  it("refuses a receipt for a method that was disabled after the order was placed", async () => {
+    await advance(1);
+    sqlite.prepare("UPDATE payment_methods SET enabled=0 WHERE method='JAZZCASH'").run();
+    expect((await receipt(1)).body.error.code).toBe("METHOD_UNAVAILABLE");
+    expect((await toCod(1)).status).toBe(200);
+  });
+});
+
+describe("switching from advance to COD", () => {
+  beforeEach(() => verifyMethod("JAZZCASH"));
+
+  it("converts an unpaid order in place, keeping its number, and is idempotent", async () => {
+    const created = await advance(1);
+    const switched = await toCod(1);
+    expect(switched).toEqual({ status: 200, body: { orderNumber: created.body.orderNumber, state: "COD_CONFIRMED", total: 375 } });
+    expect(await toCod(1)).toEqual(switched);
+    expect(count("orders")).toBe(1);
+    expect(count("audit_log", "action='COD_ORDER_CONFIRMED'")).toBe(1);
+  });
+
+  it("works more than 24 hours after the order was placed", async () => {
+    await advance(1);
+    sqlite.prepare("UPDATE orders SET created_at=?,updated_at=?").run("2026-12-10T00:00:00.000Z", "2026-12-10T00:00:00.000Z");
+    expect((await toCod(1)).body.state).toBe("COD_CONFIRMED");
+  });
+
+  it("requires the customer to have seen the COD total", async () => {
+    await advance(1);
+    expect((await toCod(1, 250)).body.error.code).toBe("OFFER_CHANGED");
+  });
+
+  it("is refused once a receipt is awaiting review", async () => {
+    await advance(1);
+    await receipt(1);
+    expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
+    expect(count("cod_order_details")).toBe(0);
+  });
+
+  it("is refused once payment is verified", async () => {
+    await advance(1);
+    await receipt(1);
+    sqlite.prepare("UPDATE payments SET review_state='APPROVED'").run();
+    expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
+  });
+
+  for (const [label, sql] of [
+    ["a transaction ID is on file", "UPDATE payments SET customer_transaction_reference='TID1'"],
+    ["a method was recorded", "UPDATE payments SET method='JAZZCASH'"],
+    ["a tracking number was allocated", "INSERT INTO tracking_references SELECT id,'VPL26120001','VPL','2612',1,'test','2026-12-17' FROM orders"],
+  ] as const) {
+    it(`is refused when ${label}`, async () => {
+      await advance(1);
+      sqlite.exec(sql);
+      expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
+      expect(count("cod_order_details")).toBe(0);
+    });
+  }
+
+  it("is refused for a cancelled order", async () => {
+    await advance(1);
+    sqlite.prepare("UPDATE orders SET cancelled_at=?").run(new Date().toISOString());
+    expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
+  });
+
+  it("closes the receipt path once the order is COD", async () => {
+    await advance(1);
+    await toCod(1);
+    expect((await receipt(1)).body.error.code).toBe("ORDER_IS_COD");
+    expect(count("payment_receipts")).toBe(0);
+  });
+
+  it("lets exactly one of a simultaneous switch and receipt win", async () => {
+    await advance(1);
+    const [a, b] = await Promise.all([toCod(1), receipt(1)]);
+    expect(count("cod_order_details") + count("payment_receipts")).toBe(1);
+    expect([a.status, b.status].filter((s) => s < 300)).toHaveLength(1);
+  });
+});
+
+describe("tracking allocation", () => {
+  it("is picked up by the existing automatic allocator once COD is confirmed, and not while unpaid", async () => {
+    verifyMethod("JAZZCASH");
+    await create(1); await advance(2);
+    const result = await allocatePendingTrackingReferences(env.DB, { fromIso: "2026-12-10T00:00:00.000Z", actor: "synthetic" });
+    expect(result.allocated).toBe(1);
+    expect(sqlite.prepare("SELECT o.state,t.prefix FROM tracking_references t JOIN orders o ON o.id=t.order_id").all()).toEqual([{ state: expect.any(String), prefix: "VPL" }]);
+  });
+});
+
+describe("existing Admin, unmodified workflows", () => {
+  const origin = "https://admin.example.test";
+  const auth = { "cf-access-authenticated-user-email": "admin@example.test" };
+  let session: Record<string, string>;
+  const adminEnv = () => ({ DB: env.DB, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL", COD_REFERENCE_HMAC_KEY: "synthetic-cod-reference-key-0123456789" }) as never;
+  const get = async (path: string) => {
+    const response = await admin.fetch(new Request(`${origin}${path}`, { headers: auth }), adminEnv());
+    const text = await response.text();
+    return { status: response.status, text, body: text.startsWith("{") ? JSON.parse(text) : null };
+  };
+  const post = async (path: string, body: unknown) => {
+    const response = await admin.fetch(new Request(`${origin}${path}`, { method: "POST", headers: { ...auth, ...session, origin, "content-type": "application/json" }, body: JSON.stringify(body) }), adminEnv());
+    return { status: response.status, body: await response.json() as Record<string, unknown> };
+  };
+  const orderId = () => (sqlite.prepare("SELECT id FROM orders").get() as { id: string }).id;
+  const whatsappRows = () => count("outbox_jobs") + count("outbound_messages") + count("whatsapp_events") + count("whatsapp_conversations");
+
+  beforeEach(async () => {
+    const response = await admin.fetch(new Request(`${origin}/api/csrf`, { headers: auth }), adminEnv());
+    session = { "x-csrf-token": (await response.json() as { csrfToken: string }).csrfToken, cookie: response.headers.get("set-cookie")!.split(";", 1)[0]! };
+  });
+
+  it("lists a web order as Website and filters by source", async () => {
+    const created = await create(1);
+    const web = await get("/api/orders?source=web");
+    expect(web.status).toBe(200);
+    expect(web.body.orders).toEqual([expect.objectContaining({ orderNumber: created.body.orderNumber, source: "WEB_SEEDEXPRESS" })]);
+    expect((await get("/api/orders?source=other")).body.orders).toEqual([]);
+    expect((await get("/api/orders?source=bogus")).status).toBe(400);
+    expect((await get(`/api/orders/${orderId()}`)).body.order.source).toBe("WEB_SEEDEXPRESS");
+  });
+
+  it("does not label an order without the intake marker", async () => {
+    await create(1);
+    sqlite.prepare("DELETE FROM audit_log WHERE action='WEB_SEEDEXPRESS_ORDER'").run();
+    const { body } = await get("/api/orders");
+    expect(body.orders).toHaveLength(1);
+    expect(body.orders[0].source).toBeUndefined();
+  });
+
+  it("offers the source filter on the orders page", async () => {
+    const { status, text } = await get("/orders");
+    expect(status).toBe(200);
+    expect(text).toContain('<select name="source">');
+    expect(text).toContain("'source',");
+    expect(text).toContain("Website - no WhatsApp chat");
+  });
+
+  it("packs, books, dispatches, delivers and settles a web COD order with no WhatsApp rows", async () => {
+    const created = await create(1);
+    const number = created.body.orderNumber as string, id = orderId();
+    await allocatePendingTrackingReferences(env.DB, { fromIso: "2026-12-10T00:00:00.000Z", actor: "synthetic" });
+    const article = (sqlite.prepare("SELECT reference FROM tracking_references").get() as { reference: string }).reference;
+    const move = (from: string, to: string) => post(`/api/orders/${id}/transition`, { from, to, confirmation: number });
+    expect(await move("COD_PENDING", "PACKING")).toMatchObject({ status: 200 });
+    expect(await move("PACKING", "DISPATCHED")).toMatchObject({ status: 409, body: { error: "COD_TRACKING_REQUIRED_BEFORE_DISPATCH" } });
+    expect(await post(`/api/orders/${id}/tracking`, { trackingNumber: article, confirmation: number, bookingEvidence: "SYNTHETIC-BOOKING-001" })).toMatchObject({ status: 200 });
+    expect(await move("PACKING", "DISPATCHED")).toMatchObject({ status: 200 });
+    expect(await move("DISPATCHED", "DELIVERED")).toMatchObject({ status: 200 });
+    expect(await move("DELIVERED", "COLLECTION_PENDING")).toMatchObject({ status: 200 });
+    expect(await post(`/api/orders/${id}/mark-payment-received`, { confirmation: number, amountPkr: 375, moNumber: "SYNTHETIC-MO-0001", confirmed: true })).toMatchObject({ status: 200, body: { paymentStatus: "PAID" } });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toEqual({ orderNumber: number, state: "COD_CONFIRMED", total: 375 });
+    expect(whatsappRows()).toBe(0);
+    expect(count("capi_events")).toBe(0);
+  });
+
+  it("approves a web receipt only with settlement evidence, and queues no WhatsApp confirmation", async () => {
+    verifyMethod("JAZZCASH");
+    const created = await advance(1);
+    await receipt(1);
+    const number = created.body.orderNumber as string, id = orderId(), payment = `${id}-payment`;
+    expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number })).toMatchObject({ status: 409, body: { error: "SETTLEMENT_EVIDENCE_REQUIRED" } });
+    expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0001" }))
+      .toMatchObject({ status: 200, body: { paymentStatus: "PAID", paymentConfirmationQueue: "SUPPRESSED_LOCALE_UNKNOWN" } });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
+    expect((await toCod(1)).body.error.code).toBe("SWITCH_NOT_ALLOWED");
+    expect(whatsappRows()).toBe(0);
+    expect(count("capi_events")).toBe(0);
+  });
+});
