@@ -662,3 +662,11 @@ No production test runs during the freeze. Before any future authorized producti
 - Alerts: oldest held reply over 15 minutes, language-menu blocks, high blocked volume and an active charge pause are recorded hourly. A policy block is never hidden to clear an alert.
 - CAPI delivery, free replies, charge-risk paths, held-reply recovery and alerts are separate controls. A failure in conversion reporting never stops checkout.
 - Safe rollback: only to a tagged `gfs-lkg-*` version whose `WHATSAPP_REACTIVE_RESPONSE_ENABLED` is `false`, checked before deploying it. Never API `913a0a9e` or older.
+
+## GFS-WEB-SEEDEXPRESS-001: independent SeedExpress web form (owner briefs GFS-WEB-001 and GFS-WEB-003, 2026-12-17)
+
+- The owner authorized one independent website checkout, SeedExpress (`seedexpress/`, repository `gardenshop/seedexpress`), with its own Workers and databases. For that project only, this is an exception to "Meta Instant Form is the sole authorized temporary customer web form". No other web form and no custom domain are authorized.
+- Authorized now: local work, synthetic staging on workers.dev in account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, and an isolated Admin branch carrying the intake adapter.
+- Not authorized by this section: production deployment, any binding to the live D1 or R2, live customer intake, a Pixel or any web event transmission, a new or changed Meta dataset, or any ad change. Each needs its own owner approval.
+- A web order stores a contact number only. It never sets `wa_id`, `bsuid`, `whatsapp_number` or `normalized_whatsapp_number`, and it must never cause a WhatsApp message.
+- Every other rule in this file is unchanged, including GFS-ADS-READONLY-001, GFS-CAPI-DATA-001, GFS-CAPI-EVENTS-001, GFS-CUSTOMER-MESSAGE-001, the new-number lock and the Hoja Seeds zero-connection rule.
