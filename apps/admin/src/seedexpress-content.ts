@@ -6,7 +6,7 @@
  */
 import type { Context, Hono } from "hono";
 import {
-  ContentInvalid, DRAFT_KEY, PUBLISHED_KEY, TEXT_FIELDS, imageKey, imageMime, parseContent, versionKey,
+  ContentInvalid, DRAFT_KEY, OPTIONAL_TEXT_FIELDS, PUBLISHED_KEY, TEXT_FIELDS, imageKey, imageMime, parseContent, versionKey,
 } from "../../web-intake/src/content";
 
 type Bindings = { DB: D1Database; RECEIPTS: R2Bucket; ADMIN_EMAIL: string; DEPLOYMENT_STATE: string };
@@ -113,14 +113,14 @@ export function registerSeedExpressContentRoutes<E extends { Bindings: Bindings 
     const row = await c.env.DB.prepare("SELECT value FROM configuration WHERE key=?").bind(versionKey(from)).first<{ value: string }>();
     if (!row) return c.json({ error: "VERSION_NOT_FOUND" }, 404);
     // A rollback is a new version with the old content, so history is never rewritten.
-    // The repeat-order rule is kept when the older text predates it: rolling back wording must not switch it off.
-    let value = row.value;
+    // Settings an older version predates are kept: rolling back wording must not switch off the repeat-order rule or
+    // remove the product instructions.
     const older = JSON.parse(row.value) as Record<string, unknown>;
-    if (older.repeat === undefined) {
-      const live = await c.env.DB.prepare("SELECT value FROM configuration WHERE key=?").bind(versionKey(expected)).first<{ value: string }>();
-      const repeat = live ? (JSON.parse(live.value) as Record<string, unknown>).repeat : undefined;
-      if (repeat !== undefined) value = JSON.stringify({ ...older, repeat });
-    }
+    const live = await c.env.DB.prepare("SELECT value FROM configuration WHERE key=?").bind(versionKey(expected)).first<{ value: string }>();
+    const current = live ? JSON.parse(live.value) as Record<string, unknown> : {};
+    const carried = Object.fromEntries(["repeat", ...Object.keys(OPTIONAL_TEXT_FIELDS)]
+      .filter((key) => older[key] === undefined && current[key] !== undefined).map((key) => [key, current[key]]));
+    const value = Object.keys(carried).length ? JSON.stringify({ ...older, ...carried }) : row.value;
     const version = await publish(c, expected, value, `rollback to ${from}`);
     return version === null ? c.json({ error: "VERSION_CHANGED", current: await publishedVersion(c.env.DB) }, 409) : c.json({ version });
   });
@@ -149,13 +149,18 @@ export function registerSeedExpressContentRoutes<E extends { Bindings: Bindings 
 const LABELS: Record<keyof typeof TEXT_FIELDS, string> = {
   season: "Season", title: "Offer title", badge: "Badge", intro: "Introduction", packetLabel: "Seed line in the price summary",
   coverage: "Land coverage", coverageNote: "Coverage note", seedListTitle: "Seed list heading", illustrationNote: "Illustration note",
-  stockNotice: "Stock availability notice", acceptance: "Offer acceptance checkbox ({fee} = COD fee)",
-  fertilizerTitle: "Fertilizer title", fertilizerDescription: "Fertilizer description", deliveryTerms: "Delivery terms",
+  stockNotice: "Stock availability notice", acceptance: "Final review checkbox ({total} = order total, {fee} = COD fee)",
+  fertilizerTitle: "Optional product title", fertilizerDescription: "Optional product size line", deliveryTerms: "Delivery terms",
   codDisclosure: "COD disclosure ({fee} = COD fee)", terms: "Terms", privacy: "Privacy policy", refund: "Refunds and returns",
   otherPolicies: "Other policies", support: "Support contact",
 };
 
+const OPTIONAL_LABELS: Record<keyof typeof OPTIONAL_TEXT_FIELDS, string> = {
+  selectLabel: "First screen: free seeds checkbox", benefits: "Optional product: benefits (empty hides the box)", usage: "Optional product: how to use",
+};
+
 function pageHtml(csrfToken: string): string {
+  const optional = JSON.stringify(Object.entries(OPTIONAL_TEXT_FIELDS).map(([key, max]) => [key, OPTIONAL_LABELS[key as keyof typeof OPTIONAL_TEXT_FIELDS], max]));
   const fields = JSON.stringify(Object.entries(TEXT_FIELDS).map(([key, max]) => [key, LABELS[key as keyof typeof TEXT_FIELDS], max]));
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SeedExpress Content | Get Free Seeds</title><style>:root{color-scheme:light;--ink:#172018;--leaf:#245b38;--line:#ccd5cc;--wash:#f4f7f4;--danger:#a40019}body{font:15px system-ui;max-width:1240px;margin:2rem auto;padding:0 1rem;color:var(--ink)}nav{margin-bottom:1rem}.card{border:1px solid var(--line);border-radius:10px;padding:1rem;background:#fff;margin:1rem 0}.card h2{margin:.1rem 0 .6rem;font-size:1.05rem}.langs{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}label{display:block;margin:.45rem 0;font-size:.85rem}input,textarea,button{box-sizing:border-box;font:inherit;padding:.45rem}input:not([type=checkbox]):not([type=file]),textarea{width:100%}textarea{min-height:4rem}button{cursor:pointer}.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.muted{color:#59635a}.error{color:var(--danger)}.ok{color:#176b36}.bar{position:sticky;bottom:0;background:#fff;border-top:2px solid var(--leaf);padding:.7rem 0}.preview{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.phone{border:1px solid var(--line);border-radius:14px;padding:1rem;background:var(--wash)}.phone .badge{display:inline-block;background:var(--leaf);color:#fff;border-radius:999px;padding:.25rem .7rem;font-weight:700}.phone ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:.35rem}.phone li{background:#fff;border-radius:8px;padding:.35rem;text-align:center;font-size:.8rem}.phone img{max-width:100%}.phone p{white-space:pre-wrap}table{border-collapse:collapse}td,th{padding:.25rem .6rem;text-align:left}@media(max-width:760px){.langs,.preview{grid-template-columns:1fr}}</style></head><body>
 <nav><a href="/">Admin home</a> | <a href="/orders">Orders</a> | <a href="/seedexpress-test-controls">SeedExpress Test Controls</a></nav><h1>SeedExpress Content</h1>
@@ -167,13 +172,13 @@ function pageHtml(csrfToken: string): string {
 <div class="card"><h2>Published versions</h2><div id="history"></div></div>
 <div class="bar"><div class="row"><button type="button" id="preview">Preview</button><button type="button" id="save">Save draft</button><button type="button" id="publish">Publish draft</button><span id="result" role="status" data-testid="result"></span></div></div>
 <script>
-const csrf=${JSON.stringify(csrfToken)},FIELDS=${fields};
+const csrf=${JSON.stringify(csrfToken)},FIELDS=${fields},OPTIONAL=${optional};
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const form=document.getElementById('form'),result=document.getElementById('result');
 let data=null,revision=null,dirty=false;
 function say(message,ok){result.textContent=message;result.className=ok?'ok':'error'}
 function build(){let html='<div class="card"><h2>Offer</h2><label><input type="checkbox" name="active"> Offer is active (unticked: the website takes no new orders)</label><label>Free packet quantity<input type="number" name="packetQuantity" min="1" max="100"></label></div>';
-for(const [key,label,max] of FIELDS)html+='<div class="card"><h2>'+esc(label)+'</h2><div class="langs"><label>English<textarea name="'+key+'.en" dir="ltr" maxlength="'+max+'"></textarea></label><label>Urdu<textarea name="'+key+'.ur" dir="rtl" lang="ur" maxlength="'+max+'"></textarea></label></div></div>';
+for(const [key,label,max] of FIELDS.concat(OPTIONAL))html+='<div class="card"><h2>'+esc(label)+'</h2><div class="langs"><label>English<textarea name="'+key+'.en" dir="ltr" maxlength="'+max+'"></textarea></label><label>Urdu<textarea name="'+key+'.ur" dir="rtl" lang="ur" maxlength="'+max+'"></textarea></label></div></div>';
 html+='<div class="card"><h2>Available seed list</h2><label>One variety per line: icon | English | Urdu<textarea name="seeds" style="min-height:22rem" dir="ltr"></textarea></label></div>';
 html+='<div class="card"><h2>Offer images (optional)</h2><label>One image per line: id | English description | Urdu description<textarea name="images" dir="ltr"></textarea></label><label>Add an image (PNG, JPEG or WebP, up to 1 MB)<input type="file" id="upload" accept="image/png,image/jpeg,image/webp"></label></div>';
 html+='<div class="card"><h2>Repeat orders</h2><label><input type="checkbox" name="repeat.enabled"> Allow each contact number one order per interval (enforced on the server)</label><label>Interval in days<input type="number" name="repeat.days" min="1" max="365"></label><label>Minutes an unpaid JazzCash / Easypaisa checkout holds its number<input type="number" name="repeat.holdMinutes" min="5" max="1440"></label><div class="langs"><label>Notice shown on the offer (English)<textarea name="repeat.notice.en" dir="ltr" maxlength="400"></textarea></label><label>Notice shown on the offer (Urdu)<textarea name="repeat.notice.ur" dir="rtl" lang="ur" maxlength="400"></textarea></label></div><div class="langs"><label>Message when blocked, {date} = next eligible date and time (English)<textarea name="repeat.blocked.en" dir="ltr" maxlength="500"></textarea></label><label>Message when blocked (Urdu)<textarea name="repeat.blocked.ur" dir="rtl" lang="ur" maxlength="500"></textarea></label></div></div>';
@@ -181,9 +186,9 @@ html+='<div class="card"><h2>Policy approval</h2><label><input type="checkbox" n
 form.innerHTML=html;form.addEventListener('input',()=>{dirty=true});
 document.getElementById('upload').onchange=async(e)=>{const file=e.target.files[0];if(!file)return;say('Uploading...',true);const r=await fetch('/api/seedexpress-content/media',{method:'POST',headers:{'X-CSRF-Token':csrf,'Content-Type':file.type},body:file});const d=await r.json();if(!r.ok)return say('Upload failed: '+d.error,false);const box=form.elements.images;box.value=(box.value.trim()?box.value.trim()+'\\n':'')+d.sha256+' | Offer image | پیشکش کی تصویر';dirty=true;say('Image added to the draft form. Save the draft to keep it.',true)}}
 const lines=(name)=>form.elements[name].value.split('\\n').map((l)=>l.trim()).filter(Boolean).map((l)=>l.split('|').map((p)=>p.trim()));
-function collect(){const c={active:form.elements.active.checked,policiesApproved:form.elements.policiesApproved.checked,packetQuantity:Number(form.elements.packetQuantity.value)};for(const [key] of FIELDS)c[key]={en:form.elements[key+'.en'].value,ur:form.elements[key+'.ur'].value};const rv=(n)=>form.elements['repeat.'+n].value;if(form.elements['repeat.enabled'].checked||rv('days')||rv('notice.en'))c.repeat={enabled:form.elements['repeat.enabled'].checked,days:Number(rv('days')),holdMinutes:Number(rv('holdMinutes')),notice:{en:rv('notice.en'),ur:rv('notice.ur')},blocked:{en:rv('blocked.en'),ur:rv('blocked.ur')}};c.seeds=lines('seeds').map((p)=>({icon:p[0]||'',en:p[1]||'',ur:p[2]||''}));c.images=lines('images').map((p)=>({sha256:p[0]||'',alt:{en:p[1]||'',ur:p[2]||''}}));return c}
-function fill(c){if(!c)return;form.elements.active.checked=!!c.active;form.elements.policiesApproved.checked=!!c.policiesApproved;form.elements.packetQuantity.value=c.packetQuantity??'';for(const [key] of FIELDS){form.elements[key+'.en'].value=c[key]?.en??'';form.elements[key+'.ur'].value=c[key]?.ur??''}const rr=c.repeat||{};form.elements['repeat.enabled'].checked=!!rr.enabled;form.elements['repeat.days'].value=rr.days??'';form.elements['repeat.holdMinutes'].value=rr.holdMinutes??'';for(const t of ['notice','blocked'])for(const l of ['en','ur'])form.elements['repeat.'+t+'.'+l].value=rr[t]?.[l]??'';form.elements.seeds.value=(c.seeds||[]).map((s)=>s.icon+' | '+s.en+' | '+s.ur).join('\\n');form.elements.images.value=(c.images||[]).map((i)=>i.sha256+' | '+i.alt.en+' | '+i.alt.ur).join('\\n')}
-function preview(){const c=collect();for(const l of ['en','ur']){document.getElementById('preview-'+l).innerHTML='<div>'+esc(c.season[l])+'</div><h3>'+esc(c.title[l])+'</h3><span class="badge">'+esc(c.badge[l])+'</span>'+c.images.map((i)=>'<p><img alt="'+esc(i.alt[l])+'" src="/api/seedexpress-content/media/'+encodeURIComponent(i.sha256)+'"></p>').join('')+'<p>'+esc(c.intro[l])+'</p><p><strong>'+esc(c.coverage[l])+'</strong><br>'+esc(c.coverageNote[l])+'</p><h4>'+esc(c.seedListTitle[l])+'</h4><ul>'+c.seeds.map((s)=>'<li>'+esc(s.icon)+'<br>'+esc(s[l])+'</li>').join('')+'</ul><p>'+esc(c.stockNotice[l])+'</p><p>'+esc(c.codDisclosure[l])+'</p><p>&#9744; '+esc(c.acceptance[l])+'</p>'}document.getElementById('preview-card').hidden=false}
+function collect(){const c={active:form.elements.active.checked,policiesApproved:form.elements.policiesApproved.checked,packetQuantity:Number(form.elements.packetQuantity.value)};for(const [key] of FIELDS)c[key]={en:form.elements[key+'.en'].value,ur:form.elements[key+'.ur'].value};for(const [key] of OPTIONAL){const en=form.elements[key+'.en'].value,ur=form.elements[key+'.ur'].value;if(en.trim()||ur.trim())c[key]={en,ur}}const rv=(n)=>form.elements['repeat.'+n].value;if(form.elements['repeat.enabled'].checked||rv('days')||rv('notice.en'))c.repeat={enabled:form.elements['repeat.enabled'].checked,days:Number(rv('days')),holdMinutes:Number(rv('holdMinutes')),notice:{en:rv('notice.en'),ur:rv('notice.ur')},blocked:{en:rv('blocked.en'),ur:rv('blocked.ur')}};c.seeds=lines('seeds').map((p)=>({icon:p[0]||'',en:p[1]||'',ur:p[2]||''}));c.images=lines('images').map((p)=>({sha256:p[0]||'',alt:{en:p[1]||'',ur:p[2]||''}}));return c}
+function fill(c){if(!c)return;form.elements.active.checked=!!c.active;form.elements.policiesApproved.checked=!!c.policiesApproved;form.elements.packetQuantity.value=c.packetQuantity??'';for(const [key] of FIELDS.concat(OPTIONAL)){form.elements[key+'.en'].value=c[key]?.en??'';form.elements[key+'.ur'].value=c[key]?.ur??''}const rr=c.repeat||{};form.elements['repeat.enabled'].checked=!!rr.enabled;form.elements['repeat.days'].value=rr.days??'';form.elements['repeat.holdMinutes'].value=rr.holdMinutes??'';for(const t of ['notice','blocked'])for(const l of ['en','ur'])form.elements['repeat.'+t+'.'+l].value=rr[t]?.[l]??'';form.elements.seeds.value=(c.seeds||[]).map((s)=>s.icon+' | '+s.en+' | '+s.ur).join('\\n');form.elements.images.value=(c.images||[]).map((i)=>i.sha256+' | '+i.alt.en+' | '+i.alt.ur).join('\\n')}
+function preview(){const c=collect();for(const l of ['en','ur']){document.getElementById('preview-'+l).innerHTML='<div>'+esc(c.season[l])+'</div><h3>'+esc(c.title[l])+'</h3><span class="badge">'+esc(c.badge[l])+'</span>'+c.images.map((i)=>'<p><img alt="'+esc(i.alt[l])+'" src="/api/seedexpress-content/media/'+encodeURIComponent(i.sha256)+'"></p>').join('')+'<p>'+esc(c.intro[l])+'</p><p><strong>'+esc(c.coverage[l])+'</strong><br>'+esc(c.coverageNote[l])+'</p><h4>'+esc(c.seedListTitle[l])+'</h4><ul>'+c.seeds.map((s)=>'<li>'+esc(s.icon)+'<br>'+esc(s[l])+'</li>').join('')+'</ul><p>'+esc(c.stockNotice[l])+'</p><p>'+esc(c.codDisclosure[l])+'</p><p>&#9744; '+esc(c.selectLabel?.[l]??'')+'</p><p><strong>'+esc(c.fertilizerTitle[l])+'</strong> '+esc(c.fertilizerDescription[l])+'</p><p>'+esc(c.benefits?.[l]??'')+'</p><p>'+esc(c.usage?.[l]??'')+'</p><p>&#9744; '+esc(c.acceptance[l])+'</p>'}document.getElementById('preview-card').hidden=false}
 async function load(){const r=await fetch('/api/seedexpress-content',{cache:'no-store'});data=await r.json();if(!r.ok)return say('Could not load: '+data.error,false);
 revision=data.draft?data.draft.revision:null;fill(data.draft?data.draft.content:data.published?.content);dirty=false;
 document.getElementById('state').textContent=data.published?('Customers see version '+data.published.version+(data.published.content.active?'.':'. The offer is switched off.')):'Nothing is published yet. The website takes no orders until a version is published.';

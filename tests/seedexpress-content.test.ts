@@ -190,3 +190,38 @@ describe("sandbox Admin gate", () => {
     expect((await call({ headers: good }, { ADMIN_EMAIL: EMAIL.replace(".invalid", ".com") })).status).toBe(503);
   });
 });
+
+describe("GFS-WEB-010B checkout wording and product instructions", () => {
+  const usage = {
+    en: "Start when plants reach 3–4 inches in height.\n\nFoliar spray: Mix 2–3 grams in 1–2 litres of water and spray every 15 days.",
+    ur: "جب پودوں کی اونچائی 3 سے 4 انچ ہو جائے تو استعمال شروع کریں۔\n\nپتوں پر اسپرے: 2 سے 3 گرام کو 1 سے 2 لیٹر پانی میں حل کریں۔",
+  };
+  const selectLabel = { en: "Send me the 5 free seed packets", ur: "مجھے بیجوں کے 5 مفت پیکٹ بھیجیں" };
+
+  it("publishes the dosage in both languages with its line breaks", async () => {
+    expect((await publishNow({ ...CONTENT, usage, selectLabel }, 0)).body).toEqual({ version: 1 });
+    expect((await read()).published!.content).toMatchObject({ usage, selectLabel });
+  });
+
+  it("leaves out a field that is empty in both languages, so the website hides it", async () => {
+    await publishNow({ ...CONTENT, benefits: { en: " ", ur: "" }, usage }, 0);
+    expect((await read()).published!.content).not.toHaveProperty("benefits");
+  });
+
+  it("refuses a field given in one language only", async () => {
+    expect(await post("draft", { content: { ...CONTENT, usage: { en: usage.en, ur: "" } } })).toMatchObject({ status: 422, body: { field: "usage.ur" } });
+  });
+
+  it("keeps the dosage when rolling back to wording that predates it", async () => {
+    await publishNow(CONTENT, 0);
+    await publishNow({ ...CONTENT, usage }, 1);
+    expect((await post("rollback", { version: 1, expectedVersion: 2, confirmed: true })).body).toEqual({ version: 3 });
+    expect((await read()).published!.content).toMatchObject({ usage });
+  });
+
+  it("offers the new fields on the Admin page", async () => {
+    const page = await (await admin.request("https://admin.test/seedexpress-content", { headers: headers() }, env())).text();
+    expect(page).toContain("Optional product: how to use");
+    expect(page).toContain("First screen: free seeds checkbox");
+  });
+});

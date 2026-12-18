@@ -25,6 +25,8 @@ export type Content = {
   policiesApproved: boolean;
   /** One order per contact number per interval (GFS-WEB-007). Absent: not enforced and nothing is shown. */
   repeat?: RepeatRule;
+  /** GFS-WEB-010B. Optional, but never in one language only. The website hides a block that is absent. */
+  selectLabel?: Text; benefits?: Text; usage?: Text;
 };
 export type RepeatRule = { enabled: boolean; days: number; holdMinutes: number; notice: Text; blocked: Text };
 export type Published = { version: number; content: Content };
@@ -35,6 +37,8 @@ export const TEXT_FIELDS = {
   fertilizerTitle: 120, fertilizerDescription: 400, deliveryTerms: 4000, codDisclosure: 500,
   terms: 6000, privacy: 6000, refund: 6000, otherPolicies: 6000, support: 600,
 } as const;
+
+export const OPTIONAL_TEXT_FIELDS = { selectLabel: 160, benefits: 600, usage: 1500 } as const;
 
 export const PUBLISHED_KEY = "seedexpress_content:published";
 export const DRAFT_KEY = "seedexpress_content:draft";
@@ -65,6 +69,11 @@ export function parseContent(value: unknown): Content {
   const data = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const [field, max] of Object.entries(TEXT_FIELDS)) out[field] = text(data[field], field, max);
+  for (const [field, max] of Object.entries(OPTIONAL_TEXT_FIELDS)) {
+    const raw = data[field] as { en?: unknown; ur?: unknown } | undefined;
+    if (raw === undefined || (raw && typeof raw === "object" && !String(raw.en ?? "").trim() && !String(raw.ur ?? "").trim())) continue;
+    out[field] = text(raw, field, max);
+  }
   for (const flag of ["active", "policiesApproved"]) {
     if (typeof data[flag] !== "boolean") throw new ContentInvalid(flag);
     out[flag] = data[flag];
