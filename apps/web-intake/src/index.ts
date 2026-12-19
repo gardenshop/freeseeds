@@ -25,7 +25,7 @@ import {
   quoteOrder,
 } from "@gfs/core";
 import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
-import { imageKey, imageMime, readPublished } from "./content";
+import { imageKey, imageMime, readPublished, type RepeatRule } from "./content";
 import { processMetaEvents, type MetaEnv } from "./meta";
 import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, TEST_CONTACT_GENUINE_ORDERS_SQL, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN, unpaidWebReservedAtSql } from "./eligibility";
 
@@ -156,7 +156,9 @@ async function verifiedMethods(env: Env) {
  * `tracking` is the order's one article number: VPL once COD is confirmed, RGL only once an advance payment is verified.
  * It is allocated, not dispatched. `verified` and `rejected` describe an advance payment after Admin's decision.
  */
-type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; contact?: string; test?: true; method?: string; tracking?: string; verified?: true; rejected?: true };
+type OrderView = { orderNumber: string; state: "COD_CONFIRMED" | "AWAITING_PAYMENT" | "RECEIPT_REVIEW" | "CLOSED"; total: number; contact?: string; test?: true; method?: string; tracking?: string; verified?: true; rejected?: true; dispatched?: true;
+  /** For the customer's own session only: the website never returns these through a status link. */
+  fertilizer?: boolean; delivery?: { address: string; city: string; landmark: string }; nextEligibleAt?: string; canReorder?: true };
 
 /** Enough for a customer to recognise their own number, and nothing more. */
 const maskContact = (value: string | null) => value && /^03\d{9}$/.test(value) ? { contact: `03••••••${value.slice(-3)}` } : {};
@@ -168,13 +170,44 @@ async function findRequest(env: Env, ref: string): Promise<{ orderId: string; fi
   return row ? { orderId: row.entity_id, fingerprint: String((JSON.parse(row.metadata_json) as { fingerprint?: string }).fingerprint) } : null;
 }
 
+const householdKey = (address: string, city: string) => sha256(`${address.toLowerCase()}|${city.toLowerCase()}`);
+
+/** When the address may order again: 14 days for an accepted order, the hold time for an unpaid website one. */
+async function householdBlockedUntil(env: Env, key: string, holdMs: number): Promise<number> {
+  const row = await env.DB.prepare(`SELECT l.last_order_at AS claimed,${unpaidWebReservedAtSql("l.order_id")} AS held FROM order_eligibility_locks l WHERE l.household_key=?`).bind(key).first<{ claimed: string; held: string | null }>();
+  if (!row) return 0;
+  const until = row.held ? Date.parse(row.held) + holdMs : Date.parse(row.claimed) + HOUSEHOLD_WINDOW_MS;
+  return until > Date.now() ? until : 0;
+}
+
+/** The later of the phone rule and the address rule, or null when a new order is allowed now. Names no order. */
+async function blockedUntil(env: Env, rule: RepeatRule | null, phone: string, household: string | null): Promise<string | null> {
+  const phoneUntil = rule ? await nextEligibleAt(env.DB, rule, phone, "", true) : null;
+  const until = Math.max(phoneUntil ? Date.parse(phoneUntil) : 0, household ? await householdBlockedUntil(env, household, (rule?.holdMinutes ?? 120) * 60_000) : 0);
+  return until ? new Date(until).toISOString() : null;
+}
+
+async function eligibility(env: Env, body: ArrayBuffer): Promise<Response> {
+  const data = parseObject(body, ["phone", "address", "city", "testToken"]);
+  const { phone, address, city } = data;
+  if (typeof phone !== "string" || !/^\+923[0-9]{9}$/.test(phone) || typeof address !== "string" || !address || typeof city !== "string" || !city) throw new Refusal(422, "INVALID_INPUT");
+  const current = await catalog(env);
+  const test = typeof data.testToken === "string" && TOKEN_PATTERN.test(data.testToken) ? await activeLink(env.DB, await tokenHash(data.testToken)) : null;
+  const rule = current.content.repeat?.enabled ? current.content.repeat : null;
+  // A test order takes no address claim, exactly as at confirmation.
+  const until = await blockedUntil(env, rule, phone, test?.phone === phone ? null : await householdKey(address.trim(), city.trim()));
+  return json(until ? { blockedUntil: until } : {});
+}
+
 async function view(env: Env, orderId: string): Promise<OrderView> {
   const row = await env.DB.prepare(`SELECT o.order_number,o.state,o.payment_status,o.total_payable,o.cancelled_at,o.archived_at,p.method,p.review_state,cod.quoted_total_pkr,t.prefix,t.sequence,${PUBLIC_ARTICLE_SQL("t")} AS article,
-      c.contact_number,(${isTestOrderSql("o.id")} OR COALESCE(cod.test_hold,0)<>0) AS test
+      o.fertilizer_selected,c.delivery_address,c.city,c.nearby_place,c.contact_number,(${isTestOrderSql("o.id")} OR COALESCE(cod.test_hold,0)<>0) AS test
     FROM orders o JOIN customers c ON c.id=o.customer_id JOIN payments p ON p.order_id=o.id LEFT JOIN cod_order_details cod ON cod.order_id=o.id LEFT JOIN tracking_references t ON t.order_id=o.id WHERE o.id=?`).bind(orderId)
-    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null; prefix: string | null; sequence: number | null; article: string | null; contact_number: string | null; test: number }>();
+    .first<{ order_number: string; state: string; payment_status: string; total_payable: number; cancelled_at: string | null; archived_at: string | null; method: string | null; review_state: string; quoted_total_pkr: number | null; prefix: string | null; sequence: number | null; article: string | null; contact_number: string | null; test: number; fertilizer_selected: number; delivery_address: string | null; city: string | null; nearby_place: string | null }>();
   if (!row) throw new Refusal(503, "ORDER_INCONSISTENT");
-  const about = { ...maskContact(row.contact_number), ...(Number(row.test) ? { test: true as const } : {}) };
+  const dispatched = ["DISPATCHED", "DELIVERED", "COLLECTION_PENDING"].includes(row.state) || (row.quoted_total_pkr !== null && row.state === "PAID");
+  const about = { ...maskContact(row.contact_number), ...(Number(row.test) ? { test: true as const } : {}), ...(dispatched ? { dispatched: true as const } : {}),
+    fertilizer: Boolean(row.fertilizer_selected), delivery: { address: row.delivery_address ?? "", city: row.city ?? "", landmark: row.nearby_place ?? "" } };
   const closed = Boolean(row.cancelled_at || row.archived_at) || row.state === "CANCELLED" || row.state === "EXPIRED";
   const tracking = (prefix: string) => !Number(row.test) && !closed && row.article && row.prefix === prefix && Number(row.sequence) >= ARTICLE_SERIES_START ? { tracking: row.article } : {};
   if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr), ...about, ...tracking("VPL") };
@@ -194,7 +227,7 @@ async function view(env: Env, orderId: string): Promise<OrderView> {
  */
 async function answer(env: Env, orderId: string): Promise<OrderView> {
   const before = await view(env, orderId);
-  if (before.test || before.tracking || (before.state !== "COD_CONFIRMED" && !before.verified)) return before;
+  if (before.test || before.tracking || (before.state !== "COD_CONFIRMED" && !before.verified)) return withEligibility(env, orderId, before);
   const actor = "web-seedexpress";
   const allocation = await autoAllocateTrackingReference(env.DB, orderId, actor);
   if (allocation.status === "NOT_ELIGIBLE" && before.state === "COD_CONFIRMED" && env.WEB_COD_TEST_HOLD === "true") {
@@ -203,7 +236,18 @@ async function answer(env: Env, orderId: string): Promise<OrderView> {
       if (held.status !== "ALLOCATED" && held.status !== "EXISTING") return before;
     } catch { return before; }
   } else if (allocation.status !== "ALLOCATED" && allocation.status !== "EXISTING") return before;
-  return view(env, orderId);
+  return withEligibility(env, orderId, await view(env, orderId));
+}
+
+/** Tells the owner of an order when another one may be placed. A failure here only omits the answer. */
+async function withEligibility(env: Env, orderId: string, order: OrderView): Promise<OrderView> {
+  try {
+    const current = await catalog(env);
+    const row = await env.DB.prepare("SELECT c.normalized_contact_number AS phone,c.normalized_address_hash AS household FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?").bind(orderId).first<{ phone: string; household: string | null }>();
+    if (!row?.phone) return order;
+    const until = await blockedUntil(env, current.content.repeat?.enabled ? current.content.repeat : null, row.phone, order.test ? null : row.household);
+    return until ? { ...order, nextEligibleAt: until } : { ...order, canReorder: true };
+  } catch { return order; }
 }
 
 /** Aborts the surrounding batch (which is one transaction) unless the condition holds. */
@@ -313,7 +357,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   }
   const customerId = `${orderId}-customer`;
   // Same household key and table as the WhatsApp checkout: one claim per household per 14 days across both channels.
-  const household = await sha256(`${shipping.address.toLowerCase()}|${shipping.city.toLowerCase()}`);
+  const household = await householdKey(shipping.address, shipping.city);
   // GFS-WEB-021: an unpaid website order holds the address only as long as it holds the phone number.
   const holdMs = (current.content.repeat?.holdMinutes ?? 120) * 60_000;
   // A test order neither needs nor takes the household claim it would share with real customers.
@@ -325,9 +369,8 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   if (!claim) {
     const raced = await replay();
     if (raced) return raced;
-    const held = await env.DB.prepare(`SELECT ${unpaidWebReservedAtSql("l.order_id")} AS at FROM order_eligibility_locks l WHERE l.household_key=?`).bind(household).first<{ at: string | null }>();
-    if (held?.at) throw new Refusal(409, "REPEAT_LIMIT", new Date(Date.parse(held.at) + holdMs).toISOString());
-    throw new Refusal(409, "HOUSEHOLD_LIMIT");
+    const until = await householdBlockedUntil(env, household, holdMs);
+    throw new Refusal(409, "HOUSEHOLD_LIMIT", until ? new Date(until).toISOString() : undefined);
   }
 
   const identity = await allocateOrderIdentity(env.DB, nowDate);
@@ -531,6 +574,7 @@ export default {
         return json({ ...(await catalog(env, link?.advance === true)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true", ...(link ? { test: { advance: link.advance, ...(contact ? { contact } : {}) } } : {}) });
       }
       if (post && path === "/v1/orders") return await createOrder(env, body);
+      if (post && path === "/v1/eligibility") return await eligibility(env, body);
       const order = /^\/v1\/orders\/([0-9a-f-]{36})(\/cod|\/receipt)?$/.exec(path);
       if (order && UUID.test(order[1])) {
         if (get && !order[2]) {
