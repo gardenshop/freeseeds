@@ -27,7 +27,7 @@ type Ctx = Context<App>;
 type Helpers = { validCsrf: (c: never) => boolean; issueCsrfToken: (c: never) => string };
 
 const SITES: Record<string, string> = {
-  PRODUCTION_INTEGRATION_READY: "https://freeseeds-seedexpress.pages.dev",
+  PRODUCTION_INTEGRATION_READY: "https://free.hojaseeds.pk",
 };
 const STAGING_SITE = "https://gfs-seedexpress-web-staging.get-free-seeds.workers.dev";
 
