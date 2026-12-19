@@ -23,6 +23,7 @@ import { registerSeedExpressContentRoutes } from "./seedexpress-content";
 import { registerSeedExpressTestControlRoutes } from "./seedexpress-test-controls";
 import { isTestOrderSql } from "../../web-intake/src/eligibility";
 import { LABEL_PDF_SCRIPT } from "./label-pdf";
+import { attachTracking, ORDER_TRACKING_SCRIPT, trackingSearch } from "./order-tracking";
 import { commissionFor, moneyOrderAmounts, parsePostalTariff } from "../../../packages/core/src/postal-amounts";
 import { normalizeArticleId } from "../../../packages/core/src/postal";
 import { HISTORICAL_PAGE } from "./historical-page";
@@ -540,7 +541,7 @@ function params(){const result=new URLSearchParams(new FormData(filters));result
 function syncUrl(){history.replaceState(null,'',location.pathname+'?'+params().toString())}
 function setTabs(counts){for(const button of document.querySelectorAll('[data-tab]'))button.classList.toggle('active',button.dataset.tab===tab);for(const key of Object.keys(tabNames)){const node=document.querySelector('[data-count="'+key+'"]');if(node)node.textContent=Number(counts&&counts[key]||0).toLocaleString('en-PK')}document.querySelector('#queue-title').textContent=tabNames[tab]}
 function badge(order){const value=order.paymentReviewState||order.paymentStatus||order.state;return '<span class="badge '+(value==='REVIEW'?'review':value==='APPROVED'||value==='PAID'?'paid':'')+'">'+esc(value)+'</span>'}
-function orderCard(order){return '<button class="order '+(order.id===selectedId?'active':'')+'" data-order-id="'+esc(order.id)+'" type="button"><span class="order-top"><span class="order-number">'+esc(order.orderNumber)+'</span>'+(order.testOrder?'<span class="badge" style="background:#a40019;color:#fff">TEST / DO NOT SHIP</span>':'')+(order.source==='WEB_SEEDEXPRESS'?'<span class="badge">Website'+(order.language==='ur'?' - Urdu':order.language==='en'?' - English':'')+'</span>':'')+badge(order)+'</span><span class="customer">'+text(order.customerName)+'</span><span class="order-bottom"><span>'+esc(order.itemSummary||'No item summary')+'</span><strong>'+money(order.totalPayablePkr)+'</strong></span><span class="order-bottom"><span>'+esc(order.state)+(order.archivedAt?' · Archived':'')+'</span><time>'+esc(when(order.createdAt))+'</time></span></button>'}
+function orderCard(order){return '<button class="order '+(order.id===selectedId?'active':'')+'" data-order-id="'+esc(order.id)+'" type="button"><span class="order-top"><span class="order-number">'+esc(order.orderNumber)+'</span>'+(order.tracking?'<span class="badge">'+esc(order.tracking.number)+' · '+esc(order.tracking.status)+'</span>':'')+(order.testOrder?'<span class="badge" style="background:#a40019;color:#fff">TEST / DO NOT SHIP</span>':'')+(order.source==='WEB_SEEDEXPRESS'?'<span class="badge">Website'+(order.language==='ur'?' - Urdu':order.language==='en'?' - English':'')+'</span>':'')+badge(order)+'</span><span class="customer">'+text(order.customerName)+'</span><span class="order-bottom"><span>'+esc(order.itemSummary||'No item summary')+'</span><strong>'+money(order.totalPayablePkr)+'</strong></span><span class="order-bottom"><span>'+esc(order.state)+(order.archivedAt?' · Archived':'')+'</span><time>'+esc(when(order.createdAt))+'</time></span></button>'}
 function renderList(data){const list=data.orders||[];totalPages=data.pagination.totalPages;listStatus.textContent=Number(data.total).toLocaleString('en-PK')+' total';pageStatus.textContent='Page '+data.pagination.page+' of '+Math.max(1,totalPages);document.querySelector('#previous').disabled=data.pagination.page<=1;document.querySelector('#next').disabled=data.pagination.page>=totalPages;setTabs(data.counts);if(!list.length){ordersRoot.innerHTML='<div class="skeleton">No orders match this queue and filter set.</div>';selectedId='';detail.innerHTML='<div class="empty"><p>No matching order to inspect.</p></div>';return null}if(!list.some((order)=>order.id===selectedId))selectedId=list[0].id;ordersRoot.innerHTML=list.map(orderCard).join('');for(const button of ordersRoot.querySelectorAll('[data-order-id]'))button.onclick=()=>show(button.dataset.orderId);return selectedId}
 async function load(){const generation=++listGeneration;if(listController)listController.abort();listController=new AbortController();const controller=listController;listStatus.className='muted';listStatus.textContent='Loading orders...';ordersRoot.innerHTML='<div class="skeleton">Loading orders...</div>';try{const data=await requestJson('/api/orders?'+params().toString(),{cache:'no-store'},controller.signal,true);if(generation!==listGeneration)return;syncCursor=data.syncCursor||syncCursor;const id=renderList(data);syncUrl();if(id)await show(id)}catch(error){if(generation!==listGeneration||isAbort(error))return;fail(error)}}
 async function refreshOrders(){if(refreshInFlight)return;if(!syncCursor)return load();refreshInFlight=true;const generation=++listGeneration;if(listController)listController.abort();listController=new AbortController();const controller=listController;const query=params();query.set('sinceUpdatedAt',syncCursor.updatedAt);query.set('sinceId',syncCursor.id);try{const data=await requestJson('/api/orders/changes?'+query.toString(),{cache:'no-store'},controller.signal,true);if(generation!==listGeneration)return;syncCursor=data.syncCursor||syncCursor;if((data.changed&&data.changed.length)|| (data.removedIds&&data.removedIds.length)||data.hasMore||data.requiresFullReload){await load()}else{listStatus.textContent=listStatus.textContent.replace(/ · No changes$/,'')+' · No changes'}}catch(error){if(generation!==listGeneration||isAbort(error))return;fail(error)}finally{refreshInFlight=false}}
@@ -1300,7 +1301,7 @@ app.get("/orders", (c) => {
     .replace("const tabNames={all:'All Orders'", "const tabNames={reconcile:'Order Reconciliation',all:'All Orders'")
     .replace('.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));', '.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));')
     .replace('function params(){const result=new URLSearchParams(new FormData(filters));', "function params(){if(tab==='reconcile'&&!new URLSearchParams(location.search).has('archived'))filters.elements.archived.value='all';const result=new URLSearchParams(new FormData(filters));");
-  const securedReconciliationPage = enhanceTidApprovalMarkup(reconciliationPage).replace("</script></body></html>", `${PENDING_RECONCILIATION_SCRIPT}${PENDING_RECONCILIATION_EXPORT_SCRIPT}${TRACKING_REFERENCE_SCRIPT}${CLASSIFY_TEST_SCRIPT}</script></body></html>`);
+  const securedReconciliationPage = enhanceTidApprovalMarkup(reconciliationPage).replace("</script></body></html>", `${PENDING_RECONCILIATION_SCRIPT}${PENDING_RECONCILIATION_EXPORT_SCRIPT}${TRACKING_REFERENCE_SCRIPT}${CLASSIFY_TEST_SCRIPT}${ORDER_TRACKING_SCRIPT}</script></body></html>`);
   return c.html(securedReconciliationPage);
 });
 app.get("/payment-reminders", (c) => {
@@ -2423,7 +2424,11 @@ function parseOrderFilterPlan(c: AdminContext): OrderFilterPlan | { error: strin
   if (search) {
     const normalizedPhone = normalizeWhatsAppWaId(search);
     const pattern = `%${search}%`;
-    if (normalizedPhone) {
+    const byTracking = trackingSearch(search);
+    if (byTracking) {
+      commonWhere.push(byTracking.sql);
+      commonBindings.push(...byTracking.bindings);
+    } else if (normalizedPhone) {
       commonWhere.push("(o.order_number LIKE ? OR CAST(o.internal_sequence AS TEXT) LIKE ? OR c.full_name LIKE ? OR c.city LIKE ? OR c.wa_id LIKE ? OR c.normalized_phone LIKE ? OR c.normalized_contact_number LIKE ? OR c.normalized_whatsapp_number LIKE ?)");
       const digitsPattern = `%${normalizedPhone}%`;
       const internationalPattern = `%+${normalizedPhone}%`;
@@ -2622,8 +2627,7 @@ app.get("/api/orders", async (c) => {
     activeIntent: intentCount.count,
     intentSchemaAvailable: intentCount.available
   } : null;
-  return c.json({
-    orders: result.results.map((value) => {
+  const views = await attachTracking(c.env.DB, result.results as Record<string, unknown>[], result.results.map((value) => {
       const row = value as Record<string, unknown>;
       const intent = intentSnapshots.rows.get(String(row.id));
       return orderView({
@@ -2633,7 +2637,9 @@ app.get("/api/orders", async (c) => {
         intent_deadline_at: intent?.deadline_at ?? null,
         intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0
       }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
-    }),
+    }));
+  return c.json({
+    orders: views,
     counts: { all: Number(countsRow?.all_count ?? 0), verify: Number(countsRow?.verify_count ?? 0), confirmed: Number(countsRow?.confirmed_count ?? 0), fulfillment: Number(countsRow?.fulfillment_count ?? 0), reconcile: Number(countsRow?.all_count ?? 0), noMethod: Number(countsRow?.no_method_count ?? 0), paymentChoicePending: Number(countsRow?.payment_choice_pending_count ?? 0), paymentNotSent: Number(countsRow?.payment_not_sent_count ?? 0), deliveryFailed: Number(countsRow?.delivery_failed_count ?? 0), unpaidAfterDelivery: Number(countsRow?.unpaid_after_delivery_count ?? 0) },
     reconciliationCounts,
     countsAsOf: new Date().toISOString(),
@@ -2677,11 +2683,12 @@ app.get("/api/orders/changes", async (c) => {
     const visibleIds = new Set((visible.results ?? []).map((row) => String(row.id)));
     const removedIds = ids.filter((id) => !visibleIds.has(id));
     const next = limited[limited.length - 1];
-    return c.json({
-      changed: (visible.results ?? []).map((row) => {
+    const changedViews = await attachTracking(c.env.DB, visible.results ?? [], (visible.results ?? []).map((row) => {
         const intent = intentSnapshots.rows.get(String(row.id));
         return orderView({ ...row, intent_state: intent?.state ?? null, intent_presented_at: intent?.presented_at ?? null, intent_deadline_at: intent?.deadline_at ?? null, intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0 }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
-      }),
+      }));
+    return c.json({
+      changed: changedViews,
       removedIds,
       requiresFullReload: true,
       hasMore: changedRows.length > 50,
@@ -2782,7 +2789,8 @@ app.get("/api/orders/:id", async (c) => {
     if (order.codMoReceivedAt) {
       try { codMoSettlement = await c.env.DB.prepare("SELECT gross_payable_pkr,commission_pkr,other_deductions_pkr,expected_net_pkr,mo_amount_pkr,variance_pkr,tariff_version FROM cod_mo_settlements WHERE order_id=?").bind(c.req.param("id")).first<Record<string, unknown>>(); } catch { codMoSettlement = null; }
     }
-    return c.json({ order: { ...order, classifiedTest, codMoSettlement }, items: order.items, receipts: order.receipts, audit: audit.results });
+    const [tracked] = await attachTracking(c.env.DB, [row], [order]);
+    return c.json({ order: { ...order, tracking: tracked!.tracking, classifiedTest, codMoSettlement }, items: order.items, receipts: order.receipts, audit: audit.results });
   } catch (error) {
     if (isD1QuotaError(error)) return d1QuotaResponse(c, "ORDER_DETAIL_UNAVAILABLE");
     throw error;

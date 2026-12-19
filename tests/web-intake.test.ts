@@ -841,6 +841,42 @@ describe("existing Admin, unmodified workflows", () => {
     expect(count("capi_events")).toBe(0);
   });
 
+  it("shows the customer's reserved number in detail, list and search, then books and dispatches that same number", async () => {
+    const created = await create(1);
+    const number = created.body.orderNumber as string, article = created.body.tracking as string, id = orderId();
+    expect(article).toMatch(ARTICLE_NUMBER_PATTERN);
+    const url = `https://ep.gov.pk/emtts/EPTrack_Live.aspx?ArticleIDz=${article}`;
+    const shown = async () => (await get(`/api/orders/${id}`)).body.order.tracking;
+    expect(await shown()).toEqual({ number: article, status: "RESERVED", url });
+    expect((await get("/api/orders")).body.orders[0].tracking).toEqual({ number: article, status: "RESERVED", url });
+    for (const q of [article, article.toLowerCase(), article.slice(0, 7)]) expect((await get(`/api/orders?q=${q}`)).body.orders.map((o: { orderNumber: string }) => o.orderNumber), q).toEqual([number]);
+    expect((await get("/api/orders?q=VPL99999999")).body.orders).toEqual([]);
+    const move = (from: string, to: string) => post(`/api/orders/${id}/transition`, { from, to, confirmation: number });
+    expect(await move("COD_PENDING", "PACKING")).toMatchObject({ status: 200 });
+    expect((await shown()).status).toBe("RESERVED");
+    expect(await post(`/api/orders/${id}/tracking`, { trackingNumber: article, confirmation: number })).toMatchObject({ status: 400, body: { error: "ASSIGNED_ARTICLE_NOT_POSTAL_BOOKING" } });
+    expect(await post(`/api/orders/${id}/tracking`, { trackingNumber: article, confirmation: number, bookingEvidence: "SYNTHETIC-BOOKING-002" })).toMatchObject({ status: 200 });
+    expect(await shown()).toEqual({ number: article, status: "BOOKED", url });
+    expect(await move("PACKING", "DISPATCHED")).toMatchObject({ status: 200 });
+    expect(await shown()).toEqual({ number: article, status: "DISPATCHED", url });
+    expect(count("tracking_references")).toBe(1);
+  });
+
+  it("shows no postal number for a test order, even with a historical reservation", async () => {
+    await create(1);
+    const id = orderId();
+    sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'WEB_TEST_ORDER','SYSTEM','ORDER',?,'synthetic','{}','2026-12-17T00:00:00.000Z')").run(`web-test:${id}`, id);
+    expect((await get(`/api/orders/${id}`)).body.order.tracking).toBeNull();
+    expect((await get("/api/orders")).body.orders[0].tracking).toBeNull();
+  });
+
+  it("puts the number, Post tracking and booking on the orders page, with no generic tracking link", async () => {
+    const { text } = await get("/orders");
+    for (const part of ["Copy tracking number", "Track on Pakistan Post", "Record Post booking", "esc(order.tracking.number)"]) expect(text).toContain(part);
+    expect(text).not.toContain("track.asp");
+    for (const script of text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) expect(() => new Function(script[1]!)).not.toThrow();
+  });
+
   it("approves a web receipt only with settlement evidence, and queues no WhatsApp confirmation", async () => {
     verifyMethod("JAZZCASH");
     const created = await advance(1);
