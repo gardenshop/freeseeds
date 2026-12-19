@@ -27,6 +27,9 @@ export const TRACKING_ELIGIBILITY_SQL = {
   RGL: `${TRACKABLE_ORDER_SQL} AND o.state IN ('PAID','PACKING') AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND ${advanceFulfillmentEvidenceSql("o", "p")})`,
 } as const;
 
+/** Website test orders never receive a tracking number. */
+export const NOT_WEB_TEST_SQL = "NOT EXISTS(SELECT 1 FROM audit_log web_test WHERE web_test.id='web-test:'||o.id)";
+
 export type TrackingPrefix = "VPL" | "RGL";
 
 /**
@@ -97,7 +100,7 @@ export async function autoAllocateTrackingReference(db: D1Database, orderId: str
     if (!await db.prepare("SELECT 1 AS yes FROM cod_schema_migrations WHERE version='0054'").first()) return { status: "UNAVAILABLE" };
     const cod = await db.prepare("SELECT 1 AS yes FROM cod_order_details WHERE order_id=?").bind(orderId).first();
     const prefix: TrackingPrefix = cod ? "VPL" : "RGL";
-    const allocation = await allocateTrackingReference(db, { orderId, prefix, actor, now, eligibilitySql: `o.order_number<>'FS-261019-000001' AND ${notHistoricallyConfirmedSql("o")} AND ${TRACKING_ELIGIBILITY_SQL[prefix]}` });
+    const allocation = await allocateTrackingReference(db, { orderId, prefix, actor, now, eligibilitySql: `o.order_number<>'FS-261019-000001' AND ${notHistoricallyConfirmedSql("o")} AND ${NOT_WEB_TEST_SQL} AND ${TRACKING_ELIGIBILITY_SQL[prefix]}` });
     if (allocation.status === "ALLOCATED") {
       await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
         .bind(crypto.randomUUID(), "TRACKING_REFERENCE_ALLOCATED", "SYSTEM", actor, "ORDER", orderId, crypto.randomUUID(), JSON.stringify({ prefix, reference: allocation.reference, postalBooking: false }), now.toISOString()).run();

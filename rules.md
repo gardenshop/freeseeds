@@ -1,5 +1,14 @@
 # GFS ORDERFLOW Active Rules
 
+## GFS-WEB-021 Revised Acceptance
+
+- Checkout order: Offer > Micronutrients > Province > Delivery Details > Order Summary > Payment & Confirmation. Both payable options precede selection. Accept exact amount, essential terms and Turnstile once before one idempotent order. COD succeeds directly; advance opens its selected verified provider.
+- Preserve records/private links and guarded unpaid changes. Under Verification is not approval; no RGL before independently verified genuine credit.
+- Start Test Checkout uses existing safe designated synthetic contacts, fresh secure links and atomic test-only resets. Autofill requires a valid test token; public config reveals no contact.
+- Website-only Bank Transfer must not enable WhatsApp. Independent account/QR verification remains mandatory; never fabricate evidence.
+- Synthetic acceptance is TEST / DO NOT SHIP: no tracking, fulfillment, customer messages or Meta events. Never bypass human verification; report exact owner steps at unavoidable dependencies.
+- The historical 22/27 WEB-020 groups and 35/47 baseline overlap. Never sum them, invent the missing 47-row list, or present code/emulation as genuine live acceptance.
+
 This file holds the active mandatory rules. The full earlier rule log is in `docs/archive/` (index: `docs/archive/INDEX.md`).
 
 **Archive precedence:** archived entries remain binding wherever they restrict an action and no newer decision has superseded them. Before changing or mutating any area, search the archive for that area and load only the matching entries. A newer owner decision wins over an older one. Old one-time approvals are never reusable.

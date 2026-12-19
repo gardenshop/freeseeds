@@ -12,13 +12,15 @@
  *
  * GFS-WEB-009: the reset also accepts the release canaries placed before Test Controls existed (see CANARY_SQL), and
  * restores a removed registration for a number that has verified test orders.
+ * GFS-WEB-021: one-click start reuses an existing designated contact, fails closed on any genuine order, and resets
+ * eligibility with a fresh link. Manual reset and its historical canary contract stay available under Advanced.
  */
 import type { Context, Hono } from "hono";
 import { normalizeContactNumber } from "@gfs/core";
 import { PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
 import { readPublished } from "../../web-intake/src/content";
 import {
-  activeLink, assertEligible, isReleasedOrderSql, isTestOrderSql, linkKey, nextEligibleAt, numberKey, releaseKey, RESET_ACTION, TEST_PHONE_ENTITY, tokenHash, type TestLink,
+  activeLink, assertEligible, isReleasedOrderSql, isTestOrderSql, linkKey, nextEligibleAt, numberKey, releaseKey, RESET_ACTION, TEST_CONTACT_GENUINE_ORDERS_SQL, TEST_PHONE_ENTITY, tokenHash, type TestLink,
 } from "../../web-intake/src/eligibility";
 
 type Bindings = { DB: D1Database; ADMIN_EMAIL: string; DEPLOYMENT_STATE: string };
@@ -148,6 +150,7 @@ export function registerSeedExpressTestControlRoutes<E extends { Bindings: Bindi
       const active = held.filter((h) => !h.link.revoked && Date.parse(h.link.expiresAt) > Date.now());
       numbers.push({
         phone, orders: orders.results ?? [], history: history.results ?? [],
+        canStart: /^\+923\d{9}$/.test(phone) && !(await db.prepare(TEST_CONTACT_GENUINE_ORDERS_SQL).bind(phone).first()),
         activeLinks: active.map((h) => ({ advance: h.link.advance, expiresAt: h.link.expiresAt })),
         nextEligibleAt: rule?.enabled ? await nextEligibleAt(db, rule, phone, "", true) : null,
       });
@@ -214,21 +217,32 @@ export function registerSeedExpressTestControlRoutes<E extends { Bindings: Bindi
   app.post("/api/seedexpress-test-controls/reset-order", async (c) => {
     if (!helpers.validCsrf(c as never)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);
     c.header("Cache-Control", "no-store");
-    const input = (await c.req.json().catch(() => null)) as { query?: unknown } | null;
-    const query = queryOf(input?.query);
-    if (!query) return c.json({ error: "QUERY_INVALID" }, 422);
+    const input = (await c.req.json().catch(() => null)) as { query?: unknown; startTest?: unknown } | null;
     try {
-      return await resetOrder(c, query);
-    } catch (error) {
+      const start = input?.startTest === true;
+      let query = queryOf(input?.query);
+      if (start) {
+        if (input?.query === undefined) {
+          const numbers = (await c.env.DB.prepare("SELECT substr(key,length('seedexpress_test:number:')+1) AS phone FROM configuration WHERE key LIKE 'seedexpress_test:number:%' LIMIT 2").all<{ phone: string }>()).results ?? [];
+          if (numbers.length !== 1) return c.json({ error: numbers.length ? "TEST_NUMBER_AMBIGUOUS" : "NOT_A_TEST_NUMBER" }, 409);
+          const phone = phoneOf(numbers[0]!.phone);
+          if (!phone) return c.json({ error: "NOT_A_TEST_NUMBER" }, 409);
+          query = { kind: "phone", phone };
+        }
+        if (query?.kind !== "phone") return c.json({ error: "QUERY_INVALID" }, 422);
+        if (!(await designated(c, query.phone))) return c.json({ error: "NOT_A_TEST_NUMBER" }, 409);
+      }
+      if (!query) return c.json({ error: "QUERY_INVALID" }, 422);
+      return await resetOrder(c, query, start);
+    } catch {
       const reference = `R-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-      const detail = String((error as Error)?.message ?? error).replace(/\d{5,}/g, "#").slice(0, 160);
       // eslint-disable-next-line no-console
-      console.error("[ERROR] SEEDEXPRESS_TEST_RESET_FAILED", reference, (error as Error)?.name ?? "Error", detail);
+      console.error("[ERROR] SEEDEXPRESS_TEST_RESET_FAILED", reference);
       return c.json({ error: "SERVER_ERROR", reference }, 500);
     }
   });
 
-  async function resetOrder(c: Ctx, query: Query): Promise<Response> {
+  async function resetOrder(c: Ctx, query: Query, start = false): Promise<Response> {
     const db = c.env.DB;
     let phone: string, matchedOrder: string | null = null;
     if (query.kind === "phone") phone = query.phone;
@@ -242,6 +256,7 @@ export function registerSeedExpressTestControlRoutes<E extends { Bindings: Bindi
       if (!order.phone) return c.json({ error: "ORDER_NOT_FOUND" }, 404);
       phone = order.phone; matchedOrder = order.order_number;
     }
+    if (start && await db.prepare(TEST_CONTACT_GENUINE_ORDERS_SQL).bind(phone).first()) return c.json({ error: "NUMBER_HAS_CUSTOMER_ORDERS" }, 409);
     const newest = await db.prepare(`SELECT o.order_number FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.normalized_contact_number=? AND ${VERIFIED_TEST_SQL} ORDER BY o.created_at DESC LIMIT 1`).bind(phone).first<{ order_number: string }>();
     matchedOrder ??= newest?.order_number ?? null;
     // The canary number is shared with other orders, which this reset neither reads as tests nor touches. Every other
@@ -256,9 +271,10 @@ export function registerSeedExpressTestControlRoutes<E extends { Bindings: Bindi
     const previousNextEligibleAt = rule?.enabled ? await nextEligibleAt(db, rule, phone, "", true) : null;
     const token = newToken(), hash = await tokenHash(token);
     const now = new Date().toISOString();
-    const link: TestLink = { phone, advance: false, auto: true, expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString() };
+    const link: TestLink = { phone, advance: start, auto: true, expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString() };
     const reason = "ADMIN_TEST_RESET";
     const statements = [
+      ...(start ? [db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM configuration WHERE key=?2) AND NOT EXISTS(${TEST_CONTACT_GENUINE_ORDERS_SQL}) THEN 1 ELSE json('WEB_INTAKE_ASSERTION_FAILED') END`).bind(phone, numberKey(phone))] : []),
       db.prepare(`INSERT OR IGNORE INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
         SELECT 'web-test:'||o.id,'WEB_SEEDEXPRESS_TEST_ORDER','ADMIN',?1,'ORDER',o.id,?2,json_object('reason','${reason}','classification','HISTORICAL_RELEASE_CANARY','evidence','created and still under the canary hold, canary contact number, no messages, no WhatsApp identity'),?3
         FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.normalized_contact_number=?4 AND ${CANARY_SQL}`).bind(c.env.ADMIN_EMAIL, crypto.randomUUID(), now, phone),
@@ -271,14 +287,15 @@ export function registerSeedExpressTestControlRoutes<E extends { Bindings: Bindi
       audit(c, RESET_ACTION, TEST_PHONE_ENTITY, phone, { reason, matchedBy: query.kind, matchedOrder, previousNextEligibleAt }, now),
       db.prepare("UPDATE configuration SET value=json_set(value,'$.revoked',json('true')),updated_by=?,updated_at=? WHERE key LIKE 'seedexpress_test:link:%' AND json_extract(value,'$.phone')=? AND json_extract(value,'$.auto')=1").bind(c.env.ADMIN_EMAIL, now, phone),
       put(c, linkKey(hash), link, now),
-      audit(c, "WEB_TEST_LINK_CREATED", TEST_PHONE_ENTITY, phone, { reason, advance: false, expiresAt: link.expiresAt }, now),
+      audit(c, "WEB_TEST_LINK_CREATED", TEST_PHONE_ENTITY, phone, { reason, advance: link.advance, expiresAt: link.expiresAt }, now),
       // Last: if an order that is not a test still blocks the number, none of the above happens.
       ...(rule?.enabled ? [assertEligible(db, rule, phone, "", true)] : []),
     ];
     try {
       await db.batch(statements);
     } catch (error) {
-      if (rule?.enabled && /malformed JSON|WEB_INTAKE_ASSERTION_FAILED/i.test(String((error as Error)?.message ?? error))) {
+      if ((start || rule?.enabled) && /malformed JSON|WEB_INTAKE_ASSERTION_FAILED/i.test(String((error as Error)?.message ?? error))) {
+        if (start) return c.json({ error: "NUMBER_HAS_CUSTOMER_ORDERS" }, 409);
         return c.json({ error: "NUMBER_HAS_CUSTOMER_ORDERS", orders: await reviewList(c, "c.normalized_contact_number=?", phone) }, 409);
       }
       throw error;
@@ -361,16 +378,20 @@ function pageHtml(csrfToken: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SeedExpress Test Controls | Get Free Seeds</title><style>:root{color-scheme:light}body{font:15px system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;color:#172018}.card{border:1px solid #ccd5cc;border-radius:10px;padding:1rem;margin:1rem 0;background:#f4f7f4}h2{font-size:1.05rem;margin:0 0 .6rem}label{display:block;margin:.6rem 0}input,select{font:inherit;padding:.45rem;box-sizing:border-box;width:100%;max-width:28rem}button{font:inherit;padding:.45rem .8rem;margin:.2rem .2rem .2rem 0;border-radius:6px;border:1px solid #245b38;background:#fff;color:#245b38;cursor:pointer}button.primary{background:#245b38;color:#fff}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:.3rem;border-top:1px solid #ccd5cc;vertical-align:top}.muted{color:#566056}.ok{color:#245b38}.error{color:#a40019}summary{cursor:pointer;margin:1rem 0}#query{display:block;margin:.5rem 0;font-size:1.05rem}#routine button.primary{padding:.6rem 1.4rem}a.button{display:inline-block;padding:.6rem 1.4rem;border-radius:6px;background:#245b38;color:#fff;text-decoration:none}a.button[hidden]{display:none}.review{background:#fff;border:1px solid #ccd5cc;border-radius:8px;padding:.6rem;margin:.6rem 0}#link{word-break:break-all;background:#fff;border:1px dashed #245b38;padding:.6rem}@media(max-width:600px){table{display:block;overflow-x:auto}}</style></head><body>
 <nav><a href="/">Admin home</a> | <a href="/orders">Orders</a> | <a href="/seedexpress-content">SeedExpress Content</a></nav>
 <h1>SeedExpress Test Controls</h1>
-<div class="card" id="routine"><form id="reset-form">
-<label for="query"><strong>Contact number or order number</strong></label>
-<input id="query" autocomplete="off" placeholder="03XXXXXXXXX, FS-..., TEST-..., VPL..., RGL..." data-testid="query">
-<div><button type="submit" class="primary" data-testid="reset">Reset Order</button></div>
-</form>
+<div class="card" id="routine">
+<button type="button" id="start" class="primary" data-testid="start">Start Test Checkout</button>
+<div id="starts" data-testid="start-contacts"></div>
+<p class="muted">Resets eligibility for the designated test contact and opens a fresh secure checkout link with that contact filled in automatically. All verified, enabled payment methods are available; any payment is real and still needs normal verification. Genuine customer orders are protected.</p>
 <p id="outcome" role="status" data-testid="outcome"></p>
 <p><a id="open" class="button" target="_blank" rel="noopener noreferrer" hidden data-testid="open">Open test checkout</a></p>
 <div id="review" data-testid="review"></div>
 <p class="muted">Works only for your test numbers. Test orders are never shipped and keep their history. The reset is recorded in the audit log automatically.</p></div>
-<details id="advanced"><summary>Advanced: test numbers, links, advance payment test</summary>
+<details id="advanced"><summary>Advanced: manual reset, test numbers and links</summary>
+<div class="card"><h2>Reset a specific test contact or order</h2><form id="reset-form">
+<label for="query"><strong>Contact number or order number</strong></label>
+<input id="query" autocomplete="off" placeholder="03XXXXXXXXX, FS-..., TEST-..., VPL..., RGL..." data-testid="query">
+<div><button type="submit" data-testid="reset">Reset Order</button></div>
+</form></div>
 <p id="rule" data-testid="rule">Loading...</p>
 <div class="card"><h2>1. Number and reason</h2>
 <label>Contact number (03XXXXXXXXX)<input id="phone" inputmode="tel" autocomplete="off"></label>
@@ -383,7 +404,7 @@ function pageHtml(csrfToken: string): string {
 <h2 style="margin-top:1rem">3. Test link</h2>
 <label>Valid for<select id="hours"><option value="2">2 hours</option><option value="24" selected>24 hours</option><option value="72">72 hours</option></select></label>
 <label><input type="checkbox" id="advance" style="width:auto"> Also allow JazzCash / Easypaisa on this link (advance stays closed for the public; a test payment is a real payment)</label>
-<button type="button" class="primary" data-action="links">Create test link</button>
+<button type="button" data-action="links">Create test link</button>
 <p id="link" hidden data-testid="link"></p>
 <p id="result" role="status" data-testid="result"></p></div>
 <div id="numbers"></div>
@@ -397,13 +418,16 @@ function say(message,ok){$('result').textContent=message;$('result').className=o
 async function send(path,payload){say('Working...',true);const r=await fetch('/api/seedexpress-test-controls/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payload)});const d=await r.json().catch(()=>({error:'Request failed'}));if(!r.ok){say(d.error,false);return null}say('Done.',true);await load();return d}
 for(const b of document.querySelectorAll('[data-action]'))b.onclick=async()=>{const action=b.dataset.action;if(!confirm(b.textContent+' for '+$('phone').value+'?'))return;$('link').hidden=true;const payload={phone:$('phone').value,confirmation:$('confirmation').value,reason:$('reason').value};if(action==='links'){payload.hours=Number($('hours').value);payload.advance=$('advance').checked}const d=await send(action,payload);if(d&&d.url){$('link').textContent=d.url;$('link').hidden=false;say('Copy the link now. It is shown once. Expires '+when(d.expiresAt)+'.',true)}};
 async function load(){const r=await fetch('/api/seedexpress-test-controls',{cache:'no-store'});const d=await r.json();if(!r.ok)return say('Could not load: '+d.error,false);
+$('start').hidden=d.numbers.length>1;$('start').disabled=d.numbers.length!==1||!d.numbers[0].canStart;
+$('starts').innerHTML=d.numbers.length>1?'<p>Choose your designated test contact:</p>'+d.numbers.map((n)=>'<div class="review"><strong>'+esc(n.phone)+'</strong><br><button type="button" class="primary" data-start="'+esc(n.phone)+'"'+(n.canStart?'':' disabled')+'>Start Test Checkout</button>'+(n.canStart?'':'<p>Genuine customer records are protected. Checkout cannot start for this contact.</p>')+'</div>').join(''):d.numbers.length?(d.numbers[0].canStart?'':'<p>Genuine customer records are protected. Checkout cannot start for this contact.</p>'):'<p>No designated test contact is available. Check Advanced.</p>';
+for(const b of $('starts').querySelectorAll('[data-start]'))b.onclick=()=>startCheckout(b,b.dataset.start);
 $('rule').textContent=d.rule&&d.rule.enabled?('Repeat-order rule: one order per number every '+d.rule.days+' days (unpaid checkout holds the number '+d.rule.holdMinutes+' minutes). Change it in SeedExpress Content.'):'Repeat-order rule is switched off. Switch it on in SeedExpress Content.';
 $('numbers').innerHTML=d.numbers.length?d.numbers.map((n)=>'<div class="card"><h2>'+esc(n.phone)+'</h2><p>'+(n.nextEligibleAt?'Blocked until '+esc(when(n.nextEligibleAt)):'Can order now')+'. Active test links: '+n.activeLinks.length+(n.activeLinks.some((l)=>l.advance)?' (advance allowed)':'')+'</p>'
 +(n.orders.length?'<table><tr><th>Test order</th><th>State</th><th>Placed</th><th></th></tr>'+n.orders.map((o)=>'<tr><td>'+esc(o.orderNumber)+'<br><strong>TEST / DO NOT SHIP</strong></td><td>'+esc(o.state)+(o.archivedAt?' (archived)':'')+'</td><td>'+esc(when(o.createdAt))+'</td><td>'+(o.archivedAt?'':(o.state==='DETAILS_COMPLETED'||o.state==='PAYMENT_REJECTED'?'<button type="button" data-order="'+esc(o.orderNumber)+'" data-do="cancel">Cancel</button>':'')+'<button type="button" data-order="'+esc(o.orderNumber)+'" data-do="archive">Archive</button>')+'</td></tr>').join('')+'</table>':'<p class="muted">No test orders yet.</p>')
 +(n.history.length?'<details><summary>History</summary><table>'+n.history.map((h)=>'<tr><td>'+esc(when(h.at))+'</td><td>'+esc(h.action)+'</td><td>'+esc(h.reason)+'</td><td>'+esc(h.actor)+'</td></tr>').join('')+'</table></details>':'')+'</div>').join(''):'<p class="muted">No test numbers yet.</p>';
 for(const b of $('numbers').querySelectorAll('[data-order]'))b.onclick=async()=>{const typed=prompt('Type '+b.dataset.order+' to '+b.dataset.do+' this test order.');if(typed===null)return;const reason=prompt('Reason (recorded in the audit log):');if(reason===null)return;await send('orders/'+b.dataset.do,{orderNumber:b.dataset.order,confirmation:typed,reason})}}
-const expired='Authorization expired. Reload this page to sign in again, then press Reset Order.';
-const problems={QUERY_INVALID:'Enter a mobile number (03XXXXXXXXX) or an order number (FS-, TEST-, VPL or RGL).',ORDER_NOT_FOUND:'Order not found. Check the number. Nothing was changed.',REFERENCE_AMBIGUOUS:'More than one order matches. Use the FS order number.',NOT_A_TEST_NUMBER:'This is not one of your test numbers. Nothing was changed. If it is your own number, add it once under Advanced.',ORDER_IS_NOT_A_TEST:'Genuine customer order protected. There is no record that this order was a test, so it was not reset.',NUMBER_HAS_CUSTOMER_ORDERS:'Genuine customer order protected. This number has an order that is not a test, so it was not reset.',CSRF_VALIDATION_FAILED:expired,ADMIN_ACCESS_REQUIRED:expired,ORDER_NOT_RELEASABLE:'This order cannot be released: it has been paid, verified, packed or shipped. Nothing was changed.',CONFIRMATION_REQUIRED:'The order number did not match. Nothing was changed.'};
+const expired='Authorization expired. Reload this page to sign in again, then retry the test action.';
+const problems={QUERY_INVALID:'Enter a mobile number (03XXXXXXXXX) or an order number (FS-, TEST-, VPL or RGL).',ORDER_NOT_FOUND:'Order not found. Check the number. Nothing was changed.',REFERENCE_AMBIGUOUS:'More than one order matches. Use the FS order number.',TEST_NUMBER_AMBIGUOUS:'More than one test contact is designated. Choose its Start Test Checkout button. Nothing was changed.',NOT_A_TEST_NUMBER:'This is not a designated test contact. Nothing was changed. Check the test numbers under Advanced.',ORDER_IS_NOT_A_TEST:'Genuine customer order protected. There is no record that this order was a test, so it was not reset.',NUMBER_HAS_CUSTOMER_ORDERS:'Genuine customer order protected. This number has an order that is not a test, so it was not reset.',CSRF_VALIDATION_FAILED:expired,ADMIN_ACCESS_REQUIRED:expired,ORDER_NOT_RELEASABLE:'This order cannot be released: it has been paid, verified, packed or shipped. Nothing was changed.',CONFIRMATION_REQUIRED:'The order number did not match. Nothing was changed.'};
 function outcome(message,ok){$('outcome').textContent=message;$('outcome').className=ok?'ok':'error'}
 async function signedOut(){try{return(await fetch('/api/seedexpress-test-controls',{redirect:'manual',cache:'no-store'})).type==='opaqueredirect'}catch{return false}}
 async function call(path,payload){for(let attempt=1;;attempt++){const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),20000);
@@ -411,12 +435,15 @@ try{const r=await fetch('/api/seedexpress-test-controls/'+path,{method:'POST',si
 catch{if(await signedOut())return{ok:false,status:401,data:{}};if(attempt===3)return{ok:false,status:0,data:{}};outcome('The connection dropped. Trying again ('+(attempt+1)+' of 3)...',true);await new Promise((go)=>setTimeout(go,attempt*1500))}
 finally{clearTimeout(timer)}}}
 function problem(res){if(problems[res.data.error])return problems[res.data.error];
-if(res.status===0)return 'No response from Admin after 3 tries: the connection between this computer and Cloudflare dropped. Check the internet connection and press Reset Order again. It is safe to repeat.';
+if(res.status===0)return 'No response from Admin after 3 tries: the connection between this computer and Cloudflare dropped. Check the internet connection and retry the test action. It is safe to repeat.';
 if(res.status===401||res.status===403)return expired;
-if(res.status>=500)return 'Server error. Diagnostic reference: '+[res.data.reference||res.data.error||'HTTP '+res.status,res.ray].filter(Boolean).join(', ')+'. Press Reset Order again; if it repeats, send this reference.';
+if(res.status>=500)return 'Server error. Diagnostic reference: '+[res.data.reference||res.data.error||'HTTP '+res.status,res.ray].filter(Boolean).join(', ')+'. Retry the test action; if it repeats, send this reference.';
 return 'Unexpected answer from Admin (HTTP '+res.status+(res.data.error?', '+res.data.error:'')+'). Nothing is shown as reset.'}
 function review(orders){$('review').innerHTML=(orders||[]).map((o)=>'<div class="review"><strong>'+esc(o.orderNumber)+'</strong> '+esc(o.tracking||'')+'<br>'+esc(o.state)+(o.archivedAt?' (archived)':'')+', placed '+esc(when(o.createdAt))+'<br>'+(o.releasable?'If you placed this order yourself while testing, you can archive it as a test. An order from a real customer must stay as it is.<br><button type="button" data-release="'+esc(o.orderNumber)+'">This was my own test order</button>':'This order has been paid, verified or processed. It cannot be released here.')+'</div>').join('');
 for(const b of $('review').querySelectorAll('[data-release]'))b.onclick=async()=>{const typed=prompt('This archives '+b.dataset.release+'. It will not be shipped, and its tracking number is not reused. Type the order number to confirm.');if(typed===null)return;const res=await call('review/release',{orderNumber:b.dataset.release,confirmation:typed.trim()});if(res.ok){$('review').textContent='';outcome(b.dataset.release+' is archived as your test. To keep testing with this number, add it once under Advanced, then press Reset Order.',true);load()}else outcome(problem(res),false)}}
+async function startCheckout(button,phone){if(button.disabled)return;button.disabled=true;$('open').hidden=true;$('open').removeAttribute('href');review([]);outcome('Preparing a fresh test checkout...',true);
+try{const res=await call('reset-order',{startTest:true,...(phone?{query:phone}:{})});if(!res.ok){outcome(problem(res),false);return}const url=new URL(res.data.url);if(url.protocol!=='https:'||!/^#test=[A-Za-z0-9_-]{43}$/.test(url.hash))throw new Error('Invalid test link');$('open').href=url.href;$('open').hidden=false;outcome('Test checkout ready. The authorized test contact will be filled automatically.',true);window.location.assign(url.href)}catch{outcome('The checkout could not be opened. Use Open test checkout if shown, or retry Start Test Checkout.',false)}finally{button.disabled=false}}
+$('start').onclick=()=>startCheckout($('start'));
 $('reset-form').onsubmit=async(e)=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('open').hidden=true;$('open').removeAttribute('href');review([]);outcome('Working...',true);const res=await call('reset-order',{query:$('query').value});button.disabled=false;
 if(res.ok){outcome('Test eligibility reset successfully. Press Open test checkout and use '+res.data.phone.replace('+92','0')+' as the contact number'+(res.data.matchedOrder?' (last test order '+res.data.matchedOrder+')':'')+'.',true);$('open').href=res.data.url;$('open').hidden=false;load()}
 else{outcome(problem(res),false);review(res.data.orders)}};

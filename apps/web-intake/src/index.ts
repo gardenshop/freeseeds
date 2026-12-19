@@ -19,6 +19,7 @@ import {
   allocateOrderIdentity,
   customerTransactionReferenceHash,
   isPaymentMethodComplete,
+  isPaymentMethodLocaleComplete,
   normalizeContactNumber,
   normalizePaymentMethodRow,
   quoteOrder,
@@ -26,7 +27,7 @@ import {
 import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 import { imageKey, imageMime, readPublished } from "./content";
 import { processMetaEvents, type MetaEnv } from "./meta";
-import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN } from "./eligibility";
+import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, TEST_CONTACT_GENUINE_ORDERS_SQL, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN } from "./eligibility";
 
 export type Env = MetaEnv & {
   DB: D1Database;
@@ -140,12 +141,15 @@ async function catalog(env: Env, testAdvance = false) {
   return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods, contentVersion: published.version, content: published.content };
 }
 
-/** The same ownership gate Admin approval and the WhatsApp selector apply: enabled, complete, QR independently verified. */
+/** Website-only Bank enablement never changes the shared flag the WhatsApp selector reads. */
 async function verifiedMethods(env: Env) {
   const rows = await env.DB.prepare(`SELECT pm.* FROM payment_methods pm JOIN payment_qr_assets qa ON qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.derivative_sha256=pm.qr_sha256
+      AND qa.derivative_mime_type=pm.qr_mime_type AND qa.derivative_size_bytes=pm.qr_size_bytes
       AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND trim(qa.independent_evidence_ref)<>''
-    WHERE pm.enabled=1 AND pm.qr_owner_verified=1 ORDER BY pm.sort_order,pm.method`).all<Record<string, unknown>>();
-  return (rows.results ?? []).map((row) => normalizePaymentMethodRow(row)).filter((m) => m.qrOwnerVerified && isPaymentMethodComplete(m));
+    WHERE (pm.enabled=1 OR EXISTS(SELECT 1 FROM website_payment_approvals w WHERE w.method=pm.method AND w.destination=json_array(pm.recipient_name,pm.till_id,pm.qr_r2_key,pm.qr_sha256))) AND pm.qr_owner_verified=1 ORDER BY pm.sort_order,pm.method`).all<Record<string, unknown>>();
+  // Effective enablement is local to this website reader, not the shared/core payment configuration.
+  return (rows.results ?? []).map((row) => normalizePaymentMethodRow({ ...row, enabled: 1 }))
+    .filter((m) => m.qrOwnerVerified && isPaymentMethodComplete(m) && isPaymentMethodLocaleComplete(m, "en") && isPaymentMethodLocaleComplete(m, "ur"));
 }
 
 /**
@@ -172,7 +176,7 @@ async function view(env: Env, orderId: string): Promise<OrderView> {
   if (!row) throw new Refusal(503, "ORDER_INCONSISTENT");
   const about = { ...maskContact(row.contact_number), ...(Number(row.test) ? { test: true as const } : {}) };
   const closed = Boolean(row.cancelled_at || row.archived_at) || row.state === "CANCELLED" || row.state === "EXPIRED";
-  const tracking = (prefix: string) => !closed && row.article && row.prefix === prefix && Number(row.sequence) >= ARTICLE_SERIES_START ? { tracking: row.article } : {};
+  const tracking = (prefix: string) => !Number(row.test) && !closed && row.article && row.prefix === prefix && Number(row.sequence) >= ARTICLE_SERIES_START ? { tracking: row.article } : {};
   if (row.quoted_total_pkr !== null) return { orderNumber: row.order_number, state: closed ? "CLOSED" : "COD_CONFIRMED", total: Number(row.quoted_total_pkr), ...about, ...tracking("VPL") };
   const state = closed ? "CLOSED" : row.state === "DETAILS_COMPLETED" && row.review_state === "PENDING" ? "AWAITING_PAYMENT" : "RECEIPT_REVIEW";
   const verified = !closed && row.payment_status === "PAID" && row.review_state === "APPROVED";
@@ -186,11 +190,11 @@ async function view(env: Env, orderId: string): Promise<OrderView> {
 /**
  * The view a customer is answered with. A confirmed COD order or verified advance order that has no number yet gets
  * one here, from the allocator fulfillment uses; the minute job and every later status read retry a failed attempt.
- * A release canary (held COD order, created only while WEB_COD_TEST_HOLD is on) is numbered under the same rules.
+ * Test orders, including held release canaries, never invoke the allocator or expose historical allocations.
  */
 async function answer(env: Env, orderId: string): Promise<OrderView> {
   const before = await view(env, orderId);
-  if (before.tracking || (before.state !== "COD_CONFIRMED" && !before.verified)) return before;
+  if (before.test || before.tracking || (before.state !== "COD_CONFIRMED" && !before.verified)) return before;
   const actor = "web-seedexpress";
   const allocation = await autoAllocateTrackingReference(env.DB, orderId, actor);
   if (allocation.status === "NOT_ELIGIBLE" && before.state === "COD_CONFIRMED" && env.WEB_COD_TEST_HOLD === "true") {
@@ -518,7 +522,8 @@ export default {
       if (get && path === "/v1/catalog") {
         const token = url.searchParams.get("test");
         const link = token !== null && TOKEN_PATTERN.test(token) ? await activeLink(env.DB, await tokenHash(token)) : null;
-        return json({ ...(await catalog(env, link?.advance === true)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true", ...(link ? { test: { advance: link.advance } } : {}) });
+        const contact = link && /^\+923\d{9}$/.test(link.phone) && !(await env.DB.prepare(TEST_CONTACT_GENUINE_ORDERS_SQL).bind(link.phone).first()) ? link.phone : null;
+        return json({ ...(await catalog(env, link?.advance === true)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true", ...(link ? { test: { advance: link.advance, ...(contact ? { contact } : {}) } } : {}) });
       }
       if (post && path === "/v1/orders") return await createOrder(env, body);
       const order = /^\/v1\/orders\/([0-9a-f-]{36})(\/cod|\/receipt)?$/.exec(path);

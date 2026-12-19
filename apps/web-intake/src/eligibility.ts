@@ -73,6 +73,10 @@ export function assertEligible(db: D1Database, rule: RepeatRule, phone: string, 
 
 export const numberKey = (phone: string) => `seedexpress_test:number:${phone}`;
 export const linkKey = (tokenSha256: string) => `seedexpress_test:link:${tokenSha256}`;
+/** Only audited website tests/review releases count as tests for one-click start and contact autofill. */
+export const TEST_CONTACT_GENUINE_ORDERS_SQL = `SELECT 1 FROM orders o JOIN customers c ON c.id=o.customer_id
+  WHERE (c.normalized_contact_number=?1 OR c.normalized_phone=?1 OR c.normalized_whatsapp_number=?1 OR c.wa_id=substr(?1,2))
+    AND NOT ${isTestOrderSql("o.id")} AND NOT ${isReleasedOrderSql("o.id")} LIMIT 1`;
 /** `auto`: issued by the one-field reset. The next reset of the number replaces it. */
 export type TestLink = { phone: string; advance: boolean; expiresAt: string; revoked?: boolean; auto?: boolean };
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;

@@ -9,7 +9,7 @@ import { CancellationInputError, cancellationDashboardPageHtml, parseCancellatio
 import { readAttributionReport } from "./attribution";
 import { classifyOrderReconciliation, reconciliationGroup } from "./order-reconciliation";
 import { allocateTrackingReference } from "./tracking-allocator";
-import { advanceFulfillmentEvidenceSql, autoAllocateTrackingReference, codConfirmationEvidenceSql, paymentApprovalEvidenceSql, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
+import { advanceFulfillmentEvidenceSql, autoAllocateTrackingReference, codConfirmationEvidenceSql, NOT_WEB_TEST_SQL, paymentApprovalEvidenceSql, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 
   type Env = { Bindings: { DB: D1Database; RECEIPTS: R2Bucket; EVENTS?: Queue; DEPLOYMENT_STATE: string; ADMIN_EMAIL: string; RECOVERY_MODE?: string; META_CAPI_ENABLED?: string; REFERENCE_REQUESTS_ENABLED?: string; PAYMENT_CHOICE_RECOVERY_ENABLED?: string; LABEL_SENDER?: string; POSTAL_TARIFF?: string; COD_REFERENCE_HMAC_KEY?: string; META_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; META_PHONE_NUMBER_ID?: string; META_WABA_ID?: string; META_APP_ID?: string; META_FLOW_ID?: string; META_CALLBACK_URL?: string; META_PROVIDER_ENABLED?: string; WEBHOOK_VERIFY_TOKEN?: string; META_APP_SECRET?: string; FLOW_PRIVATE_KEY?: string; FLOW_PUBLIC_KEY?: string; WHATSAPP_TEST_MODE?: string; WHATSAPP_TEST_RECIPIENT?: string; WHATSAPP_TEST_WINDOW_START?: string; WHATSAPP_TEST_RELAY_ENABLED?: string } };
 import { code128Svg } from "./code128";
@@ -768,6 +768,8 @@ function adminWhatsAppProvider(env: Env["Bindings"]) {
 }
 
 app.use("*", async (c, next) => {
+  c.header("Content-Security-Policy", "frame-ancestors 'none'");
+  c.header("X-Frame-Options", "DENY");
   if (!authorizedForAdmin(c)) return c.json({ error: "ADMIN_ACCESS_REQUIRED" }, 403);
   const isolatedTestWorker = c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST";
   if (c.env.WHATSAPP_TEST_MODE === "true" && !isolatedTestWorker) return c.json({ error: "WHATSAPP_TEST_ISOLATION_REQUIRED" }, 503);
@@ -812,20 +814,26 @@ const csrf=${csrf};const labels={JAZZCASH:'JazzCash',EASYPAISA:'Easypaisa',BANK_
 async function load(){
   const r=await fetch('/api/payment-methods',{cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Payment configuration unavailable');
   const methods=d.paymentMethods||[];const root=document.querySelector('#methods');
-  root.innerHTML=methods.map(m=>'<article data-method="'+esc(m.method)+'"><h2>'+esc(labels[m.method])+'</h2><p>'+esc(m.recipientName)+' / '+esc(m.tillId)+'</p><p class="muted">QR SHA-256: '+esc(m.qrSha256)+'</p>'+(m.qrR2Key?'<img width="240" src="/api/payment-methods/'+encodeURIComponent(m.method)+'/qr" alt="Private QR for independent beneficiary review">':'')+'<p>'+(m.qrDeliveryStatus==='READY'?'Beneficiary already approved.':'Independent evidence required.')+'</p>'+(m.qrDeliveryStatus==='READY'?'':'<label>Opaque provider record reference<input type="text" maxlength="128" data-evidence-ref autocomplete="off"></label><label><input type="checkbox" data-confirm> I reviewed an authenticated provider record and confirmed this exact recipient and QR beneficiary match Garden Shop.</label><button type="button" data-approve '+(!m.qrR2Key||!m.qrSha256||!m.reviewSnapshot?'disabled':'')+'>Approve and enable this method</button>')+'<p data-result aria-live="polite"></p></article>').join('')||'<p>No payment methods are configured.</p>';
+  root.innerHTML=methods.map(m=>{
+    const disabled=!m.qrR2Key||!m.qrSha256||!m.reviewSnapshot?'disabled':'';
+    const scope=m.method==='BANK_TRANSFER'?'<p class="muted">SeedExpress website: '+(m.websiteEnabled?'enabled':'not enabled separately')+'. Shared / WhatsApp: '+(m.enabled?'enabled':'disabled')+'. Website-only approval never enables WhatsApp.</p>':'';
+    const actions=m.qrDeliveryStatus==='READY'?'':'<label>Opaque provider record reference<input type="text" maxlength="128" data-evidence-ref autocomplete="off"></label><label><input type="checkbox" data-confirm> I reviewed an authenticated provider record and confirmed this exact recipient and QR beneficiary match Garden Shop.</label>'+(m.method==='BANK_TRANSFER'?'<button type="button" data-approve data-scope="website" '+disabled+'>Approve Bank Transfer for website only</button> ':'')+'<button type="button" data-approve '+disabled+'>'+(m.method==='BANK_TRANSFER'?'Approve and enable shared method (including WhatsApp)':'Approve and enable this method')+'</button>';
+    return '<article data-method="'+esc(m.method)+'"><h2>'+esc(labels[m.method])+'</h2><p>'+esc(m.recipientName)+' / '+esc(m.tillId)+'</p><p class="muted">QR SHA-256: '+esc(m.qrSha256)+'</p>'+(m.qrR2Key?'<img width="240" src="/api/payment-methods/'+encodeURIComponent(m.method)+'/qr" alt="Private QR for independent beneficiary review">':'')+'<p>'+(m.qrDeliveryStatus==='READY'?'Beneficiary already approved.':'Independent evidence required.')+'</p>'+scope+actions+'<p data-result aria-live="polite"></p></article>';
+  }).join('')||'<p>No payment methods are configured.</p>';
   for(const card of root.querySelectorAll('article[data-method]')){
-    const button=card.querySelector('[data-approve]');if(!button)continue;
     const reviewed=methods.find(m=>m.method===card.dataset.method);
-    button.onclick=async()=>{
-      const result=card.querySelector('[data-result]');const evidenceRef=card.querySelector('[data-evidence-ref]').value.trim();
-      if(!card.querySelector('[data-confirm]').checked){result.className='error';result.textContent='Confirm independent provider verification before approval.';return}
-      button.disabled=true;
-      try{
-        const response=await fetch('/api/payment-methods/'+encodeURIComponent(card.dataset.method)+'/beneficiary-approval',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({evidenceRef,confirmed:true,reviewSnapshot:reviewed.reviewSnapshot})});
-        const data=await response.json();if(!response.ok)throw new Error(data.error||'Approval failed');
-        await load();
-      }catch(error){result.className='error';result.textContent=(error instanceof Error?error.message:'Approval failed')+'. Reload and review the current destination before retrying.';card.querySelector('[data-confirm]').checked=false}
-      finally{button.disabled=false}
+    for(const button of card.querySelectorAll('[data-approve]')){
+      button.onclick=async()=>{
+        const result=card.querySelector('[data-result]');const evidenceRef=card.querySelector('[data-evidence-ref]').value.trim();
+        if(!card.querySelector('[data-confirm]').checked){result.className='error';result.textContent='Confirm independent provider verification before approval.';return}
+        for(const action of card.querySelectorAll('[data-approve]'))action.disabled=true;
+        try{
+          const response=await fetch('/api/payment-methods/'+encodeURIComponent(card.dataset.method)+'/beneficiary-approval',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({evidenceRef,confirmed:true,reviewSnapshot:reviewed.reviewSnapshot,...(button.dataset.scope==='website'?{scope:'website'}:{})})});
+          const data=await response.json();if(!response.ok)throw new Error(data.error||'Approval failed');
+          await load();
+        }catch(error){result.className='error';result.textContent=(error instanceof Error?error.message:'Approval failed')+'. Reload and review the current destination before retrying.';card.querySelector('[data-confirm]').checked=false}
+        finally{for(const action of card.querySelectorAll('[data-approve]'))action.disabled=false}
+      }
     }
   }
 }
@@ -2044,8 +2052,8 @@ app.get("/api/payment-methods", async (c) => {
   if (!c.env.DB) return c.json({ paymentMethods: [] });
   c.header("Cache-Control", "private, no-store");
   try {
-    const result = await c.env.DB.prepare("SELECT pm.*,EXISTS(SELECT 1 FROM payment_qr_assets qa WHERE qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND TRIM(qa.independent_evidence_ref)<>'') AS qr_asset_verified FROM payment_methods pm ORDER BY pm.sort_order, pm.method").all();
-    return c.json({ paymentMethods: await Promise.all(result.results.map(async (row) => { const values = row as Record<string, unknown>; const method = normalizePaymentMethodRow(values); const translationWarnings: string[] = []; const englishCopy = [method.heading, method.instructions, method.referenceInstruction, method.shortInstructions, method.receiptInstructions, method.paymentHelpCopy, method.statusCopy]; if (englishCopy.some((value) => value && /[\u0600-\u06ff]/u.test(value))) translationWarnings.push("PAYMENT_COPY_LANGUAGE_MIXED"); if (!method.instructions?.trim() || !method.receiptInstructions?.trim()) translationWarnings.push("PAYMENT_ENGLISH_TRANSLATION_MISSING"); if (!hasPaymentMessagePlaceholders(method, "en") || !hasPaymentMessagePlaceholders(method, "ur")) translationWarnings.push("PAYMENT_COPY_PLACEHOLDER_MISSING"); if (!method.headingUr?.trim() || !method.instructionsUr?.trim() || !method.referenceInstructionUr?.trim() || !method.receiptInstructionsUr?.trim()) translationWarnings.push("PAYMENT_URDU_TRANSLATION_MISSING"); return { ...method, reviewSnapshot: await paymentReviewSnapshot(values), translationWarnings, qrDeliveryStatus: method.qrR2Key ? (method.qrOwnerVerified && Number(values.qr_asset_verified) === 1 ? "READY" : "BLOCKED_OWNERSHIP_UNVERIFIED") : "TEXT_ONLY" }; })) });
+    const result = await c.env.DB.prepare("SELECT pm.*,EXISTS(SELECT 1 FROM payment_qr_assets qa WHERE qa.method=pm.method AND qa.derivative_r2_key=pm.qr_r2_key AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref IS NOT NULL AND TRIM(qa.independent_evidence_ref)<>'') AS qr_asset_verified,EXISTS(SELECT 1 FROM website_payment_approvals w WHERE w.method=pm.method AND w.destination=json_array(pm.recipient_name,pm.till_id,pm.qr_r2_key,pm.qr_sha256) AND pm.qr_owner_verified=1) AS website_approved FROM payment_methods pm ORDER BY pm.sort_order, pm.method").all();
+    return c.json({ paymentMethods: await Promise.all(result.results.map(async (row) => { const values = row as Record<string, unknown>; const method = normalizePaymentMethodRow(values); const translationWarnings: string[] = []; const englishCopy = [method.heading, method.instructions, method.referenceInstruction, method.shortInstructions, method.receiptInstructions, method.paymentHelpCopy, method.statusCopy]; if (englishCopy.some((value) => value && /[\u0600-\u06ff]/u.test(value))) translationWarnings.push("PAYMENT_COPY_LANGUAGE_MIXED"); if (!method.instructions?.trim() || !method.receiptInstructions?.trim()) translationWarnings.push("PAYMENT_ENGLISH_TRANSLATION_MISSING"); if (!hasPaymentMessagePlaceholders(method, "en") || !hasPaymentMessagePlaceholders(method, "ur")) translationWarnings.push("PAYMENT_COPY_PLACEHOLDER_MISSING"); if (!method.headingUr?.trim() || !method.instructionsUr?.trim() || !method.referenceInstructionUr?.trim() || !method.receiptInstructionsUr?.trim()) translationWarnings.push("PAYMENT_URDU_TRANSLATION_MISSING"); return { ...method, websiteEnabled: Number(values.website_approved) === 1, reviewSnapshot: await paymentReviewSnapshot(Object.fromEntries(paymentReviewColumns.map((column) => [column, values[column]]))), translationWarnings, qrDeliveryStatus: method.qrR2Key ? (method.qrOwnerVerified && Number(values.qr_asset_verified) === 1 ? "READY" : "BLOCKED_OWNERSHIP_UNVERIFIED") : "TEXT_ONLY" }; })) });
   } catch (error) {
     if (isD1QuotaError(error)) return d1QuotaResponse(c, "PAYMENT_SETTINGS_UNAVAILABLE");
     throw error;
@@ -2092,12 +2100,14 @@ app.post("/api/payment-methods/:method/beneficiary-approval", async (c) => {
   if (!authorized(c) || !c.env.DB) return c.json({ error: "PAYMENT_CONFIGURATION_UNAVAILABLE" }, 503);
   const methodResult = PaymentMethod.safeParse(c.req.param("method").toUpperCase());
   if (!methodResult.success) return c.json({ error: "PAYMENT_METHOD_INVALID" }, 400);
-  let body: { evidenceRef?: unknown; confirmed?: unknown; reviewSnapshot?: unknown };
+  let body: { evidenceRef?: unknown; confirmed?: unknown; reviewSnapshot?: unknown; scope?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "INVALID_REQUEST" }, 400);
   const evidenceRef = typeof body.evidenceRef === "string" ? body.evidenceRef.trim() : "";
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$/.test(evidenceRef) || body.confirmed !== true) return c.json({ error: "INDEPENDENT_PROVIDER_EVIDENCE_REQUIRED" }, 400);
   const method = methodResult.data;
+  if (body.scope !== undefined && (body.scope !== "website" || method !== "BANK_TRANSFER")) return c.json({ error: "PAYMENT_APPROVAL_SCOPE_INVALID" }, 400);
+  const websiteOnly = body.scope === "website";
   const current = await c.env.DB.prepare("SELECT * FROM payment_methods WHERE method=?").bind(method).first<Record<string, unknown>>();
   if (!current) return c.json({ error: "PAYMENT_METHOD_NOT_FOUND" }, 404);
   if (typeof body.reviewSnapshot !== "string" || body.reviewSnapshot !== await paymentReviewSnapshot(current)) return c.json({ error: "PAYMENT_BENEFICIARY_REVIEW_STALE" }, 409);
@@ -2114,21 +2124,23 @@ app.post("/api/payment-methods/:method/beneficiary-approval", async (c) => {
   const now = new Date().toISOString();
   const auditId = crypto.randomUUID();
   const correlationId = crypto.randomUUID();
-  const metadata = JSON.stringify({ method, evidenceRef, qrSha256, reviewSnapshot: body.reviewSnapshot, enabledAfterApproval: true });
+  const metadata = JSON.stringify({ method, evidenceRef, qrSha256, reviewSnapshot: body.reviewSnapshot, enabledAfterApproval: !websiteOnly, ...(websiteOnly ? { scope: "website", websiteEnabledAfterApproval: true } : {}) });
   const unchanged = paymentReviewColumns.map((column) => `pm.${column} IS ?`).join(" AND ");
   const reviewedValues = paymentReviewColumns.map((column) => current[column] ?? null);
   try {
     await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE payment_qr_assets SET independent_ownership_verified=1,independent_evidence_ref=? WHERE method=? AND derivative_r2_key=? AND derivative_sha256=? AND derivative_mime_type IS ? AND derivative_size_bytes IS ? AND active=1 AND decoder_agreement=1 AND payload_match=1 AND scan_pass=1 AND independent_ownership_verified=0 AND independent_evidence_ref IS NULL AND EXISTS (SELECT 1 FROM payment_methods pm WHERE ${unchanged})`).bind(evidenceRef, method, qrR2Key, qrSha256, current.qr_mime_type, current.qr_size_bytes, ...reviewedValues),
-      c.env.DB.prepare("UPDATE payment_methods SET qr_owner_verified=1,enabled=1,updated_at=?,updated_by=? WHERE method=? AND changes()=1 AND enabled=0 AND qr_owner_verified=0 AND EXISTS (SELECT 1 FROM payment_qr_assets qa WHERE qa.method=payment_methods.method AND qa.derivative_r2_key=payment_methods.qr_r2_key AND qa.derivative_sha256=payment_methods.qr_sha256 AND qa.derivative_mime_type=payment_methods.qr_mime_type AND qa.derivative_size_bytes=payment_methods.qr_size_bytes AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref=?)").bind(now, reviewer, method, evidenceRef),
+      c.env.DB.prepare(`UPDATE payment_methods SET qr_owner_verified=1,${websiteOnly ? "" : "enabled=1,"}updated_at=?,updated_by=? WHERE method=? AND changes()=1 AND enabled=0 AND qr_owner_verified=0 AND EXISTS (SELECT 1 FROM payment_qr_assets qa WHERE qa.method=payment_methods.method AND qa.derivative_r2_key=payment_methods.qr_r2_key AND qa.derivative_sha256=payment_methods.qr_sha256 AND qa.derivative_mime_type=payment_methods.qr_mime_type AND qa.derivative_size_bytes=payment_methods.qr_size_bytes AND qa.active=1 AND qa.decoder_agreement=1 AND qa.payload_match=1 AND qa.scan_pass=1 AND qa.independent_ownership_verified=1 AND qa.independent_evidence_ref=?)`).bind(now, reviewer, method, evidenceRef),
       // json() deliberately aborts the transactional batch if this request did not enable exactly one method.
       // A zero-row update is not a SQL error by itself and must not commit partial evidence or a losing audit.
-      c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,json(CASE WHEN changes()=1 THEN ? ELSE 'PAYMENT_BENEFICIARY_REVIEW_STALE' END),?)").bind(auditId, "PAYMENT_BENEFICIARY_APPROVED_AND_ENABLED", "ADMIN", reviewer, "PAYMENT_METHOD", method, correlationId, metadata, now)
+      c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,json(CASE WHEN changes()=1 THEN ? ELSE 'PAYMENT_BENEFICIARY_REVIEW_STALE' END),?)").bind(auditId, websiteOnly ? "PAYMENT_BENEFICIARY_APPROVED_WEBSITE_ONLY" : "PAYMENT_BENEFICIARY_APPROVED_AND_ENABLED", "ADMIN", reviewer, "PAYMENT_METHOD", method, correlationId, metadata, now),
+      // Only reached when the audit above accepted this approval; a failure aborts the whole batch.
+      ...(websiteOnly ? [c.env.DB.prepare("INSERT OR REPLACE INTO website_payment_approvals (method,destination,approved_at,approved_by) SELECT method,json_array(recipient_name,till_id,qr_r2_key,qr_sha256),?,? FROM payment_methods WHERE method=? AND qr_owner_verified=1").bind(now, reviewer, method)] : [])
     ]);
   } catch {
     return c.json({ error: "PAYMENT_BENEFICIARY_REVIEW_STALE" }, 409);
   }
-  return c.json({ ok: true, method, enabled: true, reviewer, approvedAt: now, qrSha256 });
+  return c.json({ ok: true, method, enabled: !websiteOnly, ...(websiteOnly ? { scope: "website", websiteEnabled: true } : {}), reviewer, approvedAt: now, qrSha256 });
 });
 
 app.get("/api/configuration", async (c) => {
@@ -3287,7 +3299,7 @@ app.post("/api/tracking-references", async (c) => {
   for (const orderId of orderIds) {
     const cod = await c.env.DB.prepare("SELECT 1 FROM cod_order_details WHERE order_id=?").bind(orderId).first();
     const prefix = cod ? "VPL" : "RGL";
-    const allocation = await allocateTrackingReference(c.env.DB, { orderId, prefix, actor: String(c.env.ADMIN_EMAIL), eligibilitySql: `o.order_number<>'FS-261019-000001' AND ${notHistoricallyConfirmedSql("o")} AND ${TRACKING_ELIGIBILITY_SQL[prefix]}` });
+    const allocation = await allocateTrackingReference(c.env.DB, { orderId, prefix, actor: String(c.env.ADMIN_EMAIL), eligibilitySql: `o.order_number<>'FS-261019-000001' AND ${notHistoricallyConfirmedSql("o")} AND ${NOT_WEB_TEST_SQL} AND ${TRACKING_ELIGIBILITY_SQL[prefix]}` });
     results.push({ orderId, ...allocation });
   }
   return c.json({ ok: true, postalBooking: false, results });

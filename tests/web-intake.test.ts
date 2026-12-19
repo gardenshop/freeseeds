@@ -91,7 +91,9 @@ function verifyMethod(method: string) {
     .run(`qa-${method}`, method, `src/${method}`, "a".repeat(64), key, qrSha, "b".repeat(64), at);
   sqlite.prepare("UPDATE payment_methods SET recipient_name='Synthetic Recipient',till_id='000000' WHERE method=?").run(method);
   sqlite.prepare("UPDATE payment_qr_assets SET independent_ownership_verified=1,independent_evidence_ref='synthetic-evidence' WHERE method=?").run(method);
-  sqlite.prepare("UPDATE payment_methods SET instructions='Synthetic instructions',qr_r2_key=?,qr_sha256=?,qr_mime_type='image/png',qr_size_bytes=18,qr_owner_verified=1,enabled=1 WHERE method=?").run(key, qrSha, method);
+  sqlite.prepare("UPDATE payment_methods SET instructions='Synthetic payment {amount} to {recipientName} {tillId} for {orderNumber}',qr_r2_key=?,qr_sha256=?,qr_mime_type='image/png',qr_size_bytes=18,qr_owner_verified=1,enabled=1 WHERE method=?").run(key, qrSha, method);
+  sqlite.prepare("UPDATE payment_methods SET instructions_ur=?,reference_instruction='Synthetic reference {orderNumber}',reference_instruction_ur=?,heading_ur=?,receipt_instructions='Synthetic receipt',receipt_instructions_ur=? WHERE method=?")
+    .run("\u0679\u06cc\u0633\u0679 {amount} {recipientName} {tillId} {orderNumber}", "\u062d\u0648\u0627\u0644\u06c1 {orderNumber}", "\u0679\u06cc\u0633\u0679", "\u0631\u0633\u06cc\u062f", method);
 }
 
 beforeEach(async () => {
@@ -630,14 +632,19 @@ describe("tracking allocation", () => {
     expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toMatch(/^VPL\d{4}1000$/);
   });
 
-  it("does not number a held order unless release canaries are switched on", async () => {
+  it("never numbers a held release canary, including retries and status reads with the canary switch on or off", async () => {
     env.WEB_COD_TEST_HOLD = "true";
     const canary = await create(1);
-    expect(canary.body.tracking).toMatch(/^VPL\d{4}1000$/);
+    expect(canary.body).toMatchObject({ test: true });
+    expect(canary.body.tracking).toBeUndefined();
+    expect((await create(1)).body.tracking).toBeUndefined();
+    expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toBeUndefined();
     await confirmed(2);
     env.WEB_COD_TEST_HOLD = "false";
     expect((await call("GET", `/v1/orders/${ref(2)}`)).body.tracking).toBeUndefined();
-    expect(refs()).toHaveLength(1);
+    expect(refs()).toEqual([]);
+    expect(count("tracking_reference_sequences")).toBe(0);
+    expect(count("audit_log", "action='TRACKING_REFERENCE_ALLOCATED'")).toBe(0);
   });
 
   it("gives concurrent website and other-channel allocations different numbers from one sequence", async () => {
@@ -1244,7 +1251,7 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     it("issues a COD-only link, stores only its hash, and replaces the link of the previous reset", async () => {
       const first = tokenOf((await reset(LOCAL)).body), second = tokenOf((await reset(LOCAL)).body);
       expect((await call("GET", `/v1/catalog?test=${first}`)).body.test).toBeUndefined();
-      expect((await call("GET", `/v1/catalog?test=${second}`)).body.test).toEqual({ advance: false });
+      expect((await call("GET", `/v1/catalog?test=${second}`)).body.test).toEqual({ advance: false, contact: PHONE });
       const stored = JSON.stringify([sqlite.prepare("SELECT * FROM configuration").all(), sqlite.prepare("SELECT * FROM audit_log").all()]);
       expect(stored).not.toContain(first);
       expect(stored).not.toContain(second);
@@ -1252,7 +1259,7 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     it("leaves a link created under Advanced alone", async () => {
       const manual = await link(true);
       expect((await reset(LOCAL)).status).toBe(200);
-      expect((await call("GET", `/v1/catalog?test=${manual}`)).body.test).toEqual({ advance: true });
+      expect((await call("GET", `/v1/catalog?test=${manual}`)).body.test).toEqual({ advance: true, contact: PHONE });
     });
     it("releases the unpaid checkout hold of the test number", async () => {
       verifyMethod("JAZZCASH");
@@ -1302,10 +1309,14 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     it("says so when no order has the reference", async () => {
       expect(await reset("FS-0000-0000-0000")).toEqual({ status: 404, body: { error: "ORDER_NOT_FOUND" } });
     });
-    it("serves the one-field page with the advanced controls folded away", async () => {
+    it("serves one primary start action with manual reset and other controls folded away", async () => {
       const page = (await get("/seedexpress-test-controls")).text;
       expect(page).toContain("Contact number or order number");
       expect(page).toContain(">Reset Order</button>");
+      expect(page).toContain('data-testid="start">Start Test Checkout</button>');
+      expect(page.indexOf("Start Test Checkout</button>")).toBeLessThan(page.indexOf('<details id="advanced">'));
+      expect(page.indexOf('id="reset-form"')).toBeGreaterThan(page.indexOf('<details id="advanced">'));
+      expect(page.split("<script>")[0]!.match(/class="primary"/g)).toHaveLength(1);
       expect(page.indexOf("Type the same number again")).toBeGreaterThan(page.indexOf("<details"));
       const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
       expect(() => new Function(script)).not.toThrow();
@@ -1384,6 +1395,155 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     });
   });
 
+  describe("GFS-WEB-021 one-click start and authorized contact autofill", () => {
+    const start = (headers?: Record<string, string>) => post("/api/seedexpress-test-controls/reset-order", { startTest: true }, headers);
+    const tokenOf = (body: Record<string, unknown>) => String(body.url).split("#test=")[1]!;
+    const snapshot = () => JSON.stringify(["orders", "payments", "payment_receipts", "cod_order_details", "tracking_references", "customers"].map((table) => sqlite.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));
+    const configAndAudit = () => JSON.stringify([sqlite.prepare("SELECT * FROM configuration ORDER BY key").all(), sqlite.prepare("SELECT * FROM audit_log ORDER BY rowid").all()]);
+
+    it("uses the existing sole designation, without an input, to issue a fresh hashed 24-hour link", async () => {
+      const before = snapshot();
+      const response = await start();
+      expect(response).toMatchObject({ status: 200, body: { ok: true, phone: PHONE, matchedOrder: null, previousNextEligibleAt: null } });
+      const token = tokenOf(response.body);
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(Date.parse(String(response.body.expiresAt)) - Date.now()).toBeGreaterThan(23 * 3_600_000);
+      expect(response.body.url).not.toContain(PHONE);
+      expect(configAndAudit()).not.toContain(token);
+      expect(snapshot()).toBe(before);
+      expect(count("audit_log", "action='WEB_TEST_NUMBER_ADDED'")).toBe(1);
+    });
+
+    it("automatically resets eligibility, rotates the auto link, preserves history and keeps test restrictions", async () => {
+      const first = tokenOf((await start()).body);
+      expect((await testOrder(first)).status).toBe(201);
+      expect((await testOrder(first)).body.error.code).toBe("REPEAT_LIMIT");
+      const before = snapshot();
+      const second = await start();
+      expect(second.status).toBe(200);
+      expect(snapshot()).toBe(before);
+      expect((await call("GET", `/v1/catalog?test=${first}`)).body.test).toBeUndefined();
+      const again = await testOrder(tokenOf(second.body));
+      expect(again).toMatchObject({ status: 201, body: { test: true } });
+      expect(again.body.tracking).toBeUndefined();
+      expect(count("tracking_references") + count("outbox_jobs") + count("outbound_messages") + count("capi_events")).toBe(0);
+      expect(count("cod_order_details", "test_hold=1")).toBe(2);
+      expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET' AND json_extract(metadata_json,'$.reason')='ADMIN_TEST_RESET' AND actor_id='admin@example.test'")).toBe(2);
+    });
+
+    it.each([{}, auth, { ...auth, "x-csrf-token": "0".repeat(64) }])("preserves Access and CSRF checks (%#)", async (headers) => {
+      const before = configAndAudit();
+      expect([401, 403]).toContain((await start(headers)).status);
+      expect(configAndAudit()).toBe(before);
+    });
+
+    it("does not accept an order reference in one-click mode", async () => {
+      const before = configAndAudit();
+      expect(await post("/api/seedexpress-test-controls/reset-order", { startTest: true, query: "TEST-0000-0000-0000" })).toMatchObject({ status: 422, body: { error: "QUERY_INVALID" } });
+      expect(configAndAudit()).toBe(before);
+    });
+
+    it("starts the selected designated contact without typed input when several are registered", async () => {
+      expect((await controls("numbers", { phone: "03222222222", confirmation: "03222222222" })).status).toBe(200);
+      const response = await post("/api/seedexpress-test-controls/reset-order", { startTest: true, query: PHONE });
+      expect(response).toMatchObject({ status: 200, body: { phone: PHONE } });
+      expect((await call("GET", `/v1/catalog?test=${tokenOf(response.body)}`)).body.test).toEqual({ advance: true, contact: PHONE });
+      expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET' AND entity_id='+923222222222'")).toBe(0);
+    });
+
+    it("refuses a browser-selected contact that is not designated", async () => {
+      const before = configAndAudit();
+      expect(await post("/api/seedexpress-test-controls/reset-order", { startTest: true, query: "+923222222222" })).toEqual({ status: 409, body: { error: "NOT_A_TEST_NUMBER" } });
+      expect(configAndAudit()).toBe(before);
+    });
+
+    it("offers all verified enabled advance methods on the fresh link without enabling public advance", async () => {
+      env.WEB_ADVANCE_ENABLED = "false";
+      verifyMethod("JAZZCASH"); verifyMethod("EASYPAISA");
+      const token = tokenOf((await start()).body);
+      expect((await call("GET", "/v1/catalog")).body).toMatchObject({ methods: [], advanceEnabled: false });
+      expect((await call("GET", `/v1/catalog?test=${token}`)).body).toMatchObject({ test: { advance: true, contact: PHONE }, methods: [{ id: "JAZZCASH" }, { id: "EASYPAISA" }] });
+      expect(env.WEB_ADVANCE_ENABLED).toBe("false");
+    });
+
+    it("refuses an absent designation rather than registering a contact", async () => {
+      expect((await controls("numbers/remove")).status).toBe(200);
+      const before = configAndAudit();
+      expect(await start()).toEqual({ status: 409, body: { error: "NOT_A_TEST_NUMBER" } });
+      expect(configAndAudit()).toBe(before);
+    });
+
+    it("refuses multiple designations instead of choosing a contact arbitrarily", async () => {
+      expect((await controls("numbers", { phone: "03222222222", confirmation: "03222222222" })).status).toBe(200);
+      const before = configAndAudit();
+      expect(await start()).toEqual({ status: 409, body: { error: "TEST_NUMBER_AMBIGUOUS" } });
+      expect(configAndAudit()).toBe(before);
+    });
+
+    it.each([true, false])("refuses genuine orders even when the repeat rule is enabled=%s", async (enabled) => {
+      publishContent({ ...CONTENT, repeat: { ...rule, enabled } }, 3);
+      expect((await create(90, { shipping: { name: "Synthetic Ordinary Gardener", phone: PHONE, city: "Lakeview", address: "House 90 Orchard Lane", landmark: "Near the park" } })).status).toBe(201);
+      const before = snapshot(), records = configAndAudit();
+      expect(await start()).toEqual({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+      expect(snapshot()).toBe(before);
+      expect(configAndAudit()).toBe(records);
+    });
+
+    it("does not treat a hold without the audited test classification as proof", async () => {
+      env.WEB_COD_TEST_HOLD = "true";
+      expect((await create(90, { shipping: { name: "Synthetic Held Gardener", phone: PHONE, city: "Lakeview", address: "House 90 Orchard Lane", landmark: "Near the park" } })).status).toBe(201);
+      const before = snapshot(), records = configAndAudit();
+      expect(await start()).toMatchObject({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+      expect(snapshot()).toBe(before);
+      expect(configAndAudit()).toBe(records);
+    });
+
+    it("rechecks safety inside the atomic reset even when the repeat rule is off", async () => {
+      publishContent({ ...CONTENT, repeat: { ...rule, enabled: false } }, 3);
+      const created = await testOrder(await link());
+      const before = snapshot();
+      const batch = env.DB.batch.bind(env.DB);
+      env.DB.batch = (async (statements: D1PreparedStatement[]) => {
+        // Simulate classification no longer being valid between preflight and transaction.
+        sqlite.prepare("DELETE FROM audit_log WHERE id=?").run(`web-test:${idOf(created.body.orderNumber as string)}`);
+        return batch(statements);
+      }) as D1Database["batch"];
+      expect(await start()).toEqual({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+      expect(snapshot()).toBe(before);
+      expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET'")).toBe(0);
+    });
+
+    it("exposes only the normalized authorized contact through valid server-validated test context", async () => {
+      const token = tokenOf((await start()).body);
+      expect((await call("GET", `/v1/catalog?test=${token}`)).body.test).toEqual({ advance: true, contact: PHONE });
+      for (const path of ["/v1/catalog", "/v1/catalog?test=invalid", `/v1/catalog?test=${"X".repeat(43)}`]) {
+        expect((await call("GET", path)).body.test).toBeUndefined();
+      }
+      expect((await controls("links/revoke")).status).toBe(200);
+      expect((await call("GET", `/v1/catalog?test=${token}`)).body.test).toBeUndefined();
+    });
+
+    it("never exposes the contact when the link is expired or the designation is removed", async () => {
+      const token = await link();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(Date.now() + 3 * 3_600_000);
+        expect((await call("GET", `/v1/catalog?test=${token}`)).body.test).toBeUndefined();
+      } finally { vi.useRealTimers(); }
+      expect((await controls("numbers/remove")).status).toBe(200);
+      expect((await call("GET", `/v1/catalog?test=${token}`)).body.test).toBeUndefined();
+    });
+
+    it("withholds contact autofill if a genuine order appears after link creation", async () => {
+      const token = await link();
+      expect((await create(90, { shipping: { name: "Synthetic Ordinary Gardener", phone: PHONE, city: "Lakeview", address: "House 90 Orchard Lane", landmark: "Near the park" } })).status).toBe(201);
+      const before = snapshot(), records = configAndAudit();
+      expect((await call("GET", `/v1/catalog?test=${token}`)).body.test).toEqual({ advance: false });
+      expect(snapshot()).toBe(before);
+      expect(configAndAudit()).toBe(records);
+    });
+  });
+
   describe("GFS-WEB-009 production reset failure", () => {
     const OWNER_FS = "FS-7K3M-20QX-B519", OWNER_TEST = "TEST-7K3M-20QX-B519";
     const PLACEHOLDER = "+923000000000", PLACEHOLDER_LOCAL = "03000000000";
@@ -1419,12 +1579,19 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
       await canary();
       expect(await reset(typed)).toMatchObject({ status: 200, body: { phone: PLACEHOLDER } });
     });
-    it("resolves the VPL number a held canary was given, and keeps that allocation", async () => {
+    it("hides but preserves a historical canary VPL and still resolves it through the legacy Admin reset", async () => {
       const id = await canary();
-      const article = (await call("GET", `/v1/orders/${ref(70)}`)).body.tracking as string;
-      expect(article).toMatch(/^VPL\d{8}$/);
+      // Historical fixture only: new canaries must never allocate this row.
+      const article = "VPL26121000";
+      sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,?,'VPL','2612',1000,'synthetic-history','2026-12-17T06:00:00.000Z')").run(id, article);
+      const before = JSON.stringify(sqlite.prepare("SELECT * FROM tracking_references").all());
+      const status = await call("GET", `/v1/orders/${ref(70)}`);
+      expect(status.body).toMatchObject({ test: true });
+      expect(status.body.tracking).toBeUndefined();
       expect(await reset(article)).toMatchObject({ status: 200, body: { phone: PLACEHOLDER, matchedOrder: OWNER_FS } });
       expect(sqlite.prepare("SELECT COUNT(*) AS n FROM tracking_references WHERE order_id=?").get(id)).toEqual({ n: 1 });
+      expect((await call("GET", `/v1/orders/${ref(70)}`)).body.tracking).toBeUndefined();
+      expect(JSON.stringify(sqlite.prepare("SELECT * FROM tracking_references").all())).toBe(before);
     });
     it("works when the canary is archived", async () => {
       await canary();
@@ -1465,7 +1632,7 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
       await later();
       expect(await order9(74, PLACEHOLDER, { testToken: tokenOf(second.body) })).toMatchObject({ status: 201, body: { test: true } });
       expect(count("orders")).toBe(3);
-      expect(count("tracking_references"), "only the canary's own earlier allocation").toBe(1);
+      expect(count("tracking_references") + count("tracking_reference_sequences")).toBe(0);
     });
     it("classifies every verified canary on the number, so a second one does not keep blocking", async () => {
       const first = await canary();
@@ -1635,31 +1802,40 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
 
     describe("what the page tells the operator", () => {
       type Answer = { status: number; body?: unknown; ray?: string } | "drop" | "login";
-      const run = async (answers: Answer[]) => {
+      const run = async (answers: Answer[], action = "reset") => {
         const page = (await get("/seedexpress-test-controls")).text;
         const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
+        const pageCsrf = JSON.parse(/const csrf=([^;]+);/.exec(script)![1]!);
         const nodes = new Map<string, Record<string, unknown>>();
         const node = (id: string) => {
           if (!nodes.has(id)) nodes.set(id, { id, value: "", textContent: "", innerHTML: "", hidden: false, className: "", removeAttribute() {}, querySelectorAll: () => [] });
           return nodes.get(id)!;
         };
         const posts: string[] = [];
-        const fetchStub = async (input: string, init?: { method?: string; redirect?: string }) => {
+        const payloads: unknown[] = [];
+        let navigation: string | undefined;
+        const fetchStub = async (input: string, init?: { method?: string; redirect?: string; body?: string; headers?: Record<string, string> }) => {
           if (init?.redirect === "manual") return { type: answers.includes("login") ? "opaqueredirect" : "basic", status: 200 };
-          if (init?.method !== "POST") return { ok: true, status: 200, json: async () => ({ rule: null, numbers: [] }) };
+          if (init?.method !== "POST") return { ok: true, status: 200, json: async () => ({ rule: null, numbers: [{ phone: PLACEHOLDER, canStart: true, orders: [], history: [], activeLinks: [] }] }) };
           posts.push(input);
+          expect(init.headers?.["X-CSRF-Token"]).toEqual(pageCsrf);
+          payloads.push(JSON.parse(init.body!));
           const answer = answers[Math.min(posts.length - 1, answers.length - 1)]!;
           if (answer === "drop" || answer === "login") throw new TypeError("Failed to fetch");
           return { ok: answer.status < 400, status: answer.status, headers: new Headers(answer.ray ? { "cf-ray": answer.ray } : {}), json: async () => { if (answer.body === undefined) throw new SyntaxError("not json"); return answer.body; } };
         };
-        new Function("document", "fetch", "setTimeout", "clearTimeout", script)(
+        new Function("document", "fetch", "setTimeout", "clearTimeout", "window", script)(
           { getElementById: node, querySelectorAll: () => [] }, fetchStub,
           (fn: () => void, ms: number) => (ms < 10_000 ? (queueMicrotask(fn), 0) : 0), () => {},
+          { location: { assign: (url: string) => { navigation = url; } } },
         );
         const button = { disabled: false };
-        node("query").value = OWNER_TEST;
-        await (node("reset-form").onsubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, target: { querySelector: () => button } });
-        return { message: String(node("outcome").textContent), posts: posts.length, link: node("open").href, disabled: button.disabled };
+        if (action === "start") await (node("start").onclick as () => Promise<void>)();
+        else {
+          node("query").value = OWNER_TEST;
+          await (node("reset-form").onsubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, target: { querySelector: () => button } });
+        }
+        return { message: String(node("outcome").textContent), posts: posts.length, link: node("open").href, disabled: action === "start" ? node("start").disabled : button.disabled, payloads, navigation };
       };
       const success = { status: 200, body: { ok: true, phone: PLACEHOLDER, matchedOrder: OWNER_FS, url: "https://site.example/#test=synthetic" } };
 
@@ -1668,6 +1844,17 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
         expect(shown).toMatchObject({ posts: 1, link: success.body.url, disabled: false });
         expect(shown.message).toContain("Test eligibility reset successfully.");
         expect(shown.message).toContain(PLACEHOLDER_LOCAL);
+      });
+      it("starts and opens checkout with one click, no contact input and the existing CSRF token", async () => {
+        const url = `https://site.example/#test=${"A".repeat(43)}`;
+        const shown = await run([{ status: 200, body: { ...success.body, url } }], "start");
+        expect(shown).toMatchObject({ posts: 1, disabled: false, payloads: [{ startTest: true }], navigation: url, link: url });
+        expect(shown.message).toContain("authorized test contact will be filled automatically");
+      });
+      it("never opens checkout or offers customer-order release when one-click start is refused", async () => {
+        const shown = await run([{ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } }], "start");
+        expect(shown).toMatchObject({ posts: 1, disabled: false, payloads: [{ startTest: true }], navigation: undefined, link: undefined });
+        expect(shown.message).toMatch(/^Genuine customer order protected\./);
       });
       it("one dropped connection, as at 23:25 on 17 December, is retried and succeeds", async () => {
         const shown = await run(["drop", success]);
@@ -1732,18 +1919,27 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
       expect((await advanceOrder(await link(true))).status).toBe(201);
       expect((await call("GET", `/v1/methods/BANK_TRANSFER?ref=${ref(1)}`)).body.error.code).toBe("METHOD_UNAVAILABLE");
     });
-    it("needs the normal Admin verification, gets RGL only after it, and still cannot ship", async () => {
+    it("needs normal Admin verification but never allocates or exposes RGL for a synthetic order", async () => {
       const created = await advanceOrder(await link(true));
       const number = created.body.orderNumber as string, id = idOf(number), payment = `${id}-payment`;
       expect((await receipt(1)).status).toBe(201);
       expect(count("tracking_references")).toBe(0);
       expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number })).toMatchObject({ status: 409, body: { error: "SETTLEMENT_EVIDENCE_REQUIRED" } });
       expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0001" })).toMatchObject({ status: 200, body: { paymentStatus: "PAID", paymentConfirmationQueue: "SUPPRESSED_WEB_ORDER" } });
-      expect((await call("GET", `/v1/orders/${ref(1)}`)).body).toMatchObject({ verified: true, tracking: "RGL26111000" });
+      const status = await call("GET", `/v1/orders/${ref(1)}`);
+      expect(status.body).toMatchObject({ verified: true, test: true });
+      expect(status.body.tracking).toBeUndefined();
+      expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toBeUndefined();
+      expect(count("tracking_references") + count("tracking_reference_sequences")).toBe(0);
       expect(await post(`/api/orders/${id}/transition`, { from: "PAID", to: "PACKING", confirmation: number })).toMatchObject({ status: 409, body: { error: "WEB_TEST_ORDER_DO_NOT_SHIP" } });
       expect((await get(`/api/orders/${id}`)).body.order).toMatchObject({ canPrintShippingLabel: false, canConfirmOrder: false });
       expect((await get(`/api/orders/${id}/shipping-label`)).status).toBe(409);
       expect(await controls("orders/archive", { orderNumber: number, confirmation: number })).toMatchObject({ status: 409, body: { error: "ORDER_NOT_ELIGIBLE_FOR_ARCHIVE" } });
+      // Existing historical allocations stay immutable, but never reach synthetic checkout/status responses.
+      sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic-history','2026-12-17T06:00:00.000Z')").run(id);
+      const before = JSON.stringify(sqlite.prepare("SELECT * FROM tracking_references").all());
+      expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toBeUndefined();
+      expect(JSON.stringify(sqlite.prepare("SELECT * FROM tracking_references").all())).toBe(before);
     });
     it("writes nothing to any WhatsApp table or queue", async () => {
       expect((await advanceOrder(await link(true))).status).toBe(201);

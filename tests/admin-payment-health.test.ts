@@ -141,6 +141,8 @@ describe("Admin payment health uses bilingual verified dynamic configuration", (
   it("rejects unauthorized requests before any database query", async () => {
     const response = await app.fetch(new Request("https://admin.example.test/health"), env);
     expect(response.status).toBe(403);
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(await response.json()).toEqual({ error: "ADMIN_ACCESS_REQUIRED" });
     expect(prepare).not.toHaveBeenCalled();
     expect(getQr).not.toHaveBeenCalled();

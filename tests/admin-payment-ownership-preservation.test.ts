@@ -83,6 +83,7 @@ describe("payment copy saves preserve verified ownership until recipient changes
     `);
     sqlite.exec(readFileSync("migrations/0022_payment_qr_owner_guard.sql", "utf8"));
     sqlite.exec(readFileSync("migrations/0024_reverify_qr_on_recipient_change.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0075_website_bank_transfer.sql", "utf8"));
     sqlite.prepare("INSERT INTO payment_qr_assets VALUES(?,?,?,?,?,?,?,?,?,?,?)").run("JAZZCASH", "synthetic/JAZZCASH.png", "synthetic-hash", "image/png", 64, 1, 1, 1, 1, 1, "SYNTHETIC_TEST_EVIDENCE");
     sqlite.prepare(`INSERT INTO payment_methods
       (id,method,display_name,recipient_name,till_id,instructions,instructions_ur,reference_instruction,reference_instruction_ur,
@@ -145,6 +146,7 @@ describe("payment copy saves preserve verified ownership until recipient changes
     `);
     sqlite.exec(readFileSync("migrations/0022_payment_qr_owner_guard.sql", "utf8"));
     sqlite.exec(readFileSync("migrations/0024_reverify_qr_on_recipient_change.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0075_website_bank_transfer.sql", "utf8"));
     sqlite.prepare("INSERT INTO payment_qr_assets VALUES(?,?,?,?,?,?,?,?,?,?,?)").run("JAZZCASH", "synthetic/JAZZCASH.png", hash, "image/png", 64, 1, 1, 1, 1, 0, null);
     sqlite.prepare(`INSERT INTO payment_methods
       (id,method,display_name,recipient_name,till_id,instructions,instructions_ur,reference_instruction,reference_instruction_ur,
@@ -268,6 +270,9 @@ describe("payment copy saves preserve verified ownership until recipient changes
       expect(script).toContain("esc(m.tillId)");
       expect(script).toContain("reviewSnapshot:reviewed.reviewSnapshot");
       expect(script).toContain("[data-confirm]').checked=false");
+      expect(script).toContain("Approve Bank Transfer for website only");
+      expect(script).toContain("Website-only approval never enables WhatsApp.");
+      expect(script).toContain("button.dataset.scope==='website'?{scope:'website'}:{}");
     });
   });
 });
