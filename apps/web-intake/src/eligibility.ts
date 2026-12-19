@@ -48,6 +48,17 @@ const BLOCKING_SQL = `SELECT accepted_at, reserved_at FROM (
       AND NOT (${isTestOrderSql("o.id")} AND o.created_at<=COALESCE((SELECT MAX(x.created_at) FROM audit_log x WHERE x.action='${RESET_ACTION}' AND x.entity_type='${TEST_PHONE_ENTITY}' AND x.entity_id=?1),''))
   ) WHERE accepted_at>?3 OR reserved_at>?4`;
 
+/**
+ * For a website advance order that has no receipt and no decision yet: the time its current reservation started.
+ * NULL for every other order (including all WhatsApp orders).
+ */
+export const unpaidWebReservedAtSql = (orderIdSql: string) => `(SELECT COALESCE((SELECT MAX(h.created_at) FROM audit_log h WHERE h.entity_type='ORDER' AND h.entity_id=o.id AND h.action='${HOLD_ACTION}'),o.created_at)
+  FROM orders o JOIN payments p ON p.order_id=o.id
+  WHERE o.id=${orderIdSql} AND o.state='DETAILS_COMPLETED' AND p.review_state='PENDING'
+    AND EXISTS(SELECT 1 FROM audit_log web WHERE web.id='web-order:'||o.id)
+    AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id)
+    AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id))`;
+
 /** `reservations`: whether another unpaid checkout for the number also blocks. */
 function cutoffs(rule: RepeatRule, now: number, reservations: boolean): [string, string] {
   return [new Date(now - rule.days * DAY_MS).toISOString(), reservations ? new Date(now - rule.holdMinutes * MINUTE_MS).toISOString() : "9999"];

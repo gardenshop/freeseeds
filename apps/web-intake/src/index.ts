@@ -27,7 +27,7 @@ import {
 import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 import { imageKey, imageMime, readPublished } from "./content";
 import { processMetaEvents, type MetaEnv } from "./meta";
-import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, TEST_CONTACT_GENUINE_ORDERS_SQL, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN } from "./eligibility";
+import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, TEST_CONTACT_GENUINE_ORDERS_SQL, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN, unpaidWebReservedAtSql } from "./eligibility";
 
 export type Env = MetaEnv & {
   DB: D1Database;
@@ -314,14 +314,19 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   const customerId = `${orderId}-customer`;
   // Same household key and table as the WhatsApp checkout: one claim per household per 14 days across both channels.
   const household = await sha256(`${shipping.address.toLowerCase()}|${shipping.city.toLowerCase()}`);
+  // GFS-WEB-021: an unpaid website order holds the address only as long as it holds the phone number.
+  const holdMs = (current.content.repeat?.holdMinutes ?? 120) * 60_000;
   // A test order neither needs nor takes the household claim it would share with real customers.
   const claim = test ? { order_id: orderId } : await env.DB.prepare(`INSERT INTO order_eligibility_locks(household_key,order_id,order_number,last_order_at) VALUES(?,?,NULL,?)
       ON CONFLICT(household_key) DO UPDATE SET order_id=excluded.order_id,order_number=NULL,last_order_at=excluded.last_order_at
       WHERE order_eligibility_locks.last_order_at<=? OR (order_eligibility_locks.order_id=excluded.order_id AND NOT EXISTS(SELECT 1 FROM orders WHERE id=excluded.order_id))
-      RETURNING order_id`).bind(household, orderId, now, new Date(nowDate.getTime() - HOUSEHOLD_WINDOW_MS).toISOString()).first();
+        OR ${unpaidWebReservedAtSql("order_eligibility_locks.order_id")}<=?
+      RETURNING order_id`).bind(household, orderId, now, new Date(nowDate.getTime() - HOUSEHOLD_WINDOW_MS).toISOString(), new Date(nowDate.getTime() - holdMs).toISOString()).first();
   if (!claim) {
     const raced = await replay();
     if (raced) return raced;
+    const held = await env.DB.prepare(`SELECT ${unpaidWebReservedAtSql("l.order_id")} AS at FROM order_eligibility_locks l WHERE l.household_key=?`).bind(household).first<{ at: string | null }>();
+    if (held?.at) throw new Refusal(409, "REPEAT_LIMIT", new Date(Date.parse(held.at) + holdMs).toISOString());
     throw new Refusal(409, "HOUSEHOLD_LIMIT");
   }
 

@@ -418,6 +418,28 @@ describe("idempotency and recovery", () => {
 });
 
 describe("household limit", () => {
+  const other = () => ({ ...shipping, phone: "+923007654321" });
+  const age = (hours: number) => {
+    const at = new Date(Date.now() - hours * 3_600_000).toISOString();
+    sqlite.prepare("UPDATE orders SET created_at=?").run(at);
+    sqlite.prepare("UPDATE order_eligibility_locks SET last_order_at=?").run(at);
+  };
+
+  it("releases the address of an unpaid advance order once its reservation ends", async () => {
+    verifyMethod("JAZZCASH");
+    expect((await advance(1)).status).toBe(201);
+    const early = await create(2, { shipping: other() });
+    expect(early.body.error.code).toBe("REPEAT_LIMIT");
+    age(3);
+    expect((await create(3, { shipping: other() })).status).toBe(201);
+  });
+
+  it("keeps the address of a confirmed order for the full window", async () => {
+    expect((await create(1)).status).toBe(201);
+    age(3);
+    expect((await create(2, { shipping: other() })).body.error.code).toBe("HOUSEHOLD_LIMIT");
+  });
+
   const shipping = { name: "Synthetic Gardener", phone: "+923001234567", city: "Lakeview", address: "House 1 Orchard Lane", landmark: "Near the park" };
 
   it("allows one order per household in 14 days, whatever the phone number", async () => {
