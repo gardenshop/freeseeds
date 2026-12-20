@@ -797,3 +797,14 @@ No production test runs during the freeze. Before any future authorized producti
 - Offer row: the five packets with the published regular price struck through beside Rs.0. The regular price is editable Admin content; the owner states Rs.500. Delivery charges are not shown on the first frame; they show at province, summary and confirmation.
 - Customer wording: "Micronutrients Fertilizer" / "مائیکرونیوٹرینٹس کھاد"; seasonal, never winter. Internal identifiers, 25g, Rs.250 and dosage are unchanged.
 - Evidence: `seedexpress/docs/WEB-032-ACCEPTANCE.md`.
+
+## GFS-WEB-033: payment screens, analytics, search pages and release freeze (owner brief, 2026-12-20) - protected
+
+- Test orders never receive a tracking number, from any writer: the order database refuses it (migration 0076). A test order shows test wording and no tracking instructions.
+- A genuine advance payment gets exactly one RGL from the existing series when Admin verifies it. Web orders still get no automated WhatsApp notification: no consent, identity or approved template exists for them. Changing that needs a new owner decision.
+- Wallet screens say "Till ID" for merchant tills and offer saving the QR picture. The receipt button reads "Upload payment receipt for verification" in both languages. A receipt never means PAID.
+- Analytics is GA4 property SeedExpress (Garden Shop Free Seeds account, never the Hoja account), sent without Google's script from a fixed list of fields. No name, phone, address, receipt, transaction ID, order or tracking number, or private link. Test visits send nothing. The one measurement switch and Global Privacy Control turn it off with Meta. The published privacy text names both.
+- Only the eight public guide pages, robots.txt and the sitemap are indexable, on free.hojaseeds.pk only. Checkout, offer, status links, API and test links stay noindex. No fake reviews, no ranking promises, say seasonal.
+- Retargeting and exclusion audiences are saved inventory. Attaching one to an ad set, or creating a lookalike, needs the owner's separate instruction.
+- Release freeze: after acceptance, production changes only by an explicit owner instruction for a release, or emergency recovery per seedexpress/docs/ROLLBACK.md. Order processing, Admin work and certificate renewal continue unchanged.
+- Evidence: `seedexpress/docs/WEB-033-ACCEPTANCE.md`.
