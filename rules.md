@@ -766,3 +766,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Accounts: Meta ad account `1198439777611633`, business `568026370701542`, dataset `29441865772131916`; Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`.
 - Payments and Purchase rules are unchanged (GFS-WEB-027).
 - Evidence: `seedexpress/docs/WEB-029-ACCEPTANCE.md`.
+
+## GFS-WEB-030: launch clearance and monitoring (owner brief, 2026-12-20) - protected
+
+- No publication or spend without the owner's explicit approval of campaign `120256873379560054`, ad set `120256873379570054` and video ad `120256873379580054` (PKR 1,000 average daily, continuous).
+- Monitoring: `seedexpress/scripts/campaign-report.ts`, read-only. Cost per confirmed order: below 75 strong, 75-100 acceptable, 101-120 investigate, above 120 urgent review, above 180 corrective action after checking attribution and sample size. Target 100 and break-even 120 are provisional. Nothing changes automatically.
+- An unpaid advance order is not a successful conversion. Purchase rules unchanged (GFS-WEB-027).
+- Free Seeds advertising stays separate from Hoja (GFS-WEB-029).
+- Pending: real-phone acceptance, genuine wallet payments, Bank Transfer approval, live one-click test link.
+- Mappings and evidence: `seedexpress/docs/WEB-030-ACCEPTANCE.md`.
