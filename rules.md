@@ -725,3 +725,12 @@ No production test runs during the freeze. Before any future authorized producti
 - **Testing.** A client-side address override proves nothing about a DNS change. Test on a throwaway name and watch at least 10 minutes.
 - **Measurement.** Production test browsers use `seedexpress/scripts/measurement-off.mjs` and fail on any request to Meta.
 - **Monitoring and rollback.** `seedexpress/docs/ROLLBACK.md`, GFS-WEB-025; verdicts in `seedexpress/docs/WEB-025-ACCEPTANCE.md`. This supersedes the GFS-WEB-024 fixed-address proposal.
+
+## GFS-WEB-026: advance wallets and Meta campaign records (owner brief, 2026-12-20) - protected
+
+- **Purchase time.** A website Purchase carries the time the money was recorded (approval, COD collection, or the actual receipt date at 12:00 Pakistan time), never the processing time or an estimated date. Older than 7 days is skipped, not back-dated.
+- **Delivery proof.** An event is SENT only when Meta's `events_received` matches. Rows are claimed before sending and sent one at a time; no manual replays.
+- **Wallets.** `WEB_ADVANCE_METHODS` names the publicly open wallets; empty means none. Each wallet opens only after its own genuine payment, receipt check and Admin approval. Test orders get no RGL number and no Purchase.
+- **Campaign.** Draft `120256873379560054` stays unpublished until the owner approves. No Hoja identity, catalog or audience in any Free Seeds ad.
+- **Audiences.** `GFS_X_*` and `GFS_PROSPECT_*` are Meta-native. No customer list is uploaded without separate owner authorization. Exclusion is never described as complete.
+- Evidence: `seedexpress/docs/WEB-026-ACCEPTANCE.md`.

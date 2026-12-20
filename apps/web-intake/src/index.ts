@@ -35,6 +35,8 @@ export type Env = MetaEnv & {
   INTAKE_KEY?: string;
   WEB_INTAKE_ENABLED?: string;
   WEB_ADVANCE_ENABLED?: string;
+  /** Comma-separated wallets open to the public. Unset: every verified one. Admin test links are not limited. */
+  WEB_ADVANCE_METHODS?: string;
   /** Release canaries only: COD orders are created under Admin's existing do-not-ship hold. */
   WEB_COD_TEST_HOLD?: string;
 };
@@ -137,9 +139,14 @@ async function catalog(env: Env, testAdvance = false) {
   const published = await readPublished(env.DB);
   if (!published) throw new Refusal(503, "CONTENT_UNAVAILABLE");
   const offerVersion = (await sha256(JSON.stringify([tariff, published.version]))).slice(0, 16);
-  const methods = env.WEB_ADVANCE_ENABLED === "true" || testAdvance ? (await verifiedMethods(env)).map((m) => ({ id: m.method, displayName: m.displayName })) : [];
+  const methods = env.WEB_ADVANCE_ENABLED === "true" || testAdvance
+    ? (await verifiedMethods(env)).filter((m) => testAdvance || publicMethod(env, m.method)).map((m) => ({ id: m.method, displayName: m.displayName })) : [];
   return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods, contentVersion: published.version, content: published.content };
 }
+
+/** Each wallet opens to the public on its own, after its own verified genuine payment. */
+const publicMethod = (env: Env, method: string) => env.WEB_ADVANCE_ENABLED === "true"
+  && (env.WEB_ADVANCE_METHODS === undefined || env.WEB_ADVANCE_METHODS.split(",").includes(method));
 
 /** Website-only Bank enablement never changes the shared flag the WhatsApp selector reads. */
 async function verifiedMethods(env: Env) {
@@ -468,7 +475,7 @@ async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer)
   const before = await view(env, orderId);
   if (before.state !== "AWAITING_PAYMENT") throw new Refusal(409, before.state === "COD_CONFIRMED" ? "ORDER_IS_COD" : "RECEIPT_ALREADY_SUBMITTED");
   if (amount !== before.total) throw new Refusal(409, "AMOUNT_MISMATCH");
-  if (!(await verifiedMethods(env)).some((m) => m.method === method)) throw new Refusal(409, "METHOD_UNAVAILABLE");
+  if (!(await verifiedMethods(env)).some((m) => m.method === method) || (!publicMethod(env, method) && !(await testAdvanceAllowed(env.DB, orderId)))) throw new Refusal(409, "METHOD_UNAVAILABLE");
   const duplicate = () => env.DB.prepare(`SELECT 1 FROM payments WHERE order_id<>? AND method=? AND upper(replace(replace(replace(replace(replace(replace(trim(customer_transaction_reference),' ',''),char(9),''),char(10),''),char(11),''),char(12),''),char(13),''))=?`).bind(orderId, method, tid).first();
   if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
   const owner = await orderIdentity(env, orderId);
@@ -536,7 +543,7 @@ async function methodDetails(env: Env, id: string, qr: boolean, ref: string | nu
     }
   }
   const method = (await verifiedMethods(env)).find((m) => m.method === id);
-  if (!method) throw new Refusal(409, "METHOD_UNAVAILABLE");
+  if (!method || (!publicMethod(env, method.method) && !(orderId && await testAdvanceAllowed(env.DB, orderId)))) throw new Refusal(409, "METHOD_UNAVAILABLE");
   if (!qr) return json({ id: method.method, displayName: method.displayName, recipientName: method.recipientName, ...(method.tillId ? { tillId: method.tillId } : {}), hasQr: Boolean(method.qrR2Key) });
   const object = method.qrR2Key ? await env.RECEIPTS.get(method.qrR2Key) : null;
   if (!object) throw new Refusal(404, "NOT_FOUND");

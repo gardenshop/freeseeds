@@ -17,9 +17,11 @@ const d1 = (sqlite: DatabaseSync) => {
 let admin: DatabaseSync, web: DatabaseSync, env: MetaEnv;
 let calls: Array<{ url: string; auth: string; body: { data: Array<Record<string, unknown>>; test_event_code?: string } }>;
 let status: number;
+/** Set to make Meta answer 200 with something other than a full receipt. */
+let reply: string | undefined;
 const fetcher = (async (input: unknown, init?: RequestInit) => {
   calls.push({ url: String(input), auth: (init!.headers as Record<string, string>).authorization!, body: JSON.parse(String(init!.body)) });
-  return new Response("{}", { status });
+  return new Response(reply ?? JSON.stringify({ events_received: (JSON.parse(String(init!.body)) as { data: unknown[] }).data.length }), { status });
 }) as typeof fetch;
 const NOW = 1_797_500_000;
 const run = (now = NOW) => processMetaEvents(env, now, fetcher);
@@ -36,10 +38,11 @@ async function order(n: number, patch: { kind?: "cod" | "advance"; hold?: number
   web.prepare("INSERT INTO meta_events(attempt_id,lead_event_id,purchase_event_id,ip,user_agent,fbp,fbc,created_at) VALUES(?,?,?,'203.0.113.7','SyntheticBrowser/1.0','fb.1.1797499000000.123',NULL,?)").run(attempt(n), `lead.${n}`, `purchase.${n}`, NOW - 600);
   return id;
 }
-const paid = (id: string, review = "APPROVED") => {
+const iso = (time: number) => new Date(time * 1000).toISOString();
+const paid = (id: string, review = "APPROVED", at = NOW - 300) => {
   admin.exec("PRAGMA ignore_check_constraints=ON");
   admin.prepare("UPDATE orders SET payment_status='PAID' WHERE id=?").run(id);
-  admin.prepare("UPDATE payments SET review_state=? WHERE order_id=?").run(review, id);
+  admin.prepare("UPDATE payments SET review_state=?,approved_amount=?,approved_at=? WHERE order_id=?").run(review, review === "COD_PAID" ? 375 : 250, iso(at), id);
 };
 
 beforeEach(() => {
@@ -54,7 +57,7 @@ beforeEach(() => {
     lead_state TEXT NOT NULL DEFAULT 'PENDING', purchase_state TEXT NOT NULL DEFAULT 'PENDING', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE meta_test_sends (code TEXT PRIMARY KEY, sent_at INTEGER NOT NULL, status INTEGER NOT NULL);`);
   env = { DB: d1(admin), WEB_DB: d1(web), META_CAPI_ENABLED: "true", META_CAPI_TOKEN: "synthetic-token-0123456789", META_EVENT_SOURCE_URL: "https://shop.example.test/" };
-  calls = []; status = 200;
+  calls = []; status = 200; reply = undefined;
 });
 
 describe("SeedExpress Conversions API sender", () => {
@@ -91,11 +94,11 @@ describe("SeedExpress Conversions API sender", () => {
     await run();
     await run(NOW + 3600);
     expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead"]);
-    paid(id, "COD_PAID");
+    paid(id, "COD_PAID", NOW + 5000);
     await run(NOW + 7200);
     await run(NOW + 10800);
     expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead", "Purchase"]);
-    expect(calls[1]!.body.data[0]).toMatchObject({ event_id: "purchase.1", event_time: NOW + 7200, custom_data: { currency: "PKR", value: 375 } });
+    expect(calls[1]!.body.data[0]).toMatchObject({ event_id: "purchase.1", event_time: NOW + 5000, custom_data: { currency: "PKR", value: 375 } });
   });
 
   it("does not send Purchase for a receipt that is only under review, and does once the payment is approved", async () => {
@@ -164,6 +167,53 @@ describe("SeedExpress Conversions API sender", () => {
     await order(1);
     await run(NOW + 1200);
     expect(calls[1]!.body.test_event_code).toBeUndefined();
+  });
+
+  it("keeps an event pending when Meta answers 200 without receiving it", async () => {
+    await order(1);
+    for (const answer of ["{}", "not json", JSON.stringify({ events_received: 0 })]) {
+      reply = answer;
+      await run(NOW + calls.length * 600);
+      expect(row(1)).toMatchObject({ lead_state: "PENDING" });
+    }
+    reply = undefined;
+    await run(NOW + 3600);
+    expect(row(1)).toMatchObject({ lead_state: "SENT" });
+  });
+
+  it("sends each event on its own, so a refused Purchase does not hold back the Lead", async () => {
+    const id = await order(1);
+    paid(id, "COD_PAID");
+    const picky = (async (input: unknown, init?: RequestInit) => String(init!.body).includes('"Purchase"') ? new Response("{}", { status: 400 }) : fetcher(input as string, init)) as typeof fetch;
+    await processMetaEvents(env, NOW, picky);
+    expect(row(1)).toMatchObject({ lead_state: "SENT", purchase_state: "PENDING", tries: 1 });
+  });
+
+  it("sends once when two runs overlap", async () => {
+    await order(1);
+    await Promise.all([run(), run()]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("never stamps a Purchase older than Meta accepts with a newer time", async () => {
+    const id = await order(1);
+    paid(id, "COD_PAID", NOW - 8 * 86400);
+    await run();
+    expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name))).toEqual(["Lead"]);
+    expect(row(1)).toMatchObject({ purchase_state: "SKIPPED" });
+  });
+
+  it("sends a workbook settlement only with its actual receipt date, at noon Pakistan time", async () => {
+    const id = await order(1);
+    admin.exec("PRAGMA ignore_check_constraints=ON");
+    admin.prepare("UPDATE orders SET payment_status='PAID' WHERE id=?").run(id);
+    const day = iso(NOW - 2 * 86400).slice(0, 10);
+    admin.prepare("INSERT INTO historical_rcv_settlements(order_id,tracking_number,net_received_pkr,commission_pkr,gross_pkr,gross_basis,tariff_version,dispatch_date,payment_date,payment_date_basis,source_sha256,source_sheet,source_row,match_class,prior_state,prior_payment_status,batch_id,settled_by,settled_at) VALUES(?,'VPL26121000',300,75,375,'COD_QUOTE','t',?,?,'ESTIMATED','h','s',2,'EXACT_UNIQUE','COD_PENDING','COD_PENDING','b','t',?)").run(id, day, day, iso(NOW));
+    await run();
+    expect(row(1)).toMatchObject({ purchase_state: "PENDING" });
+    admin.prepare("INSERT INTO historical_rcv_receipt_dates VALUES(?,?,'s',2,'h',?)").run(id, day, iso(NOW));
+    await run(NOW + 600);
+    expect(calls.at(-1)!.body.data).toEqual([expect.objectContaining({ event_name: "Purchase", event_time: Date.parse(day + "T07:00:00Z") / 1000, custom_data: { currency: "PKR", value: 375 } })]);
   });
 
   it("does not write the Admin database", async () => {

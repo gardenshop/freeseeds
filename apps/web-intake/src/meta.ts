@@ -5,13 +5,16 @@
  * cron. It reads the Admin database and never writes it. The dataset ID is fixed in code.
  *
  * - Lead: once per accepted order, with the event ID the browser also sent, so Meta deduplicates the pair.
- * - Purchase: once per order, only after Admin records the money: a verified advance payment or a collected COD.
+ * - Purchase: once per order, only after Admin records the money: a verified advance payment or a collected COD. Its time
+ *   is when that money was recorded, never the time it is sent. An estimated receipt date is never sent.
  * - Held, test and canary orders are never sent. No name, phone, address, order number or tracking number is sent.
  */
 export const SEEDEXPRESS_DATASET = "29441865772131916";
 const GRAPH = "https://graph.facebook.com/v27.0";
 const DAY = 86400;
 const MAX_TRIES = 12;
+/** Meta rejects events older than seven days; one hour is kept in hand. */
+const MAX_AGE = 7 * DAY - 3600;
 
 export type MetaEnv = {
   DB: D1Database;
@@ -27,12 +30,13 @@ export type MetaEnv = {
 type Row = {
   attempt_id: string; lead_event_id: string; purchase_event_id: string;
   ip: string | null; user_agent: string | null; fbp: string | null; fbc: string | null;
-  lead_state: string; purchase_state: string; tries: number; created_at: number;
+  lead_state: string; purchase_state: string; tries: number; checked_at: number; created_at: number;
 };
 type Facts = {
   state: string; payment_status: string; test_order: number; cancelled_at: string | null; archived_at: string | null;
   total_payable: number; review_state: string; cod_total: number | null; test_hold: number | null;
   contact_number: string | null; full_name: string | null; classified_test: number;
+  approved_at: string | null; approved_amount: number | null; rcv_gross: number | null; rcv_date: string | null;
 };
 type Event = {
   event_name: "Lead" | "Purchase"; event_time: number; event_id: string; action_source: "website"; event_source_url: string;
@@ -59,14 +63,31 @@ function event(name: Event["event_name"], id: string, time: number, value: numbe
   };
 }
 
+/** The HTTP status, or 202 when Meta answered 200 without confirming that it received every event. */
 async function send(token: string, events: Event[], testCode: string | undefined, fetcher: typeof fetch): Promise<number> {
   try {
     const response = await fetcher(`${GRAPH}/${SEEDEXPRESS_DATASET}/events`, {
       method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ data: events, ...(testCode ? { test_event_code: testCode } : {}) }),
     });
-    return response.status;
+    if (!response.ok) return response.status;
+    const answer = await response.json().catch(() => null) as { events_received?: unknown } | null;
+    return answer?.events_received === events.length ? 200 : 202;
   } catch { return 0; }
+}
+
+/**
+ * The verified money of an order and when it was recorded, or null while there is none that may be reported.
+ * A workbook settlement counts only with an actual receipt date, sent as 12:00 Pakistan time on that day.
+ */
+function moneyOf(facts: Facts): { time: number; value: number } | null {
+  if (facts.payment_status !== "PAID") return null;
+  if (facts.rcv_gross !== null) {
+    return facts.rcv_date ? { time: Date.parse(`${facts.rcv_date}T12:00:00+05:00`) / 1000, value: Number(facts.rcv_gross) } : null;
+  }
+  if (facts.review_state !== (facts.cod_total !== null ? "COD_PAID" : "APPROVED") || !facts.approved_at || facts.approved_amount === null) return null;
+  const time = Math.floor(Date.parse(facts.approved_at) / 1000);
+  return Number.isFinite(time) ? { time, value: Number(facts.approved_amount) } : null;
 }
 
 export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now() / 1000), fetcher: typeof fetch = (input, init) => fetch(input, init)): Promise<{ sent: number; skipped: number; failed: number }> {
@@ -86,10 +107,15 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
 
   const due = await web.prepare(`SELECT * FROM meta_events WHERE (lead_state='PENDING' OR purchase_state='PENDING') AND checked_at<=? ORDER BY checked_at LIMIT 20`).bind(now - 300).all<Row>();
   for (const row of due.results ?? []) {
+    // Claimed before anything is sent, so an overlapping run leaves this row alone.
+    const claim = await web.prepare("UPDATE meta_events SET checked_at=? WHERE attempt_id=? AND checked_at=?").bind(now, row.attempt_id, row.checked_at).run();
+    if (Number(claim.meta?.changes ?? 0) === 0) continue;
     let lead = row.lead_state, purchase = row.purchase_state, tries = Number(row.tries);
     const facts = await env.DB.prepare(`SELECT o.state,o.payment_status,o.test_order,o.cancelled_at,o.archived_at,o.total_payable,p.review_state,cod.quoted_total_pkr AS cod_total,cod.test_hold,c.contact_number,c.full_name,
-        EXISTS(SELECT 1 FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action IN ('ORDER_CLASSIFIED_TEST','WEB_SEEDEXPRESS_TEST_ORDER')) AS classified_test
+        EXISTS(SELECT 1 FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action IN ('ORDER_CLASSIFIED_TEST','WEB_SEEDEXPRESS_TEST_ORDER')) AS classified_test,
+        p.approved_at,p.approved_amount,h.gross_pkr AS rcv_gross,COALESCE(rd.receipt_date,CASE WHEN h.payment_date_basis='ACTUAL' THEN h.payment_date END) AS rcv_date
       FROM orders o JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
+        LEFT JOIN historical_rcv_settlements h ON h.order_id=o.id LEFT JOIN historical_rcv_receipt_dates rd ON rd.order_id=o.id
       WHERE o.id=? AND EXISTS(SELECT 1 FROM audit_log w WHERE w.id='web-order:'||o.id)`).bind(await orderIdOfAttempt(row.attempt_id)).first<Facts>();
     const skip = () => { if (lead === "PENDING") { lead = "SKIPPED"; done.skipped += 1; } if (purchase === "PENDING") { purchase = "SKIPPED"; done.skipped += 1; } };
     if (!facts) { if (now - row.created_at > DAY) skip(); }
@@ -102,26 +128,22 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
         else events.push(event("Lead", row.lead_event_id, row.created_at, value, url, row));
       }
       if (purchase === "PENDING") {
-        const paid = facts.payment_status === "PAID" && (facts.cod_total !== null || facts.review_state === "APPROVED");
-        if (paid) events.push(event("Purchase", row.purchase_event_id, now, value, url, row));
+        const money = moneyOf(facts);
+        if (money && now - money.time > MAX_AGE) { purchase = "SKIPPED"; done.skipped += 1; }
+        else if (money && money.time <= now) events.push(event("Purchase", row.purchase_event_id, money.time, money.value, url, row));
         else if (facts.cancelled_at || facts.archived_at || facts.state === "CANCELLED" || facts.state === "EXPIRED" || now - row.created_at > 120 * DAY) { purchase = "SKIPPED"; done.skipped += 1; }
       }
-      if (events.length) {
-        const status = await send(token, events, undefined, fetcher);
-        const names = new Set(events.map((e) => e.event_name));
-        if (status >= 200 && status < 300) {
-          if (names.has("Lead")) lead = "SENT";
-          if (names.has("Purchase")) purchase = "SENT";
-          done.sent += events.length;
-        } else {
-          tries += 1;
-          if (tries >= MAX_TRIES) {
-            if (names.has("Lead")) lead = "FAILED";
-            if (names.has("Purchase")) purchase = "FAILED";
-            done.failed += events.length;
-          }
-        }
+      // One request each, so a refused event never holds back the other.
+      let refused = false;
+      for (const item of events) {
+        const ok = await send(token, [item], undefined, fetcher) === 200;
+        if (!ok) refused = true;
+        else done.sent += 1;
+        const state = ok ? "SENT" : tries + 1 >= MAX_TRIES ? "FAILED" : "PENDING";
+        if (state === "FAILED") done.failed += 1;
+        if (item.event_name === "Lead") lead = state; else purchase = state;
       }
+      if (refused) tries += 1;
     }
     const finished = lead !== "PENDING" && purchase !== "PENDING";
     await web.prepare(`UPDATE meta_events SET lead_state=?,purchase_state=?,tries=?,checked_at=?${finished ? ",ip=NULL,user_agent=NULL,fbp=NULL,fbc=NULL" : ""} WHERE attempt_id=?`)

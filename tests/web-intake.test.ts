@@ -149,6 +149,17 @@ describe("catalog", () => {
     expect((await call("GET", "/v1/catalog")).body).toMatchObject({ advanceEnabled: false, methods: [] });
   });
 
+  it("opens one wallet to the public without opening the other", async () => {
+    verifyMethod("JAZZCASH"); verifyMethod("EASYPAISA");
+    env.WEB_ADVANCE_METHODS = "EASYPAISA";
+    expect((await call("GET", "/v1/catalog")).body.methods).toEqual([{ id: "EASYPAISA", displayName: expect.any(String) }]);
+    expect((await call("GET", "/v1/methods/JAZZCASH")).body.error.code).toBe("METHOD_UNAVAILABLE");
+    await advance(1);
+    expect((await receipt(1)).body.error.code).toBe("METHOD_UNAVAILABLE");
+    env.WEB_ADVANCE_METHODS = "";
+    expect((await call("GET", "/v1/catalog")).body).toMatchObject({ advanceEnabled: false, methods: [] });
+  });
+
   it("changes the offer version when a price changes", async () => {
     const before = await offerVersion();
     sqlite.prepare("UPDATE province_delivery_rates SET delivery_fee_pkr=260 WHERE province='Punjab'").run();
