@@ -1523,6 +1523,17 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     const cancel = (orderNumber: unknown) => post("/api/seedexpress-test-controls/orders/cancel", { orderNumber, confirmation: orderNumber, reason: "Test order cancelled by owner" });
     const shipping = (phone: string, house: number) => ({ name: "Owner", phone, city: "Lakeview", address: `House ${house} Orchard Lane`, landmark: "Near the park" });
     const stateOf = (orderNumber: unknown) => sqlite.prepare("SELECT state,payment_status,cancelled_at,archived_at FROM orders WHERE order_number=?").get(String(orderNumber)) as Record<string, unknown>;
+
+    it("the search view's Start Test Checkout reaches the start function with a usable button", async () => {
+      const page = (await get("/seedexpress-test-controls")).text;
+      const helper = page.split("\n").find((line) => line.startsWith("function action("))!;
+      const handler = /action\('Start Test Checkout',(.+?),true\),/.exec(page)![1]!;
+      const run = new Function("document", "startCheckout", "k", helper + ";return action('Start Test Checkout'," + handler + ",true)");
+      const started: boolean[] = [];
+      const button = run({ createElement: () => ({}) }, async (target: { disabled: boolean }) => { if (!target.disabled) started.push(true); }, { phone: OWNER }) as { onclick: () => Promise<void> };
+      await button.onclick();
+      expect(started).toEqual([true]);
+    });
     const eligibility = (testToken: string, phone: string) => call("POST", "/v1/eligibility", { phone, address: "House 9 Orchard Lane", city: "Lakeview", testToken });
     let genuine: string;
 
