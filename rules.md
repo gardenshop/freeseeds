@@ -775,3 +775,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Free Seeds advertising stays separate from Hoja (GFS-WEB-029).
 - Pending: real-phone acceptance, genuine wallet payments, Bank Transfer approval, live one-click test link.
 - Mappings and evidence: `seedexpress/docs/WEB-030-ACCEPTANCE.md`.
+
+## GFS-WEB-031: owner-approved publication (owner brief, 2026-12-20) - protected
+
+- The owner authorised publication and spend of campaign `120256873379560054`, ad set `120256873379570054` and video ad `120256873379580054` only: PKR 1,000 average daily, continuous, no end date. Published 2026-12-20 17:37-17:38 Pakistan time; ad review passed 17:42.
+- These are now active: GFS-ADS-READONLY-001 applies. No edit, pause, restart, duplicate, replace or applied recommendation without separate owner authority.
+- Historical campaigns stay off.
+- Monitoring checkpoints: PKR 500, 1000, 2000, 3000, 5000, 7000; thresholds as GFS-WEB-030; nothing changes automatically.
+- Replaces the "unpublished" and "owner publishes" lines of GFS-WEB-029 and GFS-WEB-030.
+- Evidence: `seedexpress/docs/WEB-031-ACCEPTANCE.md`.
