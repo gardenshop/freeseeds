@@ -227,7 +227,7 @@ No production test runs during the freeze. Before any future authorized producti
 - D1 is authoritative. Totals are server-computed from Admin tariffs; COD fee is Rs.125. Never trust client amounts. Historical order numbers, receipts, audits and financial history are immutable.
 - After Confirm Order, create or recover the order exactly once, then show the localized Advance and COD totals, the Rs.125 saving and two amount buttons. COD needs separate explicit consent; silence never converts Advance to COD. Image1 is owner-verified: do not redesign.
 - PAID requires verified actual funds (Advance: receipt, TID, exact amount, audit; COD: genuine collection evidence per `docs/COD_SETTLEMENT_SOP.md`). Never mark PAID for booking, packing or dispatch.
-- Keep existing financial, fulfillment and COD holds. Do not change payment methods, accounts, QR assets or enablement without explicit authorization. JazzCash and Easypaisa are enabled; Bank Transfer stays disabled until its recipient is independently re-verified.
+- Keep existing financial, fulfillment and COD holds. Do not change payment methods, accounts, QR assets or enablement without explicit authorization. JazzCash and Easypaisa are enabled; Bank Transfer stays disabled for WhatsApp until its recipient is independently re-verified (website use: GFS-WEB-027).
 
 ## GFS-QR-DELIVERY-001
 
@@ -734,3 +734,14 @@ No production test runs during the freeze. Before any future authorized producti
 - **Campaign.** Draft `120256873379560054` stays unpublished until the owner approves. No Hoja identity, catalog or audience in any Free Seeds ad.
 - **Audiences.** `GFS_X_*` and `GFS_PROSPECT_*` are Meta-native. No customer list is uploaded without separate owner authorization. Exclusion is never described as complete.
 - Evidence: `seedexpress/docs/WEB-026-ACCEPTANCE.md`.
+
+## GFS-WEB-027: public payment methods, advertising wording and media (owner brief, 2026-12-20) - protected
+
+- **Owner authorization.** The existing Admin payment destinations are approved for SeedExpress: JazzCash, Easypaisa, Bank Transfer, COD. This replaces the GFS-WEB-023 and GFS-WEB-026 rule that each wallet needs its own genuine owner payment before it opens. It does not authorize approving an unpaid order, a fake receipt, a false financial record or an artificial Purchase. Every customer payment still needs receipt, settlement check and Admin approval.
+- **Public methods.** `WEB_ADVANCE_METHODS=JAZZCASH,EASYPAISA,BANK_TRANSFER`; missing or empty means no advance method. Destinations come only from the shared `payment_methods` rows; never a second copy.
+- **Bank Transfer.** Website-only. It shows after the owner records the website approval in Admin; that approval allows submission and approval of website orders only and never enables WhatsApp.
+- **Purchase lifecycle.** One Lead per accepted order; nothing for upload, pending or rejection; one Purchase for a verified advance or settled COD; test orders never send.
+- **Ad wording.** Say seasonal, never winter, in ad text and artwork (owner). The number of varieties pictured is not an artwork error.
+- **Ad media.** Each ad carries a square and a 9:16 asset; in 9:16, keep the offer and delivery-charge badge between the top 14% and bottom 35%. Verify previews; a blank preview is not a pass.
+- **Accounts.** Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; Git `gardenshop/seedexpress` and `gardenshop/freeseeds`; Meta business `568026370701542`, ad account `1198439777611633`, dataset `29441865772131916`. DNS stays as GFS-WEB-025.
+- Unchanged: ads unpublished until the owner approves; Hoja separation; no customer-list upload. Evidence: `seedexpress/docs/WEB-027-ACCEPTANCE.md`.
