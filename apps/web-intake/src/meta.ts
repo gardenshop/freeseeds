@@ -22,6 +22,8 @@ export type MetaEnv = {
   WEB_DB?: D1Database;
   META_CAPI_ENABLED?: string;
   META_CAPI_TOKEN?: string;
+  /** Google Analytics 4: without both, nothing is sent to Google. */
+  GA_MEASUREMENT_ID?: string; GA_API_SECRET?: string;
   META_EVENT_SOURCE_URL?: string;
   /** Set only while verifying in Events Manager > Test events. */
   META_TEST_EVENT_CODE?: string;
@@ -31,6 +33,7 @@ type Row = {
   attempt_id: string; lead_event_id: string; purchase_event_id: string;
   ip: string | null; user_agent: string | null; fbp: string | null; fbc: string | null;
   lead_state: string; purchase_state: string; tries: number; checked_at: number; created_at: number;
+  ga_cid?: string | null; ga_sid?: string | null;
 };
 type Facts = {
   state: string; payment_status: string; test_order: number; cancelled_at: string | null; archived_at: string | null;
@@ -44,6 +47,22 @@ type Event = {
 };
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Verified money for Google Analytics, which the customer's own page may never see (COD settles weeks later). Sent once,
+ * after Meta accepted the Purchase; Google counts a repeated transaction_id once. A failure never affects Meta delivery.
+ */
+async function sendAnalytics(env: MetaEnv, row: Row, value: number, advance: boolean, fetcher: typeof fetch): Promise<void> {
+  const id = env.GA_MEASUREMENT_ID ?? "", secret = env.GA_API_SECRET ?? "";
+  if (!/^G-[A-Z0-9]{6,12}$/.test(id) || secret.length < 10 || !row.ga_cid) return;
+  const params = { transaction_id: row.purchase_event_id, value, currency: "PKR", engagement_time_msec: 1, ...(row.ga_sid ? { session_id: row.ga_sid } : {}) };
+  try {
+    await fetcher(`https://www.google-analytics.com/mp/collect?measurement_id=${id}&api_secret=${encodeURIComponent(secret)}`, {
+      method: "POST",
+      body: JSON.stringify({ client_id: row.ga_cid, events: [{ name: "purchase", params }, ...(advance ? [{ name: "payment_approved", params }] : [])] }),
+    });
+  } catch { /* Meta delivery and the order are unaffected. */ }
+}
 
 /** The same derivation the intake uses when it creates the order. */
 export async function orderIdOfAttempt(attemptId: string): Promise<string> {
@@ -139,6 +158,7 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
         const ok = await send(token, [item], undefined, fetcher) === 200;
         if (!ok) refused = true;
         else done.sent += 1;
+        if (ok && item.event_name === "Purchase") await sendAnalytics(env, row, item.custom_data.value, facts.cod_total === null, fetcher);
         const state = ok ? "SENT" : tries + 1 >= MAX_TRIES ? "FAILED" : "PENDING";
         if (state === "FAILED") done.failed += 1;
         if (item.event_name === "Lead") lead = state; else purchase = state;
@@ -146,7 +166,7 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
       if (refused) tries += 1;
     }
     const finished = lead !== "PENDING" && purchase !== "PENDING";
-    await web.prepare(`UPDATE meta_events SET lead_state=?,purchase_state=?,tries=?,checked_at=?${finished ? ",ip=NULL,user_agent=NULL,fbp=NULL,fbc=NULL" : ""} WHERE attempt_id=?`)
+    await web.prepare(`UPDATE meta_events SET lead_state=?,purchase_state=?,tries=?,checked_at=?${finished ? ",ip=NULL,user_agent=NULL,fbp=NULL,fbc=NULL,ga_cid=NULL,ga_sid=NULL" : ""} WHERE attempt_id=?`)
       .bind(lead, purchase, tries, now, row.attempt_id).run();
   }
   return done;

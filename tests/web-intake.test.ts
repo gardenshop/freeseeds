@@ -97,6 +97,14 @@ function verifyMethod(method: string) {
     .run("\u0679\u06cc\u0633\u0679 {amount} {recipientName} {tillId} {orderNumber}", "\u062d\u0648\u0627\u0644\u06c1 {orderNumber}", "\u0679\u06cc\u0633\u0679", "\u0631\u0633\u06cc\u062f", method);
 }
 
+/** A number a test order received before migration 0076 refused it. Such rows are immutable and stay. */
+function historicalAllocation(insert: () => unknown) {
+  const { sql } = sqlite.prepare("SELECT sql FROM sqlite_schema WHERE name='tracking_references_refuse_web_test'").get() as { sql: string };
+  sqlite.exec("DROP TRIGGER tracking_references_refuse_web_test");
+  insert();
+  sqlite.exec(sql);
+}
+
 beforeEach(async () => {
   qrSha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", QR))].map((b) => b.toString(16).padStart(2, "0")).join("");
   sqlite = new DatabaseSync(":memory:");
@@ -1338,7 +1346,7 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
     });
     it("resets by an RGL number that belongs to a test order", async () => {
       const orderNumber = await placed();
-      sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic','2026-12-17T06:00:00.000Z')").run(idOf(orderNumber));
+      historicalAllocation(() => sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic','2026-12-17T06:00:00.000Z')").run(idOf(orderNumber)));
       expect(await reset("RGL26111000")).toMatchObject({ status: 200, body: { matchedOrder: orderNumber } });
       expect(count("tracking_references")).toBe(1);
     });
@@ -1495,6 +1503,14 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
         const created = await testOrder(await link());
         expect(created.body).toMatchObject({ orderNumber: expect.any(String), state: "COD_CONFIRMED", total: 375, contact: "03••••••111", test: true });
         expect(count("tracking_references") + count("tracking_reference_sequences")).toBe(0);
+      });
+      it("the database refuses a test order a number from any writer, and no number is used up", async () => {
+        await testOrder(await link());
+        const { id } = sqlite.prepare("SELECT id FROM orders").get() as { id: string };
+        // A Worker deployed before NOT_WEB_TEST_SQL asks with eligibility that still admits the order.
+        await expect(allocateTrackingReference(env.DB, { orderId: id, prefix: "VPL", actor: "stale-worker", eligibilitySql: "1=1" })).rejects.toThrow("WEB_TEST_NO_TRACKING");
+        expect(count("tracking_references") + count("tracking_reference_sequences")).toBe(0);
+        expect((await realOrder(90)).body.tracking).toMatch(/^VPL\d{4}1000$/);
       });
       it("never contains the full contact number", async () => {
         expect(JSON.stringify((await realOrder(90)).body)).not.toContain("3001234567");
@@ -2151,7 +2167,7 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
       expect((await get(`/api/orders/${id}/shipping-label`)).status).toBe(409);
       expect(await controls("orders/archive", { orderNumber: number, confirmation: number })).toMatchObject({ status: 409, body: { error: "ORDER_NOT_ELIGIBLE_FOR_ARCHIVE" } });
       // Existing historical allocations stay immutable, but never reach synthetic checkout/status responses.
-      sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic-history','2026-12-17T06:00:00.000Z')").run(id);
+      historicalAllocation(() => sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES(?,'RGL26111000','RGL','2611',1000,'synthetic-history','2026-12-17T06:00:00.000Z')").run(id));
       const before = JSON.stringify(sqlite.prepare("SELECT * FROM tracking_references").all());
       expect((await call("GET", `/v1/orders/${ref(1)}`)).body.tracking).toBeUndefined();
       expect(JSON.stringify(sqlite.prepare("SELECT * FROM tracking_references").all())).toBe(before);

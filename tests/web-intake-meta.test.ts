@@ -54,7 +54,7 @@ beforeEach(() => {
   web = new DatabaseSync(":memory:");
   // The website repository's migration 0002, without its foreign key to a table this suite does not need.
   web.exec(`CREATE TABLE meta_events (attempt_id TEXT PRIMARY KEY, lead_event_id TEXT NOT NULL UNIQUE, purchase_event_id TEXT NOT NULL UNIQUE, ip TEXT, user_agent TEXT, fbp TEXT, fbc TEXT,
-    lead_state TEXT NOT NULL DEFAULT 'PENDING', purchase_state TEXT NOT NULL DEFAULT 'PENDING', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+    lead_state TEXT NOT NULL DEFAULT 'PENDING', purchase_state TEXT NOT NULL DEFAULT 'PENDING', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ga_cid TEXT, ga_sid TEXT);
     CREATE TABLE meta_test_sends (code TEXT PRIMARY KEY, sent_at INTEGER NOT NULL, status INTEGER NOT NULL);`);
   env = { DB: d1(admin), WEB_DB: d1(web), META_CAPI_ENABLED: "true", META_CAPI_TOKEN: "synthetic-token-0123456789", META_EVENT_SOURCE_URL: "https://shop.example.test/" };
   calls = []; status = 200; reply = undefined;
@@ -110,6 +110,29 @@ describe("SeedExpress Conversions API sender", () => {
     paid(id);
     await run(NOW + 3600);
     expect(calls.at(-1)!.body.data).toEqual([expect.objectContaining({ event_name: "Purchase", custom_data: { currency: "PKR", value: 250 } })]);
+  });
+
+  it("tells Google Analytics of verified money once, only when configured and only for a measured visit", async () => {
+    const sent: Array<{ url: string; body: { client_id: string; events: Array<{ name: string; params: Record<string, unknown> }> } }> = [];
+    const both = (async (input: unknown, init?: RequestInit) => {
+      if (!String(input).startsWith("https://www.google-analytics.com/")) return fetcher(input as string, init);
+      sent.push({ url: String(input), body: JSON.parse(String(init!.body)) });
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+    const configured = { ...env, GA_MEASUREMENT_ID: "G-SYNTHETIC1", GA_API_SECRET: "synthetic-secret" };
+    const advance = await order(1, { kind: "advance" }), unmeasured = await order(2);
+    web.prepare("UPDATE meta_events SET ga_cid='123.1797499000',ga_sid='1797499000' WHERE attempt_id=?").run(attempt(1));
+    await processMetaEvents(configured, NOW, both);
+    expect(sent).toEqual([]);
+    paid(advance);
+    paid(unmeasured, "COD_PAID");
+    await processMetaEvents(configured, NOW + 3600, both);
+    await processMetaEvents(configured, NOW + 7200, both);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body.client_id).toBe("123.1797499000");
+    expect(sent[0]!.body.events.map((e) => e.name)).toEqual(["purchase", "payment_approved"]);
+    expect(sent[0]!.body.events[0]!.params).toMatchObject({ transaction_id: "purchase.1", value: 250, currency: "PKR", session_id: "1797499000" });
+    expect(row(1)).toMatchObject({ purchase_state: "SENT", ga_cid: null, ga_sid: null });
   });
 
   it("does not treat a PAID flag without an approval as a purchase", async () => {
