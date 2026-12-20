@@ -745,3 +745,14 @@ No production test runs during the freeze. Before any future authorized producti
 - **Ad media.** Each ad carries a square and a 9:16 asset; in 9:16, keep the offer and delivery-charge badge between the top 14% and bottom 35%. Verify previews; a blank preview is not a pass.
 - **Accounts.** Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; Git `gardenshop/seedexpress` and `gardenshop/freeseeds`; Meta business `568026370701542`, ad account `1198439777611633`, dataset `29441865772131916`. DNS stays as GFS-WEB-025.
 - Unchanged: ads unpublished until the owner approves; Hoja separation; no customer-list upload. Evidence: `seedexpress/docs/WEB-027-ACCEPTANCE.md`.
+
+## GFS-WEB-028: continuous seasonal video campaign draft (owner brief, 2026-12-20) - protected
+
+- **Ad content.** Evergreen: say seasonal vegetable seeds, never winter, summer or another season. Artwork may picture any number of varieties; the customer receives 5 free packets according to seasonal stock. State coverage as 2–3 Marla. Website varieties stay controlled by Admin.
+- **Draft.** Campaign `120256873379560054` "GFS SeedExpress Seasonal Leads 001": Leads, website, Lead event, PKR 1,000 average daily, continuous, no end date, highest volume, one ad set, one video ad; three poster ads off as reserves. Replaces the PKR 3,000 three-day pilot. No automatic budget increase. This brief authorizes unpublished draft changes only: no publication, activation or spend.
+- **Publication.** Owner's separate approval. Publish only this campaign, never all drafts. Never select a Hoja advertiser, identity, catalog or audience.
+- **Placements.** A placement without a usable preview is excluded and recorded.
+- **Definitions.** Lead: one accepted website order. Purchase: once, after Admin verifies advance funds or records settled COD money. A messaging conversation, an order started, a confirmed, a paid and a delivered order are reported separately.
+- **Attribution.** The video ad URL carries ad ID, ad set ID and placement in `utm_term`; checkout stores it with the order. No invented or back-filled attribution; consent rules unchanged; no financial record is edited.
+- **Unchanged.** GFS-ADS-READONLY-001, no customer-list upload, DNS as GFS-WEB-025, accounts as GFS-WEB-027, payment rules as GFS-WEB-027.
+- Evidence: `seedexpress/docs/WEB-028-ACCEPTANCE.md`.
