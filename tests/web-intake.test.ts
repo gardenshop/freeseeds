@@ -111,7 +111,7 @@ beforeEach(async () => {
   publishContent(CONTENT, 1);
   objects = new Map();
   afterCommit = null;
-  env = { DB: d1(), RECEIPTS: bucket, INTAKE_KEY: KEY, WEB_INTAKE_ENABLED: "true", WEB_ADVANCE_ENABLED: "true" };
+  env = { DB: d1(), RECEIPTS: bucket, INTAKE_KEY: KEY, WEB_INTAKE_ENABLED: "true", WEB_ADVANCE_ENABLED: "true", WEB_ADVANCE_METHODS: "JAZZCASH,EASYPAISA,BANK_TRANSFER" };
 });
 
 describe("authentication", () => {
@@ -886,6 +886,31 @@ describe("existing Admin, unmodified workflows", () => {
     for (const part of ["Copy tracking number", "Track on Pakistan Post", "Record Post booking", "esc(order.tracking.number)"]) expect(text).toContain(part);
     expect(text).not.toContain("track.asp");
     for (const script of text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) expect(() => new Function(script[1]!)).not.toThrow();
+  });
+
+  it("approves a website-only Bank payment while the shared WhatsApp switch stays off", async () => {
+    verifyMethod("BANK_TRANSFER");
+    sqlite.exec("UPDATE payment_methods SET enabled=0 WHERE method='BANK_TRANSFER'");
+    sqlite.exec("INSERT INTO website_payment_approvals SELECT method,json_array(recipient_name,till_id,qr_r2_key,qr_sha256),'2026-12-01','test' FROM payment_methods WHERE method='BANK_TRANSFER'");
+    const created = await advance(1);
+    expect((await receipt(1, { method: "BANK_TRANSFER" })).status).toBeLessThan(300);
+    const number = created.body.orderNumber as string, id = orderId(), payment = `${id}-payment`;
+    expect(await post(`/api/payments/${payment}/approve`, { orderId: id, confirmation: number, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0002" }))
+      .toMatchObject({ status: 200, body: { paymentStatus: "PAID" } });
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "PAID", payment_status: "PAID" });
+    expect(count("tracking_references")).toBe(1);
+    expect(sqlite.prepare("SELECT enabled FROM payment_methods WHERE method='BANK_TRANSFER'").get()).toEqual({ enabled: 0 });
+  });
+
+  it("refuses to approve a Bank payment that has neither the shared switch nor a website approval", async () => {
+    verifyMethod("BANK_TRANSFER");
+    const created = await advance(1);
+    await receipt(1, { method: "BANK_TRANSFER" });
+    sqlite.exec("UPDATE payment_methods SET enabled=0 WHERE method='BANK_TRANSFER'");
+    const number = created.body.orderNumber as string, id = orderId();
+    expect((await post(`/api/payments/${id}-payment/approve`, { orderId: id, confirmation: number, settlementConfirmed: true, settlementEvidenceRef: "SYNTHETIC-STATEMENT-0003" })).status).toBe(409);
+    expect(sqlite.prepare("SELECT payment_status FROM orders").get()).not.toEqual({ payment_status: "PAID" });
+    expect(count("tracking_references")).toBe(0);
   });
 
   it("approves a web receipt only with settlement evidence, and queues no WhatsApp confirmation", async () => {

@@ -110,13 +110,14 @@ beforeEach(() => {
     CREATE TABLE payment_reminder_v2_opt_outs(customer_id TEXT,wa_id TEXT);
     CREATE TABLE whatsapp_send_blocks(recipient_hash TEXT PRIMARY KEY,incident_provider_message_hash TEXT,status TEXT,created_at TEXT);
     CREATE TABLE meta_attribution(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,ctwa_clid TEXT);
-    CREATE TABLE payment_methods(method TEXT PRIMARY KEY,enabled INTEGER,qr_owner_verified INTEGER,qr_r2_key TEXT,qr_sha256 TEXT);
+    CREATE TABLE payment_methods(method TEXT PRIMARY KEY,enabled INTEGER,qr_owner_verified INTEGER,qr_r2_key TEXT,qr_sha256 TEXT,recipient_name TEXT,till_id TEXT);
     CREATE TABLE payment_qr_assets(method TEXT,derivative_r2_key TEXT,derivative_sha256 TEXT,active INTEGER,decoder_agreement INTEGER,payload_match INTEGER,scan_pass INTEGER,independent_ownership_verified INTEGER,independent_evidence_ref TEXT);
     CREATE TABLE capi_events(id TEXT PRIMARY KEY,event_id TEXT NOT NULL UNIQUE,event_name TEXT NOT NULL,order_id TEXT NOT NULL,customer_id TEXT NOT NULL,send_status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     CREATE TABLE outbox_jobs(id TEXT PRIMARY KEY,idempotency_key TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,entity_id TEXT NOT NULL,payload_json TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT,available_at TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     CREATE TABLE audit_log(id TEXT PRIMARY KEY,action TEXT,actor_type TEXT,actor_id TEXT,entity_type TEXT,entity_id TEXT,correlation_id TEXT,metadata_json TEXT,created_at TEXT);
   `);
   sqlite.exec(readFileSync("migrations/0030_cod_v1_compat.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0075_website_bank_transfer.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0047_cod_pakistan_post_mo.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0048_historical_cod_mo.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0049_cod_mo_global_reference_claims.sql", "utf8"));

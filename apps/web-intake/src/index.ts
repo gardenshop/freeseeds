@@ -144,9 +144,9 @@ async function catalog(env: Env, testAdvance = false) {
   return { offerVersion, tariff, codEnabled: Number(cod.enabled) === 1, advanceEnabled: methods.length > 0, methods, contentVersion: published.version, content: published.content };
 }
 
-/** Each wallet opens to the public on its own, after its own verified genuine payment. */
+/** A method is public only when the release allowlist names it; a missing or empty list exposes none. */
 const publicMethod = (env: Env, method: string) => env.WEB_ADVANCE_ENABLED === "true"
-  && (env.WEB_ADVANCE_METHODS === undefined || env.WEB_ADVANCE_METHODS.split(",").includes(method));
+  && (env.WEB_ADVANCE_METHODS ?? "").split(",").includes(method);
 
 /** Website-only Bank enablement never changes the shared flag the WhatsApp selector reads. */
 async function verifiedMethods(env: Env) {

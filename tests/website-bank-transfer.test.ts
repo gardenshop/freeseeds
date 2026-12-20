@@ -87,7 +87,7 @@ beforeEach(() => {
   put.run("seedexpress_content:v:1", readFileSync("tests/fixtures/seedexpress-content.json", "utf8"));
   put.run("seedexpress_content:published", "1");
   beforeBatch = undefined;
-  env = { DB: db(), RECEIPTS: {} as R2Bucket, INTAKE_KEY: KEY, WEB_ADVANCE_ENABLED: "true" };
+  env = { DB: db(), RECEIPTS: {} as R2Bucket, INTAKE_KEY: KEY, WEB_ADVANCE_ENABLED: "true", WEB_ADVANCE_METHODS: "JAZZCASH,EASYPAISA,BANK_TRANSFER" };
   draft();
 });
 afterEach(() => sqlite.close());
@@ -173,6 +173,14 @@ describe("website-only Bank Transfer", () => {
     expect((await approve()).status).toBe(409);
     expect(flags()).toEqual({ enabled: 0, website_enabled: 0, qr_owner_verified: 0 });
     expect(sqlite.prepare("SELECT independent_ownership_verified FROM payment_qr_assets").get()).toEqual({ independent_ownership_verified: 0 });
+  });
+
+  it("exposes nothing when the release allowlist is missing or does not name the method", async () => {
+    expect((await approve()).status).toBe(200);
+    for (const list of [undefined, "", "JAZZCASH,EASYPAISA"]) {
+      env.WEB_ADVANCE_METHODS = list;
+      expect(await catalog()).toMatchObject({ advanceEnabled: false, methods: [] });
+    }
   });
 
   it("submits explicit website scope only from the Bank website action, retaining evidence, confirmation and loaded snapshot", async () => {

@@ -7,7 +7,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": false },
-  "vars": { "WEB_INTAKE_ENABLED": "true", "WEB_ADVANCE_ENABLED": "true" },
+  "vars": { "WEB_INTAKE_ENABLED": "true", "WEB_ADVANCE_ENABLED": "true", "WEB_ADVANCE_METHODS": "JAZZCASH,EASYPAISA,BANK_TRANSFER" },
   "d1_databases": [{ "binding": "DB", "database_name": "gfs-seedexpress-admin-sandbox", "database_id": "f75f0618-759a-4255-b5d0-124b40d3eef7", "migrations_dir": "../../migrations" }],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "gfs-seedexpress-receipts-staging" }]
 }
