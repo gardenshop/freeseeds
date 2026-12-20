@@ -716,3 +716,12 @@ No production test runs during the freeze. Before any future authorized producti
 - **Measurement.** Production checks block Meta's hosts or set Global Privacy Control before any page loads; `/` sends PageView on load.
 - **Launch.** No website ad campaign while first open is NO-GO. Verdicts and evidence: `seedexpress/docs/WEB-024-ACCEPTANCE.md`.
 - **Monitoring and rollback.** Run the acceptance script before any launch or DNS change; records and rollback in `seedexpress/docs/ROLLBACK.md`.
+
+## GFS-WEB-025: DNS for free.hojaseeds.pk (owner brief and incident, 2026-12-20) - protected
+
+- **Configuration.** `free` in `hojaseeds.pk` (account `85f6a6181b4653c2a45e69cb7ce8a474`) is a DNS-only CNAME to `freeseeds-seedexpress.pages.dev`. Website: Pages `freeseeds-seedexpress` in account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`.
+- **Authorization.** The owner approved replacing that CNAME with four address records, for this hostname only. Applied and rolled back the same day. The approval is used up.
+- **Never** point a record in a Cloudflare zone straight at Cloudflare addresses: error 1000 took the site down for about 4 minutes, starting 3 minutes after a change that first passed.
+- **Testing.** A client-side address override proves nothing about a DNS change. Test on a throwaway name and watch at least 10 minutes.
+- **Measurement.** Production test browsers use `seedexpress/scripts/measurement-off.mjs` and fail on any request to Meta.
+- **Monitoring and rollback.** `seedexpress/docs/ROLLBACK.md`, GFS-WEB-025; verdicts in `seedexpress/docs/WEB-025-ACCEPTANCE.md`. This supersedes the GFS-WEB-024 fixed-address proposal.
