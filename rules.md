@@ -756,3 +756,13 @@ No production test runs during the freeze. Before any future authorized producti
 - **Attribution.** The video ad URL carries ad ID, ad set ID and placement in `utm_term`; checkout stores it with the order. No invented or back-filled attribution; consent rules unchanged; no financial record is edited.
 - **Unchanged.** GFS-ADS-READONLY-001, no customer-list upload, DNS as GFS-WEB-025, accounts as GFS-WEB-027, payment rules as GFS-WEB-027.
 - Evidence: `seedexpress/docs/WEB-028-ACCEPTANCE.md`.
+
+## GFS-WEB-029: independent Free Seeds advertising identity (owner brief, 2026-12-20) - protected
+
+- Free Seeds advertising uses no Hoja page, Instagram account, catalogue, audience, advertiser or payer. The only approved connection is `https://free.hojaseeds.pk`. Original Hoja assets and the portfolio's legal identity are not changed.
+- Advertiser and payer stay empty while Meta marks them optional. If Meta demands them, stop; use only a genuine verified Free Seeds identity.
+- One unpublished campaign (`120256873379560054`), one ad set, one video ad (`120256873379580054`); PKR 1,000 average daily, continuous. The owner publishes.
+- Account "Test new creative features" stays off.
+- Accounts: Meta ad account `1198439777611633`, business `568026370701542`, dataset `29441865772131916`; Cloudflare `cb5066a6d71ecdee0bd7ed8aacb4d3c2`.
+- Payments and Purchase rules are unchanged (GFS-WEB-027).
+- Evidence: `seedexpress/docs/WEB-029-ACCEPTANCE.md`.
