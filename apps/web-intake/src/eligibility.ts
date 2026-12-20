@@ -11,6 +11,8 @@
  *   cannot both be asked to pay;
  * - an order created through a test link: counts like any other until Admin records a reset for that test number;
  * - an ordinary order that Admin reviewed and released as the operator's own accidental test (GFS-WEB-008): does not count.
+ * GFS-WEB-032: a number the owner authorized as their own test contact may have genuine orders. A checkout through its
+ * test link counts test orders only; public checkout still counts everything.
  */
 import type { RepeatRule } from "./content";
 
@@ -47,6 +49,9 @@ const BLOCKING_SQL = `SELECT accepted_at, reserved_at FROM (
       AND NOT ${isReleasedOrderSql("o.id")}
       AND NOT (${isTestOrderSql("o.id")} AND o.created_at<=COALESCE((SELECT MAX(x.created_at) FROM audit_log x WHERE x.action='${RESET_ACTION}' AND x.entity_type='${TEST_PHONE_ENTITY}' AND x.entity_id=?1),''))
   ) WHERE accepted_at>?3 OR reserved_at>?4`;
+/** The same rows restricted to test orders: what a test checkout of an owner test contact is measured against. */
+const TEST_ONLY_BLOCKING_SQL = BLOCKING_SQL.replace("AND o.id<>?2", `AND o.id<>?2 AND ${isTestOrderSql("o.id")}`);
+const blockingSql = (testOnly: boolean) => testOnly ? TEST_ONLY_BLOCKING_SQL : BLOCKING_SQL;
 
 /**
  * For a website advance order that has no receipt and no decision yet: the time its current reservation started.
@@ -65,8 +70,8 @@ function cutoffs(rule: RepeatRule, now: number, reservations: boolean): [string,
 }
 
 /** When the number may order again, or null if it may order now. */
-export async function nextEligibleAt(db: D1Database, rule: RepeatRule, phone: string, excludeOrderId: string, reservations: boolean, now = Date.now()): Promise<string | null> {
-  const rows = await db.prepare(BLOCKING_SQL).bind(phone, excludeOrderId, ...cutoffs(rule, now, reservations)).all<{ accepted_at: string | null; reserved_at: string | null }>();
+export async function nextEligibleAt(db: D1Database, rule: RepeatRule, phone: string, excludeOrderId: string, reservations: boolean, now = Date.now(), testOnly = false): Promise<string | null> {
+  const rows = await db.prepare(blockingSql(testOnly)).bind(phone, excludeOrderId, ...cutoffs(rule, now, reservations)).all<{ accepted_at: string | null; reserved_at: string | null }>();
   let until = 0;
   for (const row of rows.results ?? []) {
     if (row.accepted_at) until = Math.max(until, Date.parse(row.accepted_at) + rule.days * DAY_MS);
@@ -76,14 +81,18 @@ export async function nextEligibleAt(db: D1Database, rule: RepeatRule, phone: st
 }
 
 /** The same check as a statement inside a batch: it aborts the whole transaction if anything blocks the number. */
-export function assertEligible(db: D1Database, rule: RepeatRule, phone: string, excludeOrderId: string, reservations: boolean, now = Date.now()): D1PreparedStatement {
-  return db.prepare(`SELECT CASE WHEN NOT EXISTS(${BLOCKING_SQL}) THEN 1 ELSE json('WEB_INTAKE_ASSERTION_FAILED') END`).bind(phone, excludeOrderId, ...cutoffs(rule, now, reservations));
+export function assertEligible(db: D1Database, rule: RepeatRule, phone: string, excludeOrderId: string, reservations: boolean, now = Date.now(), testOnly = false): D1PreparedStatement {
+  return db.prepare(`SELECT CASE WHEN NOT EXISTS(${blockingSql(testOnly)}) THEN 1 ELSE json('WEB_INTAKE_ASSERTION_FAILED') END`).bind(phone, excludeOrderId, ...cutoffs(rule, now, reservations));
 }
 
 // --- Test customers. Both records are written only by authenticated Admin routes. ---
 
 export const numberKey = (phone: string) => `seedexpress_test:number:${phone}`;
 export const linkKey = (tokenSha256: string) => `seedexpress_test:link:${tokenSha256}`;
+/** Set only by Admin's explicit owner-contact authorization. The number stays in the database, never in source. */
+export async function isOwnerContact(db: D1Database, phone: string): Promise<boolean> {
+  return Boolean(await db.prepare("SELECT 1 FROM configuration WHERE key=? AND json_extract(value,'$.owner')=1").bind(numberKey(phone)).first());
+}
 /** Only audited website tests/review releases count as tests for one-click start and contact autofill. */
 export const TEST_CONTACT_GENUINE_ORDERS_SQL = `SELECT 1 FROM orders o JOIN customers c ON c.id=o.customer_id
   WHERE (c.normalized_contact_number=?1 OR c.normalized_phone=?1 OR c.normalized_whatsapp_number=?1 OR c.wa_id=substr(?1,2))

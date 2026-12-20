@@ -9,6 +9,7 @@ import worker, { signRequest, type Env } from "../apps/web-intake/src/index";
 import { orderChatWaIdSql } from "@gfs/core";
 import { allocatePendingTrackingReferences, allocateTrackingReference, ARTICLE_NUMBER_PATTERN } from "../packages/core/src/tracking-allocation";
 import admin from "../apps/admin/src/index";
+import { activeLink, tokenHash } from "../apps/web-intake/src/eligibility";
 import { d1Changes } from "./helpers/d1-changes";
 import type { Content } from "../apps/web-intake/src/content";
 
@@ -1510,6 +1511,91 @@ describe("GFS-WEB-007 test customers and Admin Test Controls", () => {
         expect((await call("GET", `/v1/orders/${ref(90)}`)).body.tracking).toBe(retried.body.tracking);
         expect(count("tracking_references")).toBe(1);
       });
+    });
+  });
+
+  describe("GFS-WEB-032 owner test contact, mismatched links, search and cancel", () => {
+    const OWNER = "+923111111111", OWNER_LOCAL = "03111111111";
+    const tokenOf = (body: Record<string, unknown>) => String(body.url).split("#test=")[1]!;
+    const owner = (path: string, patch: Record<string, unknown> = {}) => controls(path, { phone: OWNER_LOCAL, confirmation: OWNER_LOCAL, ...patch });
+    const start = () => post("/api/seedexpress-test-controls/reset-order", { startTest: true, query: OWNER });
+    const search = async (query: string) => (await post("/api/seedexpress-test-controls/search", { query })).body as { contact: Record<string, unknown> | null; orders: Record<string, unknown>[] };
+    const cancel = (orderNumber: unknown) => post("/api/seedexpress-test-controls/orders/cancel", { orderNumber, confirmation: orderNumber, reason: "Test order cancelled by owner" });
+    const shipping = (phone: string, house: number) => ({ name: "Owner", phone, city: "Lakeview", address: `House ${house} Orchard Lane`, landmark: "Near the park" });
+    const stateOf = (orderNumber: unknown) => sqlite.prepare("SELECT state,payment_status,cancelled_at,archived_at FROM orders WHERE order_number=?").get(String(orderNumber)) as Record<string, unknown>;
+    const eligibility = (testToken: string, phone: string) => call("POST", "/v1/eligibility", { phone, address: "House 9 Orchard Lane", city: "Lakeview", testToken });
+    let genuine: string;
+
+    beforeEach(async () => {
+      genuine = String((await create(70, { shipping: shipping(OWNER, 70) })).body.orderNumber);
+      expect(await owner("numbers")).toMatchObject({ status: 409, body: { error: "NUMBER_HAS_CUSTOMER_ORDERS" } });
+      expect((await owner("numbers", { owner: true })).status).toBe(200);
+    });
+
+    it("places test orders through the link while the genuine order and public restriction stay", async () => {
+      const token = tokenOf((await start()).body);
+      expect((await call("GET", `/v1/catalog?test=${token}`)).body.test).toMatchObject({ contact: OWNER });
+      expect((await eligibility(token, OWNER)).body).toEqual({});
+      const before = JSON.stringify(stateOf(genuine));
+      const placed = await create(71, { testToken: token, shipping: shipping(OWNER, 71) });
+      expect(placed).toMatchObject({ status: 201, body: { test: true } });
+      expect(placed.body.tracking).toBeUndefined();
+      expect(JSON.stringify(stateOf(genuine))).toBe(before);
+      expect(await create(72, { shipping: shipping(OWNER, 72) })).toMatchObject({ status: 409, body: { error: { code: "REPEAT_LIMIT" } } });
+      // The test order itself restricts the test checkout until an explicit reset.
+      expect(await create(73, { testToken: token, shipping: shipping(OWNER, 73) })).toMatchObject({ status: 409, body: { error: { code: "REPEAT_LIMIT" } } });
+      const next = tokenOf((await start()).body);
+      expect(await create(74, { testToken: token, shipping: shipping(OWNER, 74) })).toMatchObject({ status: 403, body: { error: { code: "TEST_LINK_INVALID" } } });
+      expect((await create(75, { testToken: next, shipping: shipping(OWNER, 75) })).status).toBe(201);
+      expect(await create(76, { shipping: shipping(OWNER, 76) })).toMatchObject({ status: 409 });
+    });
+
+    it("refuses a mismatched, malformed, revoked or expired link at eligibility, not only at confirmation", async () => {
+      const token = tokenOf((await start()).body);
+      const refused = { status: 403, body: { error: { code: "TEST_LINK_INVALID" } } };
+      expect(await eligibility(token, "+923001234567")).toMatchObject(refused);
+      expect(await eligibility("x".repeat(43), OWNER)).toMatchObject(refused);
+      expect(await eligibility("short", OWNER)).toMatchObject(refused);
+      expect((await eligibility("", "+923001234567")).status).toBe(200);
+      expect((await owner("links/revoke")).status).toBe(200);
+      expect(await eligibility(token, OWNER)).toMatchObject(refused);
+      const fresh = tokenOf((await start()).body);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(Date.now() + 25 * 3_600_000);
+        expect(await activeLink(env.DB, await tokenHash(fresh))).toBeNull();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("finds orders by mobile and reference, labels them, and cancels only verified unfinished test orders", async () => {
+      const token = tokenOf((await start()).body);
+      const placed = await create(71, { testToken: token, shipping: shipping(OWNER, 71) });
+      const number = String(placed.body.orderNumber);
+      const listed = await search("+92 311 1111111");
+      expect(listed.contact).toMatchObject({ phone: OWNER, designated: true, owner: true, hasGenuineOrders: true, canTest: true });
+      expect(listed.orders.map((o) => [o.classification, o.canCancel])).toEqual(expect.arrayContaining([["TEST", true], ["Genuine", false]]));
+      expect((await search(number.replace("FS-", "TEST-"))).orders).toMatchObject([{ orderNumber: number }]);
+      const tracking = (await search(genuine)).orders[0]!.tracking;
+      expect((await search(String(tracking))).orders).toMatchObject([{ orderNumber: genuine, classification: "Genuine" }]);
+
+      expect(await cancel(genuine)).toMatchObject({ status: 409, body: { error: "NOT_A_TEST_ORDER" } });
+      const locked = count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET'");
+      expect(await cancel(number)).toMatchObject({ status: 200 });
+      expect(stateOf(number).cancelled_at).not.toBeNull();
+      expect(count("audit_log", "action='ORDER_CANCELLED'")).toBe(1);
+      // Cancelling is not resetting: the number is still restricted for test checkout.
+      expect(count("audit_log", "action='WEB_TEST_ELIGIBILITY_RESET'")).toBe(locked);
+      expect((await search(OWNER)).contact!.testNextEligibleAt).not.toBeNull();
+      expect(await cancel(number)).toMatchObject({ status: 409 });
+      expect((await post("/api/seedexpress-test-controls/reset-order", { query: OWNER })).status).toBe(200);
+      expect((await search(OWNER)).contact!.testNextEligibleAt).toBeNull();
+      expect(stateOf(genuine).cancelled_at).toBeNull();
+    });
+
+    it("needs the Admin session and CSRF token to search", async () => {
+      expect([401, 403]).toContain((await post("/api/seedexpress-test-controls/search", { query: OWNER }, {})).status);
+      expect((await post("/api/seedexpress-test-controls/search", { query: OWNER }, auth)).status).toBe(403);
+      expect(await post("/api/seedexpress-test-controls/search", { query: "abc" })).toMatchObject({ status: 422 });
     });
   });
 

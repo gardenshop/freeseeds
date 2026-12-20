@@ -27,7 +27,7 @@ import {
 import { allocateTrackingReference, autoAllocateTrackingReference, ARTICLE_SERIES_START, PUBLIC_ARTICLE_SQL, TRACKING_ELIGIBILITY_SQL } from "../../../packages/core/src/tracking-allocation";
 import { imageKey, imageMime, readPublished, type RepeatRule } from "./content";
 import { processMetaEvents, type MetaEnv } from "./meta";
-import { activeLink, assertEligible, HOLD_ACTION, isTestOrderSql, nextEligibleAt, TEST_CONTACT_GENUINE_ORDERS_SQL, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN, unpaidWebReservedAtSql } from "./eligibility";
+import { activeLink, assertEligible, HOLD_ACTION, isOwnerContact, isTestOrderSql, nextEligibleAt, TEST_CONTACT_GENUINE_ORDERS_SQL, testAdvanceAllowed, testOrderKey, tokenHash, TOKEN_PATTERN, unpaidWebReservedAtSql } from "./eligibility";
 
 export type Env = MetaEnv & {
   DB: D1Database;
@@ -188,8 +188,8 @@ async function householdBlockedUntil(env: Env, key: string, holdMs: number): Pro
 }
 
 /** The later of the phone rule and the address rule, or null when a new order is allowed now. Names no order. */
-async function blockedUntil(env: Env, rule: RepeatRule | null, phone: string, household: string | null): Promise<string | null> {
-  const phoneUntil = rule ? await nextEligibleAt(env.DB, rule, phone, "", true) : null;
+async function blockedUntil(env: Env, rule: RepeatRule | null, phone: string, household: string | null, testOnly = false): Promise<string | null> {
+  const phoneUntil = rule ? await nextEligibleAt(env.DB, rule, phone, "", true, Date.now(), testOnly) : null;
   const until = Math.max(phoneUntil ? Date.parse(phoneUntil) : 0, household ? await householdBlockedUntil(env, household, (rule?.holdMinutes ?? 120) * 60_000) : 0);
   return until ? new Date(until).toISOString() : null;
 }
@@ -199,10 +199,12 @@ async function eligibility(env: Env, body: ArrayBuffer): Promise<Response> {
   const { phone, address, city } = data;
   if (typeof phone !== "string" || !/^\+923[0-9]{9}$/.test(phone) || typeof address !== "string" || !address || typeof city !== "string" || !city) throw new Refusal(422, "INVALID_INPUT");
   const current = await catalog(env);
-  const test = typeof data.testToken === "string" && TOKEN_PATTERN.test(data.testToken) ? await activeLink(env.DB, await tokenHash(data.testToken)) : null;
+  // Refused here exactly as at confirmation: a test checkout is never allowed to continue as an ordinary one.
+  const test = data.testToken === "" ? null : typeof data.testToken === "string" && TOKEN_PATTERN.test(data.testToken) ? await activeLink(env.DB, await tokenHash(data.testToken)) : null;
+  if (data.testToken !== "" && test?.phone !== phone) throw new Refusal(403, "TEST_LINK_INVALID");
   const rule = current.content.repeat?.enabled ? current.content.repeat : null;
   // A test order takes no address claim, exactly as at confirmation.
-  const until = await blockedUntil(env, rule, phone, test?.phone === phone ? null : await householdKey(address.trim(), city.trim()));
+  const until = await blockedUntil(env, rule, phone, test ? null : await householdKey(address.trim(), city.trim()), test !== null && await isOwnerContact(env.DB, phone));
   return json(until ? { blockedUntil: until } : {});
 }
 
@@ -252,7 +254,7 @@ async function withEligibility(env: Env, orderId: string, order: OrderView): Pro
     const current = await catalog(env);
     const row = await env.DB.prepare("SELECT c.normalized_contact_number AS phone,c.normalized_address_hash AS household FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?").bind(orderId).first<{ phone: string; household: string | null }>();
     if (!row?.phone) return order;
-    const until = await blockedUntil(env, current.content.repeat?.enabled ? current.content.repeat : null, row.phone, order.test ? null : row.household);
+    const until = await blockedUntil(env, current.content.repeat?.enabled ? current.content.repeat : null, row.phone, order.test ? null : row.household, Boolean(order.test) && await isOwnerContact(env.DB, row.phone));
     return until ? { ...order, nextEligibleAt: until } : { ...order, canReorder: true };
   } catch { return order; }
 }
@@ -292,17 +294,18 @@ async function repeatRule(env: Env) {
 }
 
 /** The contact number of an order and whether it was created through a test link. */
-async function orderIdentity(env: Env, orderId: string): Promise<{ phone: string; test: boolean }> {
+async function orderIdentity(env: Env, orderId: string): Promise<{ phone: string; test: boolean; testOnly: boolean }> {
   const row = await env.DB.prepare(`SELECT c.normalized_contact_number AS phone,EXISTS(SELECT 1 FROM audit_log WHERE id=?2) AS test FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?1`)
     .bind(orderId, testOrderKey(orderId)).first<{ phone: string | null; test: number }>();
   if (!row?.phone) throw new Refusal(503, "ORDER_INCONSISTENT");
-  return { phone: row.phone, test: Number(row.test) === 1 };
+  const test = Number(row.test) === 1;
+  return { phone: row.phone, test, testOnly: test && await isOwnerContact(env.DB, row.phone) };
 }
 
-async function refuseIfBlocked(env: Env, phone: string, orderId: string, reservations: boolean) {
+async function refuseIfBlocked(env: Env, phone: string, orderId: string, reservations: boolean, testOnly: boolean) {
   const rule = await repeatRule(env);
   if (!rule) return;
-  const until = await nextEligibleAt(env.DB, rule, phone, orderId, reservations);
+  const until = await nextEligibleAt(env.DB, rule, phone, orderId, reservations, Date.now(), testOnly);
   if (until) throw new Refusal(409, "REPEAT_LIMIT", until);
 }
 
@@ -333,11 +336,13 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   if (!phone) throw new Refusal(422, "INVALID_SHIPPING");
   // Only a link issued in Admin, for this exact number, makes an order a test. Nothing the browser says does.
   let test: { link: string; advance: boolean } | null = null;
+  let testOnly = false;
   if (typeof testToken === "string") {
     const hash = await tokenHash(testToken);
     const link = await activeLink(env.DB, hash);
     if (!link || link.phone !== phone) throw new Refusal(403, "TEST_LINK_INVALID");
     test = { link: hash, advance: link.advance };
+    testOnly = await isOwnerContact(env.DB, phone);
   }
   const current = await catalog(env, test?.advance === true);
   if (payment === "advance" && !current.advanceEnabled) throw new Refusal(409, "ADVANCE_UNAVAILABLE");
@@ -355,7 +360,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   const orderId = `web-${(await sha256(requestKey(ref))).slice(0, 32)}`;
   const rule = current.content.repeat?.enabled ? current.content.repeat : null;
   if (rule) {
-    const until = await nextEligibleAt(env.DB, rule, phone, orderId, true);
+    const until = await nextEligibleAt(env.DB, rule, phone, orderId, true, Date.now(), testOnly);
     if (until) {
       const raced = await replay();
       if (raced) return raced;
@@ -390,7 +395,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
   try {
     await db.batch([
       // Evaluated inside the transaction, so of two simultaneous checkouts for one number only the first commits.
-      ...(rule ? [assertEligible(db, rule, phone, orderId, true)] : []),
+      ...(rule ? [assertEligible(db, rule, phone, orderId, true, Date.now(), testOnly)] : []),
       audit(requestKey(ref), "WEB_SEEDEXPRESS_REQUEST", { fingerprint }),
       ...(test ? [audit(testOrderKey(orderId), "WEB_SEEDEXPRESS_TEST_ORDER", { link: test.link })] : []),
       db.prepare(`INSERT INTO customers(id,wa_id,bsuid,bsuid_business_id,whatsapp_username,full_name,delivery_address,nearby_place,city,contact_number,normalized_phone,normalized_address_hash,created_at,updated_at,normalized_contact_number,whatsapp_number,normalized_whatsapp_number)
@@ -410,7 +415,7 @@ async function createOrder(env: Env, body: ArrayBuffer): Promise<Response> {
     const raced = await replay();
     if (raced) return raced;
     await db.prepare("DELETE FROM order_eligibility_locks WHERE household_key=? AND order_id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(household, orderId, orderId).run();
-    await refuseIfBlocked(env, phone, orderId, true);
+    await refuseIfBlocked(env, phone, orderId, true, testOnly);
     throw error;
   }
   return json(await answer(env, orderId), 201);
@@ -433,16 +438,16 @@ async function switchToCod(env: Env, ref: string, body: ArrayBuffer): Promise<Re
   if (before.total + current.tariff.cod !== data.expectedTotal) throw new Refusal(409, "OFFER_CHANGED");
   const owner = await orderIdentity(env, found.orderId);
   const rule = current.content.repeat?.enabled ? current.content.repeat : null;
-  await refuseIfBlocked(env, owner.phone, found.orderId, false);
+  await refuseIfBlocked(env, owner.phone, found.orderId, false, owner.testOnly);
   try {
     await env.DB.batch([
-      ...(rule ? [assertEligible(env.DB, rule, owner.phone, found.orderId, false)] : []),
+      ...(rule ? [assertEligible(env.DB, rule, owner.phone, found.orderId, false, Date.now(), owner.testOnly)] : []),
       ...codStatements(env, found.orderId, Number(data.expectedTotal), new Date().toISOString(), owner.test),
     ]);
   } catch {
     const after = await view(env, found.orderId);
     if (after.state === "COD_CONFIRMED") return json(await answer(env, found.orderId));
-    await refuseIfBlocked(env, owner.phone, found.orderId, false);
+    await refuseIfBlocked(env, owner.phone, found.orderId, false, owner.testOnly);
     throw new Refusal(409, "SWITCH_NOT_ALLOWED");
   }
   return json(await answer(env, found.orderId));
@@ -480,13 +485,13 @@ async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer)
   if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
   const owner = await orderIdentity(env, orderId);
   const rule = await repeatRule(env);
-  await refuseIfBlocked(env, owner.phone, orderId, false);
+  await refuseIfBlocked(env, owner.phone, orderId, false, owner.testOnly);
 
   await env.RECEIPTS.put(objectKey, body, { httpMetadata: { contentType: mime } });
   const now = new Date().toISOString(), db = env.DB;
   try {
     await db.batch([
-      ...(rule ? [assertEligible(db, rule, owner.phone, orderId, false)] : []),
+      ...(rule ? [assertEligible(db, rule, owner.phone, orderId, false, Date.now(), owner.testOnly)] : []),
       db.prepare(`INSERT INTO payment_receipts(id,payment_id,order_id,provider_media_id,r2_object_key,sha256,mime_type,size_bytes,submitted_at,created_at)
         SELECT ?,p.id,o.id,?,?,?,?,?,?,? FROM orders o JOIN payments p ON p.order_id=o.id
         WHERE o.id=? AND o.state='DETAILS_COMPLETED' AND o.payment_status='PENDING' AND o.archived_at IS NULL AND o.cancelled_at IS NULL AND o.total_payable=?
@@ -506,7 +511,7 @@ async function submitReceipt(env: Env, ref: string, url: URL, body: ArrayBuffer)
     // Only remove the object when no committed row points at it.
     if (!(await db.prepare("SELECT 1 FROM payment_receipts WHERE r2_object_key=?").bind(objectKey).first())) await env.RECEIPTS.delete(objectKey);
     if (await duplicate()) throw new Refusal(409, "DUPLICATE_TID");
-    await refuseIfBlocked(env, owner.phone, orderId, false);
+    await refuseIfBlocked(env, owner.phone, orderId, false, owner.testOnly);
     const after = await view(env, orderId);
     if (after.state !== "AWAITING_PAYMENT") throw new Refusal(409, after.state === "COD_CONFIRMED" ? "ORDER_IS_COD" : "RECEIPT_ALREADY_SUBMITTED");
     throw new Refusal(503, "UNAVAILABLE");
@@ -529,16 +534,16 @@ async function methodDetails(env: Env, id: string, qr: boolean, ref: string | nu
   if (env.WEB_ADVANCE_ENABLED !== "true" && !(orderId && await testAdvanceAllowed(env.DB, orderId))) throw new Refusal(409, "METHOD_UNAVAILABLE");
   const rule = orderId && !qr ? await repeatRule(env) : null;
   if (orderId && rule) {
-    const { phone } = await orderIdentity(env, orderId);
-    await refuseIfBlocked(env, phone, orderId, true);
+    const { phone, testOnly } = await orderIdentity(env, orderId);
+    await refuseIfBlocked(env, phone, orderId, true, testOnly);
     const now = new Date().toISOString();
     try {
       await env.DB.batch([
-        assertEligible(env.DB, rule, phone, orderId, true),
+        assertEligible(env.DB, rule, phone, orderId, true, Date.now(), testOnly),
         env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'CUSTOMER','ORDER',?,?,'{}',?)").bind(crypto.randomUUID(), HOLD_ACTION, orderId, `web:${orderId}`, now),
       ]);
     } catch (error) {
-      await refuseIfBlocked(env, phone, orderId, true);
+      await refuseIfBlocked(env, phone, orderId, true, testOnly);
       throw error;
     }
   }
@@ -577,7 +582,7 @@ export default {
       if (get && path === "/v1/catalog") {
         const token = url.searchParams.get("test");
         const link = token !== null && TOKEN_PATTERN.test(token) ? await activeLink(env.DB, await tokenHash(token)) : null;
-        const contact = link && /^\+923\d{9}$/.test(link.phone) && !(await env.DB.prepare(TEST_CONTACT_GENUINE_ORDERS_SQL).bind(link.phone).first()) ? link.phone : null;
+        const contact = link && /^\+923\d{9}$/.test(link.phone) && (await isOwnerContact(env.DB, link.phone) || !(await env.DB.prepare(TEST_CONTACT_GENUINE_ORDERS_SQL).bind(link.phone).first())) ? link.phone : null;
         return json({ ...(await catalog(env, link?.advance === true)), intakeEnabled: env.WEB_INTAKE_ENABLED === "true", ...(link ? { test: { advance: link.advance, ...(contact ? { contact } : {}) } } : {}) });
       }
       if (post && path === "/v1/orders") return await createOrder(env, body);

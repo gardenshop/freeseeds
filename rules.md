@@ -784,3 +784,16 @@ No production test runs during the freeze. Before any future authorized producti
 - Monitoring checkpoints: PKR 500, 1000, 2000, 3000, 5000, 7000; thresholds as GFS-WEB-030; nothing changes automatically.
 - Replaces the "unpublished" and "owner publishes" lines of GFS-WEB-029 and GFS-WEB-030.
 - Evidence: `seedexpress/docs/WEB-031-ACCEPTANCE.md`.
+
+## GFS-WEB-032: checkout repair, owner test contacts and frame navigation (owner brief, 2026-12-20) - protected
+
+- Root cause recorded: the only live test link belonged to another number, so the owner's test failed at final confirmation and returned to Step 4. JazzCash was not the cause.
+- A test link is checked at first open, at eligibility and again at final submission. An invalid, expired or mismatched link stops on its own screen; it never returns silently to a form step and never becomes a real order without a choice by the person.
+- A test link belongs to one number: it is filled in and locked. Test and public browser sessions are separate. A plain visit never inherits an old test link.
+- Owner test contacts (narrow amendment to GFS-WEB-007 and GFS-WEB-021): a number the owner has explicitly authorised as their own, with an audit record, may be issued test links and have test eligibility reset although it has genuine order history. Its test checkouts are limited only by other test orders. Genuine orders, their restrictions, payments and records are never changed by this.
+- Cancel and eligibility reset are separate actions. Only verified, unpaid, unfulfilled test orders without tracking are cancelled, through the audited Admin action, never by editing the database. A matching number alone never makes an order a test.
+- Admin search is one field (local or international mobile, FS, TEST, VPL, RGL) with the routine order actions in the main view.
+- Frames: offer, fertilizer and province advance on the choice itself; delivery details keep Continue; review and confirmation stay deliberate. A restored selection or arrow-key browsing does not advance. A double tap never skips a frame. Payment is never submitted automatically.
+- Offer row: the five packets with the published regular price struck through beside Rs.0. The regular price is editable Admin content; the owner states Rs.500. Delivery charges are not shown on the first frame; they show at province, summary and confirmation.
+- Customer wording: "Micronutrients Fertilizer" / "مائیکرونیوٹرینٹس کھاد"; seasonal, never winter. Internal identifiers, 25g, Rs.250 and dosage are unchanged.
+- Evidence: `seedexpress/docs/WEB-032-ACCEPTANCE.md`.

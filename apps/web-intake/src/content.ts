@@ -27,6 +27,8 @@ export type Content = {
   repeat?: RepeatRule;
   /** GFS-WEB-010B. Optional, but never in one language only. The website hides a block that is absent. */
   selectLabel?: Text; benefits?: Text; usage?: Text;
+  /** GFS-WEB-032: the regular price shown struck through beside the current seed price. Absent: not shown. */
+  referencePricePkr?: number;
 };
 export type RepeatRule = { enabled: boolean; days: number; holdMinutes: number; notice: Text; blocked: Text };
 export type Published = { version: number; content: Content };
@@ -81,6 +83,11 @@ export function parseContent(value: unknown): Content {
   const quantity = data.packetQuantity;
   if (typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100) throw new ContentInvalid("packetQuantity");
   out.packetQuantity = quantity;
+  const reference = data.referencePricePkr;
+  if (reference !== undefined) {
+    if (typeof reference !== "number" || !Number.isSafeInteger(reference) || reference < 1 || reference > 100_000) throw new ContentInvalid("referencePricePkr");
+    out.referencePricePkr = reference;
+  }
   if (!Array.isArray(data.seeds) || data.seeds.length < 1 || data.seeds.length > 60) throw new ContentInvalid("seeds");
   const names = new Set<string>();
   out.seeds = data.seeds.map((raw: unknown, index) => {
