@@ -808,3 +808,11 @@ No production test runs during the freeze. Before any future authorized producti
 - Retargeting and exclusion audiences are saved inventory. Attaching one to an ad set, or creating a lookalike, needs the owner's separate instruction.
 - Release freeze: after acceptance, production changes only by an explicit owner instruction for a release, or emergency recovery per seedexpress/docs/ROLLBACK.md. Order processing, Admin work and certificate renewal continue unchanged.
 - Evidence: `seedexpress/docs/WEB-033-ACCEPTANCE.md`.
+
+## GFS-WEB-034 Phase 1: owner decisions (2026-12-21) - protected
+
+- Phase 1 is audit and visual approval only. The GFS-WEB-033 production freeze stands; implementation needs a separate owner approval naming the release.
+- Video cover: an ad's thumbnail is a frame of its own video. Never upload a separate cover photo, and never replace the opening of a published video. Active ads stay read-only; any change is a new ad, with the owner's approval.
+- Numbers on every Urdu screen, page and creative are standard digits 0-9. Persian (۰-۹) and Arabic-Indic (٠-٩) digits are not displayed. Input fields may still accept them and convert them.
+- Ad artwork says seasonal, never winter, in Urdu as well (the word سردیوں is not used).
+- Evidence and visuals are kept with the owner reports, not in this public repository.
