@@ -1,5 +1,13 @@
 # Garden Shop Label Printer Rules
 
+## GFS-LP-087 Exact label geometry parity and temp storage
+
+- Preview, Image Print and PDF are ONE geometry: `resolveLabelGeometry()` (src/layout.ts) resolves the printer-safe transform, font scale and every box once per slot; `TEXT_FIT` is the single fit table; `chromeBaselinePx()` is the single baseline model. No renderer may shrink, offset or re-fit content a second time. The label outline is the calibrated border and is never transformed.
+- Label text is weight 700 (Arial/Helvetica Bold) with no kerning, no ligatures and no CSS letter-spacing in every output. CSS weights above 700 render Arial Black on Windows Chrome and cannot be reproduced in the PDF. PDF text must never use `maxWidth` and must be measured un-kerned (`plainWidth`).
+- Label strokes are exact-width inset box-shadows, not CSS borders (Chrome snaps borders to device pixels: 0.2 mm -> 0.265 mm). Equal outer extents are not enough: stroke thickness, text size, run width, baseline, barcode bars and a raster overlay must match.
+- Gate every label change with `npm run test:label-parity` and `npm run test:label-overlay` (fail closed), plus `npm run test:label-geometry` and `npm run test:browser`. Never rebaseline a screenshot to hide a parity mismatch. Details, root causes and measured before/after: `docs/MO51_LP087_GEOMETRY_PARITY.md`.
+- Permanent project temp paths (outside C): workspace `F:\Garden-Shop-Label-Printer-Workspace\{evidence,tmp,cache,pdf,playwright}`; override with `LP_WORKSPACE`. Every test imports `tests/lib/workspace.mjs` (sets TEMP/TMP for the test process and children only); `scripts/project-env.ps1` does the same for one shell session. Do NOT change system-wide TEMP/TMP, relocate the authorised Chrome profile, or run a blanket C-drive cleanup; move only verified, inactive project artifacts (copy, SHA256-verify, then remove the original).
+
 ## GFS-LP-086 Label geometry and barcode
 
 - Label PDF/print/preview content uses ONE shared scale for all 18 CUSTOM slots; only offsets differ, centred inside each slot's border-minus-0.4 mm and HP safe-edge interval. A4 is identity. Do not reintroduce per-edge scales (supersedes the LP-039 interior full-size rule).

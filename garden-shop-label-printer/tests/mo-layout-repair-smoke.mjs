@@ -1,3 +1,4 @@
+import { EVIDENCE_DIR } from "./lib/workspace.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -11,7 +12,7 @@ import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 
 const project = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const baseUrl = "http://127.0.0.1:4176";
-const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? "C:\\Users\\nazim\\AppData\\Local\\Temp\\kilo");
+const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? EVIDENCE_DIR);
 const chromePath = process.env.CHROME_PATH ?? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const auditEvents = [];
 const monitoring = createServer((request, response) => {

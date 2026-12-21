@@ -14,6 +14,8 @@ LP-085 verifies N76 Print MO Batch live with no source change (popup targets the
 
 LP-086 corrects label geometry: one shared content scale for all 18 CUSTOM slots, equal columns/rows, larger barcode and tracking text, centred 11-digit phone, with a PDF-measuring gate (`npm run test:label-geometry`). MO is untouched. See `docs/MO51_LP086_LABEL_GEOMETRY.md`.
 
+LP-087 makes Preview, Image Print and PDF one resolved geometry (shared transform, fit table, baseline model, exact-width strokes, Bold 700 without kerning) and moves development output to `F:\Garden-Shop-Label-Printer-Workspace`. Gates: `npm run test:label-parity` and `npm run test:label-overlay`. MO is untouched. See `docs/MO51_LP087_GEOMETRY_PARITY.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules

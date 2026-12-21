@@ -7,6 +7,8 @@ import {
 import "@fontsource/noto-naskh-arabic/arabic-400.css";
 import "@fontsource/noto-naskh-arabic/arabic-700.css";
 import {
+  LABEL_HEIGHT_MM,
+  LABEL_WIDTH_MM,
   PAPER_PRESETS,
   type PaperPresetId,
   getPaperPreset,
@@ -27,7 +29,7 @@ import {
 } from "./engine";
 import "./style.css";
 import "../public/label.css";
-import { CODE128_LAYOUT, CONTACT_TEXT_PADDING_MM, TRACKING_TEXT_FONT_PX, TRACKING_TEXT_LINE_HEIGHT, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
+import { chromeBaselinePx, FIELD_HEADING_BOX_MM, FIELD_HEADING_FONT_PX, FIELD_VALUE_TOP_MM, FOOTER_FROM_PADDING_MM, PROVINCE_PILL_PADDING_X_MM, PROVINCE_PILL_PADDING_Y_MM, PROVINCE_PILL_RADIUS_MM, TEXT_FIT, TO_TAG_PADDING_MM, TRACKING_PADDING_MM, vplContentBoxes, resolveLabelGeometry, CODE128_LAYOUT, CONTACT_TEXT_PADDING_MM, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
 import { normalizeTrackingReference, trackingLabelDisplay } from "./tracking-rules";
 import { restoreZeroFormattedCells } from "./xlsx";
 import { LABEL_REFERENCE_NOTICE, reserveLabelReference, updateLabelReferenceSource } from "./references";
@@ -276,29 +278,36 @@ function renderReview() {
   return `<section class="section-heading"><div><p class="kicker">DISPATCH / DATA REVIEW</p><h1>Review every parcel.</h1><p>${rows.length} imported · ${rows.filter((row) => row.warnings.length).length} flagged · ${rows.length - selected.size} available to select</p></div><button class="button secondary" id="newBatch">Start another batch</button></section><div class="toolbar"><label class="search">⌕ <input id="rowSearch" type="search" placeholder="Search name, city, product…" value="${esc(q)}"></label><button class="button ghost" id="selectAll">${selected.size === rows.length ? "Clear selection" : "Select all"}</button><span class="selection-count">${selected.size} selected</span></div><div class="table-wrap"><table><thead><tr><th></th><th>ORDER / NAME</th><th>CITY</th><th>TRACKING</th><th>PRODUCT</th><th>DECLARED VALUE</th><th>VALIDATION</th></tr></thead><tbody>${filtered.map(({ row, index }) => `<tr><td><input type="checkbox" data-select="${index}" ${selected.has(index) ? "checked" : ""} aria-label="Select row ${index + 1}"></td><td><button class="row-edit" data-edit="${index}"><b>${esc(row.orderId || "No Order ID")}</b><span>${esc(row.name || "Unnamed receiver")}</span></button></td><td>${esc([row.city, row.province].filter(Boolean).join(", ") || "—")}</td><td>${esc(row.tracking || "—")}</td><td>${esc(row.product || "—")}</td><td>${esc(row.cod || "—")}</td><td>${row.warnings.length ? `<span class="warning-badge" title="${esc(row.warnings.join("; "))}">${row.warnings.length} check${row.warnings.length > 1 ? "s" : ""}</span>` : '<span class="ok-badge">Ready</span>'}</td></tr>`).join("") || '<tr><td colspan="7" class="empty-row">No matching orders.</td></tr>'}</tbody></table></div><div class="button-row end"><button class="button primary" data-view="preview">Open A4 preview <span>→</span></button></div><p class="status-line" role="status">${esc(statusMessage)}</p>`;
 }
 
+/** Sheet slot (0-17) a label occupies, so the single-label preview shows the exact geometry that prints. */
+function individualPreviewSlot(index: number): number {
+  const position = currentOrders().findIndex((entry) => entry.index === index);
+  return position < 0 ? 0 : (position + startPosition - 1) % 18;
+}
+
 function boxStyle(box: { x: number; y: number; width: number; height: number }) {
   return `style="--box-x:${box.x}mm;--box-y:${box.y}mm;--box-width:${box.width}mm;--box-height:${box.height}mm"`;
 }
 
-function labelMarkup(row: Order, index: number, _compact = false) {
+function labelMarkup(row: Order, index: number, slot = 0) {
   const preset = currentPaperPreset();
-  const boxes = labelBoxes(preset);
+  const geometry = resolveLabelGeometry(preset, slot, hpP2055SafeArea);
+  const boxes = geometry.boxes;
   const phone = normalizePakistaniPhone(row.phone);
   const display = trackingLabelDisplay(row.tracking, row.cod);
-  const destination = destinationBoxes(document.createElement("canvas").getContext("2d")!, row.city, row.province, preset, display.expandDestination);
+  const destination = { container: geometry.map(destinationBoxes(document.createElement("canvas").getContext("2d")!, row.city, row.province, preset, display.expandDestination).container) };
   const blockedReason = printBlocker(row);
   const prefixClass = display.prefix === "UNKNOWN" ? "prefix-unknown" : `prefix-${display.prefix.toLowerCase()}`;
   const trackingBox = display.showAmountBox
-    ? `<div class="vpl-box layout-box ${display.error ? "invalid-amount" : ""}" ${boxStyle(boxes.vpl)} aria-label="${esc(display.error ?? `${display.prefix} ${display.declaredAmount}+${display.commission}`)}"><strong class="vpl-prefix">${display.prefix}</strong><div class="vpl-amount"><span class="vpl-declared">${display.declaredAmount ?? "FIX AMOUNT"}</span>${display.commission === undefined ? "" : `<span class="vpl-commission">+${display.commission}</span>`}</div></div>`
+    ? `<div class="vpl-box layout-box ${display.error ? "invalid-amount" : ""}" ${boxStyle(boxes.vpl)} aria-label="${esc(display.error ?? `${display.prefix} ${display.declaredAmount}+${display.commission}`)}"><strong class="vpl-prefix layout-box">${display.prefix}</strong><div class="vpl-amount layout-box"><span class="vpl-declared">${display.declaredAmount ?? "FIX AMOUNT"}</span>${display.commission === undefined ? "" : `<span class="vpl-commission">+${display.commission}</span>`}</div></div>`
     : display.prefix === "UNKNOWN"
       ? `<div class="prefix-warning layout-box" ${boxStyle(boxes.vpl)}>CHECK PREFIX</div>`
       : "";
-  return `<article class="label ${prefixClass} ${colorAccent ? "color-accent" : ""} ${blockedReason ? "layout-overflow" : ""}" data-label-index="${index}" data-paper-preset="${preset.id}" data-tracking-prefix="${display.prefix}" style="--label-width:${preset.labelWidthMm}mm;--label-height:${preset.labelHeightMm}mm"><div class="label-content">
+  return `<article class="label ${prefixClass} ${colorAccent ? "color-accent" : ""} ${blockedReason ? "layout-overflow" : ""}" data-label-index="${index}" data-slot="${slot}" data-paper-preset="${preset.id}" data-tracking-prefix="${display.prefix}" style="--label-width:${preset.labelWidthMm}mm;--label-height:${preset.labelHeightMm}mm;--sx:${geometry.transform.scaleX * preset.labelWidthMm / LABEL_WIDTH_MM};--sy:${geometry.transform.scaleY * preset.labelHeightMm / LABEL_HEIGHT_MM};--fs:${geometry.fontScale}"><div class="label-content">
     <span class="tracking-value layout-box" ${boxStyle(boxes.trackingText)}->${esc(row.tracking)}</span>
     <canvas class="barcode-canvas layout-box" ${boxStyle(boxes.barcode)} data-barcode="${index}" data-source="${esc(row.tracking)}" aria-label="Code 128 barcode"></canvas>
     <span class="tracking-divider layout-box" ${boxStyle(boxes.trackingDivider)} aria-hidden="true"></span>
     ${trackingBox}
-    <div class="destination layout-box ${display.expandDestination ? "expanded-destination" : ""}" ${boxStyle(destination.container)}><strong class="city-text">${esc(row.city)}</strong><span class="province-text">${esc(row.province)}</span></div>
+    <div class="destination layout-box ${display.expandDestination ? "expanded-destination" : ""}" ${boxStyle(destination.container)}><strong class="city-text layout-box">${esc(row.city)}</strong><span class="province-text layout-box">${esc(row.province)}</span></div>
     <div class="order-product-frame layout-box" ${boxStyle(boxes.orderProduct)} aria-hidden="true"></div>
     <div class="order-id layout-box" ${boxStyle(boxes.orderId)}><span class="field-heading">Order ID</span><strong class="printed-reference">${esc(row.printedReference)}</strong></div>
     <span class="contact-divider layout-box" ${boxStyle(boxes.contactDivider)} aria-hidden="true"></span>
@@ -331,28 +340,32 @@ function overflowingLayoutFields(row: Order): string[] {
   // Same scaled geometry the PDF/print use (shared HP transform), so a text drop can never be silent.
   const hp = preset.id === "CUSTOM" && hpP2055SafeArea ? labelContentTransform(preset, 0, true) : undefined;
   const sx = hp?.scaleX ?? 1, sy = hp?.scaleY ?? 1, sf = Math.min(sx, sy);
-  const check = (text: string, box: { width: number; height: number }, max: number, min: number, bold = false, wrap = true, lineHeight = 1) =>
-    !text.trim() || fitTextMm(context, text, box.width * sx, box.height * sy, max * sf, min * sf, bold, lineHeight, wrap).fits;
+  type Spec = { max: number; min: number; bold: boolean; wrap: boolean; lineHeight: number };
+  const check = (text: string, box: { width: number; height: number }, spec: Spec, maxOverride?: number) =>
+    !text.trim() || fitTextMm(context, text, box.width * sx, box.height * sy, (maxOverride ?? spec.max) * sf, spec.min * sf, spec.bold, spec.lineHeight, spec.wrap).fits;
+  const mmx = preset.labelWidthMm / LABEL_WIDTH_MM, mmy = preset.labelHeightMm / LABEL_HEIGHT_MM;
+  const cityMax = display.expandDestination ? TEXT_FIT.city.expandedMax : usesArabicScript(row.city) ? TEXT_FIT.city.arabicMax : TEXT_FIT.city.max;
   const checks: Array<[string, boolean]> = [
-    ["tracking text", check(row.tracking, boxes.trackingText, TRACKING_TEXT_FONT_PX.max, TRACKING_TEXT_FONT_PX.min, true, false, TRACKING_TEXT_LINE_HEIGHT)],
-    ["printed reference", check(row.printedReference, { width: boxes.orderId.width, height: boxes.orderId.height - 1.35 * preset.labelHeightMm / 44 }, 11, 8, false, false)],
-    ["product", check(row.product, boxes.productValue, 10, 6.5, true, false, 1)],
-    ["destination city", check(row.city, destination.city, usesArabicScript(row.city) ? 10.5 : 15, 7, true, true, 0.95)],
-    ["province", check(row.province, destination.province, 9.5, 6, true, true, destination.province.height > 3.1 ? 0.95 : 1)],
-    ["receiver name", check(row.name, recipient.name, 12, 9, true, true, 1)],
-    ["address", check(row.address, recipient.address, 11, 8, false, true, 1.08)],
-    ["landmark", check(row.landmark, boxes.landmark, 9.5, 7.5, false, true, 1)],
-    ["contact heading", check("Contact Number", { width: boxes.contact.width, height: 1.3 * preset.labelHeightMm / 44 }, 6.3, 4.5, true, false, 0.95)],
-    ["phone", check(normalizePakistaniPhone(row.phone) ?? "", { width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * preset.labelWidthMm / 65, height: boxes.contact.height - 1.35 * preset.labelHeightMm / 44 }, 12, 9, true, false, 1)],
-    ["From", check("From:", boxes.footerFrom, 9, 7, true, false, 1)],
-    ["sender", check("Garden Shop", boxes.footerSender, 10, 6.5, true, false, 1)],
-    ["footer address", check(LABEL_FOOTER_ADDRESS, boxes.footerAddress, 8, 6.5, false, false, 1)],
-    ["product heading", check("Product:", boxes.productLabel, 7.5, 6.5, true, false, 1)],
+    ["tracking text", check(row.tracking, { width: boxes.trackingText.width - 2 * TRACKING_PADDING_MM * mmx, height: boxes.trackingText.height }, TEXT_FIT.tracking)],
+    ["printed reference", check(row.printedReference, { width: boxes.orderId.width, height: boxes.orderId.height - FIELD_VALUE_TOP_MM * mmy }, TEXT_FIT.reference)],
+    ["product", check(row.product, boxes.productValue, TEXT_FIT.product)],
+    ["destination city", check(row.city, destination.city, TEXT_FIT.city, cityMax)],
+    ["province", check(row.province, { width: destination.province.width - 2 * PROVINCE_PILL_PADDING_X_MM * mmx, height: destination.province.height - 2 * PROVINCE_PILL_PADDING_Y_MM * mmy }, { ...TEXT_FIT.province, lineHeight: destination.province.height > 3.1 ? 0.95 : 1 })],
+    ["receiver name", check(row.name, recipient.name, TEXT_FIT.receiver)],
+    ["address", check(row.address, recipient.address, TEXT_FIT.address)],
+    ["landmark", check(row.landmark, boxes.landmark, TEXT_FIT.landmark)],
+    ["phone", check(normalizePakistaniPhone(row.phone) ?? "", { width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * mmx, height: boxes.contact.height - FIELD_VALUE_TOP_MM * mmy }, TEXT_FIT.contact)],
+    ["To tag", check("To:", { width: boxes.toTag.width - 2 * TO_TAG_PADDING_MM * mmx, height: boxes.toTag.height }, TEXT_FIT.toTag)],
+    ["From", check("From:", { width: boxes.footerFrom.width - FOOTER_FROM_PADDING_MM * mmx, height: boxes.footerFrom.height }, TEXT_FIT.footerFrom)],
+    ["sender", check("Garden Shop", boxes.footerSender, TEXT_FIT.footerSender)],
+    ["footer address", check(LABEL_FOOTER_ADDRESS, boxes.footerAddress, TEXT_FIT.footerAddress)],
+    ["product heading", check("Product:", boxes.productLabel, TEXT_FIT.productLabel)],
   ];
   if (display.showAmountBox && display.declaredAmount !== undefined && display.commission !== undefined) {
-    const widthPx = (boxes.vpl.width - 1) * 96 / 25.4;
-    const heightPx = 5 * preset.labelHeightMm / 44 * 96 / 25.4;
-    const fit = fitCommissionExpression(context, String(display.declaredAmount), display.commission, widthPx, heightPx);
+    const amountBox = vplContentBoxes(preset).amount;
+    const widthPx = amountBox.width * sx * 96 / 25.4;
+    const heightPx = amountBox.height * sy * 96 / 25.4;
+    const fit = fitCommissionExpression(context, String(display.declaredAmount), display.commission, widthPx, heightPx, TEXT_FIT.amount.max * sf, TEXT_FIT.amount.min * sf);
     checks.push(["declared amount and commission", fit.fits]);
   }
   return checks.filter(([, fits]) => !fits).map(([field]) => field);
@@ -396,13 +409,13 @@ function renderPreview() {
   const pageItems = Array.from({ length: preset.rows * preset.columns }, (_, slot) => {
     const orderIndex = currentPage * 18 + slot - (startPosition - 1);
     return orderIndex >= 0 && chosen[orderIndex]
-      ? labelMarkup(chosen[orderIndex].row, chosen[orderIndex].index)
+      ? labelMarkup(chosen[orderIndex].row, chosen[orderIndex].index, slot)
       : '<div class="empty-label" aria-hidden="true"></div>';
   });
   const row = activeLabel >= 0 ? rows[activeLabel] : undefined;
   const rowBlocker = row ? printBlocker(row) : undefined;
   const paperStyle = `--zoom:${zoom};--page-width:${preset.widthMm}mm;--page-height:${preset.heightMm}mm;--label-width:${preset.labelWidthMm}mm;--label-height:${preset.labelHeightMm}mm;--page-padding-x:${preset.columnStartsMm[0]}mm;--page-padding-y:${preset.rowStartsMm[0]}mm;--grid-gap-x:${preset.columnGapMm}mm;--grid-gap-y:${preset.rowGapMm}mm`;
-  return `<section class="section-heading"><div><p class="kicker">LAYOUT / ${esc(preset.label)}</p><h1>Sheet preview.</h1><p>${preset.labelWidthMm} × ${preset.labelHeightMm} mm labels · 3 columns × 6 rows · ${preset.columnGapMm} / ${preset.rowGapMm} mm gutters</p></div><div class="preview-controls"><button class="button secondary" id="zoomOut" aria-label="Zoom out">−</button><span>${Math.round(zoom * 100)}%</span><button class="button secondary" id="zoomIn" aria-label="Zoom in">+</button></div></section><div class="preview-layout"><div class="sheet-scroller"><div class="sheet" style="${paperStyle}">${pageItems.join("")}</div></div><aside class="preview-aside"><span class="kicker">BATCH SHEET</span><strong>${chosen.length} <small>labels</small></strong><div class="page-nav"><button id="prevPage" ${currentPage <= 0 ? "disabled" : ""}>←</button><span>Page ${currentPage + 1} / ${pages}</span><button id="nextPage" ${currentPage >= pages - 1 ? "disabled" : ""}>→</button></div><label>Start at position<select id="startPosition">${Array.from({ length: 18 }, (_, i) => `<option value="${i + 1}" ${startPosition === i + 1 ? "selected" : ""}>Label ${i + 1}</option>`).join("")}</select></label>${row ? `<div class="individual-preview"><span class="kicker">INDIVIDUAL LABEL · ROW ${row.rowNumber}</span>${labelMarkup(row, activeLabel, true)}</div>${rowBlocker ? `<p class="mapping-warning" role="alert">Selected label cannot print: ${esc(rowBlocker)} Review this complete field before printing.</p>` : ""}` : '<p class="micro">Click an order below or in Review to inspect its label.</p>'}<button class="button primary full" data-view="print">Continue to print <span>→</span></button></aside></div><div class="preview-selection">${chosen
+  return `<section class="section-heading"><div><p class="kicker">LAYOUT / ${esc(preset.label)}</p><h1>Sheet preview.</h1><p>${preset.labelWidthMm} × ${preset.labelHeightMm} mm labels · 3 columns × 6 rows · ${preset.columnGapMm} / ${preset.rowGapMm} mm gutters</p></div><div class="preview-controls"><button class="button secondary" id="zoomOut" aria-label="Zoom out">−</button><span>${Math.round(zoom * 100)}%</span><button class="button secondary" id="zoomIn" aria-label="Zoom in">+</button></div></section><div class="preview-layout"><div class="sheet-scroller"><div class="sheet" style="${paperStyle}">${pageItems.join("")}</div></div><aside class="preview-aside"><span class="kicker">BATCH SHEET</span><strong>${chosen.length} <small>labels</small></strong><div class="page-nav"><button id="prevPage" ${currentPage <= 0 ? "disabled" : ""}>←</button><span>Page ${currentPage + 1} / ${pages}</span><button id="nextPage" ${currentPage >= pages - 1 ? "disabled" : ""}>→</button></div><label>Start at position<select id="startPosition">${Array.from({ length: 18 }, (_, i) => `<option value="${i + 1}" ${startPosition === i + 1 ? "selected" : ""}>Label ${i + 1}</option>`).join("")}</select></label>${row ? `<div class="individual-preview"><span class="kicker">INDIVIDUAL LABEL · ROW ${row.rowNumber}</span>${labelMarkup(row, activeLabel, individualPreviewSlot(activeLabel))}</div>${rowBlocker ? `<p class="mapping-warning" role="alert">Selected label cannot print: ${esc(rowBlocker)} Review this complete field before printing.</p>` : ""}` : '<p class="micro">Click an order below or in Review to inspect its label.</p>'}<button class="button primary full" data-view="print">Continue to print <span>→</span></button></aside></div><div class="preview-selection">${chosen
     .slice(currentPage * 18, currentPage * 18 + 18)
     .map(
       ({ row, index }) =>
@@ -1558,21 +1571,18 @@ async function renderBarcode(canvas: HTMLCanvasElement, tracking: string) {
   });
 }
 
-/** The barcode scales with the label content, so its scan-safe module width must be judged after the shared HP transform. */
-function barcodeContentScaleX(): number {
-  const preset = currentPaperPreset();
-  return preset.id === "CUSTOM" && hpP2055SafeArea ? labelContentTransform(preset, 0, true).scaleX : 1;
-}
-
 /** One barcode footprint for every output path: width ≤ box (never more than 1.5x natural), full box height; only the bar height grows. */
 function barcodeFootprintMm(naturalWidthPx: number, box: { width: number; height: number }): { width: number; height: number } {
   return { width: Math.min(box.width, naturalWidthPx / (96 / 25.4) * 1.5), height: box.height };
 }
 
 function sizeBarcode(canvas: HTMLCanvasElement, index: number): boolean {
-  const box = labelBoxes(currentPaperPreset()).barcode;
+  const preset = currentPaperPreset();
+  const box = labelBoxes(preset).barcode;
+  const slot = Number(canvas.closest<HTMLElement>(".label")?.dataset.slot ?? 0);
+  const transform = resolveLabelGeometry(preset, slot, hpP2055SafeArea).transform;
   const footprint = barcodeFootprintMm(canvas.width, box);
-  const moduleMm = footprint.width * barcodeContentScaleX() * CODE128_LAYOUT.moduleWidthPx / canvas.width;
+  const moduleMm = footprint.width * transform.scaleX * CODE128_LAYOUT.moduleWidthPx / canvas.width;
   if (moduleMm < CODE128_LAYOUT.minimumModuleMm) {
     const label = canvas.closest<HTMLElement>(".label");
     canvas.style.visibility = "hidden";
@@ -1580,8 +1590,8 @@ function sizeBarcode(canvas: HTMLCanvasElement, index: number): boolean {
     return false;
   }
   canvas.style.visibility = "visible";
-  canvas.style.setProperty("--bar-width", `${footprint.width}mm`);
-  canvas.style.setProperty("--bar-height", `${footprint.height}mm`);
+  canvas.style.setProperty("--bar-width", `${footprint.width * transform.scaleX}mm`);
+  canvas.style.setProperty("--bar-height", `${footprint.height * transform.scaleY}mm`);
   return true;
 }
 
@@ -1631,15 +1641,18 @@ function measureLabels(root: ParentNode = document, canvasDocument: Document = d
     .forEach((label) => {
       const rowIndex = Number(label.dataset.labelIndex),
         row = rows[rowIndex];
+      const geometry = resolveLabelGeometry(preset, Number(label.dataset.slot ?? 0), hpP2055SafeArea);
+      const fontScale = geometry.fontScale;
       label.classList.toggle("has-warning", Boolean(row?.warnings.length));
       let overflow = false;
       const setBox = (selector: string, box: { x: number; y: number; width: number; height: number }) => {
         const element = label.querySelector<HTMLElement>(selector);
         if (!element) return;
-        element.style.setProperty("--box-x", `${box.x}mm`);
-        element.style.setProperty("--box-y", `${box.y}mm`);
-        element.style.setProperty("--box-width", `${box.width}mm`);
-        element.style.setProperty("--box-height", `${box.height}mm`);
+        const resolved = geometry.map(box);
+        element.style.setProperty("--box-x", `${resolved.x}mm`);
+        element.style.setProperty("--box-y", `${resolved.y}mm`);
+        element.style.setProperty("--box-width", `${resolved.width}mm`);
+        element.style.setProperty("--box-height", `${resolved.height}mm`);
       };
       const display = row ? trackingLabelDisplay(row.tracking, row.cod) : trackingLabelDisplay("", "");
       const recipient = recipientBoxes(context, row?.name ?? "", preset);
@@ -1647,32 +1660,44 @@ function measureLabels(root: ParentNode = document, canvasDocument: Document = d
       setBox(".address-text", recipient.address);
       const destination = destinationBoxes(context, row?.city ?? "", row?.province ?? "", preset, display.expandDestination);
       setBox(".destination", destination.container);
+      // Children of the destination, the VPL capsule: label-relative resolved boxes expressed relative to their container.
+      const containerBox = geometry.map(destination.container);
+      const setChild = (selector: string, container: { x: number; y: number }, resolved: { x: number; y: number; width: number; height: number }) => {
+        const element = label.querySelector<HTMLElement>(selector);
+        if (!element) return;
+        element.style.setProperty("--box-x", `${resolved.x - container.x}mm`);
+        element.style.setProperty("--box-y", `${resolved.y - container.y}mm`);
+        element.style.setProperty("--box-width", `${resolved.width}mm`);
+        element.style.setProperty("--box-height", `${resolved.height}mm`);
+      };
+      setChild(".city-text", containerBox, geometry.map(destination.city));
+      const provinceBox = geometry.map(destination.province);
+      setChild(".province-text", containerBox, provinceBox);
+      const vplBoxes = vplContentBoxes(preset);
+      const vplBox = geometry.boxes.vpl;
+      setChild(".vpl-prefix", vplBox, geometry.map(vplBoxes.prefix));
+      setChild(".vpl-amount", vplBox, geometry.map(vplBoxes.amount));
       const destinationElement = label.querySelector<HTMLElement>(".destination");
-      destinationElement?.style.setProperty("--city-row-height", `${destination.city.height}mm`);
-      destinationElement?.style.setProperty("--province-row-height", `${destination.province.height}mm`);
       destinationElement?.classList.toggle("long-province", destination.province.height > 3.1);
       destinationElement?.classList.toggle("short-province", destination.province.height < 3.1);
       destinationElement?.classList.toggle("expanded-destination", display.expandDestination);
-      const fit = (selector: string, text: string, max: number, min: number, bold = false, wrap = true, availableWidth?: number) => {
+      type FitSpec = { max: number; min: number; bold: boolean; wrap: boolean; lineHeight: number };
+      /** Fits text into the element's own resolved box (fractional px, never integer client sizes) using the shared TEXT_FIT table. */
+      const fit = (selector: string, text: string, spec: FitSpec, availableWidth?: number, maxOverride?: number) => {
         const element = label.querySelector<HTMLElement>(selector);
         if (!element || !text) return;
-        if (availableWidth !== undefined) {
-          element.style.width = "max-content";
-          element.style.maxWidth = `${availableWidth}px`;
-          element.style.boxSizing = "border-box";
-        }
+        const rect = element.getBoundingClientRect();
         const style = canvasDocument.defaultView?.getComputedStyle(element);
-        const reserved = 0;
-        const width = (availableWidth ?? element.clientWidth) - (style ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) : 0) - reserved;
-        const height = element.clientHeight - (style ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) : 0);
-        const lineHeight = style?.lineHeight && style.lineHeight !== "normal"
-          ? parseFloat(style.lineHeight) / Math.max(1, parseFloat(style.fontSize))
-          : 1.15;
+        const padX = style ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) : 0;
+        const padY = style ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) : 0;
+        const width = (availableWidth ?? rect.width) - padX;
+        const height = rect.height - padY;
         const zoomScale = label.closest(".sheet") ? zoom : 1;
-        const result = fitTextPx(context, text, width, height, max * zoomScale, min * zoomScale, bold, lineHeight, wrap);
+        const result = fitTextPx(context, text, width, height, (maxOverride ?? spec.max) * zoomScale * fontScale, spec.min * zoomScale * fontScale, spec.bold, spec.lineHeight, spec.wrap);
         element.style.fontFamily = labelFontFamily(text);
+        element.style.lineHeight = String(spec.lineHeight);
         element.dir = usesArabicScript(text) ? "rtl" : "ltr";
-        element.style.whiteSpace = wrap ? "pre-line" : "nowrap";
+        element.style.whiteSpace = spec.wrap ? "pre-line" : "nowrap";
         element.textContent = result.lines.join("\n");
         element.style.fontSize = String(result.fontSize) + "px";
         const clipped = !result.fits || element.scrollWidth > element.clientWidth + 1;
@@ -1680,45 +1705,63 @@ function measureLabels(root: ParentNode = document, canvasDocument: Document = d
         if (clipped) element.setAttribute("data-text-overflow", "true");
         else element.removeAttribute("data-text-overflow");
         if (clipped) overflow = true;
+        return result;
       };
-      fit(".tracking-value", row?.tracking || "", TRACKING_TEXT_FONT_PX.max, TRACKING_TEXT_FONT_PX.min, true, false);
-      fit(".printed-reference", row?.printedReference || "", 11, 8, false, false);
-      fit(".product-value", row?.product || "", 10, 6.5, true, false);
+      const zoomed = label.closest(".sheet") ? zoom : 1;
+      fit(".tracking-value", row?.tracking || "", TEXT_FIT.tracking);
+      fit(".printed-reference", row?.printedReference || "", TEXT_FIT.reference);
+      fit(".product-value", row?.product || "", TEXT_FIT.product);
       if (display.showAmountBox) {
-        fit(".vpl-prefix", display.prefix, 6.5, 5.5, true, false);
+        fit(".vpl-prefix", display.prefix, TEXT_FIT.vplPrefix);
         const amount = label.querySelector<HTMLElement>(".vpl-declared");
         const commission = label.querySelector<HTMLElement>(".vpl-commission");
         const amountLine = label.querySelector<HTMLElement>(".vpl-amount");
         if (amount && amountLine && display.declaredAmount !== undefined && display.commission !== undefined) {
           amount.textContent = String(display.declaredAmount);
           if (commission) commission.textContent = `+${display.commission}`;
+          const lineRect = amountLine.getBoundingClientRect();
           const result = fitCommissionExpression(
             context,
             amount.textContent,
             display.commission,
-            amountLine.clientWidth,
-            amountLine.clientHeight,
-            20 * (label.closest(".sheet") ? zoom : 1),
-            8 * (label.closest(".sheet") ? zoom : 1),
+            lineRect.width,
+            lineRect.height,
+            TEXT_FIT.amount.max * fontScale * zoomed,
+            TEXT_FIT.amount.min * fontScale * zoomed,
           );
           amount.style.fontSize = `${result.fontSize}px`;
           if (commission) commission.style.fontSize = `${result.commissionFontSize}px`;
           amountLine.classList.toggle("text-overflow", !result.fits);
           if (!result.fits) overflow = true;
-        } else if (amount) fit(".vpl-declared", "FIX AMOUNT", 12, 7, true, false);
+        } else if (amount) fit(".vpl-declared", "FIX AMOUNT", { max: 12, min: 7, bold: true, wrap: false, lineHeight: 1 });
       }
-      fit(".city-text", row?.city || "", display.expandDestination ? 20 : usesArabicScript(row?.city || "") ? 10.5 : 15, 7, true);
-      const provinceWidth = destination.province.width * 96 / 25.4;
-      fit(".province-text", row?.province || "", 9.5, 6, true, false, provinceWidth);
-      fit(".receiver-name", row?.name || "", 12, 9, true);
-      fit(".address-text", label.querySelector<HTMLElement>(".address-text")?.textContent ?? "", 11, 8);
-      fit(".nearby-label", "Near by:", 9.5, 7.5, true, false);
-      fit(".landmark", row?.landmark || "", 9.5, 7.5);
-      fit(".contact-number", normalizePakistaniPhone(row?.phone ?? "") ?? "", 12, 9, true, false);
-      fit(".product-label", "Product:", 7.5, 6.5, true, false);
-      fit(".footer-from", "From:", 12, 9, true, false);
-      fit(".footer-sender", "Garden Shop", 10, 6.5, true, false);
-      fit(".footer-address", LABEL_FOOTER_ADDRESS, 8, 6.5, false, false);
+      const cityMax = display.expandDestination ? TEXT_FIT.city.expandedMax : usesArabicScript(row?.city || "") ? TEXT_FIT.city.arabicMax : TEXT_FIT.city.max;
+      fit(".city-text", row?.city || "", TEXT_FIT.city, undefined, cityMax);
+      // Province pill: text fitted inside the box minus the pill padding, then the pill hugs the fitted text, centred in its box.
+      const provinceElement = label.querySelector<HTMLElement>(".province-text");
+      if (provinceElement && row?.province) {
+        const padXmm = PROVINCE_PILL_PADDING_X_MM * geometry.transform.scaleX * preset.labelWidthMm / LABEL_WIDTH_MM;
+        const mmToPx = 96 / 25.4 * zoomed;
+        const provinceFit = fit(".province-text", row.province, { ...TEXT_FIT.province, lineHeight: destination.province.height > 3.1 ? 0.95 : 1 }, (provinceBox.width - 2 * padXmm) * mmToPx + 0);
+        if (provinceFit) {
+          context.fontKerning = "none";
+          context.font = `700 ${provinceFit.fontSize}px ${labelFontFamily(row.province)}`;
+          const textMm = context.measureText(provinceFit.lines.join(" ")).width / mmToPx;
+          const pillWidth = Math.min(provinceBox.width, textMm + 2 * padXmm);
+          provinceElement.style.setProperty("--box-width", `${pillWidth}mm`);
+          provinceElement.style.setProperty("--box-x", `${provinceBox.x - containerBox.x + (provinceBox.width - pillWidth) / 2}mm`);
+        }
+      }
+      fit(".receiver-name", row?.name || "", TEXT_FIT.receiver);
+      fit(".address-text", label.querySelector<HTMLElement>(".address-text")?.textContent ?? "", TEXT_FIT.address);
+      fit(".nearby-label", "Near by:", TEXT_FIT.nearby);
+      fit(".landmark", row?.landmark || "", TEXT_FIT.landmark);
+      fit(".contact-number", normalizePakistaniPhone(row?.phone ?? "") ?? "", TEXT_FIT.contact);
+      fit(".to-heading", "To:", TEXT_FIT.toTag);
+      fit(".product-label", "Product:", TEXT_FIT.productLabel);
+      fit(".footer-from", "From:", TEXT_FIT.footerFrom);
+      fit(".footer-sender", "Garden Shop", TEXT_FIT.footerSender);
+      fit(".footer-address", LABEL_FOOTER_ADDRESS, TEXT_FIT.footerAddress);
       label.classList.toggle("layout-overflow", overflow);
       if (overflow && row && !row.warnings.some((warning) => warning.startsWith("Text does not fit")))
         row.warnings.push("Text does not fit at minimum readable size; edit the record before printing.");
@@ -1754,15 +1797,6 @@ function preparePrintLayout(popup: Window): Promise<void> {
 
 function openPrintPopup(items: Array<{ row: Order; index: number }>, position: number) {
   const preset = currentPaperPreset();
-  const hpP2055SafeCss = preset.id === "CUSTOM" && hpP2055SafeArea
-    ? `<style>${Array.from({ length: preset.rows * preset.columns }, (_, slot) => {
-      const transform = labelContentTransform(preset, slot, true);
-      if (transform.offsetX === 0 && transform.offsetY === 0 && transform.scaleX === 1 && transform.scaleY === 1) return "";
-      const css = (value: number) => Number(value.toFixed(8));
-      const cell = `.print-sheet>.label:nth-child(${slot + 1})`;
-      return `${cell}>.label-content{transform:translate(${css(transform.offsetX)}mm,${css(transform.offsetY)}mm) scale(${css(transform.scaleX)},${css(transform.scaleY)});transform-origin:top left}`;
-    }).join("\n")}</style>`
-    : "";
   const popup = window.open("", "_blank");
   if (!popup) return undefined;
   const pages = pagesForCount(items.length, position);
@@ -1770,13 +1804,13 @@ function openPrintPopup(items: Array<{ row: Order; index: number }>, position: n
     `<main class="print-sheet ${pageNo < pages - 1 ? "page-break" : ""}">${Array.from({ length: 18 }, (_, slot) => {
       const index = pageNo * 18 + slot - (position - 1);
       return index >= 0 && items[index]
-        ? labelMarkup(items[index].row, items[index].index)
+        ? labelMarkup(items[index].row, items[index].index, slot)
         : '<div class="empty-label" aria-hidden="true"></div>';
     }).join("")}</main>`,
   ).join("");
   popup.document.open();
   const screenMargin = preset.id === "CUSTOM" ? "0" : "12mm";
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Garden Shop labels</title><link rel="stylesheet" href="/label.css"><style>@page{size:${preset.widthMm}mm ${preset.heightMm}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;width:${preset.widthMm}mm;height:${preset.heightMm}mm;background:#fff}.print-sheet{width:${preset.widthMm}mm;height:${preset.heightMm}mm;padding:${preset.rowStartsMm[0]}mm ${preset.columnStartsMm[0]}mm;display:grid;grid-template-columns:repeat(${preset.columns},${preset.labelWidthMm}mm);grid-template-rows:repeat(${preset.rows},${preset.labelHeightMm}mm);column-gap:${preset.columnGapMm}mm;row-gap:${preset.rowGapMm}mm;overflow:hidden}.page-break{break-after:page}.empty-label{width:${preset.labelWidthMm}mm;height:${preset.labelHeightMm}mm}@media screen{body{width:${preset.widthMm}mm;margin:${screenMargin} auto}}</style>${hpP2055SafeCss}</head><body>${sheets}</body></html>`);
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Garden Shop labels</title><link rel="stylesheet" href="/label.css"><style>@page{size:${preset.widthMm}mm ${preset.heightMm}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;width:${preset.widthMm}mm;height:${preset.heightMm}mm;background:#fff}.print-sheet{width:${preset.widthMm}mm;height:${preset.heightMm}mm;padding:${preset.rowStartsMm[0]}mm ${preset.columnStartsMm[0]}mm;display:grid;grid-template-columns:repeat(${preset.columns},${preset.labelWidthMm}mm);grid-template-rows:repeat(${preset.rows},${preset.labelHeightMm}mm);column-gap:${preset.columnGapMm}mm;row-gap:${preset.rowGapMm}mm;overflow:hidden}.page-break{break-after:page}.empty-label{width:${preset.labelWidthMm}mm;height:${preset.labelHeightMm}mm}@media screen{body{width:${preset.widthMm}mm;margin:${screenMargin} auto}}</style></head><body>${sheets}</body></html>`);
   popup.addEventListener("load", async () => {
     await Promise.all(
       [...popup.document.querySelectorAll<HTMLCanvasElement>("canvas[data-barcode]")].map(async (canvas) => {
@@ -2176,29 +2210,41 @@ async function makePdf(items = currentOrders(), position = startPosition) {
       const trackingDisplay = trackingLabelDisplay(row.tracking, row.cod);
       const safeTransform = labelContentTransform(preset, geometry.slot, hpP2055SafeArea);
       const mapContentBox = (box: (typeof boxes)[keyof typeof boxes]) => transformLabelContentBox(box, safeTransform);
-      const drawBoxText = async (
+      type TextOptions = { valign?: "top" | "center" | "bottom"; padLeft?: number; padRight?: number; fixedFontPx?: number; maxFont?: number };
+      type TextSpec = { max: number; min: number; bold: boolean; wrap: boolean; lineHeight: number };
+      const mmPerPx = 25.4 / 96;
+      // Un-kerned advance sum: the PDF text operator never kerns, while pdf-lib widthOfTextAtSize applies AFM kerning pairs.
+      const plainWidth = (face: { widthOfTextAtSize: (text: string, size: number) => number }, value: string, size: number) => Array.from(value).reduce((sum, ch) => sum + face.widthOfTextAtSize(ch, size), 0);
+      const fontScale = Math.min(safeTransform.scaleX, safeTransform.scaleY);
+      /**
+       * Draws text inside an already RESOLVED box (same geometry the DOM uses): paddings, fit table, line height and the
+       * baseline rule are shared with Preview / Image Print, so nothing is re-shrunk or re-positioned for the PDF.
+       */
+      const drawResolvedText = async (
         text: string,
-        box: (typeof boxes)[keyof typeof boxes],
-        maxFont: number,
-        minFont: number,
-        isBold = false,
+        resolved: { x: number; y: number; width: number; height: number },
+        spec: TextSpec,
         color = rgb(0, 0, 0),
         align: "left" | "center" | "right" = "left",
-        lineHeight = 1,
-        wrap = true,
         fieldName = "label text",
+        options: TextOptions = {},
       ) => {
-        const safeBox = mapContentBox(box);
-        const safeFontScale = Math.min(safeTransform.scaleX, safeTransform.scaleY);
-        const fit = fitTextMm(measure, text, safeBox.width, safeBox.height, maxFont * safeFontScale, minFont * safeFontScale, isBold, lineHeight, wrap);
+        const padLeft = (options.padLeft ?? 0) * safeTransform.scaleX, padRight = (options.padRight ?? 0) * safeTransform.scaleX;
+        const safeBox = { x: resolved.x + padLeft, y: resolved.y, width: resolved.width - padLeft - padRight, height: resolved.height };
+        const isBold = spec.bold, lineHeight = spec.lineHeight;
+        const fit = options.fixedFontPx !== undefined
+          ? { fontSize: options.fixedFontPx * fontScale, lines: [text], fits: true }
+          : fitTextMm(measure, text, safeBox.width, safeBox.height, (options.maxFont ?? spec.max) * fontScale, spec.min * fontScale, isBold, lineHeight, spec.wrap);
         if (!fit.fits) {
           if (!row.warnings.some((warning) => warning.startsWith("Text does not fit"))) row.warnings.push(`Text does not fit: ${fieldName}. Edit this record before printing.`);
           return;
         }
+        const lineMm = fit.fontSize * mmPerPx * lineHeight;
+        const blockMm = fit.lines.length * lineMm;
+        const offsetMm = options.valign === "top" ? 0 : options.valign === "bottom" ? safeBox.height - blockMm : (safeBox.height - blockMm) / 2;
         if (usesComplexScript(text)) {
           await document.fonts.load(`${isBold ? "700 " : ""}${fit.fontSize}px "Noto Naskh Arabic"`);
           const scale = 4;
-          const pxPerMm = 96 / 25.4;
           const widthPx = safeBox.width * pxPerMm;
           const canvas = document.createElement("canvas");
           canvas.width = Math.ceil(widthPx * scale);
@@ -2207,14 +2253,14 @@ async function makePdf(items = currentOrders(), position = startPosition) {
           if (!ctx) throw new Error("COMPLEX_TEXT_CANVAS_UNAVAILABLE");
           ctx.scale(scale, scale);
           ctx.fillStyle = "#000";
-          ctx.font = `${isBold ? "900 " : "400 "}${fit.fontSize}px ${labelFontFamily(text)}`;
+          ctx.font = `${isBold ? "700 " : "400 "}${fit.fontSize}px ${labelFontFamily(text)}`;
           const rtl = usesArabicScript(text);
           ctx.direction = rtl ? "rtl" : "ltr";
           ctx.textAlign = rtl ? "right" : align;
           ctx.textBaseline = "top";
           fit.lines.forEach((lineText, lineIndex) => {
             const left = align === "center" ? widthPx / 2 : align === "right" || rtl ? widthPx : 0;
-            ctx.fillText(lineText, left, lineIndex * fit.fontSize * lineHeight, widthPx);
+            ctx.fillText(lineText, left, offsetMm * pxPerMm + lineIndex * fit.fontSize * lineHeight + fit.fontSize * (lineHeight - 1) / 2, widthPx);
           });
           const image = await pdf.embedPng(canvas.toDataURL("image/png"));
           pdfPage.drawImage(image, {
@@ -2226,37 +2272,44 @@ async function makePdf(items = currentOrders(), position = startPosition) {
           return;
         }
         const size = fit.fontSize * 0.75;
-        const lineHeightMm = (fit.fontSize * lineHeight) / (96 / 25.4);
         fit.lines.forEach((lineText, lineIndex) => {
-          const baselineMm = safeBox.y + (lineIndex + 0.86) * lineHeightMm;
-          const textWidth = (isBold ? bold : font).widthOfTextAtSize(lineText, size);
+          // Chrome's line box: baseline = line top + size * (lineHeight / 2 + (ascent - descent) / 2); the block is aligned like the DOM flex box.
+          const baselineMm = safeBox.y + offsetMm + chromeBaselinePx(fit.fontSize, lineHeight, lineIndex) * mmPerPx;
+          const textWidth = plainWidth(isBold ? bold : font, lineText, size);
           const boxWidth = safeBox.width * mm;
           const left = align === "center" ? (boxWidth - textWidth) / 2 : align === "right" ? boxWidth - textWidth : 0;
           pdfPage.drawText(lineText, {
-            x: (xMm + safeBox.x) * mm + Math.max(0, left),
+            x: (xMm + safeBox.x) * mm + left,
             y: pageH - (yMm + baselineMm) * mm,
             size,
             font: isBold ? bold : font,
-            maxWidth: Math.max(1, boxWidth - Math.max(0, left)),
             color,
           });
         });
       };
+      const drawBoxText = (
+        text: string,
+        box: (typeof boxes)[keyof typeof boxes],
+        spec: TextSpec,
+        color = rgb(0, 0, 0),
+        align: "left" | "center" | "right" = "left",
+        fieldName = "label text",
+        options: TextOptions = {},
+      ) => drawResolvedText(text, mapContentBox(box), spec, color, align, fieldName, options);
       const fillRect = (box: { x: number; y: number; width: number; height: number }, color: ReturnType<typeof rgb>) => {
         const safeBox = mapContentBox(box);
         pdfPage.drawRectangle({ x: (xMm + safeBox.x) * mm, y: pageH - (yMm + safeBox.y + safeBox.height) * mm, width: safeBox.width * mm, height: safeBox.height * mm, color });
       };
       const drawCommissionExpression = (declared: number, commission: number, box: (typeof boxes)[keyof typeof boxes]) => {
         const safeBox = mapContentBox(box);
-        const safeFontScale = Math.min(safeTransform.scaleX, safeTransform.scaleY);
         const fit = fitCommissionExpression(
           measure,
           String(declared),
           commission,
           safeBox.width * pxPerMm,
           safeBox.height * pxPerMm,
-          20 * safeFontScale,
-          8 * safeFontScale,
+          TEXT_FIT.amount.max * fontScale,
+          TEXT_FIT.amount.min * fontScale,
         );
         if (!fit.fits) {
           if (!row.warnings.some((warning) => warning.startsWith("Text does not fit"))) row.warnings.push("Text does not fit: declared amount and commission. Edit this record before printing.");
@@ -2266,71 +2319,91 @@ async function makePdf(items = currentOrders(), position = startPosition) {
         const feeSize = fit.commissionFontSize * 0.75;
         const amountText = String(declared);
         const feeText = `+${commission}`;
-        const amountWidth = bold.widthOfTextAtSize(amountText, amountSize);
-        const feeWidth = font.widthOfTextAtSize(feeText, feeSize);
-        const gap = 0.75;
+        const amountWidth = plainWidth(bold, amountText, amountSize);
+        const feeWidth = plainWidth(font, feeText, feeSize);
+        const gap = 0.25 * mm;
         const boxWidth = safeBox.width * mm;
-        const startX = (xMm + safeBox.x) * mm + Math.max(0, (boxWidth - amountWidth - gap - feeWidth) / 2);
-        const baseline = pageH - (yMm + safeBox.y + safeBox.height / 2) * mm - amountSize * 0.3;
-        pdfPage.drawText(amountText, { x: startX, y: baseline, size: amountSize, font: bold, maxWidth: amountWidth, color: rgb(0, 0, 0) });
-        pdfPage.drawText(feeText, { x: startX + amountWidth + gap, y: baseline + (amountSize - feeSize) * 0.25, size: feeSize, font, maxWidth: feeWidth, color: rgb(0.28, 0.28, 0.28) });
+        const startX = (xMm + safeBox.x) * mm + (boxWidth - amountWidth - gap - feeWidth) / 2;
+        // DOM: one flex line (line-height 1, baseline aligned), centred in the amount box.
+        const baselineMm = safeBox.y + (safeBox.height - fit.fontSize * mmPerPx) / 2 + chromeBaselinePx(fit.fontSize, 1, 0) * mmPerPx;
+        const baseline = pageH - (yMm + baselineMm) * mm;
+        pdfPage.drawText(amountText, { x: startX, y: baseline, size: amountSize, font: bold, color: rgb(0, 0, 0) });
+        pdfPage.drawText(feeText, { x: startX + amountWidth + gap, y: baseline, size: feeSize, font, color: rgb(0.333, 0.333, 0.333) });
       };
+      // Strokes sit INSIDE their box edge (like a CSS border-box); only the label's own calibrated outline keeps its centred stroke.
+      const roundedPath = (width: number, height: number, r: number) => `M ${r} 0 L ${width - r} 0 Q ${width} 0 ${width} ${r} L ${width} ${height - r} Q ${width} ${height} ${width - r} ${height} L ${r} ${height} Q 0 ${height} 0 ${height - r} L 0 ${r} Q 0 0 ${r} 0 Z`;
       const outline = (box: { x: number; y: number; width: number; height: number }, radius: number, stroke: number, color?: ReturnType<typeof rgb>, applySafeArea = true) => {
-        const outlineBox = applySafeArea ? mapContentBox(box) : box;
-        const left = (xMm + outlineBox.x) * mm;
-        const top = pageH - (yMm + outlineBox.y) * mm;
-        const r = radius * mm;
-        const width = outlineBox.width * mm;
-        const height = outlineBox.height * mm;
-        pdfPage.drawSvgPath(`M ${r} 0 L ${width - r} 0 Q ${width} 0 ${width} ${r} L ${width} ${height - r} Q ${width} ${height} ${width - r} ${height} L ${r} ${height} Q 0 ${height} 0 ${height - r} L 0 ${r} Q 0 0 ${r} 0 Z`, { x: left, y: top, borderColor: rgb(0, 0, 0), borderWidth: stroke * mm, ...(color ? { color } : {}) });
+        const resolved = applySafeArea ? mapContentBox(box) : box;
+        const inset = applySafeArea ? stroke / 2 : 0;
+        const outlineBox = { x: resolved.x + inset, y: resolved.y + inset, width: resolved.width - 2 * inset, height: resolved.height - 2 * inset };
+        pdfPage.drawSvgPath(roundedPath(outlineBox.width * mm, outlineBox.height * mm, Math.max(0, radius - inset) * mm), { x: (xMm + outlineBox.x) * mm, y: pageH - (yMm + outlineBox.y) * mm, borderColor: rgb(0, 0, 0), borderWidth: stroke * mm, ...(color ? { color } : {}) });
       };
+      const vplBoxes = vplContentBoxes(preset);
       outline(boxes.outline, 1, 0.2, undefined, false);
       if (trackingDisplay.showAmountBox) outline(boxes.vpl, 1, 0.5);
-      await drawBoxText(row.tracking, boxes.trackingText, TRACKING_TEXT_FONT_PX.max, TRACKING_TEXT_FONT_PX.min, true, rgb(0, 0, 0), "center", TRACKING_TEXT_LINE_HEIGHT, false, "tracking value");
+      await drawBoxText(row.tracking, boxes.trackingText, TEXT_FIT.tracking, rgb(0, 0, 0), "center", "tracking value", { padLeft: TRACKING_PADDING_MM * scaleX, padRight: TRACKING_PADDING_MM * scaleX });
       if (trackingDisplay.showAmountBox) {
-        await drawBoxText(trackingDisplay.prefix, { ...boxes.vpl, x: boxes.vpl.x + 0.3 * scaleX, y: boxes.vpl.y + 0.1 * scaleY, width: boxes.vpl.width - 0.6 * scaleX, height: 1.6 * scaleY }, 6.5, 5.5, true, rgb(0, 0, 0), "center", 0.95, false, `${trackingDisplay.prefix} heading`);
+        await drawBoxText(trackingDisplay.prefix, vplBoxes.prefix, TEXT_FIT.vplPrefix, rgb(0, 0, 0), "center", `${trackingDisplay.prefix} heading`);
         if (trackingDisplay.declaredAmount !== undefined && trackingDisplay.commission !== undefined) {
-          drawCommissionExpression(trackingDisplay.declaredAmount, trackingDisplay.commission, { ...boxes.vpl, x: boxes.vpl.x + 0.3 * scaleX, y: boxes.vpl.y + 1.8 * scaleY, width: boxes.vpl.width - 0.6 * scaleX, height: 5 * scaleY });
+          drawCommissionExpression(trackingDisplay.declaredAmount, trackingDisplay.commission, vplBoxes.amount);
         }
       } else if (trackingDisplay.prefix === "UNKNOWN") {
         outline(boxes.vpl, 1, 0.5);
-        await drawBoxText("CHECK PREFIX", boxes.vpl, 8, 6, true, rgb(0, 0, 0), "center", 1, false, "unsupported tracking prefix");
+        await drawBoxText("CHECK PREFIX", boxes.vpl, { max: 8, min: 6, bold: true, wrap: false, lineHeight: 1 }, rgb(0, 0, 0), "center", "unsupported tracking prefix");
       }
       fillRect(boxes.trackingDivider, rgb(0, 0, 0));
       const destination = destinationBoxes(measure, row.city, row.province, preset, trackingDisplay.expandDestination);
-      await drawBoxText(row.city, destination.city, usesArabicScript(row.city) ? 10.5 : 15, 7, true, rgb(0, 0, 0), "center", 0.95, true, "destination city");
-      outline(destination.province, 1.2, 0.2, rgb(0, 0, 0));
-      await drawBoxText(row.province, { ...destination.province, x: destination.province.x + 0.8 * scaleX, y: destination.province.y + 0.15 * scaleY, width: destination.province.width - 1.6 * scaleX, height: destination.province.height - 0.3 * scaleY }, 8.5, 6, true, rgb(1, 1, 1), "center", destination.province.height > 3.1 * scaleY ? 0.95 : 1, true, "destination province");
-
+      const cityMax = trackingDisplay.expandDestination ? TEXT_FIT.city.expandedMax : usesArabicScript(row.city) ? TEXT_FIT.city.arabicMax : TEXT_FIT.city.max;
+      await drawBoxText(row.city, destination.city, TEXT_FIT.city, rgb(0, 0, 0), "center", "destination city", { valign: trackingDisplay.expandDestination ? "center" : "bottom", maxFont: cityMax });
+      {
+        // Province pill: text fitted inside the box minus the pill padding, then the pill hugs the fitted text, centred in its box (same rule as the DOM).
+        const provinceLineHeight = destination.province.height > 3.1 ? 0.95 : 1;
+        const provinceSpec = { ...TEXT_FIT.province, lineHeight: provinceLineHeight };
+        const resolved = mapContentBox(destination.province);
+        const padX = PROVINCE_PILL_PADDING_X_MM * scaleX * safeTransform.scaleX, padY = PROVINCE_PILL_PADDING_Y_MM * scaleY * safeTransform.scaleY;
+        const provinceFit = fitTextMm(measure, row.province, resolved.width - 2 * padX, resolved.height - 2 * padY, provinceSpec.max * fontScale, provinceSpec.min * fontScale, true, provinceLineHeight, false);
+        if (!provinceFit.fits) {
+          if (!row.warnings.some((warning) => warning.startsWith("Text does not fit"))) row.warnings.push("Text does not fit: province. Edit this record before printing.");
+        } else {
+          const textMm = plainWidth(bold, provinceFit.lines.join(" "), provinceFit.fontSize * 0.75) / mm;
+          const pillWidth = Math.min(resolved.width, textMm + 2 * padX);
+          const pill = { x: resolved.x + (resolved.width - pillWidth) / 2, y: resolved.y, width: pillWidth, height: resolved.height };
+          pdfPage.drawSvgPath(roundedPath(pill.width * mm, pill.height * mm, PROVINCE_PILL_RADIUS_MM * scaleX * safeTransform.scaleX * mm), { x: (xMm + pill.x) * mm, y: pageH - (yMm + pill.y) * mm, color: rgb(0, 0, 0) });
+          // Draw at the size already fitted above (the DOM does not re-fit inside the hugging pill).
+          await drawResolvedText(row.province, { x: pill.x, y: pill.y + padY, width: pill.width, height: pill.height - 2 * padY }, provinceSpec, rgb(1, 1, 1), "center", "province", { valign: "center", fixedFontPx: provinceFit.fontSize / fontScale });
+        }
+      }
       outline(boxes.to, 1, 0.3);
       const tagBox = mapContentBox(boxes.toTag);
       const tagWidth = tagBox.width * mm;
       const tagHeight = tagBox.height * mm;
       pdfPage.drawSvgPath(`M 0 0 L ${tagWidth * 0.86} 0 L ${tagWidth} ${tagHeight / 2} L ${tagWidth * 0.86} ${tagHeight} L 0 ${tagHeight} Z`, { x: (xMm + tagBox.x) * mm, y: pageH - (yMm + tagBox.y) * mm, color: rgb(0.03, 0.03, 0.03) });
-      await drawBoxText("To:", boxes.toTag, 12, 10, true, rgb(1, 1, 1), "center", 1, true, "To tag");
+      await drawBoxText("To:", boxes.toTag, TEXT_FIT.toTag, rgb(1, 1, 1), "left", "To tag", { padLeft: TO_TAG_PADDING_MM * scaleX, padRight: TO_TAG_PADDING_MM * scaleX });
       const recipient = recipientBoxes(measure, row.name, preset);
-      await drawBoxText(row.name, recipient.name, 12, 9, true, rgb(0, 0, 0), "left", 1, true, "receiver name");
-      await drawBoxText(row.address, recipient.address, 11, 8, false, rgb(0, 0, 0), "left", 1.08, true, "address");
-      await drawBoxText("Near by:", boxes.nearbyLabel, 9.5, 7.5, true, rgb(0, 0, 0), "left", 1, false, "Near by caption");
-      await drawBoxText(row.landmark, boxes.landmark, 9.5, 7.5, false, rgb(0, 0, 0), "left", 1, true, "Near by value");
-      outline(boxes.orderProduct, 0.8, 0.25);
+      await drawBoxText(row.name, recipient.name, TEXT_FIT.receiver, rgb(0, 0, 0), "left", "receiver name");
+      await drawBoxText(row.address, recipient.address, TEXT_FIT.address, rgb(0, 0, 0), "left", "address", { valign: "top" });
+      await drawBoxText("Near by:", boxes.nearbyLabel, TEXT_FIT.nearby, rgb(0, 0, 0), "left", "Near by caption");
+      await drawBoxText(row.landmark, boxes.landmark, TEXT_FIT.landmark, rgb(0, 0, 0), "left", "Near by value");
+      outline(boxes.orderProduct, 0, 0.2);
       fillRect(boxes.contactDivider, rgb(0, 0, 0));
-      const referenceHeading = { ...boxes.orderId, y: boxes.orderId.y + 0.1 * scaleY, height: 1.3 * scaleY };
-      const referenceValue = { ...boxes.orderId, y: boxes.orderId.y + 1.35 * scaleY, height: boxes.orderId.height - 1.35 * scaleY };
-      const contactHeading = { ...boxes.contact, y: boxes.contact.y + 0.1 * scaleY, height: 1.3 * scaleY };
-      const contactValue = { ...boxes.contact, x: boxes.contact.x + CONTACT_TEXT_PADDING_MM * scaleX, width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * scaleX, y: boxes.contact.y + 1.35 * scaleY, height: boxes.contact.height - 1.35 * scaleY };
-      await drawBoxText("Order ID", referenceHeading, 6.3, 4.5, true, rgb(0, 0, 0), "left", 1, false, "Order ID caption");
-      await drawBoxText(row.printedReference, referenceValue, 11, 8, false, rgb(0, 0, 0), "left", 1, false, "printed reference");
-      await drawBoxText("Contact Number", contactHeading, 6.3, 4.5, true, rgb(0, 0, 0), "left", 1, false, "contact caption");
-      await drawBoxText(normalizePakistaniPhone(row.phone)!, contactValue, 12, 9, true, rgb(0, 0, 0), "center", 1, false, "contact number");
-      outline(boxes.product, 0, 0.2);
-      await drawBoxText("Product:", boxes.productLabel, 7.5, 6.5, true, rgb(0, 0, 0), "left", 1, false, "Product caption");
-      await drawBoxText(row.product, boxes.productValue, 10, 6.5, true, rgb(0, 0, 0), "left", 1, false, "product");
+      const headingBox = (box: (typeof boxes)[keyof typeof boxes]) => ({ ...box, y: box.y + FIELD_HEADING_BOX_MM.top * scaleY, height: FIELD_HEADING_BOX_MM.height * scaleY });
+      const valueBox = (box: (typeof boxes)[keyof typeof boxes]) => ({ ...box, y: box.y + FIELD_VALUE_TOP_MM * scaleY, height: box.height - FIELD_VALUE_TOP_MM * scaleY });
+      const headingColor = rgb(0x4f / 255, 0x55 / 255, 0x4e / 255);
+      const headingSpec = { max: FIELD_HEADING_FONT_PX, min: FIELD_HEADING_FONT_PX, bold: true, wrap: false, lineHeight: 1 };
+      await drawBoxText("Order ID", headingBox(boxes.orderId), headingSpec, headingColor, "left", "Order ID caption", { fixedFontPx: FIELD_HEADING_FONT_PX });
+      await drawBoxText(row.printedReference, valueBox(boxes.orderId), TEXT_FIT.reference, rgb(0, 0, 0), "left", "printed reference");
+      await drawBoxText("Contact Number", headingBox(boxes.contact), headingSpec, headingColor, "left", "contact caption", { fixedFontPx: FIELD_HEADING_FONT_PX });
+      await drawBoxText(normalizePakistaniPhone(row.phone)!, valueBox(boxes.contact), TEXT_FIT.contact, rgb(0, 0, 0), "center", "contact number", { padLeft: CONTACT_TEXT_PADDING_MM * scaleX, padRight: CONTACT_TEXT_PADDING_MM * scaleX });
+      // Product row: CSS draws a top and a bottom rule only.
+      fillRect({ ...boxes.product, height: 0.2 }, rgb(0.2, 0.2, 0.2));
+      fillRect({ ...boxes.product, y: boxes.product.y + boxes.product.height - 0.2, height: 0.2 }, rgb(0.2, 0.2, 0.2));
+      await drawBoxText("Product:", boxes.productLabel, TEXT_FIT.productLabel, rgb(0, 0, 0), "left", "Product caption");
+      await drawBoxText(row.product, boxes.productValue, TEXT_FIT.product, rgb(0, 0, 0), "left", "product");
       fillRect({ ...boxes.footer, height: 0.2 }, rgb(0, 0, 0));
-      await drawBoxText("From:", boxes.footerFrom, 9, 7, true, rgb(0, 0, 0), "left", 1, false, "From caption");
-      await drawBoxText("Garden Shop", boxes.footerSender, 10, 7, true, colorAccent ? rgb(0.14, 0.38, 0.18) : rgb(0, 0, 0), "left", 1, false, "sender name");
+      await drawBoxText("From:", boxes.footerFrom, TEXT_FIT.footerFrom, rgb(0, 0, 0), "left", "From caption", { padLeft: FOOTER_FROM_PADDING_MM * scaleX });
+      await drawBoxText("Garden Shop", boxes.footerSender, TEXT_FIT.footerSender, colorAccent ? rgb(0.14, 0.38, 0.18) : rgb(0, 0, 0), "left", "sender name");
       fillRect(boxes.footerDivider, rgb(0, 0, 0));
-      await drawBoxText(LABEL_FOOTER_ADDRESS, boxes.footerAddress, 8, 6.5, false, rgb(0, 0, 0), "left", 1, false, "footer address");
+      await drawBoxText(LABEL_FOOTER_ADDRESS, boxes.footerAddress, TEXT_FIT.footerAddress, rgb(0, 0, 0), "left", "footer address");
 
       if (row.tracking) {
         const barcode = await renderBarcodeSvg(row.tracking);

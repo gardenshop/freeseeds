@@ -1,4 +1,5 @@
 // Renders pages of a label PDF to PNG for visual inspection: node tests/label-pdf-render.mjs <pdf> <outPrefix> [scale]
+import "./lib/workspace.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";

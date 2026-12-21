@@ -1,4 +1,5 @@
 // LP-076: transactional import. Synthetic records only. Workbook A -> B -> A (same filename), invalid file, MO state.
+import "./lib/workspace.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";

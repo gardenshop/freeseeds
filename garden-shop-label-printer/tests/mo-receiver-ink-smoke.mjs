@@ -1,4 +1,5 @@
 // LP-076 focused reproduction: Receiver name/address ink validation with synthetic data only.
+import "./lib/workspace.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";

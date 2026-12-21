@@ -1,3 +1,4 @@
+import { evidenceFor } from "./lib/workspace.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { PDFDocument } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const project = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const tempRoot = process.env.LP_TEST_EVIDENCE_DIR ?? "C:\\Users\\nazim\\AppData\\Local\\Temp\\kilo\\gfs-lp065-n2";
+const tempRoot = process.env.LP_TEST_EVIDENCE_DIR ?? evidenceFor("mo-n2");
 const evidence = resolve(tempRoot);
 const recordCount = Number(process.env.LP_TEST_MO_AMOUNT_ROWS ?? "2");
 const amountValue = "550";

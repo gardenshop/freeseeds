@@ -1,6 +1,7 @@
 // LP-081 N76 acceptance on the full saved 14-field layout (geometry sanitized in LP-080; synthetic records only).
 // MODE=fit     : Intimation SenderName keeps the approved 17pt and receives values that fit the saved box -> full PDF/print acceptance.
 // MODE=long    : same layout, long synthetic sender values -> must stay BLOCKED (genuine geometry conflict, never silently shrunk).
+import { evidenceFor } from "./lib/workspace.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { PDFDocument } from "pdf-lib";
 
 const mode = process.env.MODE ?? "fit";
 const project = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? "C:\\Users\\nazim\\AppData\\Local\\Temp\\kilo\\gfs-lp081");
+const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? evidenceFor("mo-n76"));
 const port = "4197", baseUrl = `http://127.0.0.1:${port}`;
 const chromePath = process.env.CHROME_PATH ?? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const tuples = [

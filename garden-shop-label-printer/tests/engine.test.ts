@@ -3,7 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { zipSync } from "fflate";
 import { readSheet as readXlsxSheet } from "read-excel-file/node";
 import { A4, A4_LABEL_COLUMNS_MM, A4_LABEL_ROWS_MM, A4_POINTS, addA4Page, detectMapping, findAmbiguousMappings, fitText, getPaperPreset, labelBox, LABEL_HEIGHT_MM, LABELS_PER_PAGE, LABEL_WIDTH_MM, normalizeAddressText, normalizePakistaniPhone, normalizeRows, pagePoints, pagesForCount, parseCsv, safeContactRemoval, safeCsvCell } from "../src/engine";
-import { fitCommissionExpression, HP_P2055_SAFE_EDGE_MM, LABEL_FOOTER, LABEL_LAYOUT, destinationBoxes, formatVpl, labelBoxes, labelContentTransform, LABEL_BORDER_CLEARANCE_MM, recipientBoxes, transformLabelContentBox, transformLabelContentPoint } from "../src/layout";
+import { chromeBaselinePx, resolveLabelGeometry, TEXT_FIT, fitCommissionExpression, HP_P2055_SAFE_EDGE_MM, LABEL_FOOTER, LABEL_LAYOUT, destinationBoxes, formatVpl, labelBoxes, labelContentTransform, LABEL_BORDER_CLEARANCE_MM, recipientBoxes, transformLabelContentBox, transformLabelContentPoint } from "../src/layout";
 import { restoreZeroFormattedCells } from "../src/xlsx";
 
 describe("local workbook and sheet engine", () => {
@@ -355,4 +355,38 @@ describe("local workbook and sheet engine", () => {
     expect(custom.marginWarning).toContain("0.25 mm side and 0.1675 mm top/bottom margins");
   });
 
+});
+
+describe("LP-087 one shared resolved label geometry", () => {
+  it("resolves every box once per slot: CUSTOM slots share one scale, A4 is the identity, the outline is never transformed", () => {
+    const custom = getPaperPreset("CUSTOM");
+    const scales = new Set(Array.from({ length: 18 }, (_, slot) => { const g = resolveLabelGeometry(custom, slot); return `${g.transform.scaleX.toFixed(6)}/${g.transform.scaleY.toFixed(6)}`; }));
+    expect(scales.size).toBe(1);
+    const a4 = resolveLabelGeometry(getPaperPreset("A4"), 5);
+    expect(a4.transform).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
+    expect(a4.fontScale).toBe(1);
+    const g = resolveLabelGeometry(custom, 4);
+    expect(g.boxes.outline).toEqual(labelBoxes(custom).outline);
+    expect(g.boxes.barcode).toEqual(g.map(labelBoxes(custom).barcode));
+    expect(g.fontScale).toBeCloseTo(Math.min(g.transform.scaleX, g.transform.scaleY), 12);
+  });
+
+  it("fits text with the weight the PDF can reproduce (700 Arial/Helvetica Bold, never Arial Black) and without kerning", () => {
+    const calls: string[] = [];
+    const ctx = { fontKerning: "auto", set font(value: string) { calls.push(value); }, measureText: (text: string) => ({ width: text.length * 5 }) } as unknown as CanvasRenderingContext2D;
+    fitText(ctx, "SYNTHETIC", 200, 20, { maxFont: 12, minFont: 8, bold: true, noWrap: true });
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((value) => value.startsWith("700 "))).toBe(true);
+    expect((ctx as unknown as { fontKerning: string }).fontKerning).toBe("none");
+  });
+
+  it("keeps one fit table whose bold entries use the shared Chrome baseline model", () => {
+    for (const [name, spec] of Object.entries(TEXT_FIT)) {
+      const entry = spec as { max?: number; min?: number };
+      if (entry.max !== undefined && entry.min !== undefined) expect(entry.max, name).toBeGreaterThanOrEqual(entry.min);
+    }
+    // Chrome rounds ascent/descent: a 10 px line at line-height 1 puts the baseline round(0.905 * 10) = 9 px below the line top; extra leading is split evenly.
+    expect(chromeBaselinePx(10, 1, 0)).toBeCloseTo(9 + (10 - (9 + 2)) / 2, 6);
+    expect(chromeBaselinePx(10, 1, 1) - chromeBaselinePx(10, 1, 0)).toBeCloseTo(10, 6);
+  });
 });

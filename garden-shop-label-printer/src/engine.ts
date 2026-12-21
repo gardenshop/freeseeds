@@ -219,18 +219,20 @@ export function pagesForCount(count: number, startPosition = 1): number {
 }
 
 export function fitText(ctx: CanvasRenderingContext2D, value: string, width: number, height: number, options: { maxFont: number; minFont: number; lineHeight?: number; bold?: boolean; fontFamily?: string; noWrap?: boolean }): { fontSize: number; lines: string[]; fits: boolean } {
+  // Label text is drawn without kerning in every output (the PDF base-14 fonts do not kern), so widths measured here match all three.
+  ctx.fontKerning = "none";
   const words = value.trim().split(/\s+/).filter(Boolean);
   const lineHeight = options.lineHeight ?? 1.15;
   if (options.noWrap) {
     for (let size = options.maxFont; size >= options.minFont; size -= 0.25) {
-      ctx.font = `${options.bold ? "900 " : ""}${size}px ${options.fontFamily ?? "Arial"}`;
+      ctx.font = `${options.bold ? "700 " : ""}${size}px ${options.fontFamily ?? "Arial"}`;
       if (ctx.measureText(value).width <= width && size * lineHeight <= height)
         return { fontSize: size, lines: [value], fits: true };
     }
     return { fontSize: options.minFont, lines: [value], fits: false };
   }
   const wrap = (size: number) => {
-    ctx.font = `${options.bold ? "900 " : ""}${size}px ${options.fontFamily ?? "Arial"}`;
+    ctx.font = `${options.bold ? "700 " : ""}${size}px ${options.fontFamily ?? "Arial"}`;
     const lines: string[] = [];
     let current = "";
     for (const word of words) {

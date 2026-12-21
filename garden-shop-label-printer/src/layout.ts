@@ -25,6 +25,56 @@ export const TRACKING_TEXT_FONT_PX = { max: 13, min: 6.5 } as const;
 export const TRACKING_TEXT_LINE_HEIGHT = 1.16;
 export const CONTACT_TEXT_PADDING_MM = 0.9;
 
+/**
+ * LP-087: every text fit parameter in ONE table. The DOM (Preview and Image Print), the PDF and the print blocker all read it, so a
+ * field can never be fitted with different limits, weights or line heights in different outputs. Weights are limited to regular and
+ * bold (700) because the PDF's Helvetica-Bold is metrically Arial Bold: CSS 800/900 would render in Arial Black on Windows.
+ */
+export const TEXT_FIT = {
+  tracking: { max: 13, min: 6.5, bold: true, wrap: false, lineHeight: 1.16 },
+  reference: { max: 11, min: 8, bold: false, wrap: false, lineHeight: 1 },
+  product: { max: 10, min: 6.5, bold: true, wrap: false, lineHeight: 1 },
+  vplPrefix: { max: 6.5, min: 5.5, bold: true, wrap: false, lineHeight: 0.95 },
+  city: { max: 15, expandedMax: 20, arabicMax: 10.5, min: 7, bold: true, wrap: true, lineHeight: 0.95 },
+  province: { max: 9.5, min: 6, bold: true, wrap: false },
+  receiver: { max: 12, min: 9, bold: true, wrap: true, lineHeight: 1 },
+  address: { max: 11, min: 8, bold: false, wrap: true, lineHeight: 1.08 },
+  nearby: { max: 9.5, min: 7.5, bold: true, wrap: false, lineHeight: 1 },
+  landmark: { max: 9.5, min: 7.5, bold: true, wrap: true, lineHeight: 1 },
+  contact: { max: 12, min: 9, bold: true, wrap: false, lineHeight: 1 },
+  toTag: { max: 12, min: 10, bold: true, wrap: false, lineHeight: 1 },
+  productLabel: { max: 7.5, min: 6.5, bold: true, wrap: false, lineHeight: 1 },
+  footerFrom: { max: 12, min: 9, bold: true, wrap: false, lineHeight: 1 },
+  footerSender: { max: 10, min: 6.5, bold: true, wrap: false, lineHeight: 1 },
+  footerAddress: { max: 8, min: 6.5, bold: false, wrap: false, lineHeight: 1 },
+  amount: { max: 20, min: 8 },
+} as const;
+/** Fixed (not fitted) caption size in CSS px, scaled by the slot's font scale. */
+export const FIELD_HEADING_FONT_PX = 6.3;
+export const FIELD_HEADING_COLOR = "#4f554e";
+/** Horizontal paddings and insets (mm at 65 x 44 scale) shared by CSS and PDF. */
+export const TRACKING_PADDING_MM = 0.2;
+export const TO_TAG_PADDING_MM = 1.0;
+export const FOOTER_FROM_PADDING_MM = 0.6;
+export const PROVINCE_PILL_PADDING_X_MM = 1.6;
+export const PROVINCE_PILL_PADDING_Y_MM = 0.15;
+export const PROVINCE_PILL_RADIUS_MM = 1.2;
+/** Caption and value rows inside the Order ID / Contact boxes (mm at 44 mm label height). */
+export const FIELD_HEADING_BOX_MM = { top: 0.1, height: 1.3 };
+export const FIELD_VALUE_TOP_MM = 1.35;
+/** Ascent/descent of Arial/Helvetica as fractions of the font size; baseline = line top + size * (lineHeight / 2 + (ASCENT - DESCENT) / 2). */
+export const FONT_ASCENT = 0.905;
+export const FONT_DESCENT = 0.212;
+/**
+ * Baseline of line `lineIndex` (px from the top of the text block) the way Chrome lays it out: ascent and descent are rounded to whole
+ * pixels, the leftover line height is split evenly above and below. Shared by the PDF so its text sits where the DOM's does.
+ */
+export function chromeBaselinePx(fontPx: number, lineHeight: number, lineIndex: number): number {
+  const ascent = Math.round(FONT_ASCENT * fontPx), descent = Math.round(FONT_DESCENT * fontPx);
+  const line = lineHeight * fontPx;
+  return lineIndex * line + (line - (ascent + descent)) / 2 + ascent;
+}
+
 export { A4_LABEL_COLUMNS_MM, A4_LABEL_ROWS_MM } from "./engine";
 
 export function usesArabicScript(text: string): boolean {
@@ -81,9 +131,21 @@ export const LABEL_FOOTER = "From: Garden Shop | C/o City Post Office, Sahiwal";
 export const LABEL_FOOTER_ADDRESS = "C/o City Post Office, Sahiwal";
 
 export type BoxMm = { x: number; y: number; width: number; height: number };
-export type LabelBoxes = {
+export type LabelBoxesBase = {
   [Key in Exclude<keyof typeof LABEL_LAYOUT, "widthMm" | "heightMm">]: BoxMm;
 };
+
+export type LabelBoxes = LabelBoxesBase;
+
+/** Sub-boxes of the VPL/VPP capsule (prefix caption and amount line), shared by DOM and PDF. */
+export function vplContentBoxes(preset: PaperPreset): { prefix: BoxMm; amount: BoxMm } {
+  const { vpl } = labelBoxes(preset);
+  const sx = preset.labelWidthMm / LABEL_WIDTH_MM, sy = preset.labelHeightMm / LABEL_HEIGHT_MM;
+  return {
+    prefix: { x: vpl.x + 0.3 * sx, y: vpl.y + 0.1 * sy, width: vpl.width - 0.6 * sx, height: 1.6 * sy },
+    amount: { x: vpl.x + 0.3 * sx, y: vpl.y + 1.8 * sy, width: vpl.width - 0.6 * sx, height: 5 * sy },
+  };
+}
 
 export function labelBoxes(preset: PaperPreset = PAPER_PRESETS.A4): LabelBoxes {
   const { widthMm: _width, heightMm: _height, ...boxes } = LABEL_LAYOUT;
@@ -166,6 +228,27 @@ export function transformLabelContentBox(box: BoxMm, transform: LabelContentTran
   };
 }
 
+export type ResolvedLabelGeometry = {
+  transform: LabelContentTransform;
+  /** Font scale applied to every fitted text so glyphs are never distorted (min of the two axis scales). */
+  fontScale: number;
+  map: (box: BoxMm) => BoxMm;
+  /** Every layout box already resolved for this sheet slot (the outline is the label's own border and is never transformed). */
+  boxes: LabelBoxes;
+};
+
+/**
+ * LP-087: the ONE resolved physical geometry. Preview, Image Print and PDF all take their boxes, scales and font scale from here,
+ * so the printer-safe adjustment is resolved once per slot and never applied a second time by a renderer.
+ */
+export function resolveLabelGeometry(preset: PaperPreset, slot: number, hpP2055SafeArea = true): ResolvedLabelGeometry {
+  const transform = labelContentTransform(preset, slot, hpP2055SafeArea);
+  const map = (box: BoxMm) => transformLabelContentBox(box, transform);
+  const raw = labelBoxes(preset);
+  const boxes = Object.fromEntries(Object.entries(raw).map(([name, box]) => [name, name === "outline" ? box : map(box)])) as LabelBoxes;
+  return { transform, fontScale: Math.min(transform.scaleX, transform.scaleY), map, boxes };
+}
+
 export function transformLabelContentPoint(point: { x: number; y: number }, transform: LabelContentTransform) {
   return {
     x: transform.offsetX + point.x * transform.scaleX,
@@ -237,7 +320,8 @@ export function fitCommissionExpression(
   const extra = `+${commission}`;
   for (let size = maxFontPx; size >= minFontPx; size -= 0.25) {
     const commissionSize = size * 0.3;
-    ctx.font = `900 ${size}px Arial, sans-serif`;
+    ctx.fontKerning = "none";
+    ctx.font = `700 ${size}px Arial, sans-serif`;
     const amountWidth = ctx.measureText(declaredAmount).width;
     ctx.font = `500 ${commissionSize}px Arial, sans-serif`;
     const commissionWidth = ctx.measureText(extra).width;

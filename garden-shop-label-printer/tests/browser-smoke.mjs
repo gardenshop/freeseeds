@@ -1,3 +1,4 @@
+import { EVIDENCE_DIR, TMP_DIR } from "./lib/workspace.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -20,8 +21,8 @@ if (!["all", "label", "mo", "mo-non-stress", "mo-stress", "mo-print-probe"].incl
 const printProbeComplete = Symbol("printProbeComplete");
 console.log(JSON.stringify({ group, pid: process.pid, started: new Date().toISOString() }));
 process.on("exit", (code) => console.log(JSON.stringify({ group, pid: process.pid, ended: new Date().toISOString(), exitCode: code })));
-const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? join(project, "test-evidence"));
-const temporary = resolve(process.env.LP_TEST_TMP_DIR ?? "D:\\Temp\\kilo");
+const evidence = resolve(process.env.LP_TEST_EVIDENCE_DIR ?? EVIDENCE_DIR);
+const temporary = resolve(process.env.LP_TEST_TMP_DIR ?? TMP_DIR);
 const baseUrl = "http://127.0.0.1:4174";
 const chromePath = process.env.CHROME_PATH ?? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const hpSafeEdgeMm = 4.233 + 1;
@@ -769,8 +770,10 @@ try {
   const safeContentBounds = await customPrintPopup.locator(".print-sheet").evaluate((sheet) => {
     const mm = (px) => px * 25.4 / 96;
     const page = sheet.getBoundingClientRect();
-    const boxes = [...sheet.querySelectorAll(".layout-box")].map((element) => element.getBoundingClientRect());
-    return { left: mm(Math.min(...boxes.map((box) => box.left)) - page.left), right: mm(Math.max(...boxes.map((box) => box.right)) - page.left), top: mm(Math.min(...boxes.map((box) => box.top)) - page.top), bottom: mm(Math.max(...boxes.map((box) => box.bottom)) - page.top) };
+    const elements = [...sheet.querySelectorAll(".layout-box")];
+    const boxes = elements.map((element) => element.getBoundingClientRect());
+    const widest = boxes.reduce((best, box, index) => (box.right > boxes[best].right ? index : best), 0);
+    return { left: mm(Math.min(...boxes.map((box) => box.left)) - page.left), right: mm(Math.max(...boxes.map((box) => box.right)) - page.left), top: mm(Math.min(...boxes.map((box) => box.top)) - page.top), bottom: mm(Math.max(...boxes.map((box) => box.bottom)) - page.top), rightmost: `${elements[widest].tagName}.${elements[widest].className}` };
   });
   assert.ok(safeContentBounds.left >= hpSafeEdgeMm - 0.03, JSON.stringify(safeContentBounds));
   assert.ok(safeContentBounds.right <= 190.5 - hpSafeEdgeMm + 0.03, JSON.stringify(safeContentBounds));
