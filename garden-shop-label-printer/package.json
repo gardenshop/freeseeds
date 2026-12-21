@@ -12,6 +12,7 @@
     "test:label-parity": "node tests/label-parity-audit.mjs",
     "test:label-overlay": "node tests/label-parity-audit.mjs --overlay",
     "test:label-uniformity": "node tests/label-uniformity-audit.mjs",
+    "test:label-preset-switch": "node tests/label-preset-switch-audit.mjs",
     "test:mo-repair": "node tests/mo-layout-repair-smoke.mjs",
     "test:import-reset": "node tests/import-reset-smoke.mjs",
     "test:mo-receiver": "node tests/mo-receiver-ink-smoke.mjs",

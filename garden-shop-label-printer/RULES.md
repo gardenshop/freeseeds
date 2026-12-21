@@ -1,5 +1,12 @@
 # Garden Shop Label Printer Rules
 
+## GFS-LP-089 A4 geometry check (no code change)
+
+- A4 stays on `IDENTITY_LABEL_CONTENT_TRANSFORM` and the unscaled `LABEL_LAYOUT`; the printer-safe frame, any scale or any offset applies ONLY to presets with `safeFrame: true` (CUSTOM). The HP safe-area option exists on CUSTOM only.
+- Measured A4 (65 x 44 mm label): Preview/Image Print margins 0.996 / 1.302 / 0.496 / 0.604 mm, PDF 1.30 / 1.30 / 0.50 / 1.10 mm, MediaBox 210 x 297 mm; the reported "A4 PDF shrinks and centres the content" was not reproducible locally, on the live site, or in an owner-made A4 PDF (see `docs/MO51_LP089_A4_GEOMETRY_DECISION.md`).
+- `npm run test:label-preset-switch` (CUSTOM -> A4 -> CUSTOM -> A4, safe-area toggle, seven real PDF downloads, Latin and `LP_SWITCH_DATASET=urdu`) gates MediaBox, A4 content fill (no inner gap), the CUSTOM safe frame and repeated-download identity. Keep it with `test:label-parity`, `test:label-uniformity` and `test:label-geometry`.
+- If an owner still sees a shrunken A4 PDF, capture the PDF file and the exact state (preset, option, viewer zoom / print-dialog scaling) before changing geometry.
+
 ## GFS-LP-088 Uniform internal label geometry
 
 - Every label of a sheet is internally identical: same block X/Y, widths, heights, paddings, fonts, barcode and tracking geometry relative to ITS OWN origin, whatever its column or row. On the CUSTOM sheet `labelContentTransform()` returns ONE transform for all 18 slots (scale 1, one offset) over the compact `SAFE_FRAME_LAYOUT` table; there is no column- or row-dependent repositioning.

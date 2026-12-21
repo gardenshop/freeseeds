@@ -18,6 +18,8 @@ LP-087 makes Preview, Image Print and PDF one resolved geometry (shared transfor
 
 LP-088 makes every label internally identical: one transform and one compact layout (`SAFE_FRAME_LAYOUT`) inside the largest common printer-safe rectangle for all 18 CUSTOM slots, proven per slot in Preview, Image Print and PDF with `npm run test:label-uniformity`. MO is untouched. See `docs/MO51_LP088_GEOMETRY_UNIFORMITY.md`.
 
+LP-089: A4 PDF, Image Print and Sheet Preview were re-measured against each other (content fills the 65 x 44 mm label, MediaBox 210 x 297 mm, no preset-switch drift); no geometry change was needed. `npm run test:label-preset-switch` now guards CUSTOM -> A4 -> CUSTOM switching and repeated PDF downloads. See `docs/MO51_LP089_A4_GEOMETRY_DECISION.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules
