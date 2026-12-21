@@ -60,7 +60,7 @@ To keep legibility inside the smaller rectangle the layout was recomposed instea
 | Address, 1-2 lines / 3 lines | 7.22 / 5.72 | 7.23 / 5.54 |
 | Near by, landmark | 6.24 | 6.05 |
 | Order ID value | 7.22 | 7.23 |
-| Contact (11 digits, centred) | 7.88 | 7.51 |
+| Contact (11 digits, centred; icon replaces caption) | 7.88 | 7.88 |
 | Product label / value | 4.93 / 6.38 | 4.93 / 5.63 |
 | From / Sender | 7.51 / 6.57 | 6.20 / 6.20 |
 | Footer address | 5.25 | 5.26 |
@@ -85,6 +85,27 @@ Actual PDF rasters (8x) and DOM screenshots were inspected for the RGL, VPL and 
 3. Uniformity is measured on all 18 slots against each label's own origin in Preview, Image Print and PDF - equal outer borders or a screenshot rebaseline are never proof.
 4. `test:label-parity`, `test:label-overlay`, `test:label-geometry` and `test:browser` remain required gates.
 
+## Mobile icon (owner request during LP-088)
+
+The "Contact Number" caption is replaced by a mobile-phone icon (rounded body, white screen, home dot) at the left of the contact cell, on every label preset. The icon is one shared definition (`CONTACT_ICON`, `contactIcon` box in both layout tables): an inline SVG in Preview/Image Print and a vector path/rectangle/circle in the PDF. The caption row is no longer needed, so the number now uses the whole cell height (CUSTOM 7.51 -> 7.88 pt cap) and stays centred with all 11 digits. Parity, uniformity (all 18 slots) and geometry gates pass with the icon; `test-evidence/approved-label-layout.png` was re-baselined deliberately after viewing it (A4 VPL label with the icon, 1.86 % pixel change).
+
+## Urdu / mixed-language defects found and fixed while verifying (pre-existing since LP-087, not caused by the new layout)
+
+Real-Chrome and PDF-raster inspection of an Urdu batch (`uniform-urdu`, `uniform-urdu-long`) found four defects that the earlier Latin-only gates could not see. The live LP-087 build reproduced the first one (Urdu province: "Download PDF" never finished).
+
+| # | Defect | Fix |
+| --- | --- | --- |
+| 1 | PDF: the province pill width was measured with pdf-lib's Helvetica, which cannot encode Urdu: `makePdf` threw, the error path never reported it and the download silently never started. | Complex-script province is measured with the canvas like the DOM (`src/main.ts`). |
+| 2 | PDF: centred Urdu (city, province) was right-anchored at the box middle, so half the word fell outside its image ("ساہیوا"). | `textAlign = "center"` for centred text. |
+| 3 | PDF: Urdu text was always black, so the white province text on the black pill was invisible. | The requested colour is applied to the raster text. |
+| 4 | Image Print: the popup measured Urdu before the Noto Naskh faces were loaded (fallback font): the province pill was 7.21 mm wide against 8.16 mm in Preview. | The popup waits for both faces before measuring. |
+
+After the fixes the Urdu batches pass preview/print uniformity at 0.000 mm and PDF at 0.001 mm for all 18 slots, the 18-label Urdu PDF generates in ~12 s, and the PDF raster shows the full city, the white province and the complete address. The text-parity compare cannot match Urdu because the PDF draws it as images; it is checked through uniformity, the raster and the Preview/Print compare instead (`LP_PARITY_REPORT_ONLY=1`).
+
+## Known limitation
+
+Preview/Print fit text from browser-laid-out boxes (1/64 px grid) while the PDF and the blocker use exact millimetres. For a multi-line address whose height lands within ~0.02 px of a font-size step the Preview may pick one 0.25 px step differently from the PDF (about 3 %). The mixed 40-label audit and the uniform batches pass; re-run `npm run test:label-parity` after any change to a box height in `SAFE_FRAME_LAYOUT`.
+
 ## Not covered
 
-Physical calibration on the real printer (margins, scan test of the barcode on paper). Urdu/mixed-language PDF in the headless audit harness: the `uniform-urdu` datasets crash the headless Chrome renderer during PDF generation (the complex-script path draws text as images); this was verified in the real Chrome profile instead (see the release record in RULES.md).
+Physical calibration on the real printer (margins, scan test of the barcode on paper). The Urdu text parity compare (images in the PDF).

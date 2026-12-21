@@ -27,7 +27,7 @@ import {
 } from "./engine";
 import "./style.css";
 import "../public/label.css";
-import { chromeBaselinePx, FIELD_HEADING_BOX_MM, FIELD_HEADING_FONT_PX, FIELD_VALUE_TOP_MM, FOOTER_FROM_PADDING_MM, PROVINCE_PILL_PADDING_X_MM, PROVINCE_PILL_PADDING_Y_MM, PROVINCE_PILL_RADIUS_MM, TEXT_FIT, TO_TAG_PADDING_MM, TRACKING_PADDING_MM, vplContentBoxes, resolveLabelGeometry, layoutUnit, CODE128_LAYOUT, CONTACT_TEXT_PADDING_MM, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
+import { chromeBaselinePx, FIELD_HEADING_BOX_MM, FIELD_HEADING_FONT_PX, FIELD_VALUE_TOP_MM, FOOTER_FROM_PADDING_MM, PROVINCE_PILL_PADDING_X_MM, PROVINCE_PILL_PADDING_Y_MM, PROVINCE_PILL_RADIUS_MM, TEXT_FIT, TO_TAG_PADDING_MM, TRACKING_PADDING_MM, vplContentBoxes, resolveLabelGeometry, layoutUnit, CODE128_LAYOUT, CONTACT_ICON, CONTACT_TEXT_PADDING_MM, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
 import { normalizeTrackingReference, trackingLabelDisplay } from "./tracking-rules";
 import { restoreZeroFormattedCells } from "./xlsx";
 import { LABEL_REFERENCE_NOTICE, reserveLabelReference, updateLabelReferenceSource } from "./references";
@@ -311,7 +311,8 @@ function labelMarkup(row: Order, index: number, slot = 0) {
     <div class="order-product-frame layout-box" ${boxStyle(boxes.orderProduct)} aria-hidden="true"></div>
     <div class="order-id layout-box" ${boxStyle(boxes.orderId)}><span class="field-heading">Order ID</span><strong class="printed-reference">${esc(row.printedReference)}</strong></div>
     <span class="contact-divider layout-box" ${boxStyle(boxes.contactDivider)} aria-hidden="true"></span>
-    <div class="contact layout-box" ${boxStyle(boxes.contact)}><span class="field-heading">Contact Number</span><strong class="contact-number">${phone ? esc(phone) : ""}</strong></div>
+    <svg class="contact-icon layout-box" ${boxStyle(boxes.contactIcon)} viewBox="0 0 ${CONTACT_ICON.viewWidth} ${CONTACT_ICON.viewHeight}" preserveAspectRatio="none" role="img" aria-label="Mobile"><rect width="${CONTACT_ICON.viewWidth}" height="${CONTACT_ICON.viewHeight}" rx="${CONTACT_ICON.radius}" fill="#000"/><rect x="${CONTACT_ICON.screen.x}" y="${CONTACT_ICON.screen.y}" width="${CONTACT_ICON.screen.width}" height="${CONTACT_ICON.screen.height}" fill="#fff"/><circle cx="${CONTACT_ICON.dot.cx}" cy="${CONTACT_ICON.dot.cy}" r="${CONTACT_ICON.dot.r}" fill="#fff"/></svg>
+    <div class="contact layout-box" ${boxStyle(boxes.contact)}><strong class="contact-number">${phone ? esc(phone) : ""}</strong></div>
     <div class="to-border layout-box" ${boxStyle(boxes.to)} aria-hidden="true"></div>
     <b class="to-heading layout-box" ${boxStyle(boxes.toTag)}>To:</b>
     <strong class="receiver-name layout-box" ${boxStyle(boxes.name)}>${esc(row.name)}</strong>
@@ -354,7 +355,7 @@ function overflowingLayoutFields(row: Order): string[] {
     ["receiver name", check(row.name, recipient.name, TEXT_FIT.receiver)],
     ["address", check(row.address, recipient.address, TEXT_FIT.address)],
     ["landmark", check(row.landmark, boxes.landmark, TEXT_FIT.landmark)],
-    ["phone", check(normalizePakistaniPhone(row.phone) ?? "", { width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * mmx, height: boxes.contact.height - FIELD_VALUE_TOP_MM * mmy }, TEXT_FIT.contact)],
+    ["phone", check(normalizePakistaniPhone(row.phone) ?? "", { width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * mmx, height: boxes.contact.height }, TEXT_FIT.contact)],
     ["To tag", check("To:", { width: boxes.toTag.width - 2 * TO_TAG_PADDING_MM * mmx, height: boxes.toTag.height }, TEXT_FIT.toTag)],
     ["From", check("From:", { width: boxes.footerFrom.width - FOOTER_FROM_PADDING_MM * mmx, height: boxes.footerFrom.height }, TEXT_FIT.footerFrom)],
     ["sender", check("Garden Shop", boxes.footerSender, TEXT_FIT.footerSender)],
@@ -1790,7 +1791,11 @@ function preparePrintLayout(popup: Window): Promise<void> {
   popup.document.head.append(fontStyles);
   const sharedStyles = popup.document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href="/label.css"]');
   if (!sharedStyles?.sheet) return Promise.reject(new Error("PRINT_STYLESHEET_FAILED"));
-  return popup.document.fonts.ready.then(() => {
+  return popup.document.fonts.ready.then(async () => {
+    // Web fonts load lazily: measure Urdu text only after the faces are really loaded, exactly like the Preview does, or the province pill is measured in a fallback font.
+    if (usesComplexScript(popup.document.body.textContent ?? "")) {
+      await Promise.all(["400", "700"].map((weight) => popup.document.fonts.load(`${weight} 12px "Noto Naskh Arabic"`))).catch(() => undefined);
+    }
     measureLabels(popup.document, popup.document);
   });
 }
@@ -2252,11 +2257,15 @@ async function makePdf(items = currentOrders(), position = startPosition) {
           const ctx = canvas.getContext("2d");
           if (!ctx) throw new Error("COMPLEX_TEXT_CANVAS_UNAVAILABLE");
           ctx.scale(scale, scale);
-          ctx.fillStyle = "#000";
+          // Honour the requested colour (white province text on the black pill) - it was always black before.
+          const channel = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 255);
+          const colorRgb = color as unknown as { red?: number; green?: number; blue?: number };
+          ctx.fillStyle = typeof colorRgb.red === "number" ? `rgb(${channel(colorRgb.red)},${channel(colorRgb.green ?? 0)},${channel(colorRgb.blue ?? 0)})` : "#000";
           ctx.font = `${isBold ? "700 " : "400 "}${fit.fontSize}px ${labelFontFamily(text)}`;
           const rtl = usesArabicScript(text);
           ctx.direction = rtl ? "rtl" : "ltr";
-          ctx.textAlign = rtl ? "right" : align;
+          // Centred Urdu must be centred on the box middle (right-anchoring it there pushed half of the word out of the image).
+          ctx.textAlign = align === "center" ? "center" : rtl ? "right" : align;
           ctx.textBaseline = "top";
           fit.lines.forEach((lineText, lineIndex) => {
             const left = align === "center" ? widthPx / 2 : align === "right" || rtl ? widthPx : 0;
@@ -2365,7 +2374,10 @@ async function makePdf(items = currentOrders(), position = startPosition) {
         if (!provinceFit.fits) {
           if (!row.warnings.some((warning) => warning.startsWith("Text does not fit"))) row.warnings.push("Text does not fit: province. Edit this record before printing.");
         } else {
-          const textMm = plainWidth(bold, provinceFit.lines.join(" "), provinceFit.fontSize * 0.75) / mm;
+          // Complex-script (Urdu) province: the base-14 Helvetica cannot encode it (pdf-lib throws) and the text is drawn as an image, so measure it exactly like the DOM does.
+          const provinceText = provinceFit.lines.join(" ");
+          if (usesComplexScript(provinceText)) { measure.fontKerning = "none"; measure.font = `700 ${provinceFit.fontSize}px ${labelFontFamily(provinceText)}`; }
+          const textMm = usesComplexScript(provinceText) ? measure.measureText(provinceText).width / pxPerMm : plainWidth(bold, provinceText, provinceFit.fontSize * 0.75) / mm;
           const pillWidth = Math.min(resolved.width, textMm + 2 * padX);
           const pill = { x: resolved.x + (resolved.width - pillWidth) / 2, y: resolved.y, width: pillWidth, height: resolved.height };
           pdfPage.drawSvgPath(roundedPath(pill.width * mm, pill.height * mm, PROVINCE_PILL_RADIUS_MM * scaleX * safeTransform.scaleX * mm), { x: (xMm + pill.x) * mm, y: pageH - (yMm + pill.y) * mm, color: rgb(0, 0, 0) });
@@ -2392,8 +2404,17 @@ async function makePdf(items = currentOrders(), position = startPosition) {
       const headingSpec = { max: FIELD_HEADING_FONT_PX, min: FIELD_HEADING_FONT_PX, bold: true, wrap: false, lineHeight: 1 };
       await drawBoxText("Order ID", headingBox(boxes.orderId), headingSpec, headingColor, "left", "Order ID caption", { fixedFontPx: FIELD_HEADING_FONT_PX });
       await drawBoxText(row.printedReference, valueBox(boxes.orderId), TEXT_FIT.reference, rgb(0, 0, 0), "left", "printed reference");
-      await drawBoxText("Contact Number", headingBox(boxes.contact), headingSpec, headingColor, "left", "contact caption", { fixedFontPx: FIELD_HEADING_FONT_PX });
-      await drawBoxText(normalizePakistaniPhone(row.phone)!, valueBox(boxes.contact), TEXT_FIT.contact, rgb(0, 0, 0), "center", "contact number", { padLeft: CONTACT_TEXT_PADDING_MM * scaleX, padRight: CONTACT_TEXT_PADDING_MM * scaleX });
+      {
+        // Mobile icon (replaces the "Contact Number" caption): same body, screen and home dot as the DOM SVG.
+        const icon = mapContentBox(boxes.contactIcon);
+        const sx = icon.width / CONTACT_ICON.viewWidth, sy = icon.height / CONTACT_ICON.viewHeight;
+        pdfPage.drawSvgPath(roundedPath(icon.width * mm, icon.height * mm, CONTACT_ICON.radius * sx * mm), { x: (xMm + icon.x) * mm, y: pageH - (yMm + icon.y) * mm, color: rgb(0, 0, 0) });
+        const rawIcon = boxes.contactIcon, rx = rawIcon.width / CONTACT_ICON.viewWidth, ry = rawIcon.height / CONTACT_ICON.viewHeight;
+        fillRect({ x: rawIcon.x + CONTACT_ICON.screen.x * rx, y: rawIcon.y + CONTACT_ICON.screen.y * ry, width: CONTACT_ICON.screen.width * rx, height: CONTACT_ICON.screen.height * ry }, rgb(1, 1, 1));
+        const dotRadius = CONTACT_ICON.dot.r * sx;
+        pdfPage.drawCircle({ x: (xMm + icon.x + CONTACT_ICON.dot.cx * sx) * mm, y: pageH - (yMm + icon.y + CONTACT_ICON.dot.cy * sy) * mm, size: dotRadius * mm, color: rgb(1, 1, 1) });
+      }
+      await drawBoxText(normalizePakistaniPhone(row.phone)!, boxes.contact, TEXT_FIT.contact, rgb(0, 0, 0), "center", "contact number", { padLeft: CONTACT_TEXT_PADDING_MM * scaleX, padRight: CONTACT_TEXT_PADDING_MM * scaleX });
       // Product row: CSS draws a top and a bottom rule only.
       fillRect({ ...boxes.product, height: 0.2 }, rgb(0.2, 0.2, 0.2));
       fillRect({ ...boxes.product, y: boxes.product.y + boxes.product.height - 0.2, height: 0.2 }, rgb(0.2, 0.2, 0.2));

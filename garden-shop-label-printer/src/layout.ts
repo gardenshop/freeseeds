@@ -111,6 +111,7 @@ export const LABEL_LAYOUT = {
   orderId: { x: 1.3, y: 14.8, width: 30.8, height: 4.7 },
   contactDivider: { x: 32.5, y: 15.0, width: 0.25, height: 4.3 },
   contact: { x: 33.1, y: 14.8, width: 30.6, height: 4.7 },
+  contactIcon: { x: 33.9, y: 15.3, width: 2.18, height: 3.7 },
   to: { x: 1.3, y: 19.8, width: 62.4, height: 15.8, radius: 1 },
   toTag: { x: 1.8, y: 20.1, width: 7.1, height: 2.8 },
   name: { x: 9.5, y: 20.1, width: 53.5, height: 2.8 },
@@ -125,6 +126,13 @@ export const LABEL_LAYOUT = {
   footerSender: { x: 11.1, y: 39.6, width: 18.8, height: 3.4 },
   footerDivider: { x: 30.4, y: 39.6, width: 0.25, height: 3.3 },
   footerAddress: { x: 31.2, y: 39.65, width: 31.8, height: 3.3 },
+} as const;
+
+/** Mobile-phone icon that replaces the "Contact Number" caption (shared by the DOM SVG and the PDF vector drawing; viewBox units). */
+export const CONTACT_ICON = {
+  viewWidth: 10, viewHeight: 17, radius: 1.7,
+  screen: { x: 1.5, y: 2.4, width: 7, height: 10.6 },
+  dot: { cx: 5, cy: 14.9, r: 0.85 },
 } as const;
 
 export const LABEL_FOOTER = "From: Garden Shop | C/o City Post Office, Sahiwal";
@@ -159,6 +167,7 @@ export const SAFE_FRAME_LAYOUT: Record<FrameBoxName, BoxMm> & { designWidthMm: n
   orderId: { x: 0.0, y: 11.4, width: 26.1, height: 3.8 },
   contactDivider: { x: 27.2, y: 11.55, width: 0.25, height: 3.5 },
   contact: { x: 27.7, y: 11.4, width: 25.3, height: 3.8 },
+  contactIcon: { x: 28.5, y: 11.8, width: 1.76, height: 3.0 },
   to: { x: 0.0, y: 15.3, width: 53.0, height: 11.7 },
   toTag: { x: 0.5, y: 15.4, width: 6.3, height: 2.4 },
   name: { x: 7.5, y: 15.45, width: 45.2, height: 2.3 },
