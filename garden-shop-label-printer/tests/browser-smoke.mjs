@@ -914,10 +914,11 @@ try {
   const pdfPixelsPerMm = 4 * 72 / 25.4;
   for (let index = 0; index < calibrationBarcodeBoxes.length; index += 1) {
     const box = calibrationBarcodeBoxes[index];
-    const x = Math.max(0, Math.floor((box.x - 2) * pdfPixelsPerMm));
-    const y = Math.max(0, Math.floor((box.y - 2) * pdfPixelsPerMm));
-    const right = Math.min(printRaster.width, Math.ceil((box.x + box.width + 2) * pdfPixelsPerMm));
-    const bottom = Math.min(printRaster.height, Math.ceil((box.y + box.height + 2) * pdfPixelsPerMm));
+    const x = Math.max(0, Math.floor(box.x * pdfPixelsPerMm));
+    // LP-086: the taller barcode sits directly between the tracking text and the Order ID box, so crop exactly the barcode canvas (bars plus its own quiet zones): any wider crop would pull in the tracking divider and fake a missing quiet zone.
+    const y = Math.max(0, Math.floor((box.y - 0.2) * pdfPixelsPerMm));
+    const right = Math.min(printRaster.width, Math.ceil((box.x + box.width) * pdfPixelsPerMm));
+    const bottom = Math.min(printRaster.height, Math.ceil((box.y + box.height + 0.2) * pdfPixelsPerMm));
     const crop = createCanvas(right - x, bottom - y);
     crop.getContext("2d").drawImage(printRaster, x, y, right - x, bottom - y, 0, 0, right - x, bottom - y);
     const reader = new MultiFormatReader();

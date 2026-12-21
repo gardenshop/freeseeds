@@ -3,7 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { zipSync } from "fflate";
 import { readSheet as readXlsxSheet } from "read-excel-file/node";
 import { A4, A4_LABEL_COLUMNS_MM, A4_LABEL_ROWS_MM, A4_POINTS, addA4Page, detectMapping, findAmbiguousMappings, fitText, getPaperPreset, labelBox, LABEL_HEIGHT_MM, LABELS_PER_PAGE, LABEL_WIDTH_MM, normalizeAddressText, normalizePakistaniPhone, normalizeRows, pagePoints, pagesForCount, parseCsv, safeContactRemoval, safeCsvCell } from "../src/engine";
-import { fitCommissionExpression, HP_P2055_SAFE_EDGE_MM, LABEL_FOOTER, LABEL_LAYOUT, destinationBoxes, formatVpl, labelBoxes, labelContentTransform, recipientBoxes, transformLabelContentBox, transformLabelContentPoint } from "../src/layout";
+import { fitCommissionExpression, HP_P2055_SAFE_EDGE_MM, LABEL_FOOTER, LABEL_LAYOUT, destinationBoxes, formatVpl, labelBoxes, labelContentTransform, LABEL_BORDER_CLEARANCE_MM, recipientBoxes, transformLabelContentBox, transformLabelContentPoint } from "../src/layout";
 import { restoreZeroFormattedCells } from "../src/xlsx";
 
 describe("local workbook and sheet engine", () => {
@@ -226,8 +226,11 @@ describe("local workbook and sheet engine", () => {
     expect(LABEL_FOOTER).toBe("From: Garden Shop | C/o City Post Office, Sahiwal");
     expect(LABEL_LAYOUT.widthMm).toBe(65);
     expect(LABEL_LAYOUT.heightMm).toBe(44);
-    expect(boxes.trackingText).toMatchObject({ x: 1.7, y: 0.8, width: 31.5, height: 2.0 });
-    expect(boxes.barcode).toMatchObject({ x: 1.7, y: 3.0, width: 31.5, height: 8.4 });
+    expect(boxes.trackingText).toMatchObject({ x: 1.0, y: 0.6, width: 32.8, height: 3.6 });
+    expect(boxes.barcode).toMatchObject({ x: 1.0, y: 4.2, width: 32.8, height: 10.0 });
+    expect(boxes.trackingText.y + boxes.trackingText.height).toBeLessThanOrEqual(boxes.barcode.y);
+    expect(boxes.barcode.y + boxes.barcode.height).toBeLessThan(boxes.orderProduct.y);
+    expect(boxes.barcode.x + boxes.barcode.width).toBeLessThan(boxes.trackingDivider.x);
     expect(boxes.vpl).toMatchObject({ x: 44.4, y: 0.5, width: 19.4, height: 7.0 });
     expect(boxes.destination).toMatchObject({ x: 34.7, y: 7.7, width: 29, height: 6.8 });
     expect(boxes.city.y).toBeGreaterThanOrEqual(boxes.vpl.y + boxes.vpl.height);
@@ -247,55 +250,49 @@ describe("local workbook and sheet engine", () => {
     }
   });
 
-  it("applies the HP safe area only to sheet-edge labels", () => {
+  it("gives every slot the same content size and keeps it inside the safe area and its own border", () => {
     const preset = getPaperPreset("CUSTOM");
     const allBoxes = labelBoxes(preset);
-    const boxes = Object.entries(allBoxes).filter(([name]) => name !== "outline" && name !== "barcode").map(([, box]) => box);
-    const maxX = Math.max(...boxes.map((box) => box.x + box.width));
-    const maxY = Math.max(...boxes.map((box) => box.y + box.height));
-    const horizontalInset = HP_P2055_SAFE_EDGE_MM - preset.columnStartsMm[0]!;
-    const verticalInset = HP_P2055_SAFE_EDGE_MM - preset.rowStartsMm[0]!;
+    const boxes = Object.entries(allBoxes).filter(([name]) => name !== "outline").map(([, box]) => box);
+    const outline = allBoxes.outline;
     const first = labelContentTransform(preset, 0);
-    expect(first.offsetX).toBeCloseTo(horizontalInset, 10);
-    expect(first.offsetY).toBeCloseTo(verticalInset, 10);
-    expect(first.scaleX).toBeCloseTo((preset.labelWidthMm - horizontalInset) / maxX, 10);
-    expect(first.scaleY).toBeCloseTo((preset.labelHeightMm - verticalInset) / maxY, 10);
-    expect(labelContentTransform(preset, 1).scaleX).toBe(1);
-    expect(labelContentTransform(preset, 1).offsetX).toBe(0);
-    expect(labelContentTransform(preset, 1).scaleY).toBe(first.scaleY);
-    expect(labelContentTransform(preset, 2).scaleX).toBeLessThan(1);
-    expect(labelContentTransform(preset, 2).scaleY).toBe(first.scaleY);
-    expect(labelContentTransform(preset, 7)).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
-    expect(labelContentTransform(preset, 15).scaleX).toBeLessThan(1);
-    expect(labelContentTransform(preset, 15).scaleY).toBeCloseTo((254 - HP_P2055_SAFE_EDGE_MM - preset.rowStartsMm[5]!) / maxY, 10);
+    expect(first.scaleX).toBeGreaterThan(0.9);
+    expect(first.scaleY).toBeGreaterThan(0.85);
     expect(labelContentTransform(preset, 0, false)).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
     expect(labelContentTransform(getPaperPreset("A4"), 0)).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
-
+    const widths = new Set<string>();
+    const heights = new Set<string>();
     for (let slot = 0; slot < 18; slot += 1) {
       const column = slot % 3;
       const row = Math.floor(slot / 3);
       const transform = labelContentTransform(preset, slot);
+      // One shared scale: identical content width/height in all three columns and all six rows.
+      expect(transform.scaleX).toBe(first.scaleX);
+      expect(transform.scaleY).toBe(first.scaleY);
       const pageX = preset.columnStartsMm[column]!;
       const pageY = preset.rowStartsMm[row]!;
-      const physicalCell = labelBox(slot, 1, preset);
-      expect(physicalCell).toMatchObject({ page: 1, slot, x: pageX, y: pageY });
-      for (const box of boxes) {
-        const mapped = transformLabelContentBox(box, transform);
-        expect(mapped.x).toBeGreaterThanOrEqual(-0.001);
-        expect(mapped.y).toBeGreaterThanOrEqual(-0.001);
-        expect(mapped.x + mapped.width).toBeLessThanOrEqual(preset.labelWidthMm + 0.001);
-        expect(mapped.y + mapped.height).toBeLessThanOrEqual(preset.labelHeightMm + 0.001);
+      expect(labelBox(slot, 1, preset)).toMatchObject({ page: 1, slot, x: pageX, y: pageY });
+      const mappedAll = boxes.map((box) => transformLabelContentBox(box, transform));
+      widths.add((Math.max(...mappedAll.map((m) => m.x + m.width)) - Math.min(...mappedAll.map((m) => m.x))).toFixed(6));
+      heights.add((Math.max(...mappedAll.map((m) => m.y + m.height)) - Math.min(...mappedAll.map((m) => m.y))).toFixed(6));
+      for (const mapped of mappedAll) {
+        // inside the printer's imageable area ...
         expect(pageX + mapped.x).toBeGreaterThanOrEqual(HP_P2055_SAFE_EDGE_MM - 0.001);
         expect(pageY + mapped.y).toBeGreaterThanOrEqual(HP_P2055_SAFE_EDGE_MM - 0.001);
         expect(pageX + mapped.x + mapped.width).toBeLessThanOrEqual(preset.widthMm - HP_P2055_SAFE_EDGE_MM + 0.001);
         expect(pageY + mapped.y + mapped.height).toBeLessThanOrEqual(preset.heightMm - HP_P2055_SAFE_EDGE_MM + 0.001);
+        // ... and strictly inside the label's own border (no box crosses or touches it)
+        expect(mapped.x).toBeGreaterThanOrEqual(outline.x + LABEL_BORDER_CLEARANCE_MM - 0.001);
+        expect(mapped.y).toBeGreaterThanOrEqual(outline.y + LABEL_BORDER_CLEARANCE_MM - 0.001);
+        expect(mapped.x + mapped.width).toBeLessThanOrEqual(outline.x + outline.width - LABEL_BORDER_CLEARANCE_MM + 0.001);
+        expect(mapped.y + mapped.height).toBeLessThanOrEqual(outline.y + outline.height - LABEL_BORDER_CLEARANCE_MM + 0.001);
+        // never reaches the neighbouring row/column cell
+        expect(mapped.y + mapped.height).toBeLessThan(preset.labelHeightMm);
+        expect(mapped.x + mapped.width).toBeLessThan(preset.labelWidthMm);
       }
-      const barcodePosition = transformLabelContentPoint(allBoxes.barcode, transform);
-      expect(pageX + barcodePosition.x).toBeGreaterThanOrEqual(HP_P2055_SAFE_EDGE_MM - 0.001);
-      expect(pageY + barcodePosition.y).toBeGreaterThanOrEqual(HP_P2055_SAFE_EDGE_MM - 0.001);
-      expect(pageX + barcodePosition.x + allBoxes.barcode.width * transform.scaleX).toBeLessThanOrEqual(preset.widthMm - HP_P2055_SAFE_EDGE_MM + 0.001);
-      expect(pageY + barcodePosition.y + allBoxes.barcode.height).toBeLessThanOrEqual(preset.heightMm - HP_P2055_SAFE_EDGE_MM + 0.001);
     }
+    expect(widths.size).toBe(1);
+    expect(heights.size).toBe(1);
   });
 
   it("formats the VPL capsule and expands a receiver name only when needed", () => {
@@ -307,7 +304,7 @@ describe("local workbook and sheet engine", () => {
     const boxes = recipientBoxes(ctx, "A long synthetic receiver name that wraps");
     expect(boxes.name.height).toBeGreaterThan(LABEL_LAYOUT.name.height);
     expect(boxes.address.y).toBeGreaterThan(boxes.name.y + boxes.name.height);
-    expect(boxes.address.y + boxes.address.height).toBeCloseTo(30.1);
+    expect(boxes.address.y + boxes.address.height).toBeCloseTo(31.0);
   });
 
   it("rebalances the destination city and province rows for long names", () => {

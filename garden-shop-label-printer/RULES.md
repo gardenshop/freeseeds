@@ -1,5 +1,11 @@
 # Garden Shop Label Printer Rules
 
+## GFS-LP-086 Label geometry and barcode
+
+- Label PDF/print/preview content uses ONE shared scale for all 18 CUSTOM slots; only offsets differ, centred inside each slot's border-minus-0.4 mm and HP safe-edge interval. A4 is identity. Do not reintroduce per-edge scales (supersedes the LP-039 interior full-size rule).
+- Barcode, tracking text (13..6.5 px, line height 1.16) and phone padding (0.9 mm, centred) come from `src/layout.ts` constants. The PDF barcode honours JsBarcode's group translate.
+- Gate every label geometry change with `npm run test:label-geometry` (measures the real PDF) plus `npm run test:browser`. MO code and the MO PDF generator stay untouched. See `docs/MO51_LP086_LABEL_GEOMETRY.md`.
+
 ## GFS-LP-084 staging release
 
 - Source `62be264` deployed to Pages `garden-shop-label-printer-staging` as `83397c63-f3e6-4f00-8997-a549d3e46e56` after MCP/Dashboard identity (Get Free Seeds `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, `gisupp@gmail.com`) and clean-source preflight. Rollback: `9563b12b-ad84-48b0-ad9d-a8555c4633bd`, then `5b0fdf8b-a0a2-410d-ae99-2208b209d125`.

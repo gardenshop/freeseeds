@@ -12,6 +12,8 @@ LP-084 deploys 62be264 to the existing staging Pages project (`83397c63`, rollba
 
 LP-085 verifies N76 Print MO Batch live with no source change (popup targets the exact 76-page PDF blob; dialog requested and cancelled unprinted). See `docs/MO51_LP085_PRINT_ACCEPTANCE.md`.
 
+LP-086 corrects label geometry: one shared content scale for all 18 CUSTOM slots, equal columns/rows, larger barcode and tracking text, centred 11-digit phone, with a PDF-measuring gate (`npm run test:label-geometry`). MO is untouched. See `docs/MO51_LP086_LABEL_GEOMETRY.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules
@@ -183,6 +185,7 @@ Open the loopback URL shown by Vite. The default local mode has no monitoring ba
 npm.cmd test
 npm.cmd run build
 npm.cmd run test:browser
+npm.cmd run test:label-geometry
 ```
 
 `test:browser` starts an isolated Vite server, imports synthetic `.xlsx` and `.csv` files, verifies A4 and custom grids, compares preview/browser-print/PDF geometry, checks both PDF MediaBoxes, decodes all 500 A4 and all 500 custom Code 128 values over every sheet, creates/rasterizes 1- and 28-page PDFs for both presets, and saves synthetic screenshots under `test-evidence/`. PDFs there are git-ignored. No customer fixture is used.

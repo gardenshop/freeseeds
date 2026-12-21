@@ -27,7 +27,7 @@ import {
 } from "./engine";
 import "./style.css";
 import "../public/label.css";
-import { CODE128_LAYOUT, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, transformLabelContentPoint, usesArabicScript, usesComplexScript } from "./layout";
+import { CODE128_LAYOUT, CONTACT_TEXT_PADDING_MM, TRACKING_TEXT_FONT_PX, TRACKING_TEXT_LINE_HEIGHT, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
 import { normalizeTrackingReference, trackingLabelDisplay } from "./tracking-rules";
 import { restoreZeroFormattedCells } from "./xlsx";
 import { LABEL_REFERENCE_NOTICE, reserveLabelReference, updateLabelReferenceSource } from "./references";
@@ -328,19 +328,22 @@ function overflowingLayoutFields(row: Order): string[] {
   const display = trackingLabelDisplay(row.tracking, row.cod);
   const recipient = recipientBoxes(context, row.name, preset);
   const destination = destinationBoxes(context, row.city, row.province, preset, display.expandDestination);
+  // Same scaled geometry the PDF/print use (shared HP transform), so a text drop can never be silent.
+  const hp = preset.id === "CUSTOM" && hpP2055SafeArea ? labelContentTransform(preset, 0, true) : undefined;
+  const sx = hp?.scaleX ?? 1, sy = hp?.scaleY ?? 1, sf = Math.min(sx, sy);
   const check = (text: string, box: { width: number; height: number }, max: number, min: number, bold = false, wrap = true, lineHeight = 1) =>
-    !text.trim() || fitTextMm(context, text, box.width, box.height, max, min, bold, lineHeight, wrap).fits;
+    !text.trim() || fitTextMm(context, text, box.width * sx, box.height * sy, max * sf, min * sf, bold, lineHeight, wrap).fits;
   const checks: Array<[string, boolean]> = [
-    ["tracking text", check(row.tracking, boxes.trackingText, 9, 6.5, true, false)],
+    ["tracking text", check(row.tracking, boxes.trackingText, TRACKING_TEXT_FONT_PX.max, TRACKING_TEXT_FONT_PX.min, true, false, TRACKING_TEXT_LINE_HEIGHT)],
     ["printed reference", check(row.printedReference, { width: boxes.orderId.width, height: boxes.orderId.height - 1.35 * preset.labelHeightMm / 44 }, 11, 8, false, false)],
     ["product", check(row.product, boxes.productValue, 10, 6.5, true, false, 1)],
     ["destination city", check(row.city, destination.city, usesArabicScript(row.city) ? 10.5 : 15, 7, true, true, 0.95)],
     ["province", check(row.province, destination.province, 9.5, 6, true, true, destination.province.height > 3.1 ? 0.95 : 1)],
     ["receiver name", check(row.name, recipient.name, 12, 9, true, true, 1)],
-    ["address", check(row.address, recipient.address, 11, 8)],
+    ["address", check(row.address, recipient.address, 11, 8, false, true, 1.08)],
     ["landmark", check(row.landmark, boxes.landmark, 9.5, 7.5, false, true, 1)],
     ["contact heading", check("Contact Number", { width: boxes.contact.width, height: 1.3 * preset.labelHeightMm / 44 }, 6.3, 4.5, true, false, 0.95)],
-    ["phone", check(normalizePakistaniPhone(row.phone) ?? "", { width: boxes.contact.width, height: boxes.contact.height - 1.35 * preset.labelHeightMm / 44 }, 12, 9, true, false, 1)],
+    ["phone", check(normalizePakistaniPhone(row.phone) ?? "", { width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * preset.labelWidthMm / 65, height: boxes.contact.height - 1.35 * preset.labelHeightMm / 44 }, 12, 9, true, false, 1)],
     ["From", check("From:", boxes.footerFrom, 9, 7, true, false, 1)],
     ["sender", check("Garden Shop", boxes.footerSender, 10, 6.5, true, false, 1)],
     ["footer address", check(LABEL_FOOTER_ADDRESS, boxes.footerAddress, 8, 6.5, false, false, 1)],
@@ -1555,11 +1558,21 @@ async function renderBarcode(canvas: HTMLCanvasElement, tracking: string) {
   });
 }
 
+/** The barcode scales with the label content, so its scan-safe module width must be judged after the shared HP transform. */
+function barcodeContentScaleX(): number {
+  const preset = currentPaperPreset();
+  return preset.id === "CUSTOM" && hpP2055SafeArea ? labelContentTransform(preset, 0, true).scaleX : 1;
+}
+
+/** One barcode footprint for every output path: width ≤ box (never more than 1.5x natural), full box height; only the bar height grows. */
+function barcodeFootprintMm(naturalWidthPx: number, box: { width: number; height: number }): { width: number; height: number } {
+  return { width: Math.min(box.width, naturalWidthPx / (96 / 25.4) * 1.5), height: box.height };
+}
+
 function sizeBarcode(canvas: HTMLCanvasElement, index: number): boolean {
   const box = labelBoxes(currentPaperPreset()).barcode;
-  const pxPerMm = 96 / 25.4;
-  const scale = Math.min(1, box.width * pxPerMm / canvas.width, box.height * pxPerMm / canvas.height);
-  const moduleMm = scale * CODE128_LAYOUT.moduleWidthPx / pxPerMm;
+  const footprint = barcodeFootprintMm(canvas.width, box);
+  const moduleMm = footprint.width * barcodeContentScaleX() * CODE128_LAYOUT.moduleWidthPx / canvas.width;
   if (moduleMm < CODE128_LAYOUT.minimumModuleMm) {
     const label = canvas.closest<HTMLElement>(".label");
     canvas.style.visibility = "hidden";
@@ -1567,8 +1580,8 @@ function sizeBarcode(canvas: HTMLCanvasElement, index: number): boolean {
     return false;
   }
   canvas.style.visibility = "visible";
-  canvas.style.setProperty("--bar-width", `${canvas.width * scale / pxPerMm}mm`);
-  canvas.style.setProperty("--bar-height", `${canvas.height * scale / pxPerMm}mm`);
+  canvas.style.setProperty("--bar-width", `${footprint.width}mm`);
+  canvas.style.setProperty("--bar-height", `${footprint.height}mm`);
   return true;
 }
 
@@ -1592,38 +1605,21 @@ async function renderBarcodeSvg(tracking: string) {
   const height = Number.parseFloat(svg.getAttribute("height") ?? "0");
   const bars = [...svg.querySelectorAll("rect")]
     .filter((rect) => !["#fff", "#ffffff", "white"].includes((rect.getAttribute("fill") ?? "").toLowerCase()))
-    .map((rect) => ({
-      x: Number.parseFloat(rect.getAttribute("x") ?? "0"),
-      y: Number.parseFloat(rect.getAttribute("y") ?? "0"),
+    .map((rect) => {
+      // JsBarcode places the quiet-zone margin in a parent <g transform="translate(x, y)">; apply it so the vector bars match the canvas output.
+      const group = rect.closest("g[transform]")?.getAttribute("transform") ?? "";
+      const shift = /translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?\s*\)/u.exec(group);
+      return { rect, dx: shift ? Number.parseFloat(shift[1] ?? "0") : 0, dy: shift ? Number.parseFloat(shift[2] ?? "0") : 0 };
+    })
+    .map(({ rect, dx, dy }) => ({
+      x: Number.parseFloat(rect.getAttribute("x") ?? "0") + dx,
+      y: Number.parseFloat(rect.getAttribute("y") ?? "0") + dy,
       width: Number.parseFloat(rect.getAttribute("width") ?? "0"),
       height: Number.parseFloat(rect.getAttribute("height") ?? "0"),
     }))
     .filter((rect) => rect.width > 0 && rect.height > 0);
   if (!width || !height || !bars.length) throw new Error("BARCODE_VECTOR_GENERATION_FAILED");
   return { width, height, moduleWidth: CODE128_LAYOUT.moduleWidthPx, bars };
-}
-
-function barcodeCanvasInkBounds(canvas: HTMLCanvasElement) {
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("BARCODE_CANVAS_CONTEXT_UNAVAILABLE");
-  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
-  let left = width;
-  let top = height;
-  let right = -1;
-  let bottom = -1;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const pixel = (y * width + x) * 4;
-      if (data[pixel] < 128 && data[pixel + 1] < 128 && data[pixel + 2] < 128 && data[pixel + 3] > 0) {
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x + 1);
-        bottom = Math.max(bottom, y + 1);
-      }
-    }
-  }
-  if (right < 0 || bottom < 0) throw new Error("BARCODE_CANVAS_EMPTY");
-  return { left, top, right, bottom };
 }
 
 function measureLabels(root: ParentNode = document, canvasDocument: Document = document) {
@@ -1685,7 +1681,7 @@ function measureLabels(root: ParentNode = document, canvasDocument: Document = d
         else element.removeAttribute("data-text-overflow");
         if (clipped) overflow = true;
       };
-      fit(".tracking-value", row?.tracking || "", 9, 6.5, true, false);
+      fit(".tracking-value", row?.tracking || "", TRACKING_TEXT_FONT_PX.max, TRACKING_TEXT_FONT_PX.min, true, false);
       fit(".printed-reference", row?.printedReference || "", 11, 8, false, false);
       fit(".product-value", row?.product || "", 10, 6.5, true, false);
       if (display.showAmountBox) {
@@ -1764,7 +1760,7 @@ function openPrintPopup(items: Array<{ row: Order; index: number }>, position: n
       if (transform.offsetX === 0 && transform.offsetY === 0 && transform.scaleX === 1 && transform.scaleY === 1) return "";
       const css = (value: number) => Number(value.toFixed(8));
       const cell = `.print-sheet>.label:nth-child(${slot + 1})`;
-      return `${cell}>.label-content{transform:translate(${css(transform.offsetX)}mm,${css(transform.offsetY)}mm) scale(${css(transform.scaleX)},${css(transform.scaleY)});transform-origin:top left}${cell}>.label-content .barcode-canvas{transform:scale(${css(1 / transform.scaleX)},${css(1 / transform.scaleY)});transform-origin:top left}`;
+      return `${cell}>.label-content{transform:translate(${css(transform.offsetX)}mm,${css(transform.offsetY)}mm) scale(${css(transform.scaleX)},${css(transform.scaleY)});transform-origin:top left}`;
     }).join("\n")}</style>`
     : "";
   const popup = window.open("", "_blank");
@@ -2290,7 +2286,7 @@ async function makePdf(items = currentOrders(), position = startPosition) {
       };
       outline(boxes.outline, 1, 0.2, undefined, false);
       if (trackingDisplay.showAmountBox) outline(boxes.vpl, 1, 0.5);
-      await drawBoxText(row.tracking, boxes.trackingText, 9, 6.5, true, rgb(0, 0, 0), "center", 1, false, "tracking value");
+      await drawBoxText(row.tracking, boxes.trackingText, TRACKING_TEXT_FONT_PX.max, TRACKING_TEXT_FONT_PX.min, true, rgb(0, 0, 0), "center", TRACKING_TEXT_LINE_HEIGHT, false, "tracking value");
       if (trackingDisplay.showAmountBox) {
         await drawBoxText(trackingDisplay.prefix, { ...boxes.vpl, x: boxes.vpl.x + 0.3 * scaleX, y: boxes.vpl.y + 0.1 * scaleY, width: boxes.vpl.width - 0.6 * scaleX, height: 1.6 * scaleY }, 6.5, 5.5, true, rgb(0, 0, 0), "center", 0.95, false, `${trackingDisplay.prefix} heading`);
         if (trackingDisplay.declaredAmount !== undefined && trackingDisplay.commission !== undefined) {
@@ -2322,11 +2318,11 @@ async function makePdf(items = currentOrders(), position = startPosition) {
       const referenceHeading = { ...boxes.orderId, y: boxes.orderId.y + 0.1 * scaleY, height: 1.3 * scaleY };
       const referenceValue = { ...boxes.orderId, y: boxes.orderId.y + 1.35 * scaleY, height: boxes.orderId.height - 1.35 * scaleY };
       const contactHeading = { ...boxes.contact, y: boxes.contact.y + 0.1 * scaleY, height: 1.3 * scaleY };
-      const contactValue = { ...boxes.contact, y: boxes.contact.y + 1.35 * scaleY, height: boxes.contact.height - 1.35 * scaleY };
+      const contactValue = { ...boxes.contact, x: boxes.contact.x + CONTACT_TEXT_PADDING_MM * scaleX, width: boxes.contact.width - 2 * CONTACT_TEXT_PADDING_MM * scaleX, y: boxes.contact.y + 1.35 * scaleY, height: boxes.contact.height - 1.35 * scaleY };
       await drawBoxText("Order ID", referenceHeading, 6.3, 4.5, true, rgb(0, 0, 0), "left", 1, false, "Order ID caption");
       await drawBoxText(row.printedReference, referenceValue, 11, 8, false, rgb(0, 0, 0), "left", 1, false, "printed reference");
       await drawBoxText("Contact Number", contactHeading, 6.3, 4.5, true, rgb(0, 0, 0), "left", 1, false, "contact caption");
-      await drawBoxText(normalizePakistaniPhone(row.phone)!, contactValue, 12, 9, true, rgb(0, 0, 0), "right", 1, false, "contact number");
+      await drawBoxText(normalizePakistaniPhone(row.phone)!, contactValue, 12, 9, true, rgb(0, 0, 0), "center", 1, false, "contact number");
       outline(boxes.product, 0, 0.2);
       await drawBoxText("Product:", boxes.productLabel, 7.5, 6.5, true, rgb(0, 0, 0), "left", 1, false, "Product caption");
       await drawBoxText(row.product, boxes.productValue, 10, 6.5, true, rgb(0, 0, 0), "left", 1, false, "product");
@@ -2338,62 +2334,18 @@ async function makePdf(items = currentOrders(), position = startPosition) {
 
       if (row.tracking) {
         const barcode = await renderBarcodeSvg(row.tracking);
-        if (preset.id === "CUSTOM") {
-          const canvasBarcode = document.createElement("canvas");
-          await renderBarcode(canvasBarcode, row.tracking);
-          const ink = barcodeCanvasInkBounds(canvasBarcode);
-          const cssScale = Math.min(1, boxes.barcode.width * pxPerMm / canvasBarcode.width, boxes.barcode.height * pxPerMm / canvasBarcode.height);
-          const canvasScaleMm = cssScale / pxPerMm;
-          const moduleMm = CODE128_LAYOUT.moduleWidthPx * canvasScaleMm;
-          if (moduleMm < CODE128_LAYOUT.minimumModuleMm) {
-            if (!row.warnings.some((warning) => warning.startsWith("Tracking barcode is too dense"))) row.warnings.push("Tracking barcode is too dense for this label after the HP content inset; edit this tracking value.");
-          } else {
-            const imageWidthMm = canvasBarcode.width * canvasScaleMm;
-            const imageHeightMm = canvasBarcode.height * canvasScaleMm;
-            const imageLeft = boxes.barcode.x + (boxes.barcode.width - imageWidthMm) / 2;
-            const imageTop = boxes.barcode.y + (boxes.barcode.height - imageHeightMm) / 2;
-            const imageOrigin = transformLabelContentPoint({ x: imageLeft, y: imageTop }, safeTransform);
-            const targetInkLeft = imageOrigin.x + ink.left * canvasScaleMm;
-            const targetInkTop = imageOrigin.y + ink.top * canvasScaleMm;
-            const targetInkWidth = (ink.right - ink.left) * canvasScaleMm;
-            const targetInkHeight = (ink.bottom - ink.top) * canvasScaleMm;
-            const svgLeft = Math.min(...barcode.bars.map((bar) => bar.x));
-            const svgTop = Math.min(...barcode.bars.map((bar) => bar.y));
-            const svgRight = Math.max(...barcode.bars.map((bar) => bar.x + bar.width));
-            const svgBottom = Math.max(...barcode.bars.map((bar) => bar.y + bar.height));
-            const scaleX = targetInkWidth * mm / (svgRight - svgLeft);
-            const scaleY = targetInkHeight * mm / (svgBottom - svgTop);
-            const left = (xMm + targetInkLeft) * mm - svgLeft * scaleX;
-            const top = pageH - (yMm + targetInkTop) * mm + svgTop * scaleY;
-            if (geometry.slot < 3) console.info("LP037_PDF_BARCODE_GEOMETRY", JSON.stringify({ slot: geometry.slot, canvasPx: [canvasBarcode.width, canvasBarcode.height], inkPx: ink, cssScale, canvasScaleMm, safeTransform, imageBoxMm: [imageLeft, imageTop, imageWidthMm, imageHeightMm], targetInkMm: [targetInkLeft, targetInkTop, targetInkWidth, targetInkHeight], svgInkPx: [svgLeft, svgTop, svgRight, svgBottom], vectorScalePtPerPx: [scaleX, scaleY], pdfOriginPt: [left, top] }));
-            for (const bar of barcode.bars) {
-              pdfPage.drawRectangle({ x: left + bar.x * scaleX, y: top - (bar.y + bar.height) * scaleY, width: bar.width * scaleX, height: bar.height * scaleY, color: rgb(0, 0, 0) });
-            }
-          }
-          canvasBarcode.width = 0;
-          canvasBarcode.height = 0;
+        const footprint = barcodeFootprintMm(barcode.width, boxes.barcode);
+        const moduleMm = footprint.width * safeTransform.scaleX * barcode.moduleWidth / barcode.width;
+        if (moduleMm < CODE128_LAYOUT.minimumModuleMm) {
+          if (!row.warnings.some((warning) => warning.startsWith("Tracking barcode is too dense"))) row.warnings.push("Tracking barcode is too dense for this label; edit or use another layout.");
         } else {
-          const scale = Math.min(mm * boxes.barcode.width / barcode.width, mm * boxes.barcode.height / barcode.height);
-          if (scale * barcode.moduleWidth * 25.4 / 72 < CODE128_LAYOUT.minimumModuleMm) {
-            if (!row.warnings.some((warning) => warning.startsWith("Tracking barcode is too dense"))) row.warnings.push("Tracking barcode is too dense for this label; edit or use another layout.");
-          } else {
-          const barcodeWidth = barcode.width * scale;
-          const barcodeHeight = barcode.height * scale;
-            const barcodeOrigin = transformLabelContentPoint({
-              x: boxes.barcode.x + (boxes.barcode.width - barcodeWidth / mm) / 2,
-              y: boxes.barcode.y + (boxes.barcode.height - barcodeHeight / mm) / 2,
-            }, safeTransform);
-            const left = (xMm + barcodeOrigin.x) * mm;
-            const top = pageH - (yMm + barcodeOrigin.y) * mm;
-            for (const bar of barcode.bars) {
-              pdfPage.drawRectangle({
-                x: left + bar.x * scale,
-                y: top - (bar.y + bar.height) * scale,
-                width: bar.width * scale,
-                height: bar.height * scale,
-                color: rgb(0, 0, 0),
-              });
-            }
+          const target = mapContentBox({ x: boxes.barcode.x + (boxes.barcode.width - footprint.width) / 2, y: boxes.barcode.y, width: footprint.width, height: footprint.height });
+          const sx = target.width * mm / barcode.width;
+          const sy = target.height * mm / barcode.height;
+          const left = (xMm + target.x) * mm;
+          const top = pageH - (yMm + target.y) * mm;
+          for (const bar of barcode.bars) {
+            pdfPage.drawRectangle({ x: left + bar.x * sx, y: top - (bar.y + bar.height) * sy, width: bar.width * sx, height: bar.height * sy, color: rgb(0, 0, 0) });
           }
         }
       }
