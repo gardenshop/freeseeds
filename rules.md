@@ -816,3 +816,11 @@ No production test runs during the freeze. Before any future authorized producti
 - Numbers on every Urdu screen, page and creative are standard digits 0-9. Persian (۰-۹) and Arabic-Indic (٠-٩) digits are not displayed. Input fields may still accept them and convert them.
 - Ad artwork says seasonal, never winter, in Urdu as well (the word سردیوں is not used).
 - Evidence and visuals are kept with the owner reports, not in this public repository.
+
+## GFS-WEB-034R: approved six-frame design (owner brief, 2026-12-21) - protected
+
+- The six-frame design in `SeedExpress-6-Preview.html` is implemented in `seedexpress` branch `codex/gfs-web-034r-six-frame` and is the only checkout layout. Development and staging only until the owner authorises a release; the GFS-WEB-033 production freeze stands.
+- `/offer` is frame 1 and stays form-free (Meta's script runs only there). Language travels from `/offer` to checkout. One-tap advance on frames 1-3. Urdu digits 0-9. Seasonal wording.
+- The human check is never hidden or automated. Refusals are traced with a fixed reason word; verification is unchanged.
+- Active ads stay read-only. A thumbnail correction was authorised only if necessary; evidence showed both published thumbnails are real video frames, so nothing was changed.
+- Evidence: `seedexpress/docs/WEB-034R-ACCEPTANCE.md`.
