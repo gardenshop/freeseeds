@@ -824,3 +824,11 @@ No production test runs during the freeze. Before any future authorized producti
 - The human check is never hidden or automated. Refusals are traced with a fixed reason word; verification is unchanged.
 - Active ads stay read-only. A thumbnail correction was authorised only if necessary; evidence showed both published thumbnails are real video frames, so nothing was changed.
 - Evidence: `seedexpress/docs/WEB-034R-ACCEPTANCE.md`.
+
+## GFS-WEB-035: payment simplification, checkout diagnostics, website Purchase audit (owner brief, 2026-12-21) - protected
+
+- Frame 5 shows the order and subtotal only. Frame 6 offers Advance Payment or Cash on Delivery first, then only the chosen path, with "Change payment method". Human check, duplicate protection, receipt verification and idempotency are unchanged.
+- `checkout_error` carries `error_code`, `frame`, `release_version`, `error_category` and `recovery`; no customer details. Historical GA4 detail that was never recorded is never invented.
+- The website Purchase sender (`apps/web-intake/src/meta.ts`) is independent of `RELEASE_CAPI_TRANSMISSION_ENABLED` (which governs only the WhatsApp outbox). One Purchase per Admin-approved payment, event time = approval time. No hand replay and no artificial events. Guard test: `tests/web-purchase-isolation.test.ts`.
+- Active ads stay read-only. The older campaign's Rs237 spend on 21 Dec was the owner's own 74 minute run (history shows on and off by the owner's login).
+- Evidence: `seedexpress/docs/WEB-035-ACCEPTANCE.md`.
