@@ -88,4 +88,13 @@ Development output moved off the C drive. Workspace: `F:\Garden-Shop-Label-Print
 
 ## Verified release evidence
 
-See the final section appended after deployment.
+- Source `69b70dd` (pushed non-force to `codex/garden-shop-label-printer-mvp`, remote verified equal) deployed (static `dist` only) to Pages `garden-shop-label-printer-staging` as `942c6fc2-499e-49db-a525-32e1409b8894`, after verifying the Cloudflare dashboard identity through the Chrome DevTools MCP in the existing profile: account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, title "Get Free Seeds", project `garden-shop-label-printer-staging`.
+- Rollback: `44504651-840c-4826-bcbd-cddb5f7975b0` (source `fc6f85d`, LP-086), then `83397c63-f3e6-4f00-8997-a549d3e46e56`.
+- Live bundle `index-CHGoniBI.js` / `index-R-qjEnYY.css` equals the local build; `label.css` equals `dist/label.css` byte for byte.
+- Live synthetic 40-row import (0 flagged), real MCP clicks only, no physical print (`window.open` was wrapped on the synthetic tab so the popup `print()` was a no-op; no print dialog opened):
+  - A4 Preview: 18/18 barcodes verified, 12 text runs within 0.011 mm of the local audit (font sizes within 0.001 px). Image Print popup: all 12 values identical to the live Preview, 3 sheets, 18/18 barcodes drawn.
+  - Downloaded A4 PDF vs the audited local PDF: 3 pages, 719 text runs and 1,940 shapes, maximum difference 0.
+  - CUSTOM: Image Print sheet 190.5 x 254 mm, labels 62.997 x 41.999 mm, columns 0.248 / 63.745 / 127.241 mm, 3 sheets, 18/18 barcodes, text within 0.012 mm of the local audit; downloaded CUSTOM PDF vs the audited local PDF: 719 text runs, 1,940 shapes, maximum difference 0.
+  - The downloaded test PDFs were deleted from Downloads.
+- Local gates before release: unit 160/160, `npm run build`, `npm run test:label-parity` (A4 + CUSTOM, 0 failures), `npm run test:label-overlay` (20 overlays, 0 failures), `npm run test:label-geometry` (0 failures), full `tests/browser-smoke.mjs` (exit 0, includes Code 128 decode of Preview/Image Print/PDF values), MO N2 amount, receiver-ink (9 cases) and import-reset smokes (all exit 0). `src/mo` has no diff. MO N500 was not repeated.
+- The Monitor HTTP 400 is a separate known issue and was not touched.
