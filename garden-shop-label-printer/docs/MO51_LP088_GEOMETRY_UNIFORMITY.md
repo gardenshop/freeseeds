@@ -106,6 +106,12 @@ After the fixes the Urdu batches pass preview/print uniformity at 0.000 mm and P
 
 Preview/Print fit text from browser-laid-out boxes (1/64 px grid) while the PDF and the blocker use exact millimetres. For a multi-line address whose height lands within ~0.02 px of a font-size step the Preview may pick one 0.25 px step differently from the PDF (about 3 %). The mixed 40-label audit and the uniform batches pass; re-run `npm run test:label-parity` after any change to a box height in `SAFE_FRAME_LAYOUT`.
 
+## Release and live verification
+
+Deployed to Pages `garden-shop-label-printer-staging` as `90b381d1-596e-444f-a004-eb266c7f6418` (source `1f177ac`; account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` "Get Free Seeds" verified before each deploy). Rollback: `e45bb206-9cc8-4f7d-927d-6c9eb7bdefa3` (`adff823`), then `942c6fc2-499e-49db-a525-32e1409b8894` (LP-087).
+
+Live results (synthetic 18-row Latin and Urdu batches, CUSTOM): Preview and Image Print - 18 labels, 0 blocked, worst deviation vs slot 1 0.000 mm, margins 4.997 / 5.001 / 5.302 / 5.097 mm, sheet 190.5 x 254 mm. Live PDF (Latin) - all 18 slots identical, 254 text items compared, worst deviation 0 mm/pt, font sizes equal to the local build. Live PDF (Urdu) - downloads, 129 text items identical in all slots; raster of slots 1 and 18 shows the centred city, white province on the black pill, the mobile icon and the full address. No physical print was made.
+
 ## Not covered
 
 Physical calibration on the real printer (margins, scan test of the barcode on paper). The Urdu text parity compare (images in the PDF).
