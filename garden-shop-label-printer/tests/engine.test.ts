@@ -3,7 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { zipSync } from "fflate";
 import { readSheet as readXlsxSheet } from "read-excel-file/node";
 import { A4, A4_LABEL_COLUMNS_MM, A4_LABEL_ROWS_MM, A4_POINTS, addA4Page, detectMapping, findAmbiguousMappings, fitText, getPaperPreset, labelBox, LABEL_HEIGHT_MM, LABELS_PER_PAGE, LABEL_WIDTH_MM, normalizeAddressText, normalizePakistaniPhone, normalizeRows, pagePoints, pagesForCount, parseCsv, safeContactRemoval, safeCsvCell } from "../src/engine";
-import { chromeBaselinePx, resolveLabelGeometry, TEXT_FIT, fitCommissionExpression, HP_P2055_SAFE_EDGE_MM, LABEL_FOOTER, LABEL_LAYOUT, destinationBoxes, formatVpl, labelBoxes, labelContentTransform, LABEL_BORDER_CLEARANCE_MM, recipientBoxes, transformLabelContentBox, transformLabelContentPoint } from "../src/layout";
+import { CODE128_LAYOUT, chromeBaselinePx, resolveLabelGeometry, safeFrameRect, SAFE_FRAME_LAYOUT, SAFE_FRAME_FONT_SCALE, TEXT_FIT, fitCommissionExpression, HP_P2055_SAFE_EDGE_MM, LABEL_FOOTER, LABEL_LAYOUT, destinationBoxes, formatVpl, labelBoxes, labelContentTransform, LABEL_BORDER_CLEARANCE_MM, recipientBoxes, transformLabelContentBox, transformLabelContentPoint } from "../src/layout";
 import { restoreZeroFormattedCells } from "../src/xlsx";
 
 describe("local workbook and sheet engine", () => {
@@ -256,9 +256,9 @@ describe("local workbook and sheet engine", () => {
     const boxes = Object.entries(allBoxes).filter(([name]) => name !== "outline").map(([, box]) => box);
     const outline = allBoxes.outline;
     const first = labelContentTransform(preset, 0);
-    expect(first.scaleX).toBeGreaterThan(0.9);
-    expect(first.scaleY).toBeGreaterThan(0.85);
-    expect(labelContentTransform(preset, 0, false)).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
+    expect(first.scaleX).toBe(1);
+    expect(first.scaleY).toBe(1);
+    expect(labelContentTransform({ ...preset, safeFrame: false }, 0)).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
     expect(labelContentTransform(getPaperPreset("A4"), 0)).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
     const widths = new Set<string>();
     const heights = new Set<string>();
@@ -267,8 +267,7 @@ describe("local workbook and sheet engine", () => {
       const row = Math.floor(slot / 3);
       const transform = labelContentTransform(preset, slot);
       // One shared scale: identical content width/height in all three columns and all six rows.
-      expect(transform.scaleX).toBe(first.scaleX);
-      expect(transform.scaleY).toBe(first.scaleY);
+      expect(transform).toEqual(first);
       const pageX = preset.columnStartsMm[column]!;
       const pageY = preset.rowStartsMm[row]!;
       expect(labelBox(slot, 1, preset)).toMatchObject({ page: 1, slot, x: pageX, y: pageY });
@@ -320,8 +319,9 @@ describe("local workbook and sheet engine", () => {
 
   it("expands the destination into the amount-box area without changing the label geometry", () => {
     const ctx = { font: "", measureText: (text: string) => ({ width: text.length * 2 }) } as CanvasRenderingContext2D;
-    const boxes = labelBoxes(getPaperPreset("CUSTOM"));
-    const destination = destinationBoxes(ctx, "Sahiwal", "Punjab", getPaperPreset("CUSTOM"), true);
+    const legacy = { ...getPaperPreset("CUSTOM"), safeFrame: false };
+    const boxes = labelBoxes(legacy);
+    const destination = destinationBoxes(ctx, "Sahiwal", "Punjab", legacy, true);
     expect(boxes.vpl.x).toBeCloseTo(44.4 * 63 / 65);
     expect(boxes.vpl.y).toBeCloseTo(0.5 * 42 / 44);
     expect(boxes.vpl.width).toBeCloseTo(19.4 * 63 / 65);
@@ -368,7 +368,7 @@ describe("LP-087 one shared resolved label geometry", () => {
     const g = resolveLabelGeometry(custom, 4);
     expect(g.boxes.outline).toEqual(labelBoxes(custom).outline);
     expect(g.boxes.barcode).toEqual(g.map(labelBoxes(custom).barcode));
-    expect(g.fontScale).toBeCloseTo(Math.min(g.transform.scaleX, g.transform.scaleY), 12);
+    expect(g.fontScale).toBe(SAFE_FRAME_FONT_SCALE);
   });
 
   it("fits text with the weight the PDF can reproduce (700 Arial/Helvetica Bold, never Arial Black) and without kerning", () => {
@@ -388,5 +388,63 @@ describe("LP-087 one shared resolved label geometry", () => {
     // Chrome rounds ascent/descent: a 10 px line at line-height 1 puts the baseline round(0.905 * 10) = 9 px below the line top; extra leading is split evenly.
     expect(chromeBaselinePx(10, 1, 0)).toBeCloseTo(9 + (10 - (9 + 2)) / 2, 6);
     expect(chromeBaselinePx(10, 1, 1) - chromeBaselinePx(10, 1, 0)).toBeCloseTo(10, 6);
+  });
+});
+
+describe("LP-088 uniform internal label geometry", () => {
+  const custom = getPaperPreset("CUSTOM");
+  const contentBoxes = (boxes: Record<string, { x: number; y: number; width: number; height: number }>) => Object.entries(boxes).filter(([name]) => name !== "outline").map(([, box]) => box);
+
+  it("resolves the SAME boxes, scales and font scale for all 18 slots (no column or row dependent repositioning)", () => {
+    const reference = resolveLabelGeometry(custom, 0);
+    for (let slot = 1; slot < 18; slot += 1) {
+      const geometry = resolveLabelGeometry(custom, slot);
+      expect(geometry.transform).toEqual(reference.transform);
+      expect(geometry.boxes).toEqual(reference.boxes);
+      expect(geometry.fontScale).toBe(reference.fontScale);
+      expect([geometry.unitX, geometry.unitY]).toEqual([reference.unitX, reference.unitY]);
+    }
+  });
+
+  it("gives every label identical L/R/T/B content margins relative to its own origin, inside the common printer-safe rectangle", () => {
+    const margins = new Set<string>();
+    for (let slot = 0; slot < 18; slot += 1) {
+      const boxes = contentBoxes(resolveLabelGeometry(custom, slot).boxes);
+      const left = Math.min(...boxes.map((b) => b.x)), top = Math.min(...boxes.map((b) => b.y));
+      const right = custom.labelWidthMm - Math.max(...boxes.map((b) => b.x + b.width)), bottom = custom.labelHeightMm - Math.max(...boxes.map((b) => b.y + b.height));
+      margins.add([left, right, top, bottom].map((v) => v.toFixed(9)).join("/"));
+      const pageX = custom.columnStartsMm[slot % 3]!, pageY = custom.rowStartsMm[Math.floor(slot / 3)]!;
+      expect(pageX + left).toBeGreaterThanOrEqual(HP_P2055_SAFE_EDGE_MM - 1e-6);
+      expect(pageY + top).toBeGreaterThanOrEqual(HP_P2055_SAFE_EDGE_MM - 1e-6);
+      expect(pageX + custom.labelWidthMm - right).toBeLessThanOrEqual(custom.widthMm - HP_P2055_SAFE_EDGE_MM + 1e-6);
+      expect(pageY + custom.labelHeightMm - bottom).toBeLessThanOrEqual(custom.heightMm - HP_P2055_SAFE_EDGE_MM + 1e-6);
+    }
+    expect(margins.size).toBe(1);
+  });
+
+  it("derives the common safe rectangle from the sheet edges and keeps the compact layout inside it", () => {
+    const rect = safeFrameRect(custom);
+    expect(rect.x).toBeCloseTo(HP_P2055_SAFE_EDGE_MM - 0.25, 6);
+    expect(rect.x + rect.width).toBeCloseTo(custom.labelWidthMm - (HP_P2055_SAFE_EDGE_MM - (custom.widthMm - 127.25 - custom.labelWidthMm)), 6);
+    expect(rect.y).toBeCloseTo(HP_P2055_SAFE_EDGE_MM - 0.1675, 6);
+    expect(rect.width).toBeGreaterThanOrEqual(SAFE_FRAME_LAYOUT.designWidthMm);
+    expect(rect.height).toBeGreaterThanOrEqual(SAFE_FRAME_LAYOUT.designHeightMm);
+    for (const box of contentBoxes(SAFE_FRAME_LAYOUT as never)) {
+      if (typeof (box as { x?: number }).x !== "number") continue;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(SAFE_FRAME_LAYOUT.designWidthMm + 1e-9);
+      expect(box.y + box.height).toBeLessThanOrEqual(SAFE_FRAME_LAYOUT.designHeightMm + 1e-9);
+    }
+  });
+
+  it("keeps the CUSTOM barcode scannable-size (ink height >= 8 mm, ink width >= 27.5 mm) and A4 / safe-area-off unchanged", () => {
+    const barcode = resolveLabelGeometry(custom, 7).boxes.barcode;
+    expect(barcode.height * (CODE128_LAYOUT.heightPx - 2 * CODE128_LAYOUT.verticalQuietZonePx) / CODE128_LAYOUT.heightPx).toBeGreaterThanOrEqual(8.0);
+    expect(barcode.width).toBeGreaterThanOrEqual(29.5);
+    const off = { ...custom, safeFrame: false };
+    expect(labelBoxes(off).barcode.x).toBeCloseTo(1.0 * 63 / 65);
+    expect(resolveLabelGeometry(off, 5).transform).toEqual({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
+    expect(labelBoxes(getPaperPreset("A4")).barcode).toEqual({ x: 1.0, y: 4.2, width: 32.8, height: 10.0 });
   });
 });

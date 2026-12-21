@@ -7,8 +7,6 @@ import {
 import "@fontsource/noto-naskh-arabic/arabic-400.css";
 import "@fontsource/noto-naskh-arabic/arabic-700.css";
 import {
-  LABEL_HEIGHT_MM,
-  LABEL_WIDTH_MM,
   PAPER_PRESETS,
   type PaperPresetId,
   getPaperPreset,
@@ -29,7 +27,7 @@ import {
 } from "./engine";
 import "./style.css";
 import "../public/label.css";
-import { chromeBaselinePx, FIELD_HEADING_BOX_MM, FIELD_HEADING_FONT_PX, FIELD_VALUE_TOP_MM, FOOTER_FROM_PADDING_MM, PROVINCE_PILL_PADDING_X_MM, PROVINCE_PILL_PADDING_Y_MM, PROVINCE_PILL_RADIUS_MM, TEXT_FIT, TO_TAG_PADDING_MM, TRACKING_PADDING_MM, vplContentBoxes, resolveLabelGeometry, CODE128_LAYOUT, CONTACT_TEXT_PADDING_MM, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
+import { chromeBaselinePx, FIELD_HEADING_BOX_MM, FIELD_HEADING_FONT_PX, FIELD_VALUE_TOP_MM, FOOTER_FROM_PADDING_MM, PROVINCE_PILL_PADDING_X_MM, PROVINCE_PILL_PADDING_Y_MM, PROVINCE_PILL_RADIUS_MM, TEXT_FIT, TO_TAG_PADDING_MM, TRACKING_PADDING_MM, vplContentBoxes, resolveLabelGeometry, layoutUnit, CODE128_LAYOUT, CONTACT_TEXT_PADDING_MM, destinationBoxes, fitCommissionExpression, fitTextMm, fitTextPx, HP_P2055_PRINT_ALLOWANCE_MM, HP_P2055_SAFE_EDGE_MM, labelBoxes, labelContentTransform, labelFontFamily, LABEL_FOOTER_ADDRESS, recipientBoxes, transformLabelContentBox, usesArabicScript, usesComplexScript } from "./layout";
 import { normalizeTrackingReference, trackingLabelDisplay } from "./tracking-rules";
 import { restoreZeroFormattedCells } from "./xlsx";
 import { LABEL_REFERENCE_NOTICE, reserveLabelReference, updateLabelReferenceSource } from "./references";
@@ -223,7 +221,9 @@ function currentOrders(): Array<{ row: Order; index: number }> {
 }
 
 function currentPaperPreset() {
-  return getPaperPreset(paperPresetId);
+  const preset = getPaperPreset(paperPresetId);
+  // LP-088: the uniform safe-frame layout is the CUSTOM sheet's printer-safe mode; with the option off the scaled A4 layout is used unchanged.
+  return preset.safeFrame && !hpP2055SafeArea ? { ...preset, safeFrame: false } : preset;
 }
 
 function nav() {
@@ -290,7 +290,7 @@ function boxStyle(box: { x: number; y: number; width: number; height: number }) 
 
 function labelMarkup(row: Order, index: number, slot = 0) {
   const preset = currentPaperPreset();
-  const geometry = resolveLabelGeometry(preset, slot, hpP2055SafeArea);
+  const geometry = resolveLabelGeometry(preset, slot);
   const boxes = geometry.boxes;
   const phone = normalizePakistaniPhone(row.phone);
   const display = trackingLabelDisplay(row.tracking, row.cod);
@@ -302,7 +302,7 @@ function labelMarkup(row: Order, index: number, slot = 0) {
     : display.prefix === "UNKNOWN"
       ? `<div class="prefix-warning layout-box" ${boxStyle(boxes.vpl)}>CHECK PREFIX</div>`
       : "";
-  return `<article class="label ${prefixClass} ${colorAccent ? "color-accent" : ""} ${blockedReason ? "layout-overflow" : ""}" data-label-index="${index}" data-slot="${slot}" data-paper-preset="${preset.id}" data-tracking-prefix="${display.prefix}" style="--label-width:${preset.labelWidthMm}mm;--label-height:${preset.labelHeightMm}mm;--sx:${geometry.transform.scaleX * preset.labelWidthMm / LABEL_WIDTH_MM};--sy:${geometry.transform.scaleY * preset.labelHeightMm / LABEL_HEIGHT_MM};--fs:${geometry.fontScale}"><div class="label-content">
+  return `<article class="label ${prefixClass} ${colorAccent ? "color-accent" : ""} ${blockedReason ? "layout-overflow" : ""}" data-label-index="${index}" data-slot="${slot}" data-paper-preset="${preset.id}" data-tracking-prefix="${display.prefix}" style="--label-width:${preset.labelWidthMm}mm;--label-height:${preset.labelHeightMm}mm;--sx:${geometry.unitX};--sy:${geometry.unitY};--fs:${geometry.fontScale}"><div class="label-content">
     <span class="tracking-value layout-box" ${boxStyle(boxes.trackingText)}->${esc(row.tracking)}</span>
     <canvas class="barcode-canvas layout-box" ${boxStyle(boxes.barcode)} data-barcode="${index}" data-source="${esc(row.tracking)}" aria-label="Code 128 barcode"></canvas>
     <span class="tracking-divider layout-box" ${boxStyle(boxes.trackingDivider)} aria-hidden="true"></span>
@@ -338,12 +338,12 @@ function overflowingLayoutFields(row: Order): string[] {
   const recipient = recipientBoxes(context, row.name, preset);
   const destination = destinationBoxes(context, row.city, row.province, preset, display.expandDestination);
   // Same scaled geometry the PDF/print use (shared HP transform), so a text drop can never be silent.
-  const hp = preset.id === "CUSTOM" && hpP2055SafeArea ? labelContentTransform(preset, 0, true) : undefined;
-  const sx = hp?.scaleX ?? 1, sy = hp?.scaleY ?? 1, sf = Math.min(sx, sy);
+  const geo = resolveLabelGeometry(preset, 0);
+  const sx = geo.transform.scaleX, sy = geo.transform.scaleY, sf = geo.fontScale;
   type Spec = { max: number; min: number; bold: boolean; wrap: boolean; lineHeight: number };
   const check = (text: string, box: { width: number; height: number }, spec: Spec, maxOverride?: number) =>
     !text.trim() || fitTextMm(context, text, box.width * sx, box.height * sy, (maxOverride ?? spec.max) * sf, spec.min * sf, spec.bold, spec.lineHeight, spec.wrap).fits;
-  const mmx = preset.labelWidthMm / LABEL_WIDTH_MM, mmy = preset.labelHeightMm / LABEL_HEIGHT_MM;
+  const mmx = geo.unitX, mmy = geo.unitY;
   const cityMax = display.expandDestination ? TEXT_FIT.city.expandedMax : usesArabicScript(row.city) ? TEXT_FIT.city.arabicMax : TEXT_FIT.city.max;
   const checks: Array<[string, boolean]> = [
     ["tracking text", check(row.tracking, { width: boxes.trackingText.width - 2 * TRACKING_PADDING_MM * mmx, height: boxes.trackingText.height }, TEXT_FIT.tracking)],
@@ -1580,7 +1580,7 @@ function sizeBarcode(canvas: HTMLCanvasElement, index: number): boolean {
   const preset = currentPaperPreset();
   const box = labelBoxes(preset).barcode;
   const slot = Number(canvas.closest<HTMLElement>(".label")?.dataset.slot ?? 0);
-  const transform = resolveLabelGeometry(preset, slot, hpP2055SafeArea).transform;
+  const transform = resolveLabelGeometry(preset, slot).transform;
   const footprint = barcodeFootprintMm(canvas.width, box);
   const moduleMm = footprint.width * transform.scaleX * CODE128_LAYOUT.moduleWidthPx / canvas.width;
   if (moduleMm < CODE128_LAYOUT.minimumModuleMm) {
@@ -1641,7 +1641,7 @@ function measureLabels(root: ParentNode = document, canvasDocument: Document = d
     .forEach((label) => {
       const rowIndex = Number(label.dataset.labelIndex),
         row = rows[rowIndex];
-      const geometry = resolveLabelGeometry(preset, Number(label.dataset.slot ?? 0), hpP2055SafeArea);
+      const geometry = resolveLabelGeometry(preset, Number(label.dataset.slot ?? 0));
       const fontScale = geometry.fontScale;
       label.classList.toggle("has-warning", Boolean(row?.warnings.length));
       let overflow = false;
@@ -1740,7 +1740,7 @@ function measureLabels(root: ParentNode = document, canvasDocument: Document = d
       // Province pill: text fitted inside the box minus the pill padding, then the pill hugs the fitted text, centred in its box.
       const provinceElement = label.querySelector<HTMLElement>(".province-text");
       if (provinceElement && row?.province) {
-        const padXmm = PROVINCE_PILL_PADDING_X_MM * geometry.transform.scaleX * preset.labelWidthMm / LABEL_WIDTH_MM;
+        const padXmm = PROVINCE_PILL_PADDING_X_MM * geometry.unitX;
         const mmToPx = 96 / 25.4 * zoomed;
         const provinceFit = fit(".province-text", row.province, { ...TEXT_FIT.province, lineHeight: destination.province.height > 3.1 ? 0.95 : 1 }, (provinceBox.width - 2 * padXmm) * mmToPx + 0);
         if (provinceFit) {
@@ -2186,8 +2186,8 @@ async function makePdf(items = currentOrders(), position = startPosition) {
   const font = await pdf.embedFont(StandardFonts.Helvetica),
     bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const preset = currentPaperPreset();
-  const scaleX = preset.labelWidthMm / 65;
-  const scaleY = preset.labelHeightMm / 44;
+  const scaleX = layoutUnit(preset).x;
+  const scaleY = layoutUnit(preset).y;
   const mm = MM_TO_POINTS,
     pxPerMm = 96 / 25.4,
     pageH = pagePoints(preset).height;
@@ -2208,14 +2208,14 @@ async function makePdf(items = currentOrders(), position = startPosition) {
         yMm = geometry.y;
       const row = item.row;
       const trackingDisplay = trackingLabelDisplay(row.tracking, row.cod);
-      const safeTransform = labelContentTransform(preset, geometry.slot, hpP2055SafeArea);
+      const safeTransform = labelContentTransform(preset, geometry.slot);
       const mapContentBox = (box: (typeof boxes)[keyof typeof boxes]) => transformLabelContentBox(box, safeTransform);
       type TextOptions = { valign?: "top" | "center" | "bottom"; padLeft?: number; padRight?: number; fixedFontPx?: number; maxFont?: number };
       type TextSpec = { max: number; min: number; bold: boolean; wrap: boolean; lineHeight: number };
       const mmPerPx = 25.4 / 96;
       // Un-kerned advance sum: the PDF text operator never kerns, while pdf-lib widthOfTextAtSize applies AFM kerning pairs.
       const plainWidth = (face: { widthOfTextAtSize: (text: string, size: number) => number }, value: string, size: number) => Array.from(value).reduce((sum, ch) => sum + face.widthOfTextAtSize(ch, size), 0);
-      const fontScale = Math.min(safeTransform.scaleX, safeTransform.scaleY);
+      const fontScale = resolveLabelGeometry(preset, geometry.slot).fontScale;
       /**
        * Draws text inside an already RESOLVED box (same geometry the DOM uses): paddings, fit table, line height and the
        * baseline rule are shared with Preview / Image Print, so nothing is re-shrunk or re-positioned for the PDF.

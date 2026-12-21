@@ -16,6 +16,8 @@ LP-086 corrects label geometry: one shared content scale for all 18 CUSTOM slots
 
 LP-087 makes Preview, Image Print and PDF one resolved geometry (shared transform, fit table, baseline model, exact-width strokes, Bold 700 without kerning) and moves development output to `F:\Garden-Shop-Label-Printer-Workspace`. Gates: `npm run test:label-parity` and `npm run test:label-overlay`. MO is untouched. See `docs/MO51_LP087_GEOMETRY_PARITY.md`.
 
+LP-088 makes every label internally identical: one transform and one compact layout (`SAFE_FRAME_LAYOUT`) inside the largest common printer-safe rectangle for all 18 CUSTOM slots, proven per slot in Preview, Image Print and PDF with `npm run test:label-uniformity`. MO is untouched. See `docs/MO51_LP088_GEOMETRY_UNIFORMITY.md`.
+
 Independent browser-based spreadsheet import, label preview, A4/custom print/PDF, and privacy-minimized operational monitoring. This application does not connect to the existing Garden Shop order systems. Excel parsing uses `read-excel-file` in-browser; files are not sent to the monitoring service.
 
 ## GFS-LP-040 Tracking Prefix and Commission Rules

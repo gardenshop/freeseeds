@@ -1,5 +1,12 @@
 # Garden Shop Label Printer Rules
 
+## GFS-LP-088 Uniform internal label geometry
+
+- Every label of a sheet is internally identical: same block X/Y, widths, heights, paddings, fonts, barcode and tracking geometry relative to ITS OWN origin, whatever its column or row. On the CUSTOM sheet `labelContentTransform()` returns ONE transform for all 18 slots (scale 1, one offset) over the compact `SAFE_FRAME_LAYOUT` table; there is no column- or row-dependent repositioning.
+- The printer's non-imageable sheet edge (`HP_P2055_SAFE_EDGE_MM`) only sizes the ONE common safe rectangle (`safeFrameRect()`, 53.03 x 31.87 mm, ~5.0 mm margins); never offset or resize an individual slot for it. Do not enlarge the frame past the rectangle or reduce `HP_P2055_PRINT_ALLOWANCE_MM` without physical calibration. The unchecked "HP P2055 safe area" option keeps the scaled A4 layout unchanged.
+- Uniformity is proven on all 18 slots against each label's own origin in Preview, Image Print and PDF (DOM <= 0.02 mm, PDF <= 0.01 mm): `npm run test:label-uniformity` (RGL, VPL and long-address batches, A4 and CUSTOM). Equal outer borders or a screenshot rebaseline are NOT proof. Details, before/after and the physical constraint: `docs/MO51_LP088_GEOMETRY_UNIFORMITY.md`.
+- Hard-coded A4-scale constants live in `layoutParams()`; any new layout number must go there, not inline.
+
 ## GFS-LP-087 Exact label geometry parity and temp storage
 
 - Preview, Image Print and PDF are ONE geometry: `resolveLabelGeometry()` (src/layout.ts) resolves the printer-safe transform, font scale and every box once per slot; `TEXT_FIT` is the single fit table; `chromeBaselinePx()` is the single baseline model. No renderer may shrink, offset or re-fit content a second time. The label outline is the calibrated border and is never transformed.

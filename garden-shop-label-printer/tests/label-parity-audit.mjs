@@ -33,8 +33,19 @@ const server = spawn(process.execPath, [join(project, "node_modules", "vite", "b
 
 const headers = ["Order ID", "Name", "Cell #", "Address", "Tracking Number", "COD", "Product", "City", "Province", "Nearby Landmark", "Order Date", "Sender", "S.Address"];
 const prefixes = ["RGL", "UMS", "VPL", "VPP"];
-const COUNT = Number(process.env.LP_PARITY_LABELS ?? "40");
+const DATASET = process.env.LP_PARITY_DATASET ?? "mixed"; // mixed | uniform-rgl | uniform-vpl | uniform-urdu | uniform-urdu-long | uniform-long
+const UNIFORM = DATASET.startsWith("uniform");
+const COUNT = Number(process.env.LP_PARITY_LABELS ?? (UNIFORM ? "18" : "40"));
+const LONG_ADDRESS = "Synthetic House 16 Street 16 Very Long Block Name Extension Colony Phase Two Sector Eleven Near Synthetic Market Road";
+const URDU = { name: "محمد علی خان", address: "مکان نمبر 12 گلی نمبر 5 ماڈل ٹاؤن لاہور", addressLong: "مکان نمبر 12 گلی نمبر 5 ماڈل ٹاؤن بلاک سی قریب جامع مسجد مین بازار روڈ ساہیوال پنجاب پاکستان", city: "ساہیوال", province: "پنجاب", landmark: "قریب جامع مسجد" };
+const uniformRow = (i) => {
+  const n = i + 1, vpl = DATASET === "uniform-vpl", urdu = DATASET.startsWith("uniform-urdu");
+  const tracking = `${vpl ? "VPL" : "RGL"}0260${String(10000 + n * 7)}`; // same length every slot, only the digits differ
+  const address = urdu ? (DATASET === "uniform-urdu-long" ? URDU.addressLong : URDU.address) : (DATASET === "uniform-long" ? LONG_ADDRESS : "Synthetic Street 12, Model Town");
+  return [`SYN-${n}`, urdu ? URDU.name : "Synthetic Receiver", "03001000001", address, tracking, vpl ? "1150" : "", "Synthetic Product", urdu ? URDU.city : "Synthetic City", urdu ? URDU.province : "Punjab", urdu ? URDU.landmark : "Synthetic Landmark", "01-01-26", "Garden Shop", "C/o City Post Office, Sahiwal"];
+};
 const rows = Array.from({ length: COUNT }, (_, i) => {
+  if (UNIFORM) return uniformRow(i);
   const n = i + 1, p = prefixes[i % 4];
   const addr = i % 5 === 0 ? `Synthetic House ${n} Street ${n} Very Long Block Name Extension Colony Phase Two Sector Eleven Near Synthetic Market Road` : `Synthetic Street ${n}`;
   return [`SYN-${n}`, i % 7 === 3 ? `Muhammad Synthetic Long Name ${n}` : `Synthetic Receiver ${n}`, `0300${String(1000000 + n)}`, addr, `${p}${String(26000000 + n * 7919).padStart(9, "0")}`, p === "RGL" || p === "UMS" ? "" : String(1000 + n * 50), `Synthetic Product ${n}`, i % 6 === 2 ? "Muhammadpur Synthetic" : "Synthetic City", i % 9 === 4 ? "Khyber Pakhtunkhwa" : "Punjab", "Synthetic Landmark", "01-01-26", "Garden Shop", "C/o City Post Office, Sahiwal"];
@@ -175,7 +186,7 @@ try {
   browser = await chromium.launch({ headless: true, executablePath: chromePath, args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1300 }, acceptDownloads: true, deviceScaleFactor: DSF });
   const page = await context.newPage();
-  const errors = []; page.on("pageerror", (e) => errors.push(e.message));
+  const errors = []; page.on("pageerror", (e) => { errors.push(e.message); if (process.env.LP_PARITY_CONSOLE) console.error("PAGEERROR", e.message.slice(0, 300)); }); page.on("console", (m) => { if (process.env.LP_PARITY_CONSOLE && (m.type() === "error" || process.env.LP_PARITY_CONSOLE === "all")) console.error("CONSOLE", m.text().slice(0, 300)); }); page.on("response", (r) => { if (r.status() >= 400 && process.env.LP_PARITY_CONSOLE) console.error("HTTP", r.status(), r.url()); });
   await page.goto(baseUrl, { waitUntil: "networkidle" });
   await page.locator("#workbook").setInputFiles({ name: "synthetic.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await page.locator("#applyMapping").waitFor({ timeout: 30000 });
@@ -307,6 +318,61 @@ for (const [id, d] of Object.entries(out.presets)) {
   if (shapeWorst.previewVsPrint > TOL.edge) failures.push(`${id} previewVsPrint: shape box differs by ${r3(shapeWorst.previewVsPrint)} mm`);
   summary[id].contentTransforms = { preview: d.preview.map((c) => c?.contentTransform), print: d.print.map((c) => c?.contentTransform) };
 }
+
+// ---------- LP-088 uniformity: every slot, relative to its OWN origin, must equal slot 0 (identical content in all slots) ----------
+const UNI_TOL = { dom: Number(process.env.LP_UNI_DOM_MM ?? "0.02"), pdf: Number(process.env.LP_UNI_PDF_MM ?? "0.01"), font: 0.01 };
+const uniformity = {};
+if (UNIFORM) for (const [id, d] of Object.entries(out.presets)) {
+  const preset = PRESETS[id]; const W = preset.w, H = preset.h;
+  const arabic = (t) => /[\u0600-\u06FF]/.test(t);
+  const domItems = (cell) => ({
+    texts: cell.texts.filter((t) => t.text).map((t) => ({ key: t.sel + "|" + t.text, x0: t.left, x1: t.right, y0: t.top, y1: t.bottom, font: t.fontPx, er: t.elementRect })),
+    shapes: cell.shapes.filter((s2) => s2.sel !== ".label-outline" && s2.display).map((s2) => ({ key: s2.sel, x0: s2.x, x1: s2.x + s2.w, y0: s2.y, y1: s2.y + s2.h, bar: s2.bar })),
+  });
+  const pdfItems = (cell) => {
+    const outline = cell.paths.filter((p) => p.paint === "stroke").sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0))[0];
+    return {
+      texts: cell.texts.map((t) => { const em = t.sizePt * PT; return { key: t.str, x0: t.x, x1: t.x + t.width, y0: t.base - 0.9 * em, y1: t.base + 0.21 * em, font: t.sizePt }; }),
+      shapes: (() => {
+        // Barcode bars are data dependent (tracking digits differ per slot): compare their ENVELOPE, one shape, like the DOM canvas.
+        const rest = cell.paths.filter((p) => p !== outline);
+        const isBar = (p) => p.paint === "fill" && !p.lw && p.y1 - p.y0 >= 6 && p.x1 - p.x0 < 3;
+        const bars = rest.filter(isBar);
+        const others = rest.filter((p) => !isBar(p));
+        const env = bars.length ? [{ x0: Math.min(...bars.map((p) => p.x0)), x1: Math.max(...bars.map((p) => p.x1)), y0: Math.min(...bars.map((p) => p.y0)), y1: Math.max(...bars.map((p) => p.y1)), lw: 0 }] : [];
+        return [...others, ...env].map((p, i) => ({ key: "path" + i, x0: p.x0, x1: p.x1, y0: p.y0, y1: p.y1, lw: p.lw }));
+      })(),
+    };
+  };
+  const margins = (it) => { const all = [...it.texts, ...it.shapes]; const x0 = Math.min(...all.map((q) => q.x0)), x1 = Math.max(...all.map((q) => q.x1)), y0 = Math.min(...all.map((q) => q.y0)), y1 = Math.max(...all.map((q) => q.y1)); return { left: r3(x0), right: r3(W - x1), top: r3(y0), bottom: r3(H - y1), contentW: r3(x1 - x0), contentH: r3(y1 - y0) }; };
+  const result = { margins: {}, worst: {} };
+  for (const [kind, cells, tol] of [["preview", d.preview, UNI_TOL.dom], ["print", d.print, UNI_TOL.dom], ["pdf", d.pdf, UNI_TOL.pdf]]) {
+    const items = cells.map((c) => (c ? (kind === "pdf" ? pdfItems(c) : domItems(c)) : null));
+    const ref = items[0]; let worst = 0, worstWhat = "";
+    result.margins[kind] = items.map((it, slot) => (it ? { slot, ...margins(it) } : null));
+    items.forEach((it, slot) => {
+      if (!it || slot === 0) return;
+      for (const group of ["texts", "shapes"]) {
+        if (it[group].length !== ref[group].length) { failures.push(`${id} uniformity ${kind} slot ${slot}: ${group} count ${it[group].length} vs slot 0 ${ref[group].length}`); continue; }
+        it[group].forEach((q, i) => {
+          const r0 = ref[group][i];
+          if (kind !== "pdf" && group === "texts" && r0.key.split("|")[0] !== q.key.split("|")[0]) { failures.push(`${id} uniformity ${kind} slot ${slot}: element order differs (${q.key} vs ${r0.key})`); return; }
+          const dev = Math.max(Math.abs(q.x0 - r0.x0), Math.abs(q.x1 - r0.x1), Math.abs(q.y0 - r0.y0), Math.abs(q.y1 - r0.y1), q.er && r0.er ? Math.max(Math.abs(q.er.x - r0.er.x), Math.abs(q.er.y - r0.er.y), Math.abs(q.er.w - r0.er.w), Math.abs(q.er.h - r0.er.h)) : 0, q.bar && r0.bar ? Math.max(Math.abs(q.bar.x0 - r0.bar.x0), Math.abs(q.bar.x1 - r0.bar.x1), Math.abs(q.bar.y0 - r0.bar.y0), Math.abs(q.bar.y1 - r0.bar.y1)) : 0);
+          // glyph runs differ in width only when their digits differ (tracking); compare their LEFT/baseline-derived box edges that are content independent
+          const isTrackingRun = /tracking-value|^[A-Z]{3}0260/.test(q.key);
+          const edge = isTrackingRun && group === "texts" ? Math.max(Math.abs((q.x0 + q.x1) / 2 - (r0.x0 + r0.x1) / 2), Math.abs(q.y0 - r0.y0), Math.abs(q.y1 - r0.y1)) : dev;
+          const fontDev = q.font !== undefined && r0.font !== undefined ? Math.abs(q.font - r0.font) : 0;
+          if (edge > worst) { worst = edge; worstWhat = `slot ${slot} ${group}[${i}] ${q.key}`; }
+          if (fontDev > UNI_TOL.font) failures.push(`${id} uniformity ${kind} slot ${slot}: font size differs by ${r3(fontDev)} (${q.key})`);
+        });
+      }
+    });
+    result.worst[kind] = { mm: r3(worst), where: worstWhat };
+    if (worst > tol) failures.push(`${id} uniformity ${kind}: slot geometry differs from slot 0 by ${r3(worst)} mm (> ${tol}) at ${worstWhat}`);
+  }
+  uniformity[id] = result;
+}
+out.uniformity = uniformity;
 out.summary = summary; out.failures = failures; out.overlay = overlayResults; out.dsf = DSF;
 for (const [id, res] of Object.entries(overlayResults)) for (const [key, r] of Object.entries(res)) {
   if (r.bestShiftMm > OVERLAY_TOL.shiftMm) failures.push(`${id} overlay ${key}: best-alignment shift ${r.bestShiftMm} mm (> ${OVERLAY_TOL.shiftMm})`);
@@ -314,5 +380,6 @@ for (const [id, res] of Object.entries(overlayResults)) for (const [key, r] of O
 }
 await writeFile(join(evidence, "parity.json"), JSON.stringify(out, null, 1));
 const brief = Object.fromEntries(Object.entries(summary).map(([k, v]) => [k, { worst: v.worst, shapeWorstPreviewVsPrintMm: v.shapeWorstPreviewVsPrintMm, shapeWorstPreviewVsPdfMm: v.shapeWorstPreviewVsPdfMm, barcodeWorstMm: v.barcodeWorstMm }]));
-console.log(JSON.stringify({ brief, overlay: overlayResults, failureCount: failures.length, firstFailures: failures.slice(0, 25), evidence }, null, 1));
+const uniBrief = Object.fromEntries(Object.entries(uniformity).map(([k, v]) => [k, { worst: v.worst }]));
+console.log(JSON.stringify({ brief, uniformity: uniBrief, overlay: overlayResults, failureCount: failures.length, firstFailures: failures.slice(0, 25), evidence }, null, 1));
 if (failures.length && !reportOnly) process.exitCode = 1;

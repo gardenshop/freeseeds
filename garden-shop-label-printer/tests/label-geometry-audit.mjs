@@ -40,7 +40,7 @@ async function measure(bytes, preset) {
       const inside = mm.filter((p) => p.x0 >= cx0 - 0.6 && p.x1 <= cx1 + 0.6 && p.y0 >= cy0 - 0.6 && p.y1 <= cy1 + 0.6);
       if (!inside.length) continue;
       const outline = inside.filter((p) => p.paint !== "fill").sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))[0];
-      const candidates = inside.filter((p) => p.paint === "fill" && p.color.every((c) => c === 0) && p.x1 - p.x0 < 0.9 && p.x1 - p.x0 > 0.05 && p.y1 - p.y0 > 4 && p.y1 - p.y0 < 12 && p.y1 < cy0 + 14.6 * (preset.h / 44));
+      const candidates = inside.filter((p) => p.paint === "fill" && p.color.every((c) => c === 0) && p.x1 - p.x0 < 0.9 && p.x1 - p.x0 > 0.05 && p.y1 - p.y0 > 4 && p.y1 - p.y0 < 12 && p.y1 < cy0 + 0.42 * preset.h);
       const groups = new Map(); for (const p of candidates) { const k = Math.round((p.y1 - p.y0) * 20); groups.set(k, [...(groups.get(k) ?? []), p]); }
       const bars = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
       const inner = inside.filter((p) => p !== outline).filter((p) => p.paint !== "fill" || !bars.includes(p) || true);

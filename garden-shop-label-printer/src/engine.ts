@@ -25,6 +25,8 @@ export type PaperPreset = {
   columnStartsMm: readonly number[];
   rowStartsMm: readonly number[];
   marginWarning?: string;
+  /** LP-088: CUSTOM sheet uses ONE compact label layout inside the common printer-safe rectangle (identical in all 18 slots). */
+  safeFrame?: boolean;
 };
 export const PAPER_PRESETS = {
   A4: {
@@ -34,7 +36,7 @@ export const PAPER_PRESETS = {
     rowStartsMm: A4_LABEL_ROWS_MM,
   },
   CUSTOM: {
-    id: "CUSTOM", label: "Custom · 190.5 × 254 mm · 63 × 42 mm labels", widthMm: 190.5, heightMm: 254,
+    id: "CUSTOM", label: "Custom · 190.5 × 254 mm · 63 × 42 mm labels", widthMm: 190.5, heightMm: 254, safeFrame: true,
     labelWidthMm: 63, labelHeightMm: 42, columns: 3, rows: 6,
     columnGapMm: 0.5, rowGapMm: 0.333, columnStartsMm: [0.25, 63.75, 127.25],
     rowStartsMm: [0.1675, 42.5005, 84.8335, 127.1665, 169.4995, 211.8325],
