@@ -49,3 +49,8 @@ Width gain is small on purpose: the divider and the amount column bound the barc
 ## Verification
 
 Unit 157/157, `npm run build`, full `tests/browser-smoke.mjs` (preview/print/PDF consistency, Code 128 decode of every value, N500 label sheets), MO N2 PDF/Print smoke, MO receiver-ink and import-reset smokes, geometry audit and visual inspection of first, middle and last pages of both PDFs. The owner's screenshots were not visible to the assistant; the geometry was reproduced from synthetic records.
+
+## Staging release
+
+- Source `fc6f85d` deployed (static `dist` only) to Pages `garden-shop-label-printer-staging` as `44504651-840c-4826-bcbd-cddb5f7975b0` after verifying the Cloudflare dashboard identity (Get Free Seeds, account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`, `gisupp@gmail.com` profile). Rollback: `83397c63-f3e6-4f00-8997-a549d3e46e56` (`62be264`), then `9563b12b-ad84-48b0-ad9d-a8555c4633bd`.
+- Live bundle `index-CYmDUUBe.js` / `index-CDNg8l5T.css` equals the local build. Live synthetic 40-row import (0 flagged) with the CUSTOM preset downloaded a 3-page 190.5 x 254 mm PDF; page 1 shows 18 equal labels with long addresses, centred 11-digit phones and the larger barcode/tracking text. No physical print; the live Image Print popup was not re-run (covered by the local browser smoke).
