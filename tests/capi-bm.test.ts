@@ -418,11 +418,11 @@ describe("business messaging CAPI dry run", () => {
 });
 
 describe("conversion event destinations", () => {
-  it("has only the two guarded places that can post to a Meta events endpoint", () => {
+  it("has only the known guarded places that can post to a Meta events endpoint", () => {
     const files = ["apps", "packages"].flatMap((root) => readdirSync(root, { recursive: true, encoding: "utf8" })
       .filter((name) => /\.ts$/.test(name) && !/node_modules/.test(name)).map((name) => `${root}/${name.replaceAll("\\", "/")}`));
     const senders = files.filter((file) => /graph\.facebook\.com[^\n]*\/events`/.test(readFileSync(file, "utf8"))).sort();
-    expect(senders).toEqual(["packages/core/src/capi-bm.ts", "packages/core/src/capi-provider.ts", "packages/core/src/capi-test.ts"]);
+    expect(senders).toEqual(["packages/core/src/capi-bm.ts", "packages/core/src/capi-provider.ts", "packages/core/src/capi-single.ts", "packages/core/src/capi-test.ts"]);
     for (const file of senders) expect(readFileSync(file, "utf8")).toContain("!== CAPI_APPROVED_DATASET_ID");
   });
 });

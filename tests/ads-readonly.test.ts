@@ -27,11 +27,12 @@ const GRAPH_CALLERS = [
   "apps/api/src/index.ts",
   "packages/core/src/capi-bm.ts",
   "packages/core/src/capi-provider.ts",
+  "packages/core/src/capi-single.ts",
   "packages/core/src/capi-test.ts",
   "packages/core/src/meta-activation.ts",
   "packages/core/src/provider.ts",
   "packages/core/src/reply-watchdog.ts",
-  "scripts/qa/api-qa.ts", "scripts/runtime/api-mock-graph.ts"
+  "scripts/qa/api-qa.ts", "scripts/qa/meta-test-transport.ts", "scripts/runtime/api-mock-graph.ts"
 ];
 
 describe("GFS-ADS-READONLY-001", () => {
