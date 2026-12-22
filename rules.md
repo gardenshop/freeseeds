@@ -860,3 +860,14 @@ No production test runs during the freeze. Before any future authorized producti
 - **Secrets in tool output.** `get_network_request` prints request cookies, including the Cloudflare Access session. Never call it on an authenticated Admin request; use response-only checks (`evaluate_script` fetch, header reads) instead.
 - Evidence: `seedexpress/docs/WEB-038-ACCEPTANCE.md`.
 - **Released 2026-12-22 (owner brief, within the GFS-WEB-037/038 scope; approval is not to be requested again for it):** website Pages `fa37af20` (commit 9399043), Admin version `fafa2563` (commit c94083b, rollback target `b4b03684`; website rollback `c2cbb351`). No migration. Frozen; further production changes need a new owner authorization.
+
+## GFS-WEB-039: final production acceptance (owner brief, 2026-12-22) - protected
+
+- **Trailing slash.** A known public page with a trailing slash redirects (308) to the bare page and keeps the language path and the full query string (`utm_*`, `fbclid`). Never strip parameters; never redirect `/api/...`; unknown paths stay 404.
+- **Refresh safety.** An open tab reloads for a newer build only while pristine. A customer who has typed details, chosen a payment method, submitted an order or attached a receipt is never reloaded. The e2e test `a newer build never reloads a page the customer has begun` (EN and UR) guards this.
+- **Test teardown.** The e2e fixture settles routes with a bounded 3 second wait before ignoring errors. Do not hide handler failures inside a test, weaken an assertion or skip a test to get a green run; a flaky pair is fixed at its cause.
+- **Browsers.** The full e2e suite runs in Chrome, Edge (`playwright.edge.config.ts`) and WebKit on the final code before any release; one run at a time (port 8787). Playwright rewrites tracked `evidence/*.png`: run `git checkout -- evidence` before committing or releasing.
+- **Access session exposure.** If a session, cookie or token is ever printed, revoke it at once (Cloudflare One, Team and Resources, Users, select the user, Revoke sessions; never Remove) after verifying the dashboard account identity, and record it. The owner signs in again. Never print request headers, cookies or tokens; no screenshots of them.
+- **Audit visits.** Production audits use curl, response-only checks or stubbed visits; never a paid UTM or an unstubbed page visit (it records landing and analytics rows).
+- Evidence: `seedexpress/docs/WEB-039-ACCEPTANCE.md`.
+- **Released 2026-12-22 (owner brief, within the GFS-WEB-037/038/039 scope):** website Pages `6cae839f-76d1-4171-95db-526b83a5ec41` (commit 43b335c; rollback `fa37af20`). Admin unchanged (`fafa2563`). No migration. Frozen; further production changes need a new owner authorization.
