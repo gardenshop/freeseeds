@@ -545,7 +545,7 @@ function orderCard(order){return '<button class="order '+(order.id===selectedId?
 function renderList(data){const list=data.orders||[];totalPages=data.pagination.totalPages;listStatus.textContent=Number(data.total).toLocaleString('en-PK')+' total';pageStatus.textContent='Page '+data.pagination.page+' of '+Math.max(1,totalPages);document.querySelector('#previous').disabled=data.pagination.page<=1;document.querySelector('#next').disabled=data.pagination.page>=totalPages;setTabs(data.counts);if(!list.length){ordersRoot.innerHTML='<div class="skeleton">No orders match this queue and filter set.</div>';selectedId='';detail.innerHTML='<div class="empty"><p>No matching order to inspect.</p></div>';return null}if(!list.some((order)=>order.id===selectedId))selectedId=list[0].id;ordersRoot.innerHTML=list.map(orderCard).join('');for(const button of ordersRoot.querySelectorAll('[data-order-id]'))button.onclick=()=>show(button.dataset.orderId);return selectedId}
 async function load(){const generation=++listGeneration;if(listController)listController.abort();listController=new AbortController();const controller=listController;listStatus.className='muted';listStatus.textContent='Loading orders...';ordersRoot.innerHTML='<div class="skeleton">Loading orders...</div>';try{const data=await requestJson('/api/orders?'+params().toString(),{cache:'no-store'},controller.signal,true);if(generation!==listGeneration)return;syncCursor=data.syncCursor||syncCursor;const id=renderList(data);syncUrl();if(id)await show(id)}catch(error){if(generation!==listGeneration||isAbort(error))return;fail(error)}}
 async function refreshOrders(){if(refreshInFlight)return;if(!syncCursor)return load();refreshInFlight=true;const generation=++listGeneration;if(listController)listController.abort();listController=new AbortController();const controller=listController;const query=params();query.set('sinceUpdatedAt',syncCursor.updatedAt);query.set('sinceId',syncCursor.id);try{const data=await requestJson('/api/orders/changes?'+query.toString(),{cache:'no-store'},controller.signal,true);if(generation!==listGeneration)return;syncCursor=data.syncCursor||syncCursor;if((data.changed&&data.changed.length)|| (data.removedIds&&data.removedIds.length)||data.hasMore||data.requiresFullReload){await load()}else{listStatus.textContent=listStatus.textContent.replace(/ · No changes$/,'')+' · No changes'}}catch(error){if(generation!==listGeneration||isAbort(error))return;fail(error)}finally{refreshInFlight=false}}
-async function downloadExport(){const button=document.querySelector('#download-export');button.disabled=true;try{const response=await fetch('/api/orders/export?'+params().toString(),{cache:'no-store'});if(!response.ok){let message='Export failed (HTTP '+response.status+').';try{const data=await response.json();message=data.message||data.error||message}catch{}throw new Error(message)}const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='orders-export.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){listStatus.className='error';listStatus.textContent=error instanceof Error?error.message:'Export failed'}finally{button.disabled=false}}
+async function downloadExport(){const button=document.querySelector('#download-export');button.disabled=true;try{const response=await fetch('/api/orders/export?'+params().toString(),{cache:'no-store'});if(!response.ok){let message='Export failed (HTTP '+response.status+').';try{const data=await response.json();message=data.message||data.error||message}catch{}throw new Error(message)}const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;const named=/filename="([^"]+)"/.exec(response.headers.get('content-disposition')||'');link.download=named?named[1]:'GFS-Orders-'+new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Karachi'})+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){listStatus.className='error';listStatus.textContent=error instanceof Error?error.message:'Export failed'}finally{button.disabled=false}}
 function facts(entries){return '<dl class="facts">'+entries.map((entry)=>'<dt>'+esc(entry[0])+'</dt><dd>'+entry[1]+'</dd>').join('')+'</dl>'}
   function actionButton(label,handler,className){const button=document.createElement('button');button.type='button';button.className=className||'';button.textContent=label==='Request clearer receipt'?'Request Clearer Receipt':label;const held=document.querySelector('.detail-header h2')?.textContent.trim()==='FS-261019-000001';if(held){button.disabled=true;button.title='Fulfillment held pending independent settlement verification and transaction reference.';const actions=detail.querySelector('.actions');if(actions&&!detail.querySelector('.fulfillment-hold'))actions.insertAdjacentHTML('beforebegin','<p class="error fulfillment-hold" role="alert">Fulfillment is on hold pending independent bank settlement verification and the customer transaction reference.</p>');return button}if(label==='Approve payment'){button.disabled=true;button.title='Use Confirm Payment with the TID and independent receiving-account verification.';return button}button.onclick=async()=>{button.disabled=true;try{await handler()}catch(error){showActionError(error)}finally{button.disabled=false}};return button}
 function showActionError(error){const node=detail.querySelector('.action-status');if(node){node.className='action-status error';node.textContent=error instanceof Error?error.message:'Request failed'}}
@@ -2337,7 +2337,7 @@ const ORDER_ADMIN_LIST_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_st
   LEFT JOIN cod_historical_mo_receipts historical_mo ON historical_mo.order_id=o.id`;
 
 const ORDER_ADMIN_EXPORT_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_status,o.pack_quantity,o.delivery_fee,o.fertilizer_fee,o.total_payable,o.province,o.created_at,o.archived_at,
-  c.full_name,c.delivery_address,c.nearby_place,c.city,c.contact_number,
+  c.full_name,c.delivery_address,c.nearby_place,c.city,c.contact_number,c.wa_id,c.normalized_whatsapp_number,c.whatsapp_number,
   p.method,p.approved_amount,p.review_state,
    cod.status AS cod_status,cod.test_hold AS cod_test_hold,cod.cod_fee_pkr,cod.quoted_total_pkr AS cod_quoted_total_pkr,
    (SELECT json_extract(web_marker.metadata_json,'$.locale') FROM audit_log web_marker WHERE web_marker.id='web-order:'||o.id) AS web_locale,${isTestOrderSql("o.id")} AS web_test,
@@ -2449,12 +2449,15 @@ function parseOrderFilterPlan(c: AdminContext): OrderFilterPlan | { error: strin
 const ORDER_EXPORT_HEADERS = [
   "Order Reference/ID", "Order Date", "Customer Name", "Full Delivery Address", "Nearby Landmark", "City", "Contact Number", "Province",
   "Seeds Product/Quantity", "Fertilizer Product/Quantity/Price", "Delivery Charges PKR", "COD Collection Fee PKR", "Total Payable PKR",
-  "Payment Type", "Payment Method", "Payment State", "Independently Approved Paid Amount PKR", "Fulfillment/Hold Status", "Website Order Language"
+  "Payment Type", "Payment Method", "Payment State", "Independently Approved Paid Amount PKR", "Fulfillment/Hold Status", "Website Order Language",
+  // GFS-WEB-037: appended after the existing columns. Contact Number stays the number the customer typed; WhatsApp Number is the conversation number.
+  "Tracking Number", "Tracking Status", "WhatsApp Number"
 ];
 
 function exportCsvCell(value: unknown): string {
   const text = value == null ? "" : String(value);
-  const safe = /^\s*[=+\-@]/u.test(text) ? `'${text}` : text;
+  // Only a plus sign and 8 to 15 digits (the WhatsApp column, built from digits above) is not a formula; everything else starting with = + - @ is defused.
+  const safe = /^\s*[=+\-@]/u.test(text) && !/^\+[0-9]{8,15}$/u.test(text) ? `'${text}` : text;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
@@ -2479,8 +2482,21 @@ function orderExportRow(row: Record<string, unknown>): unknown[] {
     exportItemText(row, "FERTILIZER", true), row.delivery_fee, cod ? row.cod_fee_pkr ?? 0 : 0,
     cod ? row.cod_quoted_total_pkr ?? row.total_payable : row.total_payable, paymentType, paymentMethod, paymentState,
     row.approved_amount, `${String(row.state)}${hold ? " / HOLD" : ""}${Number(row.web_test ?? 0) === 1 ? " / TEST - DO NOT SHIP" : ""}${row.archived_at ? " / ARCHIVED" : ""}`,
-    row.web_locale === "en" ? "English" : row.web_locale === "ur" ? "Urdu" : ""
+    row.web_locale === "en" ? "English" : row.web_locale === "ur" ? "Urdu" : "",
+    ...exportTrackingAndWhatsapp(row)
   ];
+}
+
+/** Tracking from the authoritative records only (booked number first, else the reservation); blank when there is none. */
+function exportTrackingAndWhatsapp(row: Record<string, unknown>): string[] {
+  const tracking = row.tracking as { number?: string; status?: string } | null | undefined;
+  const digits = [row.wa_id, row.normalized_whatsapp_number, row.whatsapp_number].map((value) => String(value ?? "").replace(/[^0-9]/g, "")).find((value) => value.length >= 8 && value.length <= 15) ?? "";
+  return [tracking?.number ?? "", tracking?.status ?? "", digits ? `+${digits}` : ""];
+}
+
+/** GFS-Orders-2026-12-22.csv: the Pakistan date, so a file says what it is and when. */
+function exportFilename(now = new Date()): string {
+  return `GFS-Orders-${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(now)}.csv`;
 }
 
 function exportCsv(rows: Record<string, unknown>[]): string {
@@ -2712,7 +2728,8 @@ app.get("/api/orders/export", async (c) => {
       const cursorSql = cursor ? " AND (o.created_at < ? OR (o.created_at=? AND o.id<?))" : "";
       const cursorBindings = cursor ? [cursor.createdAt, cursor.createdAt, cursor.id] : [];
       const result = await c.env.DB.prepare(`${ORDER_ADMIN_EXPORT_SELECT}${plan.tabSql}${cursorSql} ORDER BY o.created_at DESC,o.id DESC LIMIT ?`).bind(...plan.commonBindings, ...cursorBindings, exportPageSize).all<Record<string, unknown>>();
-      rows.push(...result.results);
+      const tracked = await attachTracking(c.env.DB, result.results, result.results.map((row) => ({ id: row.id, state: row.state })));
+      rows.push(...result.results.map((row, index) => ({ ...row, tracking: tracked[index]?.tracking ?? null })));
       if (result.results.length < exportPageSize) break;
       const last = result.results[result.results.length - 1];
       if (last.created_at == null || last.id == null) break;
@@ -2724,7 +2741,7 @@ app.get("/api/orders/export", async (c) => {
   return new Response(exportCsv(rows), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": "attachment; filename=\"orders-export.csv\"",
+      "Content-Disposition": `attachment; filename="${exportFilename()}"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'",

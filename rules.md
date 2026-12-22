@@ -832,3 +832,16 @@ No production test runs during the freeze. Before any future authorized producti
 - The website Purchase sender (`apps/web-intake/src/meta.ts`) is independent of `RELEASE_CAPI_TRANSMISSION_ENABLED` (which governs only the WhatsApp outbox). One Purchase per Admin-approved payment, event time = approval time. No hand replay and no artificial events. Guard test: `tests/web-purchase-isolation.test.ts`.
 - Active ads stay read-only. The older campaign's Rs237 spend on 21 Dec was the owner's own 74 minute run (history shows on and off by the owner's login).
 - Evidence: `seedexpress/docs/WEB-035-ACCEPTANCE.md`.
+
+## GFS-WEB-036: traffic reconciliation, checkout errors, attribution diagnostics (owner brief, 2026-12-22) - protected
+
+- Delivery-form validation names the field and reports its own `error_code`; verification is never weakened to lower error counts. GA4 custom dimensions `error_code`, `release_version`, `error_category`, `recovery` exist on the SeedExpress property.
+- The website sender keeps `had_fbp`, `had_fbc`, `had_ga`, `ga_status`, `ga_tries`, `meta_status` after identifiers are cleared (website migration 0004, additive, rollback SQL in the website repository). The GA4 copy of a Purchase is retried at most three times and never resends to Meta. Both sides work before the migration is applied. Hashed-phone matching stays off until the owner switches it on.
+- Reconciliation and cold-visit audits against production never create sessions or analytics (stub `/api/config`, block beacons). No DNS experiments (error 1000). Active ads stay read-only; no edit screen of an active ad set is opened, so audience exclusions are an owner check.
+- Evidence: `seedexpress/docs/WEB-036-ACCEPTANCE.md`.
+
+## GFS-WEB-037: Admin order export repair (owner brief, 2026-12-22) - protected
+
+- Download Excel (CSV) is a CSV and says so. File name `GFS-Orders-YYYY-MM-DD.csv` (Pakistan date), set by the server and honoured by the page. No XLSX option exists; any future XLSX must be a genuine XLSX file.
+- Columns: all earlier columns unchanged and in order, then Tracking Number, Tracking Status (RESERVED, BOOKED, DISPATCHED, from `attachTracking`, test orders blank) and WhatsApp Number (`+` and the digits of the conversation number, blank when unknown). Contact Number stays the number the customer typed. Cells starting with = + - @ stay defused except a plus sign followed by 8 to 15 digits (the derived WhatsApp column). The reconciliation tab stays refused (409).
+- Never leave a CDP/Playwright connection attached to the owner's Chrome while the owner works: it captures downloads under GUID names in a temp folder. Detach (stop the daemon) as soon as automation is done.

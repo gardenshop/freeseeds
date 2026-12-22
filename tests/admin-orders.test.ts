@@ -60,6 +60,8 @@ class OrdersDb {
   calls: Array<{ sql: string; args: unknown[] }> = [];
   batches = 0;
   exportRows: Record<string, unknown>[] = [];
+  reserved: Array<{ id: string; number: string }> = [];
+  booked: Array<{ id: string; number: string }> = [];
   approvalRow: Record<string, unknown> | null = null;
   failOrderReads = false;
   failOrderDetailReads = false;
@@ -107,8 +109,11 @@ class OrdersDb {
     if (sql.startsWith("SELECT id,MAX(updated_at) AS updated_at")) return this.changedRows;
     if (sql.startsWith("SELECT o.id") && sql.includes("o.id IN (")) return this.changedRows.length ? [syntheticOrder] : [];
     if (sql.includes("o.pack_quantity") && sql.includes("ORDER BY o.created_at DESC,o.id DESC")) {
-      return this.exportRows.slice(sql.includes("o.created_at < ?") ? 100 : 0, sql.includes("o.created_at < ?") ? 200 : 100);
+      const after = sql.includes("o.created_at < ?") ? this.exportRows.findIndex((row) => row.id === args[args.length - 2]) + 1 : 0;
+      return this.exportRows.slice(after, after + 100);
     }
+    if (sql.startsWith("SELECT t.order_id AS id")) return this.reserved;
+    if (sql.startsWith("SELECT entity_id AS id,json_extract")) return this.booked;
     if (sql.startsWith("SELECT o.id") && sql.includes("ORDER BY o.created_at DESC,o.id DESC")) return [syntheticOrder];
     if (sql.startsWith("SELECT id,action")) return [{ id: "synthetic-audit", action: "RECEIPT_SUBMITTED", actor_type: "CUSTOMER", actor_id: null, metadata_json: "{}", created_at: "2026-10-16T12:20:00.000Z" }];
     return [];
@@ -275,7 +280,7 @@ describe("GFS-139 orders dashboard API", () => {
     const response = await app.fetch(new Request("https://admin.example.test/api/orders/export?tab=verify&paymentStatus=REVIEW&archived=all&q=03001234567&pageSize=100", { headers: auth }), environment(db));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/csv");
-    expect(response.headers.get("content-disposition")).toContain("orders-export.csv");
+    expect(response.headers.get("content-disposition")).toMatch(/^attachment; filename="GFS-Orders-\d{4}-\d{2}-\d{2}\.csv"$/);
     const csv = await response.text();
     const lines = csv.split("\r\n").filter(Boolean);
     expect(lines).toHaveLength(102);
@@ -285,6 +290,74 @@ describe("GFS-139 orders dashboard API", () => {
     expect(new Set(lines.slice(1).map((line) => line.match(/FS-EXPORT-[0-9]{3}/)?.[0])).size).toBe(101);
     expect(db.calls.filter((call) => call.sql.includes("o.pack_quantity")).length).toBe(2);
     expect(db.calls.filter((call) => call.sql.includes("o.pack_quantity"))[1].sql).toContain("o.created_at < ?");
+  });
+
+  it("adds Tracking Number, Tracking Status and WhatsApp Number after the existing columns, from authoritative records, blank when unknown", async () => {
+    const db = new OrdersDb();
+    const base = { ...syntheticOrder, contact_number: "03001234567", delivery_fee: 250, fertilizer_fee: 0, pack_quantity: 5, items_json: "[]" };
+    db.exportRows = [
+      { ...base, id: "o-booked", order_number: "FS-A", state: "DISPATCHED", wa_id: "923009998888", normalized_whatsapp_number: null, whatsapp_number: null },
+      { ...base, id: "o-reserved", order_number: "FS-B", state: "PAID", wa_id: null, normalized_whatsapp_number: "923001112222", whatsapp_number: null },
+      { ...base, id: "o-none", order_number: "FS-C", state: "NEW", wa_id: null, normalized_whatsapp_number: null, whatsapp_number: "not a number" },
+      { ...base, id: "o-injected", order_number: "FS-D", state: "NEW", wa_id: "=cmd|' /C calc'!A0", normalized_whatsapp_number: null, whatsapp_number: null },
+    ];
+    db.reserved = [{ id: "o-reserved", number: "VPL26122200" }, { id: "o-booked", number: "VPL26122111" }];
+    db.booked = [{ id: "o-booked", number: "RGL26122222" }];
+    const response = await app.fetch(new Request("https://admin.example.test/api/orders/export?tab=all&archived=all&pageSize=100", { headers: auth }), environment(db));
+    const [header, ...lines] = (await response.text()).replace(/^\uFEFF/, "").split("\r\n").filter(Boolean).map((line) => line.slice(1, -1).split('","'));
+    expect(header!.slice(0, 7)).toEqual(["Order Reference/ID", "Order Date", "Customer Name", "Full Delivery Address", "Nearby Landmark", "City", "Contact Number"]);
+    expect(header!.slice(-3)).toEqual(["Tracking Number", "Tracking Status", "WhatsApp Number"]);
+    const byOrder = Object.fromEntries(lines.map((cells) => [cells[0], cells.slice(-3)]));
+    expect(byOrder["FS-A"]).toEqual(["RGL26122222", "DISPATCHED", "+923009998888"]);
+    expect(byOrder["FS-B"]).toEqual(["VPL26122200", "RESERVED", "+923001112222"]);
+    expect(byOrder["FS-C"]).toEqual(["", "", ""]);
+    expect(byOrder["FS-D"]![2]).toBe("");
+    expect(lines.map((cells) => cells[6])).toEqual(["03001234567", "03001234567", "03001234567", "03001234567"]);
+  });
+
+  it("streams a complete export larger than 1 MB, in order, with Urdu text intact and every row once", async () => {
+    const db = new OrdersDb();
+    const address = "مکان نمبر ۱۲، گلی نمبر ۵، ".repeat(8);
+    db.exportRows = Array.from({ length: 2500 }, (_, index) => ({
+      ...syntheticOrder, id: `big-${index}`, order_number: `FS-BIG-${String(index).padStart(5, "0")}`,
+      created_at: new Date(Date.UTC(2026, 11, 1) - index * 1000).toISOString(), full_name: "خریدار " + index, delivery_address: address,
+      contact_number: "03001234567", delivery_fee: 250, fertilizer_fee: 0, pack_quantity: 5, items_json: "[]", wa_id: "923001234567",
+    }));
+    const response = await app.fetch(new Request("https://admin.example.test/api/orders/export?tab=all&archived=all", { headers: auth }), environment(db));
+    expect(response.status).toBe(200);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(bytes.length).toBeGreaterThan(1_000_000);
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const text = new TextDecoder().decode(bytes);
+    const lines = text.split("\r\n").filter(Boolean);
+    expect(lines).toHaveLength(2501);
+    expect(new Set(lines.slice(1).map((line) => line.match(/FS-BIG-\d{5}/)?.[0])).size).toBe(2500);
+    expect(text).toContain("مکان نمبر ۱۲");
+    expect(text).toContain("خریدار 2499");
+  });
+
+  it("the Download button saves the server's descriptive filename as a real file download", async () => {
+    const page = await (await app.fetch(new Request("https://admin.example.test/orders", { headers: auth }), environment(new OrdersDb()))).text();
+    const source = /async function downloadExport\(\)\{[^\n]*\}/.exec(page)?.[0];
+    expect(source).toBeTruthy();
+    const scripts = [...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((match) => match[1]!).filter((body) => body.includes("downloadExport"));
+    expect(scripts).toHaveLength(1);
+    expect(() => new Function(scripts[0]!)).not.toThrow();
+    const saved: Array<{ download: string; href: string; clicked: boolean }> = [];
+    const document = {
+      querySelector: () => ({ disabled: false }),
+      createElement: () => { const link = { download: "", href: "", clicked: false, click() { this.clicked = true; saved.push(this); }, remove() {} }; return link; },
+      body: { append() {} },
+    };
+    const run = (disposition: string | null) => new Function("params", "fetch", "document", "URL", "listStatus", "setTimeout", `${source}; return downloadExport;`)(
+      () => new URLSearchParams("tab=all"),
+      async () => ({ ok: true, blob: async () => ({}), headers: { get: () => disposition } }),
+      document, { createObjectURL: () => "blob:synthetic", revokeObjectURL() {} }, {}, () => 0,
+    ) as () => Promise<void>;
+    await run('attachment; filename="GFS-Orders-2026-12-22.csv"')();
+    await run(null)();
+    expect(saved.map((entry) => entry.download)).toEqual(["GFS-Orders-2026-12-22.csv", expect.stringMatching(/^GFS-Orders-\d{4}-\d{2}-\d{2}\.csv$/)]);
+    expect(saved.every((entry) => entry.clicked && entry.href === "blob:synthetic")).toBe(true);
   });
 
   it("does not expose the export to an unauthenticated request", async () => {

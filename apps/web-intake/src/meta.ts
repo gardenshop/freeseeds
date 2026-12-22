@@ -34,7 +34,12 @@ type Row = {
   ip: string | null; user_agent: string | null; fbp: string | null; fbc: string | null;
   lead_state: string; purchase_state: string; tries: number; checked_at: number; created_at: number;
   ga_cid?: string | null; ga_sid?: string | null;
+  /** GFS-WEB-036: kept after the identifiers themselves are cleared. */
+  had_fbp?: number | null; had_fbc?: number | null; had_ga?: number | null; ga_status?: string | null; ga_tries?: number | null; meta_status?: number | null;
 };
+/** How the Google Analytics copy of a Purchase ended. Never holds an identifier. */
+type GaStatus = "SENT" | "RETRY" | "FAILED" | "NOT_CONFIGURED" | "NO_CLIENT";
+const GA_TRIES = 3;
 type Facts = {
   state: string; payment_status: string; test_order: number; cancelled_at: string | null; archived_at: string | null;
   total_payable: number; review_state: string; cod_total: number | null; test_hold: number | null;
@@ -52,16 +57,18 @@ const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toSt
  * Verified money for Google Analytics, which the customer's own page may never see (COD settles weeks later). Sent once,
  * after Meta accepted the Purchase; Google counts a repeated transaction_id once. A failure never affects Meta delivery.
  */
-async function sendAnalytics(env: MetaEnv, row: Row, value: number, advance: boolean, fetcher: typeof fetch): Promise<void> {
+async function sendAnalytics(env: MetaEnv, row: Row, value: number, advance: boolean, fetcher: typeof fetch): Promise<GaStatus> {
   const id = env.GA_MEASUREMENT_ID ?? "", secret = env.GA_API_SECRET ?? "";
-  if (!/^G-[A-Z0-9]{6,12}$/.test(id) || secret.length < 10 || !row.ga_cid) return;
+  if (!/^G-[A-Z0-9]{6,12}$/.test(id) || secret.length < 10) return "NOT_CONFIGURED";
+  if (!row.ga_cid) return "NO_CLIENT";
   const params = { transaction_id: row.purchase_event_id, value, currency: "PKR", engagement_time_msec: 1, ...(row.ga_sid ? { session_id: row.ga_sid } : {}) };
   try {
-    await fetcher(`https://www.google-analytics.com/mp/collect?measurement_id=${id}&api_secret=${encodeURIComponent(secret)}`, {
+    const response = await fetcher(`https://www.google-analytics.com/mp/collect?measurement_id=${id}&api_secret=${encodeURIComponent(secret)}`, {
       method: "POST",
       body: JSON.stringify({ client_id: row.ga_cid, events: [{ name: "purchase", params }, ...(advance ? [{ name: "payment_approved", params }] : [])] }),
     });
-  } catch { /* Meta delivery and the order are unaffected. */ }
+    return response.status >= 200 && response.status < 300 ? "SENT" : "RETRY";
+  } catch { return "RETRY"; /* Meta delivery and the order are unaffected. */ }
 }
 
 /** The same derivation the intake uses when it creates the order. */
@@ -124,12 +131,15 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
     }
   }
 
-  const due = await web.prepare(`SELECT * FROM meta_events WHERE (lead_state='PENDING' OR purchase_state='PENDING') AND checked_at<=? ORDER BY checked_at LIMIT 20`).bind(now - 300).all<Row>();
+  // The diagnostic columns arrive with the website's migration 0004; until it is applied the sender works as before.
+  const diag = await web.prepare("SELECT ga_status FROM meta_events LIMIT 0").all().then(() => true, () => false);
+  const due = await web.prepare(`SELECT * FROM meta_events WHERE (lead_state='PENDING' OR purchase_state='PENDING'${diag ? " OR ga_status='RETRY'" : ""}) AND checked_at<=? ORDER BY checked_at LIMIT 20`).bind(now - 300).all<Row>();
   for (const row of due.results ?? []) {
     // Claimed before anything is sent, so an overlapping run leaves this row alone.
     const claim = await web.prepare("UPDATE meta_events SET checked_at=? WHERE attempt_id=? AND checked_at=?").bind(now, row.attempt_id, row.checked_at).run();
     if (Number(claim.meta?.changes ?? 0) === 0) continue;
     let lead = row.lead_state, purchase = row.purchase_state, tries = Number(row.tries);
+    let ga: string | null = row.ga_status ?? null, gaTries = Number(row.ga_tries ?? 0), metaStatus: number | null = row.meta_status ?? null, gaDue = ga === "RETRY", gaDone = false;
     const facts = await env.DB.prepare(`SELECT o.state,o.payment_status,o.test_order,o.cancelled_at,o.archived_at,o.total_payable,p.review_state,cod.quoted_total_pkr AS cod_total,cod.test_hold,c.contact_number,c.full_name,
         EXISTS(SELECT 1 FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action IN ('ORDER_CLASSIFIED_TEST','WEB_SEEDEXPRESS_TEST_ORDER')) AS classified_test,
         p.approved_at,p.approved_amount,h.gross_pkr AS rcv_gross,COALESCE(rd.receipt_date,CASE WHEN h.payment_date_basis='ACTUAL' THEN h.payment_date END) AS rcv_date
@@ -155,19 +165,30 @@ export async function processMetaEvents(env: MetaEnv, now = Math.floor(Date.now(
       // One request each, so a refused event never holds back the other.
       let refused = false;
       for (const item of events) {
-        const ok = await send(token, [item], undefined, fetcher) === 200;
+        const answer = await send(token, [item], undefined, fetcher);
+        const ok = answer === 200;
+        if (item.event_name === "Purchase") metaStatus = answer;
         if (!ok) refused = true;
         else done.sent += 1;
-        if (ok && item.event_name === "Purchase") await sendAnalytics(env, row, item.custom_data.value, facts.cod_total === null, fetcher);
+        if (ok && item.event_name === "Purchase") gaDue = true;
         const state = ok ? "SENT" : tries + 1 >= MAX_TRIES ? "FAILED" : "PENDING";
         if (state === "FAILED") done.failed += 1;
         if (item.event_name === "Lead") lead = state; else purchase = state;
       }
       if (refused) tries += 1;
+      // Google Analytics hears of the money only after Meta has it; a failed copy is tried again a few times.
+      const money = moneyOf(facts);
+      if (gaDue && purchase === "SENT" && money) {
+        const result = await sendAnalytics(env, row, money.value, facts.cod_total === null, fetcher);
+        gaDone = true;
+        if (result === "RETRY") { gaTries += 1; ga = gaTries >= GA_TRIES ? "FAILED" : "RETRY"; } else ga = result;
+      }
     }
-    const finished = lead !== "PENDING" && purchase !== "PENDING";
-    await web.prepare(`UPDATE meta_events SET lead_state=?,purchase_state=?,tries=?,checked_at=?${finished ? ",ip=NULL,user_agent=NULL,fbp=NULL,fbc=NULL,ga_cid=NULL,ga_sid=NULL" : ""} WHERE attempt_id=?`)
-      .bind(lead, purchase, tries, now, row.attempt_id).run();
+    // A copy that could not even be attempted this time still counts, so a row never waits forever.
+    if (gaDue && !gaDone && ga === "RETRY") { gaTries += 1; if (gaTries >= GA_TRIES) ga = "FAILED"; }
+    const finished = lead !== "PENDING" && purchase !== "PENDING" && ga !== "RETRY";
+    await web.prepare(`UPDATE meta_events SET lead_state=?,purchase_state=?,tries=?,checked_at=?${diag ? ",ga_status=?,ga_tries=?,meta_status=?" : ""}${finished ? ",ip=NULL,user_agent=NULL,fbp=NULL,fbc=NULL,ga_cid=NULL,ga_sid=NULL" : ""} WHERE attempt_id=?`)
+      .bind(lead, purchase, tries, now, ...(diag ? [ga, gaTries, metaStatus] : []), row.attempt_id).run();
   }
   return done;
 }

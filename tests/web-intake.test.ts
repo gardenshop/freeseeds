@@ -826,9 +826,9 @@ describe("existing Admin, unmodified workflows", () => {
     const id = (sqlite.prepare("SELECT id FROM orders WHERE order_number=?").get(urdu.body.orderNumber) as { id: string }).id;
     expect((await get(`/api/orders/${id}`)).body.order.language).toBe("ur");
     const csv = (await get("/api/orders/export?source=web")).text;
-    expect(csv).toContain('"Website Order Language"');
-    expect(csv.split("\r\n").find((line) => line.includes(urdu.body.orderNumber))).toMatch(/"Urdu"$/);
-    expect(csv.split("\r\n").find((line) => line.includes(english.body.orderNumber))).toMatch(/"English"$/);
+    expect(csv).toContain('"Website Order Language","Tracking Number","Tracking Status","WhatsApp Number"');
+    expect(csv.split("\r\n").find((line) => line.includes(urdu.body.orderNumber))).toMatch(/"Urdu","[^"]*","[^"]*","[^"]*"$/);
+    expect(csv.split("\r\n").find((line) => line.includes(english.body.orderNumber))).toMatch(/"English","[^"]*","[^"]*","[^"]*"$/);
   });
 
   it("offers the source filter on the orders page", async () => {

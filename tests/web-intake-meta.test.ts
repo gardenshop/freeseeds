@@ -54,7 +54,8 @@ beforeEach(() => {
   web = new DatabaseSync(":memory:");
   // The website repository's migration 0002, without its foreign key to a table this suite does not need.
   web.exec(`CREATE TABLE meta_events (attempt_id TEXT PRIMARY KEY, lead_event_id TEXT NOT NULL UNIQUE, purchase_event_id TEXT NOT NULL UNIQUE, ip TEXT, user_agent TEXT, fbp TEXT, fbc TEXT,
-    lead_state TEXT NOT NULL DEFAULT 'PENDING', purchase_state TEXT NOT NULL DEFAULT 'PENDING', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ga_cid TEXT, ga_sid TEXT);
+    lead_state TEXT NOT NULL DEFAULT 'PENDING', purchase_state TEXT NOT NULL DEFAULT 'PENDING', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ga_cid TEXT, ga_sid TEXT,
+    had_fbp INTEGER, had_fbc INTEGER, had_ga INTEGER, ga_status TEXT, ga_tries INTEGER NOT NULL DEFAULT 0, meta_status INTEGER);
     CREATE TABLE meta_test_sends (code TEXT PRIMARY KEY, sent_at INTEGER NOT NULL, status INTEGER NOT NULL);`);
   env = { DB: d1(admin), WEB_DB: d1(web), META_CAPI_ENABLED: "true", META_CAPI_TOKEN: "synthetic-token-0123456789", META_EVENT_SOURCE_URL: "https://shop.example.test/" };
   calls = []; status = 200; reply = undefined;
@@ -133,6 +134,87 @@ describe("SeedExpress Conversions API sender", () => {
     expect(sent[0]!.body.events.map((e) => e.name)).toEqual(["purchase", "payment_approved"]);
     expect(sent[0]!.body.events[0]!.params).toMatchObject({ transaction_id: "purchase.1", value: 250, currency: "PKR", session_id: "1797499000" });
     expect(row(1)).toMatchObject({ purchase_state: "SENT", ga_cid: null, ga_sid: null });
+  });
+
+  describe("GFS-WEB-036 attribution diagnostics", () => {
+    const googleOnly = (replies: number[]) => {
+      const seen: string[] = [];
+      const impl = (async (input: unknown, init?: RequestInit) => {
+        if (!String(input).startsWith("https://www.google-analytics.com/")) return fetcher(input as string, init);
+        seen.push(String(init!.body));
+        const next = replies.shift() ?? 204;
+        if (next === 0) throw new Error("network");
+        return new Response(null, { status: next });
+      }) as typeof fetch;
+      return { seen, impl };
+    };
+    const configured = () => ({ ...env, GA_MEASUREMENT_ID: "G-SYNTHETIC1", GA_API_SECRET: "synthetic-secret" });
+
+    it("keeps whether each identifier existed after the identifiers are cleared", async () => {
+      const id = await order(1, { kind: "advance" });
+      web.prepare("UPDATE meta_events SET had_fbp=1,had_fbc=0,had_ga=1,ga_cid='123.1797499000' WHERE attempt_id=?").run(attempt(1));
+      paid(id);
+      const { impl } = googleOnly([]);
+      await processMetaEvents(configured(), NOW, impl);
+      await processMetaEvents(configured(), NOW + 3600, impl);
+      expect(row(1)).toMatchObject({ fbp: null, fbc: null, ga_cid: null, ip: null, user_agent: null, had_fbp: 1, had_fbc: 0, had_ga: 1, ga_status: "SENT", meta_status: 200 });
+      const text = JSON.stringify(row(1));
+      expect(text).not.toContain("123.1797499000");
+    });
+
+    it("records why Google Analytics was not told", async () => {
+      const a = await order(1, { kind: "advance" }), b = await order(2, { kind: "advance" });
+      web.prepare("UPDATE meta_events SET ga_cid='123.1797499000' WHERE attempt_id=?").run(attempt(2));
+      paid(a); paid(b);
+      await processMetaEvents(env, NOW, fetcher);
+      await processMetaEvents(env, NOW + 3600, fetcher);
+      expect(row(1)).toMatchObject({ ga_status: "NOT_CONFIGURED" });
+      expect(row(2)).toMatchObject({ ga_status: "NOT_CONFIGURED" });
+      const c = await order(3, { kind: "advance" });
+      paid(c);
+      await processMetaEvents(configured(), NOW + 7200, googleOnly([]).impl);
+      await processMetaEvents(configured(), NOW + 10800, googleOnly([]).impl);
+      expect(row(3)).toMatchObject({ ga_status: "NO_CLIENT", purchase_state: "SENT" });
+    });
+
+    it("retries a failed Google Analytics copy without resending the Purchase to Meta, then gives up after three tries", async () => {
+      const id = await order(1, { kind: "advance" });
+      web.prepare("UPDATE meta_events SET ga_cid='123.1797499000' WHERE attempt_id=?").run(attempt(1));
+      paid(id);
+      const { seen, impl } = googleOnly([500, 0, 503, 204]);
+      await processMetaEvents(configured(), NOW, impl);
+      expect(row(1)).toMatchObject({ purchase_state: "SENT", ga_status: "RETRY", ga_tries: 1, ga_cid: "123.1797499000" });
+      await processMetaEvents(configured(), NOW + 3600, impl);
+      expect(row(1)).toMatchObject({ ga_status: "RETRY", ga_tries: 2 });
+      await processMetaEvents(configured(), NOW + 7200, impl);
+      expect(row(1)).toMatchObject({ ga_status: "FAILED", ga_tries: 3, ga_cid: null });
+      await processMetaEvents(configured(), NOW + 10800, impl);
+      await processMetaEvents(configured(), NOW + 14400, impl);
+      expect(seen).toHaveLength(3);
+      expect(calls.flatMap((c) => c.body.data.map((e) => e.event_name)).filter((n) => n === "Purchase")).toHaveLength(1);
+    });
+
+    it("sends the Google Analytics copy once when a retry succeeds", async () => {
+      const id = await order(1, { kind: "advance" });
+      web.prepare("UPDATE meta_events SET ga_cid='123.1797499000' WHERE attempt_id=?").run(attempt(1));
+      paid(id);
+      const { seen, impl } = googleOnly([500, 204]);
+      await processMetaEvents(configured(), NOW, impl);
+      await processMetaEvents(configured(), NOW + 3600, impl);
+      await processMetaEvents(configured(), NOW + 7200, impl);
+      await processMetaEvents(configured(), NOW + 10800, impl);
+      expect(seen).toHaveLength(2);
+      expect(row(1)).toMatchObject({ ga_status: "SENT", ga_tries: 1, ga_cid: null, fbp: null });
+    });
+
+    it("still works before the website's migration 0004 is applied", async () => {
+      web.exec("ALTER TABLE meta_events DROP COLUMN had_fbp; ALTER TABLE meta_events DROP COLUMN had_fbc; ALTER TABLE meta_events DROP COLUMN had_ga; ALTER TABLE meta_events DROP COLUMN ga_status; ALTER TABLE meta_events DROP COLUMN ga_tries; ALTER TABLE meta_events DROP COLUMN meta_status;");
+      const id = await order(1, { kind: "advance" });
+      paid(id);
+      await processMetaEvents(env, NOW, fetcher);
+      await processMetaEvents(env, NOW + 3600, fetcher);
+      expect(row(1)).toMatchObject({ lead_state: "SENT", purchase_state: "SENT", fbp: null });
+    });
   });
 
   it("does not treat a PAID flag without an approval as a purchase", async () => {
