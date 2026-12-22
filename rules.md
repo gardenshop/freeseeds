@@ -842,6 +842,8 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-WEB-037: Admin order export repair (owner brief, 2026-12-22) - protected
 
-- Download Excel (CSV) is a CSV and says so. File name `GFS-Orders-YYYY-MM-DD.csv` (Pakistan date), set by the server and honoured by the page. No XLSX option exists; any future XLSX must be a genuine XLSX file.
+- Download Excel (CSV) is a CSV and says so. File name `GFS-Orders-YYYY-MM-DD_HH-mm-ss.csv` (Pakistan date and time), set by the server and honoured by the page. No XLSX option exists; any future XLSX must be a genuine XLSX file.
 - Columns: all earlier columns unchanged and in order, then Tracking Number, Tracking Status (RESERVED, BOOKED, DISPATCHED, from `attachTracking`, test orders blank) and WhatsApp Number (`+` and the digits of the conversation number, blank when unknown). Contact Number stays the number the customer typed. Cells starting with = + - @ stay defused except a plus sign followed by 8 to 15 digits (the derived WhatsApp column). The reconciliation tab stays refused (409).
 - Never leave a CDP/Playwright connection attached to the owner's Chrome while the owner works: it captures downloads under GUID names in a temp folder. Detach (stop the daemon) as soon as automation is done.
+
+- **Owner authorization (2026-12-22):** the owner explicitly approved production deployment of website commit 3512066, Admin commit 956c4cf, migration 0004 and the tested corrective changes within the GFS-WEB-037 brief, and asked that the approval not be requested again for this scope. Scope: website six-frame design, Admin Workers, additive migration 0004, Admin export repair, existing payment methods preserved (JazzCash and Easypaisa). It does not cover Meta ads (read-only), WhatsApp production, customer messages, event replays, or Hoja assets.

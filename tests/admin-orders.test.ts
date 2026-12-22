@@ -280,7 +280,7 @@ describe("GFS-139 orders dashboard API", () => {
     const response = await app.fetch(new Request("https://admin.example.test/api/orders/export?tab=verify&paymentStatus=REVIEW&archived=all&q=03001234567&pageSize=100", { headers: auth }), environment(db));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/csv");
-    expect(response.headers.get("content-disposition")).toMatch(/^attachment; filename="GFS-Orders-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(response.headers.get("content-disposition")).toMatch(/^attachment; filename="GFS-Orders-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv"$/);
     const csv = await response.text();
     const lines = csv.split("\r\n").filter(Boolean);
     expect(lines).toHaveLength(102);
@@ -354,9 +354,9 @@ describe("GFS-139 orders dashboard API", () => {
       async () => ({ ok: true, blob: async () => ({}), headers: { get: () => disposition } }),
       document, { createObjectURL: () => "blob:synthetic", revokeObjectURL() {} }, {}, () => 0,
     ) as () => Promise<void>;
-    await run('attachment; filename="GFS-Orders-2026-12-22.csv"')();
+    await run('attachment; filename="GFS-Orders-2026-12-22_14-05-09.csv"')();
     await run(null)();
-    expect(saved.map((entry) => entry.download)).toEqual(["GFS-Orders-2026-12-22.csv", expect.stringMatching(/^GFS-Orders-\d{4}-\d{2}-\d{2}\.csv$/)]);
+    expect(saved.map((entry) => entry.download)).toEqual(["GFS-Orders-2026-12-22_14-05-09.csv", expect.stringMatching(/^GFS-Orders-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv$/)]);
     expect(saved.every((entry) => entry.clicked && entry.href === "blob:synthetic")).toBe(true);
   });
 
