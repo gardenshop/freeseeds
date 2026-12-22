@@ -31,7 +31,7 @@ export type CapiOrderRow = {
 export type CapiPlannedEvent = { eventId: string; stage: CapiStage; occurredAt: string; orderId: string; customerId: string; ctwaClid?: string; pageId?: string; phone?: string; valuePkr?: number };
 
 /** Meta's hashed-phone path for ad referrals that carry no click id. Off unless a Page ID is given. */
-export type CapiMatchOptions = { phoneMatchPageId?: string };
+export type CapiMatchOptions = { phoneMatchPageId?: string; /** Restricts loading to this one order. */ orderNumber?: string };
 
 export type CapiDb = {
   prepare(sql: string): {
@@ -62,6 +62,9 @@ export const CAPI_DELIVERY_KEY = "capi.delivery";
 export const CAPI_PHONE_MATCH_KEY = "capi.phone_match";
 // A phone-matched event that Meta did not accept stops phone matching only, never click-id delivery.
 const PHONE_FAULT = "META_CAPI_PHONE_";
+// Single authorized events (capi-single.ts). Inside PHONE_FAULT on purpose: none of their outcomes may halt click-id delivery.
+export const CAPI_SINGLE_FAULT = `${PHONE_FAULT}SINGLE_`;
+export const CAPI_SINGLE_MARKER = "singleAuthorization";
 
 export const CAPI_GRAPH_VERSION = "v27.0";
 /** Owner decision (AUTH-028R6): the only destination for conversion events. Anything else sends nothing. */
@@ -178,9 +181,10 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
       AND (o.payment_status IN ('PAID','COD_PENDING'))
       AND ${SAME_SENDER}
       AND ${identified}
+      ${options.orderNumber ? "AND o.order_number=?" : ""}
       AND NOT ${OPTED_OUT}
       AND (rcv.payment_date_basis='ACTUAL' OR actual.order_id IS NOT NULL OR (rcv.order_id IS NULL AND NOT ${historicallyConfirmedSql("o.id")}))
-    ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, limit).all<CapiOrderRow>();
+    ORDER BY o.updated_at DESC LIMIT ?`).bind(updatedSince, ...(options.orderNumber ? [options.orderNumber] : []), limit).all<CapiOrderRow>();
   return rows.results ?? [];
 }
 
@@ -241,7 +245,7 @@ export async function capiReconciliation(db: CapiDb, startAt: string, now = new 
   return { startAt, phoneMatch, counts, oldestQueued, nextPhoneExpiry };
 }
 
-async function isOptedOut(db: CapiDb, orderId: string): Promise<boolean> {
+export async function isCapiOptedOut(db: CapiDb, orderId: string): Promise<boolean> {
   return Boolean(await db.prepare(`SELECT 1 AS found FROM orders o JOIN customers c ON c.id=o.customer_id ${IDENTITY_JOIN} WHERE o.id=? AND ${OPTED_OUT}`).bind(orderId).first());
 }
 
@@ -306,7 +310,7 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   if (failures && now.getTime() - Date.parse(String(faults!.latest)) < TRANSIENT_WAIT_MS[failures - 1]!) return result;
   let limit = Math.min(Math.max(Math.trunc(settings.maxPerRun || MAX_SENDS_PER_RUN), 1), MAX_SENDS_PER_RUN);
   if (settings.maxPerHour && settings.maxPerHour > 0) {
-    const recent = await db.prepare("SELECT COUNT(*) AS n FROM capi_events WHERE substr(event_id,1,3)='bm_' AND created_at>?").bind(new Date(now.getTime() - 3_600_000).toISOString()).first<{ n: number }>();
+    const recent = await db.prepare("SELECT COUNT(*) AS n FROM capi_events WHERE substr(event_id,1,3)='bm_' AND created_at>? AND COALESCE(last_error,'') NOT LIKE 'META_CAPI_PHONE_SINGLE_%' AND COALESCE(last_response,'') NOT LIKE '%singleAuthorization%'").bind(new Date(now.getTime() - 3_600_000).toISOString()).first<{ n: number }>();
     limit = Math.min(limit, Math.trunc(settings.maxPerHour) - Number(recent?.n ?? 0));
     if (limit <= 0) return result;
   }
@@ -323,7 +327,7 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
       // An order the old pipeline already tried to report as a Purchase is never reported again.
       if (event.stage === "Purchase" && await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${orderNumber}`).first()) continue;
       // Checked again here: the opt-out or a kill switch may have arrived after the orders were loaded.
-      if (await isOptedOut(db, event.orderId)) continue;
+      if (await isCapiOptedOut(db, event.orderId)) continue;
       if (!(await deliveryOnSince(db))) return result;
       if (event.pageId && !(await phoneMatchOn(db))) continue;
       const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)

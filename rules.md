@@ -686,5 +686,22 @@ No production test runs during the freeze. Before any future authorized producti
 
 - `capi.phone_match=ON` is not a per-event or Purchase-only switch. It queues every eligible phone-matched event, LeadSubmitted included, oldest first under the shared hourly limit.
 - Before asking the owner to authorise it, dry-run the live sender read-only and state the exact event count by type, each Purchase's queue position and its send-before time. Re-run the dry-run immediately before switching it on.
-- A Purchase canary means: switch on, switch off as soon as the first Purchase has a claim, then verify API acceptance. Events Manager processing and ad attribution are separate, later checks. Expansion to the rest is a separate step after the canary is accepted.
-- Production isolation during QA and acceptance work: no production deploy, variable, credential or webhook change. The only production write this protocol allows is the owner-authorised `capi.phone_match` value.
+- A Purchase canary is never run with this switch. It uses a single-event authorization: see `GFS-CAPI-SINGLE-EVENT-001`.
+- Production isolation during QA and acceptance work: no production deploy, variable, credential or webhook change. The only production write this protocol allows is an owner-authorised `capi.single_event` row.
+
+## GFS-CAPI-SINGLE-EVENT-001 (WA-TEST-041, 2026-12-16): single-event authorization and automatic closure
+
+- A hashed-phone canary is sent only through `capi.single_event`: one order, one event type, one amount, one expiry, one attempt. Never run a canary by switching `capi.phone_match` to `ON`, which releases every eligible event.
+- The authorization is taken by compare-and-swap before the request and closes itself on every outcome, including timeout, lost response and a Worker that dies mid-send. It never depends on a person or session to switch it off.
+- An uncertain outcome is never resent. A new attempt for that event needs evidence that Meta did not receive it and a new owner decision.
+- Single-event rows are tagged so they neither halt nor use the hourly slot of click-id delivery.
+- Each transmission needs the owner's explicit authorization naming the order. Releasing the code is a separate approval. Procedure and rollback: `docs/release/GFS-CAPI-SINGLE-EVENT-001.md`.
+- Rollback is verified as: previous API version deployed, `capi.delivery` still `ON`, no open `capi.single_event` row. Never reverse D1.
+
+## GFS-WA-QA-001 addendum (WA-TEST-041, 2026-12-16): sender and recipient
+
+- Sender (From) and recipient (To) are authorized separately. An owner-supplied test number is a recipient only and is never registered, migrated or deregistered. A production STOP is never removed for QA.
+- The portfolio already holds its Meta test numbers, under a Hoja display name, and Meta offers no control to provision another; the only related control deletes the business portfolio. Never use it.
+- An unpublished app receives only dashboard test webhooks. Handset QA needs both a clean sender in its own WABA with no payment method and an owner-approved publication of the QA app.
+- Real Meta traffic from QA goes only through `scripts/qa/meta-test-transport.ts`: off by default, allowlisted recipients by hash, no templates, a send window of four hours or less, stopped by any billable status.
+- Test recipient numbers are never written to Git, docs or rules.

@@ -1,7 +1,7 @@
 import { registerCodSyncRoute } from "./cod-sync";
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, recordPricingSnapshot, runReplyWatchdog, runStalledReplyWatch } from "../../../packages/core/src/reply-watchdog";
-import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, runCapiDryRun, sendCapiEvents } from "@gfs/core";
+import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, runCapiDryRun, sendCapiEvents, sendSingleAuthorizedCapiEvent } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
@@ -3267,6 +3267,17 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
   if (env.RECOVERY_MODE === "true") return;
   const dryRun = env.META_CAPI_DRY_RUN === "true";
   const live = env.META_CAPI_ENABLED === "true" && new Date(scheduledTime).getUTCMinutes() === 10;
+  if (env.META_CAPI_ENABLED === "true" && !dryRun) {
+    // One owner-authorized event, if armed. Its own try: neither sender's failure stops the other.
+    try {
+      const single = await sendSingleAuthorizedCapiEvent(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, phoneMatchPageId: env.META_PAGE_ID }, new Date(scheduledTime));
+      // eslint-disable-next-line no-console
+      if (single.outcome !== "IDLE") console.log(JSON.stringify({ capiSingleEvent: single }));
+    } catch {
+      // eslint-disable-next-line no-console
+      console.error("capi_single_event_failed");
+    }
+  }
   if (!dryRun && !live) return;
   try {
     const now = new Date(scheduledTime);
