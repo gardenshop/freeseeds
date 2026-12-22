@@ -17,6 +17,7 @@ import { renderShippingLabelSvg } from "./label-image";
 import { renderCustomerLabelSvg } from "./customer-label";
 import { labelPreviewResponse, readStoredLabel } from "./label-preview";
 import { registerCodSyncAdminRoutes } from "./cod-sync";
+import { downloadName } from "./download-name";
 import { historicallyConfirmedSql, notHistoricallyConfirmedSql, registerHistoricalRoutes } from "./historical";
 import { registerPostalRoutes } from "./postal-admin";
 import { registerSeedExpressContentRoutes } from "./seedexpress-content";
@@ -910,7 +911,7 @@ async function analyticsResponse(c: AdminContext, exportResponse = false) {
   try {
     const filters = parseAnalyticsFilters({ from: c.req.query("from"), to: c.req.query("to"), status: c.req.query("status") });
     const result = await readInboundAnalytics(c.env.DB, filters);
-    if (exportResponse) return new Response(analyticsCsv(result), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=\"inbound-analytics.csv\"", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    if (exportResponse) return new Response(analyticsCsv(result), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${downloadName("Inbound-Analytics", "csv")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     return c.json(result, 200, { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
   } catch (error) {
     if (error instanceof AnalyticsInputError) return c.json({ error: error.message }, 400);
@@ -2496,8 +2497,7 @@ function exportTrackingAndWhatsapp(row: Record<string, unknown>): string[] {
 
 /** GFS-Orders-2026-12-22_14-05-09.csv: Pakistan date and time to the second, so each export is unique and says when it was made. */
 function exportFilename(now = new Date()): string {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now).map((part) => [part.type, part.value]));
-  return `GFS-Orders-${parts.year}-${parts.month}-${parts.day}_${parts.hour}-${parts.minute}-${parts.second}.csv`;
+  return downloadName("Orders", "csv", now);
 }
 
 function exportCsv(rows: Record<string, unknown>[]): string {
@@ -3255,7 +3255,7 @@ async function shippingLabelResponse(c: AdminContext, kind: "print" | "image" = 
     const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     await c.env.RECEIPTS.put(`labels/${c.req.param("id")}/${sha256}.svg`, svg, { httpMetadata: { contentType: "image/svg+xml" } });
     await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "ORDER_LABEL_IMAGE_STORED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ sha256 }), new Date().toISOString()).run();
-    return new Response(svg, { headers: { "Content-Type": "image/svg+xml; charset=UTF-8", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="${order.orderNumber}-label.svg"` } });
+    return new Response(svg, { headers: { "Content-Type": "image/svg+xml; charset=UTF-8", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="${downloadName(`Label-${order.orderNumber}`, "svg")}"` } });
   }
   const html = renderShippingLabelHtml(order, format, tracking, await internalTrackingReference(c.env.DB, c.req.param("id") ?? ""), { moneyOrder, sender: c.env.LABEL_SENDER, priorPrints: Number(prints?.count ?? 0) });
   await c.env.DB.prepare("INSERT INTO audit_log (id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "ORDER_LABEL_PRINTED", "ADMIN", c.env.ADMIN_EMAIL, "ORDER", c.req.param("id"), crypto.randomUUID(), JSON.stringify({ format }), new Date().toISOString()).run();
@@ -3353,7 +3353,7 @@ app.get("/api/dispatch-manifest", async (c) => {
     const total = Number(row.quoted_total_pkr ?? 0), fee = total ? Number(row.cod_fee_pkr ?? 0) : 0;
     return [index + 1, row.order_number, row.tracking, row.city, row.province, total, fee, total - fee, ...moneyOrder(total, String(row.tracking))];
   })];
-  return new Response(`\uFEFF${lines.map((line) => line.map(exportCsvCell).join(",")).join("\r\n")}\r\n`, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": 'attachment; filename="dispatch-manifest.csv"' } });
+  return new Response(`\uFEFF${lines.map((line) => line.map(exportCsvCell).join(",")).join("\r\n")}\r\n`, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="${downloadName("Dispatch-Manifest", "csv")}"` } });
 });
 
 app.get("/api/orders/:id/shipping-label", (c) => shippingLabelResponse(c));

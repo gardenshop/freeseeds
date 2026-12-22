@@ -2,6 +2,7 @@
 // It shows order numbers, tracking numbers and amounts, never a name, phone or address.
 import type { Context, Hono } from "hono";
 import { capiReconciliation } from "@gfs/core";
+import { downloadName } from "./download-name";
 
 /** Matches META_CAPI_START_AT of the API Worker. */
 const CAPI_START_AT = "2026-12-12T00:00:00.000Z";
@@ -100,7 +101,7 @@ export function registerCodSyncAdminRoutes<E extends CodSyncAdminEnv>(app: Hono<
       FROM cod_sync_records r LEFT JOIN orders o ON o.id=r.order_id ORDER BY r.synced_at DESC LIMIT 5000`).all<Record<string, unknown>>();
     const names = ["tracking_number", "decision", "order_number", "net_pkr", "gross_pkr", "source_sheet", "source_row", "dispatch_date", "receipt_date", "first_detected_at", "synced_at", "attempts"];
     const csv = [names.join(","), ...(rows.results ?? []).map((row) => names.map((name) => cell(row[name])).join(","))].join("\n") + "\n";
-    return new Response(csv, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Content-Disposition": "attachment; filename=cod-sync.csv", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    return new Response(csv, { headers: { "Content-Type": "text/csv; charset=UTF-8", "Content-Disposition": `attachment; filename="${downloadName("COD-Sync", "csv")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   });
   app.post("/api/cod-sync/retry", async (c) => {
     if (!deps.validCsrf(c as Context<E>)) return c.json({ error: "CSRF_VALIDATION_FAILED" }, 403);

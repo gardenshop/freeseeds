@@ -1,6 +1,7 @@
 // Task113: authenticated preview/download of the stored server-rendered customer label (private R2 PNG).
 // It reads only what fulfillment generated and audited. It never renders, never changes eligibility or booking, and never makes the object public.
 import { PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
+import { downloadName } from "./download-name";
 
 export type LabelPreviewResult =
   | { ok: true; body: Uint8Array; sha256: string; article: string }
@@ -37,7 +38,7 @@ export function labelPreviewResponse(result: LabelPreviewResult, download: boole
   if (!result.ok) return Response.json({ error: result.error }, { status: result.status, headers: { "Cache-Control": "private, no-store" } });
   return new Response(result.body, { headers: {
     "Content-Type": "image/png", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${result.article}.png"`,
+    "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${downloadName(`Label-${result.article}`, "png")}"`,
     "X-Label-SHA256": result.sha256, "X-Label-Article": result.article
   } });
 }

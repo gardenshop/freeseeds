@@ -42,7 +42,7 @@ async function storeLabelMedia(button){
 }
 async function saveLabelPdf(button,name){
   button.disabled=true;
-  try{const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([await labelPdfBytes()],{type:'application/pdf'}));link.download=name+'-label.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)}
+  try{const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([await labelPdfBytes()],{type:'application/pdf'}));link.download='GFS-Label-'+String(name).replace(/[^A-Za-z0-9-]+/g,'-')+'-'+new Date().toLocaleString('sv-SE',{timeZone:'Asia/Karachi'}).replace(' ','_').replace(/:/g,'-')+'.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)}
   catch(error){button.textContent='PDF failed'}
   finally{button.disabled=false}
 }`;

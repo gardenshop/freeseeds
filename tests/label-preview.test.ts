@@ -62,7 +62,7 @@ describe("Task113 Admin label preview", () => {
     const dark = (x: number, y: number) => raw.data[(y * raw.info.width + x) * 4]! < 128;
     expect(readBarcode(dark, raw.info.width, raw.info.height)).toBe("VPL26120001");
     const download = await call(db, r2, "/api/orders/o-1/label-png?download=1");
-    expect(download.headers.get("content-disposition")).toBe('attachment; filename="VPL26120001.png"');
+    expect(download.headers.get("content-disposition")).toMatch(/^attachment; filename="GFS-Label-VPL26120001-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.png"$/);
     // Booking and shipment eligibility are unchanged: the unbooked order is still not shippable.
     const shipment = await call(db, r2, "/api/orders/o-1/customer-label");
     expect(shipment.status).toBeGreaterThanOrEqual(400);
