@@ -1,4 +1,5 @@
 import { FEP_EXPIRY_ROUNDING_MS, FEP_OPENING_POLICY_VERSION, FEP_WINDOW_MS } from "./free-messaging";
+import { isAuthorizedTesterCharge } from "./reactive-response-budget";
 
 export type WebhookRecord = {
   providerEventId: string;
@@ -110,6 +111,14 @@ export async function persistBillableWhatsAppIncidents(db: D1Database, statuses:
   for (const status of statuses) {
     if (status.pricing?.billable !== true || (status.status !== "DELIVERED" && status.status !== "READ")) continue;
     const providerMessageHash = await whatsappIdentityHash(status.providerMessageId);
+    if (await isAuthorizedTesterCharge(db, status.providerMessageId, status.pricing.category)) {
+      // Authorized tester spend: recorded once, no recipient block and no account-wide pause.
+      statements.push(db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
+        SELECT ?, 'WHATSAPP_TESTER_PAID_DELIVERY', 'SYSTEM', 'WHATSAPP_MESSAGE', ?, ?, ?, ?
+        WHERE NOT EXISTS(SELECT 1 FROM audit_log WHERE action='WHATSAPP_TESTER_PAID_DELIVERY' AND entity_type='WHATSAPP_MESSAGE' AND entity_id=?)`)
+        .bind(crypto.randomUUID(), providerMessageHash, providerMessageHash, JSON.stringify({ evidenceHash, category: "service" }), detectedAt, providerMessageHash));
+      continue;
+    }
     const normalizedRecipient = status.recipientId?.replace(/^\+/, "") ?? "";
     const recipientHash = /^\d{8,15}$/.test(normalizedRecipient) ? await whatsappIdentityHash(normalizedRecipient) : null;
     const category = status.pricing.category ?? "UNKNOWN";
@@ -324,7 +333,7 @@ export async function persistWebhookRecords(db: D1Database, payload: unknown, ra
     const providerMessageId = statusMessageIds.get(record.providerEventId.slice("status:".length))!;
     const outboundStatus = record.status === "failed" ? "FAILED" : record.status === "delivered" ? "DELIVERED" : record.status === "read" ? "READ" : record.status === "sent" ? "SENT" : "PROVIDER_STATUS";
     const statusRank = record.status === "read" ? 3 : record.status === "delivered" ? 2 : record.status === "sent" || record.status === "failed" ? 1 : 0;
-    return db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE provider_message_id=? AND CASE status WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END <= ?").bind(outboundStatus, record.status === "failed" ? "META_DELIVERY_FAILED" : null, now, providerMessageId, statusRank);
+    return db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE provider_message_id=? AND kind IS NOT 'WHATSAPP_TESTER_PAID_RESERVATION' AND CASE status WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END <= ?").bind(outboundStatus, record.status === "failed" ? "META_DELIVERY_FAILED" : null, now, providerMessageId, statusRank);
   });
   const leadResponseUpdates = captureLeadAccounting ? records.filter((record) => record.eventType === "STATUS").map((record) => {
     const providerMessageId = statusMessageIds.get(record.providerEventId.slice("status:".length))!;

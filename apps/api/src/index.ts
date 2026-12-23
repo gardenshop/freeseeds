@@ -1249,7 +1249,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       return { sent: false };
   }
    if(!sent){if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "UNKNOWN_ACCEPTANCE", "SEND_RESULT_MISSING");await recordOutcome(db,inboundId,"UNRESOLVED_PROVIDER_SEND","SEND_RESULT_MISSING");return {sent:false};}
-   if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "SENT", null);
+   if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, "SENT", null, undefined, sent.providerMessageId);
   // Provider acceptance is the irreversible boundary. Retry only its D1
   // acknowledgement; never classify an accepted send as failed or resend it.
   for (let attempt = 0; attempt < 3; attempt++) {

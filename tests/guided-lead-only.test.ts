@@ -251,6 +251,17 @@ describe("a payment receipt is always acknowledged", () => {
     expect(sqlite.prepare("SELECT status FROM outbound_messages WHERE kind='PAYMENT_RECEIPT_ACKNOWLEDGEMENT'").get()).toEqual({ status: expected });
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(attempt_count),0) AS used FROM outbound_messages WHERE kind='WHATSAPP_TESTER_PAID_RESERVATION'").get()).toEqual(expected === "SENT" ? { n: 1, used: 20 } : { n: 0, used: 0 });
+    if (expected !== "SENT") return;
+    // Meta's charge for the authorized tester reply is recorded as tester spend, never as a billing incident or pause.
+    const reply = sqlite.prepare("SELECT provider_message_id AS id FROM outbound_messages WHERE kind='PAYMENT_RECEIPT_ACKNOWLEDGEMENT'").get() as { id: string };
+    expect(sqlite.prepare("SELECT provider_message_id AS id, status FROM outbound_messages WHERE kind='WHATSAPP_TESTER_PAID_RESERVATION'").get()).toEqual({ id: reply.id, status: "SENT" });
+    const charged = (id: string, category: string) => ({ field: "messages", value: { metadata: { phone_number_id: phoneId }, statuses: [{ id, recipient_id: sender, status: "delivered", timestamp: String(Math.floor(Date.now() / 1000)), pricing: { billable: true, category, pricing_model: "PMP", type: "regular" } }] } });
+    expect((await callback([], [charged(reply.id, "service")], runtime as never)).status).toBe(200);
+    expect((await callback([], [charged(reply.id, "service")], runtime as never)).status).toBe(200);
+    expect(sqlite.prepare("SELECT (SELECT COUNT(*) FROM whatsapp_billing_incidents) AS incidents, (SELECT COUNT(*) FROM whatsapp_send_blocks) AS blocks, (SELECT COUNT(*) FROM whatsapp_system_send_pauses) AS pauses, (SELECT COUNT(*) FROM audit_log WHERE action='WHATSAPP_TESTER_PAID_DELIVERY') AS spend").get()).toEqual({ incidents: 0, blocks: 0, pauses: 0, spend: 1 });
+    // Any other charge (wrong category, or a message without a tester reservation) still fails closed.
+    expect((await callback([], [charged(reply.id, "utility")], runtime as never)).status).toBe(200);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM whatsapp_system_send_pauses WHERE pause_key='WABA_GLOBAL' AND status='ACTIVE'").get()).toEqual({ n: 1 });
   });
 });
 

@@ -139,9 +139,19 @@ export async function reserveReactiveResponse(db: D1Database, settings: Reactive
   return { allowed: true, reservationKey, reservedCents: settings.maxCostCents, ...(estimatedAfter > settings.ceilingCents ? { warning: "REACTIVE_RESPONSE_ESTIMATED_COST_ABOVE_WARNING_THRESHOLD" } : {}) };
 }
 
-export async function settleReactiveResponse(db: D1Database, reservationKey: string, status: "SENT" | "REJECTED" | "UNKNOWN_ACCEPTANCE", reason: string | null, now = new Date().toISOString()): Promise<void> {
+export async function settleReactiveResponse(db: D1Database, reservationKey: string, status: "SENT" | "REJECTED" | "UNKNOWN_ACCEPTANCE", reason: string | null, now = new Date().toISOString(), providerMessageId?: string): Promise<void> {
   const kind = reservationKey.startsWith(TESTER_RESERVATION_PREFIX) ? TESTER_RESERVATION_KIND : RESERVATION_KIND;
-  await db.prepare("UPDATE outbound_messages SET status=?,last_error=?,updated_at=? WHERE idempotency_key=? AND kind=? AND status IN ('RESERVED','SENDING')").bind(status, reason, now, reservationKey, kind).run();
+  // A tester reservation keeps the accepted message id, so Meta's later charge for it is recognised as authorized spend.
+  const messageId = kind === TESTER_RESERVATION_KIND && status === "SENT" && providerMessageId ? providerMessageId : null;
+  await db.prepare("UPDATE outbound_messages SET status=?,last_error=?,provider_message_id=COALESCE(?,provider_message_id),updated_at=? WHERE idempotency_key=? AND kind=? AND status IN ('RESERVED','SENDING')").bind(status, reason, messageId, now, reservationKey, kind).run();
+}
+
+// GFS-TESTER-ALLOWANCE-001: a charged delivery is authorized only when it is a service message that was sent from a
+// tester reservation (same provider message id, settled SENT). Anything else stays a billing incident.
+export async function isAuthorizedTesterCharge(db: D1Database, providerMessageId: string, category: string | undefined): Promise<boolean> {
+  if (String(category ?? "").toLowerCase() !== "service" || !providerMessageId) return false;
+  const row = await db.prepare("SELECT 1 AS ok FROM outbound_messages WHERE kind=? AND provider_message_id=? AND status='SENT' AND idempotency_key LIKE 'tester_paid:%' LIMIT 1").bind(TESTER_RESERVATION_KIND, providerMessageId).first<{ ok: number }>();
+  return Number(row?.ok ?? 0) === 1;
 }
 
 export function isReactiveFreeEligibilityReason(reason: string): boolean {
