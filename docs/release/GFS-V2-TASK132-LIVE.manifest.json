@@ -1,0 +1,98 @@
+{
+  "release": "GFS-V2-TASK132-LIVE",
+  "status": "Live 2026-12-23 17:36:19Z (22:36 PKT) API and 17:37:02Z (22:37 PKT) Admin after owner-approved deploy of 8ea5893 (--keep-vars --strict, no migration): API 6de821e5-6d89-41af-b183-d14591de5f35, Admin 66f4f306-9866-4874-a38b-95a590dc814f; ledger 0075. Uploaded bundles equal the approved hashes.",
+  "candidateCommit": "8ea5893a333f2f53e011724de1401dad895aa444",
+  "rollback": {
+    "api": "d8e56ea8-d8af-4588-918c-c2e76ca304fd, then 34b2914d-67a4-44f4-ad4d-86807f28396b",
+    "admin": "ff34d927-e808-4335-8f3b-66a97c65bd51, then fafa2563-d755-41af-8190-6695f9b847f4",
+    "d1": "never reverse D1; Time Travel bookmark before deploy 00000497-000040ef-0000514a-e226bc3a5a7ad938f053175fa104ef21"
+  },
+  "servedBundles": {
+    "api": "96580434d2ea5e6e98ee98bf44f6dae07cb78c5d8ed32e85c9ca6040257efe50",
+    "admin": "fca0ab698294eba0aa32a5124874e9678faf0af47904e74ecb3bf29054d91b64",
+    "note": "index.js SHA-256 of the deploy --outdir output (same as the clean-archive dry-run, uppercase D: node_modules junction)"
+  },
+  "driftNote": "Row whatsapp.pricing_month is rewritten hourly by the system (Meta pricing snapshot); expected drift.",
+  "live": {
+    "apiVersion": "6de821e5-6d89-41af-b183-d14591de5f35",
+    "adminVersion": "66f4f306-9866-4874-a38b-95a590dc814f",
+    "apiSecretNames": [
+      "COD_SYNC_SECRET",
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "META_CAPI_TOKEN",
+      "REPLY_WATCHDOG_ALERT_WA_ID",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0075",
+      "tables": 82,
+      "indexes": 72,
+      "triggers": 102,
+      "testOrderSafeguards": 37,
+      "sha256": "8369b303647ed0e4e580717ffd7d88865b7758c47b86b064e6cbc7656e5311a5"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 51,
+        "sha256": "e51f3a0616fd446d5c05c92185f7c17116c63bfc3f52d688fb771bc0280bd8e1"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "f3fdfd84636aaf2f08f9082bcb6534048a832c06d2f7bfc12a3ca739d8eebe9a"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 96,
+        "sha256": "a1ea36e3e28cad1d081a07e507ded6bca65f044fc7dc0e1a405e91ff653c9167"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 137,
+        "sha256": "b00774922f15052a71a4d84a50ebc5a9cef115867eb12373caba4bc9a85b8d26"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  }
+}

@@ -4439,3 +4439,6 @@ API d8e56ea8 live (85361a0, d6de852d..., --keep-vars --strict; Admin ff34d927; l
 
 ## Task131 (2026-12-23)
 Tracking "missing" in Admin was a display/search defect: allocation, label, notice and retention were correct (selected COD order VPL26121101; 58 allocations since 12-16 unique, 11 characters, no low-sequence reuse, no duplicate labels/notices; 0 eligible orders unallocated). Admin repair 8ea5893 (article in list/detail, exact indexed search) plus unchanged billing repair 544d17a (API 96580434...) tested: vitest 1311/1311, runtime 120/120, tsc/ESLint/audit 0, QA 139/139, browser walk-through; not deployed (needs exact approval). Tester windows blocked until the billing repair is live. Production unchanged. Report: docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md
+
+## Task132 (2026-12-23)
+8ea5893 live after all gates (QA 139/139, vitest 1312/1312, runtime 120/120, tsc/ESLint 0, audit 0 after dev-only fix f97ce55): API 6de821e5 (96580434...) 22:36 PKT, Admin 66f4f306 (fca0ab69...) 22:37 PKT, ledger 0075, NO_DRIFT vs GFS-V2-TASK132-LIVE. Live Admin shows and searches VPL/RGL articles (direct COD, automatic COD, verified Advance). Tester windows blocked: WhatsApp Web tab closed, nothing sent, flags restored (version 89c983e2). Report: docs/GFS_ORDERFLOW_TASK132_TRACKING_FIX_RELEASE_AND_FINAL_ACCEPTANCE.md

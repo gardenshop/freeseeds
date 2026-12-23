@@ -727,3 +727,10 @@ No production test runs during the freeze. Before any future authorized producti
 - Before calling an article "missing", compare D1 `tracking_references` and the order's ORDER-scoped audits with what Admin shows; a blank Admin Tracking field means no operator-recorded postal booking, not a missing allocation. Never renumber or reassign an existing article to repair a display.
 - Release bundle hashes are computed with the node_modules junction at the uppercase `D:/free seeds/...` path; drive-letter case changes only esbuild path comments, and a hash mismatch from it is never a reason to redeploy or to doubt a live artifact.
 - A candidate is deployed only under an approval that names its exact commit and bundle hashes; "the approved candidate" never extends to a successor commit.
+
+## GFS-TASK132-PROTOCOLS-001 (permanent)
+
+- Live set: API 6de821e5 (code 8ea5893, bundle 96580434...; current config version after restore 89c983e2, same bundle), Admin 66f4f306 (bundle fca0ab69...), ledger 0075; `docs/release/GFS-V2-TASK132-LIVE.manifest.json` supersedes Task130 for drift (private baseline `.audit-local/gfs-v2-task132-private.json`). Rollback API d8e56ea8 then 34b2914d, Admin ff34d927 then fafa2563; never reverse D1.
+- `TESTER_PAID_ALLOWANCE_RECIPIENTS` holds only the registered tester (suffix 1810); set by piping from D1, never printed. A window needs a signed-in tester WhatsApp Web tab kept open; if it disappears, restore the flags at once.
+- `wrangler deploy --outdir` is relative to the config folder (`apps/<app>/`); hash the uploaded bundle there.
+- Freeze: the live set above is verified functionality.

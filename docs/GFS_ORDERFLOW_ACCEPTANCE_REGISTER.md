@@ -227,3 +227,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task131 (2026-12-23)
 39/44 unchanged. New genuine evidence (no gate in the 44): O09 RGL26111005 on a verified Advance with label, notice and retention; consent-based automatic COD conversion observed live (15 total, each allocated and labelled). Admin article display defect repaired in candidate 8ea5893 (not live). See docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md.
+
+## Task132 (2026-12-23)
+39/44 unchanged. Live: Admin article display and search for direct COD, automatic COD and verified Advance; billing repair live (tester charge path). Tester windows not run (session unavailable). See docs/GFS_ORDERFLOW_TASK132_TRACKING_FIX_RELEASE_AND_FINAL_ACCEPTANCE.md.

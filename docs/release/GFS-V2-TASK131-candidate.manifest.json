@@ -1,6 +1,6 @@
 {
   "task": "Task131",
-  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "status": "LIVE (Task132): API 6de821e5, Admin 66f4f306; see GFS-V2-TASK132-LIVE",
   "commit": "8ea5893a333f2f53e011724de1401dad895aa444",
   "tree": "6c682758d0c8538e3a3f6b6855e963c0b7530fcf",
   "change": {

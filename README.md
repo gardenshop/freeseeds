@@ -322,3 +322,5 @@ Task123/124: DETAILS_COMPLETED recovery candidate (T0 at order creation, no auto
 Task130: 85361a0 is live (API d8e56ea8, Admin ff34d927, ledger 0075, drift manifest GFS-V2-TASK130-LIVE). Pending: tester charge repair 544d17a approval, then protected EN/UR windows; 24 h D1 measurement after 2026-12-24 12:57Z.
 
 Task131: Admin "missing tracking" was a display/search defect (allocations correct). Candidate 8ea5893 (Admin article display + unchanged billing repair 544d17a) awaits exact approval; tester windows follow its deployment. Report: docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md
+
+Task132: 8ea5893 live (API 6de821e5, Admin 66f4f306; drift manifest GFS-V2-TASK132-LIVE). Admin shows/searches VPL/RGL articles. Tester windows pending an open tester WhatsApp Web session. Report: docs/GFS_ORDERFLOW_TASK132_TRACKING_FIX_RELEASE_AND_FINAL_ACCEPTANCE.md

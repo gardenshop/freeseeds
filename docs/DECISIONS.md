@@ -3760,3 +3760,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task130: the tester allowance is not usable until authorized tester charges are excluded from billing incidents and the account pause (candidate 544d17a). No paid tester send before that repair is live.
 
 - Task131: an allocated VPL/RGL article is shown in Admin as a separate "Article number (assigned, not a postal booking)" field and found by exact indexed search; the official Tracking field stays reserved for operator-recorded postal bookings. 544d17a has no existing approval (Task130 approved 85361a0 only), so it is presented with the Admin repair as candidate 8ea5893 for exact approval.
+
+- Task132 (owner): 8ea5893 approved by exact hashes and deployed after every gate passed. Dev-only audit advisories are fixed without changing release bundles (re-verified byte-identical). A tester window is closed immediately (flags restored) when the tester WhatsApp Web session is unavailable.
