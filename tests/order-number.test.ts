@@ -184,7 +184,7 @@ describe("GFS-104 order number allocation", () => {
 
   it("does not trust a customer-supplied WhatsApp number for exemption", async () => {
     const { db } = replayDatabase();
-    const submission = { leadId: "synthetic-spoof-one", formId: "synthetic-form", pageId: "synthetic-page", createdTime: "2026-10-12T12:00:00.000Z", fullName: "Synthetic Customer", deliveryAddress: "11 Spoof Street", nearbyPlace: "Test Park", city: "Sahiwal", contactNumber: "+923001234567", whatsappNumber: "+923034901810" };
+    const submission = { leadId: "synthetic-spoof-one", formId: "synthetic-form", pageId: "synthetic-page", createdTime: "2026-10-12T12:00:00.000Z", fullName: "Synthetic Customer", deliveryAddress: "11 Spoof Street", nearbyPlace: "Test Park", city: "Sahiwal", contactNumber: "+923001234567", whatsappNumber: `+${readFileSync("migrations/0014_admin_controls.sql", "utf8").match(/VALUES \('(92\d{10})'/)?.[1] ?? ""}` };
     await persistInstantFormSubmission(db, submission);
     await expect(persistInstantFormSubmission(db, { ...submission, leadId: "synthetic-spoof-two" })).rejects.toBeInstanceOf(OrderCooldownError);
   });
@@ -193,8 +193,9 @@ describe("GFS-104 order number allocation", () => {
     const core = readFileSync("packages/core/src/flow.ts", "utf8");
     const migration = readFileSync("migrations/0014_admin_controls.sql", "utf8");
     expect(core).toContain("FROM cooldown_exemptions WHERE wa_id=?");
-    expect(core).not.toContain("923034901810");
+    const seeded = migration.match(/VALUES \('(92\d{10})', 'VERIFIED_E2E_SENDER'/)?.[1] ?? "";
+    expect(seeded).toMatch(/^92\d{10}$/);
+    expect(core).not.toContain(seeded);
     expect(migration.match(/INSERT INTO cooldown_exemptions/g)).toHaveLength(1);
-    expect(migration).toContain("'923034901810'");
   });
 });

@@ -2974,7 +2974,7 @@ Phone Number ID: `1323932417479627`
 - GFS-40 current backend: exact Form/Page allowlist remains deployed (`2816887225374285`/`101192938541236`), staging API `1c9e42ca-ad13-4e4a-8fbc-e01300cfebc3`, `META_INSTANT_FORM_ENABLED=false`, CAPI/provider disabled. No lead token, Page subscription, real lead, or ad draft exists.
 - GFS-41 canonical form switch: active allowlist/config is now Form `1093015800183328` + Page `101192938541236`; superseded Form `2816887225374285` is rejected. Staging remains disabled-safe until lead app/token/Page subscription exist.
 - GFS-41 MCP permission/recovery: existing Saeed session and `chrome-devtools-mcp@1.10.1` were reused; routine Meta navigation was allowed only through the existing MCP session. Password/OTP/CAPTCHA/spend/destructive actions remain protected. App creation remains blocked at Business pending/disabled.
-- GFS-42 Business diagnosis: Business `568026370701542` is Verified and Saeed Nazim has Full access with 2FA on, but Business Info visibly identifies legal business `Hoja Seeds`, website `https://hojaseeds.pk/`, phone `+923034901810`, and no primary location. Dedicated lead-app wizard remains Business pending/disabled; no app/token mutation was made.
+- GFS-42 Business diagnosis: Business `568026370701542` is Verified and Saeed Nazim has Full access with 2FA on, but Business Info visibly identifies legal business `Hoja Seeds`, website `https://hojaseeds.pk/`, phone `<tester-A>`, and no primary location. Dedicated lead-app wizard remains Business pending/disabled; no app/token mutation was made.
 - GFS-42 Ads Manager: existing unpublished `New Leads Campaign` draft is visible in Ad Account `1198439777611633` with campaign `120255495379100054`, ad set `120255495379110054`, and ad `120255495379120054`; no publish/spend or form-link edit was made because real leadgen remains blocked.
 - GFS-43 WhatsApp state: rules now use `WHATSAPP_OTP_REQUIRED`; the six-digit SMS dialog remains the protected gate and no code was entered/resend requested.
 - GFS-43 campaign draft: existing `New Leads Campaign` remains unpublished in the canonical ad account and is visibly Leads/Form-oriented, but the edit surface stayed Loading and the exact Form `1093015800183328` attachment/preview could not be verified. No draft mutation was made. Native Leads Center shows 0 leads and no realtime backend sync. Staging API version `abaef4e0-b477-463d-a998-50810f5bcb43` now reflects `WHATSAPP_OTP_REQUIRED`.
@@ -2982,10 +2982,10 @@ Phone Number ID: `1323932417479627`
 - GFS-44 Messenger/order proof: native Leads Center is accessible with 0 leads; no supported Instant Form→Messenger session or automatic Page message was observed. Ads Manager draft edit remains Loading, so no Form preview/continuation claim is made. Payment methods are disabled/unconfigured in D1; no order/payment request was created.
 - GFS-45 native test: canonical Form preview visibly has checked Messenger consent and WhatsApp options. Supported synthetic preview submission created 1 native Leads Center Intake lead for Form `1093015800183328` at 10:16 AM, with actual answers including Punjab, amount text 500, address, place, and phone. Ending screen states a Messenger conversation was created and Leads Center exposes Chat; no new customer-side message was observed. WhatsApp ending link points to noncanonical phone `923124093162` and was not clicked.
 - GFS-45 payment boundary: form text contains delivery/fertilizer amounts, but D1 payment methods/recipient values remain disabled/unconfigured. No order/payment notification or Rs. 0/guessed payment request was sent.
-- GFS-46 customer recipient proof: native lead record shows WhatsApp number `+923034901810` (submitted form phone `03034901810`), separate from GFS sender `+923328883383`. Form ID `1093015800183328` is verified in the lead record. No customer message/payment was sent.
+- GFS-46 customer recipient proof: native lead record shows WhatsApp number `<tester-A>` (submitted form phone `<tester-A>`), separate from GFS sender `+923328883383`. Form ID `1093015800183328` is verified in the lead record. No customer message/payment was sent.
 - GFS-46 backend: added Pakistani E.164 normalization coverage and deferred `WHATSAPP_ORDER_CONFIRMATION` outbox payload with only order/customer/recipient references. Queue defers it while `WHATSAPP_OTP_REQUIRED`; no token or sender use.
 - GFS-47 schema/routing: staging customer columns `normalized_contact_number`, `whatsapp_number`, and `normalized_whatsapp_number` applied; resolver priority is Meta `wa_id` → auto WhatsApp → entered contact, with sender/old CTA rejection. API version `97c038d1-6382-4a3e-9509-2ad2005472b9` deployed; send remains deferred.
-- GFS-48 lead verification: current Leads Center detail confirms Form `1093015800183328`, manual contact `03001234567`, Meta WhatsApp `+923034901810`, name/address/place/province/product/amount fields. No D1/backend lead sync or order exists.
+- GFS-48 lead verification: current Leads Center detail confirms Form `1093015800183328`, manual contact `03001234567`, Meta WhatsApp `<tester-A>`, name/address/place/province/product/amount fields. No D1/backend lead sync or order exists.
 - GFS-49 Payment Settings: admin `/payment-settings` deployed at admin version `c236589e-760a-4190-95b9-285fc29b3518` with Access identity `gisupp@gmail.com`; JazzCash, Easypaisa, and Bank Transfer render. Incomplete enabled save returns 400; synthetic disabled save/restore succeeds; QR endpoints return 404 because no real QR is configured. Payment remains `PAYMENT_AMOUNT_NOT_CONFIGURED`.
 - GFS-49 Git finalization: PR #7 merged into `main` at `7794b686e942901fc549c1c25a97a4175d9fa663`; fresh branch `codex/gfs-launch-next-001` created from merged main. Remote CI remained an empty immediate failure; local gates are authoritative per rules.
 - GFS-50 launch blockers: Form answers expose product/province/fertilizer/delivery text, but no authoritative Garden Shop pricing table or recipient values exists. Payment remains `PAYMENT_AMOUNT_NOT_CONFIGURED`; native Messenger acknowledgement was not sent; lead App/token/Page subscription still blocks D1 sync.
@@ -3086,7 +3086,7 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 
 ## GFS-90 Real Customer Event
 
-- Actual inbound event now exists for sender `+923034901810`, represented by two real Meta WAMIDs and D1 `MESSAGE`/`RECEIVED` rows at `16:03:51Z`/`16:03:52Z`.
+- Actual inbound event now exists for sender `<tester-A>`, represented by two real Meta WAMIDs and D1 `MESSAGE`/`RECEIVED` rows at `16:03:51Z`/`16:03:52Z`.
 - Signed inbound persistence: **PASS**. No BSUID was supplied.
 - Idempotent auto-reply attempted once per real message but failed with `META_MESSAGE_SEND_401`; no message ID or duplicate retry was produced.
 - First failure after inbound: API Worker Meta access token rejected/expired at outbound Graph send. Secure token replacement/runtime repair is required; no token value was read.
@@ -3127,7 +3127,7 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 
 - New shared allocator deployed: `FS-YYMMDD-######`, Asia/Karachi date, atomic D1 per-date sequence, replay-safe across WhatsApp, Meta Flow, and Instant Form. Historical orders are unchanged.
 - Migration `0012_order_number_format.sql` is applied to staging and API version `33092b31-7d6b-4f74-9c8e-0e81214a503c` is active.
-- Customer WhatsApp Web tab ownership was not verified as `+923034901810`; no START was sent from it. A genuine customer interaction remains required.
+- Customer WhatsApp Web tab ownership was not verified as `<tester-A>`; no START was sent from it. A genuine customer interaction remains required.
 
 ## GFS-105 Live Commerce Attempt
 
@@ -3145,13 +3145,13 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 
 - API now accepts text, interactive button/list replies, template payloads and Flow replies through normalized intent routing; stable semantic IDs replace positional button IDs.
 - START/product/payment-pending paths no longer fall through to repeated welcome replies; response idempotency remains keyed by inbound message ID.
-- Server/D1 order cooldown rule is implemented as fourteen 24-hour days from submitted order creation, with only verified E2E sender `+923034901810` exempt.
+- Server/D1 order cooldown rule is implemented as fourteen 24-hour days from submitted order creation, with only verified E2E sender `<tester-A>` exempt.
 - Tap UX implementation is deployed; real-device Android/iOS/Desktop rendering was not independently tested in this environment.
 
 ## GFS-109 Admin Reset and Order Management
 
 - Access-protected `/orders` and `/test-controls` are deployed with CSRF, confirmation, validation and mutation audit trails.
-- D1 cooldown exemption allowlist is persisted and seeded only with verified `wa_id` `923034901810`.
+- D1 cooldown exemption allowlist is persisted and seeded only with verified `wa_id` `<tester-A>`.
 - Authorized test conversation reset succeeded: state is `NEW`, last inbound ID cleared, audit action `WHATSAPP_CONVERSATION_RESET` recorded for `gisupp@gmail.com`; historical order `FS-261012-000001` remains `PAYMENT_PENDING` and unchanged.
 - Check Order now uses current D1 order/payment/receipt/fulfillment records and distinguishes PAYMENT_PENDING from PAYMENT_REVIEW.
 - Live button journey remains pending an authorized customer-controlled device/session; unrelated WhatsApp Web identity was not used.
@@ -3160,7 +3160,7 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 
 - Versioned bilingual `/whatsapp-content` CMS is deployed with D1 draft/publish/rollback, audit, allowlisted placeholders and private R2 media-key validation. Default templates are published v1.
 - Payment method copy fields are Admin-managed; existing JazzCash configuration is preserved.
-- D1 now proves customer `923034901810` completed a live guided journey with multiple inbound/outbound WAMIDs: latest order `FS-261012-000003`, Punjab, fertilizer selected, dynamic total PKR 500; conversation is at `PAYMENT_METHOD`.
+- D1 now proves customer `<tester-A>` completed a live guided journey with multiple inbound/outbound WAMIDs: latest order `FS-261012-000003`, Punjab, fertilizer selected, dynamic total PKR 500; conversation is at `PAYMENT_METHOD`.
 - Existing order `FS-261012-000002` is `PAYMENT_REVIEW`; no PAID/CAPI/fulfillment status is inferred.
 - Native Meta Flow remains separately DRAFT; no native Flow device E2E claim is made.
 
@@ -3240,7 +3240,7 @@ Next action: complete the protected Meta Flow publication gate after public-key 
 
 - Flow v2 first screen starts at a server-authorized fertilizer/offer contract; OFFER dropdown no longer blocks Continue.
 - nfm_reply reconciliation and trusted wa_id/session binding are deployed; D1 catalog/province data is available.
-- Browser inventory contains WhatsApp Web tabs without verified ownership of `+923034901810`; no customer tap or Flow submission was fabricated.
+- Browser inventory contains WhatsApp Web tabs without verified ownership of `<tester-A>`; no customer tap or Flow submission was fabricated.
 
 ## GFS-130 Flow Continue Audit
 

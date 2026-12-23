@@ -99,14 +99,14 @@ describe("product readiness safeguards", () => {
   it("keeps entered contact and Meta WhatsApp numbers separate", () => {
     const lead = parseMetaInstantFormLead({ id: "two-number-lead", form_id: "synthetic-form", page_id: "synthetic-page", created_time: "2026-10-05T00:00:00Z", field_data: [
       { name: "اپنا درست موبایل نمبر مہیا کریں۔", values: ["03001234567"] },
-      { name: "phone_number", values: ["+923034901810"] },
+      { name: "phone_number", values: ["+920000000101"] },
       { name: "Full Name", values: ["Synthetic Customer"] },
       { name: "Complete Delivery Address", values: ["1 Test Street"] },
       { name: "Nearby Famous Place", values: ["Test Park"] },
       { name: "City", values: ["Lahore"] }
     ] });
     expect(lead.contactNumber).toBe("03001234567");
-    expect(lead.whatsappNumber).toBe("+923034901810");
+    expect(lead.whatsappNumber).toBe("+920000000101");
   });
 
   it("uses bounded retry and DLQ decisions", () => {

@@ -1665,7 +1665,7 @@
 
 ## Unreleased - 2026-10-11 (GFS-90)
 
-- Confirmed real inbound customer evidence from `+923034901810`: two WAMIDs persisted in D1.
+- Confirmed real inbound customer evidence from `<tester-A>`: two WAMIDs persisted in D1.
 - Auto-reply attempted idempotently once per event; Graph returned HTTP 401 from the API Worker's Meta token. No duplicate send or fabricated delivery claim.
 
 ## Unreleased - 2026-10-12 (GFS-99)
@@ -1719,7 +1719,7 @@
 ## Unreleased - 2026-10-12 (GFS-109)
 
 - Added/deployed Access-protected `/orders` and `/test-controls` with CSRF, confirmation and audit controls.
-- Persisted cooldown exemptions in D1 and seeded only verified E2E wa_id `923034901810`.
+- Persisted cooldown exemptions in D1 and seeded only verified E2E wa_id `<tester-A>`.
 - Reset the authorized test conversation to NEW while preserving the historical order/payment record; improved Check Order to report actual payment/receipt/fulfillment status.
 
 ## Unreleased - 2026-10-12 (GFS-111)
@@ -1829,7 +1829,7 @@
 
 - Confirmed API `META_APP_SECRET` secret presence and active provider deployment.
 - Webhook challenge passes; invalid signatures are rejected with 403.
-- Attempted exactly one authorized test send to `+923354299783`; received HTTP 400 without a message ID. No duplicate send was attempted.
+- Attempted exactly one authorized test send to `<tester-B>`; received HTTP 400 without a message ID. No duplicate send was attempted.
 
 ## Unreleased - 2026-10-09 (GFS-60)
 
@@ -1939,7 +1939,7 @@
 - Recorded Meta portfolio-limit support case as not created; no existing asset was modified or repurposed.
 - Fixed ESLint to ignore managed `.kilo/worktrees` and `.wrangler` directories; final sequential local quality gate is green.
 - Merged PR #2 into `main` at `d8b0511`; clean WABA remains the only Meta integration gate.
-- GFS-48 reverified the native lead detail: manual contact `03001234567`, Meta WhatsApp `+923034901810`, Form `1093015800183328`, and actual product/province/amount answers. No D1/order/payment was fabricated; active release state is explicitly `WHATSAPP_OTP_REQUIRED`.
+- GFS-48 reverified the native lead detail: manual contact `03001234567`, Meta WhatsApp `<tester-A>`, Form `1093015800183328`, and actual product/province/amount answers. No D1/order/payment was fabricated; active release state is explicitly `WHATSAPP_OTP_REQUIRED`.
 - GFS-49 added Access-protected `/payment-settings` using existing D1/R2 APIs, deployed admin `c236589e-760a-4190-95b9-285fc29b3518`. Synthetic incomplete-enable validation and disabled save/restore passed; no real payment values or QR were stored.
 - GFS-49 merged PR #7 into main at `7794b686e942901fc549c1c25a97a4175d9fa663` after local tests/build/lint/audit/Wrangler/admin payment smoke passed. Created fresh branch `codex/gfs-launch-next-001` for remaining external launch work.
 - GFS-50 confirmed form pricing text is not authoritative Garden Shop configuration; kept `PAYMENT_AMOUNT_NOT_CONFIGURED`, Messenger acknowledgement unsent, and D1 sync blocked by Meta lead App/token/Page gates. No new external resource or manual import was introduced.
@@ -1956,7 +1956,7 @@
 - GFS-56 documented that asset assignment is not `subscribed_apps`; App API Setup still exposes test WABA only. Credential generation is the protected next step. Updated Wrangler to `4.149.0`; audit is clean.
 - GFS-57 verified authoritative Phone ID `1323932417479627` and canonical system-user App/WABA assignments. Official WhatsApp Business Tools OAuth handoff/token generation was unavailable/protected; no token, Graph subscription, webhook, or send mutation performed.
 - GFS-58 reverified canonical system-user App/WABA assignment and preserved credential safety. No token, Graph subscription, webhook, or send mutation performed because official OAuth handoff remains unavailable.
-- GFS-46 verified native customer WhatsApp data `+923034901810` from the canonical Form lead and added E.164 normalization tests. It remains recipient data, never the GFS sender `+923328883383`.
+- GFS-46 verified native customer WhatsApp data `<tester-A>` from the canonical Form lead and added E.164 normalization tests. It remains recipient data, never the GFS sender `+923328883383`.
 - GFS-46 added a safe deferred `WHATSAPP_ORDER_CONFIRMATION` outbox reference after durable lead/order persistence; OTP/App-WABA/provider gates defer it, and payment remains blocked without Garden Shop configuration.
 - GFS-47 separated customer-entered contact and Meta auto-fetched WhatsApp numbers in D1, added E.164 normalization/priority/fallback tests, rejected sender/old CTA recipients, and deployed API `97c038d1-6382-4a3e-9509-2ad2005472b9`. No WhatsApp send was attempted.
 

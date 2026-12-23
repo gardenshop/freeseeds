@@ -2252,7 +2252,7 @@ Staging and non-secret production resources are provisioned in the dedicated cle
 
 ## GFS-86 Outbound Test State
 
-- Authorized recipient: `+923354299783`; exactly one send attempt, HTTP 400, no `wamid`.
+- Authorized recipient: `<tester-B>`; exactly one send attempt, HTTP 400, no `wamid`.
 - No duplicate sends or payment messages. Next supported path is recipient-initiated inbound context or an approved template.
 
 ## GFS-87 Inbound Runtime
@@ -2274,7 +2274,7 @@ Staging and non-secret production resources are provisioned in the dedicated cle
 
 ## GFS-90 Real Inbound Evidence
 
-- Verified sender: `+923034901810` (masked in public reporting); two WAMIDs persisted in D1 with `MESSAGE`/`RECEIVED` status.
+- Verified sender: `<tester-A>` (masked in public reporting); two WAMIDs persisted in D1 with `MESSAGE`/`RECEIVED` status.
 - Auto-reply records are idempotent by WAMID and show `FAILED` with safe error `META_MESSAGE_SEND_401`; no credentials or customer content are recorded.
 
 ## GFS-99 Conversation Trace
@@ -2320,12 +2320,12 @@ Staging and non-secret production resources are provisioned in the dedicated cle
 ## GFS-107 Interaction Governance
 
 - Stable interactive IDs are server-recognized and client fallbacks use numbered text mapped to the same intents.
-- Cooldown is server/D1 enforced across supported order paths; exact E2E sender exemption is scoped to `923034901810`.
+- Cooldown is server/D1 enforced across supported order paths; exact E2E sender exemption is scoped to `<tester-A>`.
 
 ## GFS-109 Admin Operations
 
 - Admin URLs: `/orders` and `/test-controls`, Cloudflare Access protected for `gisupp@gmail.com`.
-- D1 `cooldown_exemptions` is the allowlist authority; only `923034901810` is initially seeded.
+- D1 `cooldown_exemptions` is the allowlist authority; only `<tester-A>` is initially seeded.
 - Reset preserves orders/payments/receipts/cooldown locks/audit; cancellation/archive never hard-deletes financial history.
 
 ## GFS-111 WhatsApp Content Authority
@@ -2585,7 +2585,7 @@ Staging and non-secret production resources are provisioned in the dedicated cle
 - GFS-43 staging API version: `abaef4e0-b477-463d-a998-50810f5bcb43`; `DEPLOYMENT_STATE=WHATSAPP_OTP_REQUIRED`, Meta providers remain disabled.
 - GFS-44 payment/Messenger state: no enabled Garden Shop payment method or recipient values are configured; native Form→Messenger continuation is unverified/unavailable; no customer notification/order/payment was sent.
 - GFS-45 native lead: synthetic supported preview created one Intake lead in Leads Center for Form `1093015800183328`; backend realtime sync remains blocked. The form's WhatsApp CTA target was noncanonical and was not used.
-- GFS-46 customer contact: test lead exposes customer WhatsApp `+923034901810`; this is recipient data only, never the GFS sender. Business sender remains `+923328883383`; old CTA `923124093162` remains prohibited.
+- GFS-46 customer contact: test lead exposes customer WhatsApp `<tester-A>`; this is recipient data only, never the GFS sender. Business sender remains `+923328883383`; old CTA `923124093162` remains prohibited.
 - GFS-47 customer-number schema: staging D1 preserves entered contact and Meta WhatsApp fields separately; API version `97c038d1-6382-4a3e-9509-2ad2005472b9`; no sender credential or recipient validation API used.
 - GFS-49 admin Worker: `c236589e-760a-4190-95b9-285fc29b3518`; Payment Settings uses existing D1/R2 payment APIs, Access-protected for `gisupp@gmail.com`, no real values/QR configured.
 - GFS-50 launch branch: `codex/gfs-launch-next-001` from merged main `7794b686e942901fc549c1c25a97a4175d9fa663`; no new external resource created.

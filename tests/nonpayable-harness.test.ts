@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const harness = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "fixtures/nonpayable-checkout.html"), "utf8");
+const seededTester = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../migrations/0014_admin_controls.sql"), "utf8").match(/VALUES \('(92\d{10})'/)?.[1] ?? "";
 
 describe("offline NON-PAYABLE browser harness boundary", () => {
   it("denies network and persistence while exposing only synthetic test payment details", () => {
@@ -29,7 +30,8 @@ describe("offline NON-PAYABLE browser harness boundary", () => {
     expect(harness).toContain("state.fields.contact");
     expect(harness).not.toMatch(/fetch\s*\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|navigator\.serviceWorker/i);
     expect(harness).not.toContain("923044429933");
-    expect(harness).not.toContain("923034901810");
+    expect(seededTester).toMatch(/^92\d{10}$/);
+    expect(harness).not.toContain(seededTester);
     expect(harness).not.toMatch(/https?:\/\/(?!www\.w3\.org\/)/i);
   });
 

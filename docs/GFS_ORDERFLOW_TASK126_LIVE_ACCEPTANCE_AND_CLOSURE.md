@@ -7,8 +7,8 @@
 - Scheduler: minute job live; no genuine order created since 08:53Z, so no post-deploy lifecycle has run yet.
 
 ## 2. Tester session: BLOCKED (owner QR login)
-- The WhatsApp Web session in the owner Chrome is a personal account whose number ends 1054; neither authorized tester ends 4299783 or 4901810. Nothing was sent and no test flag or window was touched.
-- Owner step (QR login is unavoidable): on the tester phone (03354299783 or 03034901810) open WhatsApp > Settings > Linked devices > Link a device, and scan the QR code shown in the WhatsApp Web tab of the owner Chrome (first sign the personal account out of that tab only if you agree to it). Then tell me; I verify the number from the signed-in profile and run the protected EN/UR tests.
+- The WhatsApp Web session in the owner Chrome is a personal account whose number ends 1054; neither authorized tester ends <tester-B suffix> or <tester-A suffix>. Nothing was sent and no test flag or window was touched.
+- Owner step (QR login is unavoidable): on the tester phone (<tester-B> or <tester-A>) open WhatsApp > Settings > Linked devices > Link a device, and scan the QR code shown in the WhatsApp Web tab of the owner Chrome (first sign the personal account out of that tab only if you agree to it). Then tell me; I verify the number from the signed-in profile and run the protected EN/UR tests.
 
 ## 3. Genuine post-deploy orders
 - None yet. Before-deployment baseline (2026-12-10..23): 262 genuine orders, 146 converted (55.7%), 73 expired (27.9%), 25 still DETAILS_COMPLETED (9.5%). After-deployment comparison cannot be computed (0 orders).

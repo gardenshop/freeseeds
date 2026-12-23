@@ -4852,7 +4852,7 @@ The selector-removal and stale-action behavior are present in the locally tested
 
 ## GFS-90-REAL-INBOUND Update — 2026-10-11
 
-- Actual sender: **YES** — `+923034901810` (masked in public reporting), two WAMIDs persisted.
+- Actual sender: **YES** — `<tester-A>` (masked in public reporting), two WAMIDs persisted.
 - Real webhook: **PASS**; D1 inbound: **PASS**; signed callback and deduplication proven.
 - Auto-reply: **FAIL** — `META_MESSAGE_SEND_401`, no outbound `wamid`; no duplicate retry.
 - Flow E2E/order: **BLOCKED** by API Worker Meta token runtime rejection.
@@ -5712,9 +5712,9 @@ Next single action: obtain a clean Meta WABA test context or submit a Meta suppo
 ## GFS-46-CUSTOMER-WHATSAPP-FOLLOWUP Execution Update - 2026-10-05
 
 - Overall: **88%**. Remaining: **12%**.
-- Lead in Leads Center: **PASS**, Form `1093015800183328`; customer WhatsApp field verified as `+923034901810`.
+- Lead in Leads Center: **PASS**, Form `1093015800183328`; customer WhatsApp field verified as `<tester-A>`.
 - Customer WhatsApp captured: **PASS**.
-- Captured field key: Meta submitted phone field plus Leads Center WhatsApp number; normalized recipient `+923034901810`.
+- Captured field key: Meta submitted phone field plus Leads Center WhatsApp number; normalized recipient `<tester-A>`.
 - Business sender: `+923328883383`; status **WHATSAPP_OTP_REQUIRED**.
 - Wrong CTA `923124093162`: **BLOCKED**, never clicked/reused.
 - Lead -> D1: **BLOCKED** realtime; native lead exists but token/Page subscription absent.
@@ -5735,12 +5735,12 @@ Next single action: obtain a clean Meta WABA test context or submit a Meta suppo
 
 - Overall: **89%**. Remaining: **11%**.
 - Contact number mapping: **PASS**; entered form phone `03001234567` maps to `+923001234567`.
-- WhatsApp number mapping: **PASS**; Meta auto-fetched `+923034901810` remains separate.
+- WhatsApp number mapping: **PASS**; Meta auto-fetched `<tester-A>` remains separate.
 - Both stored separately: **PASS** via `contact_number`/`normalized_contact_number` and `whatsapp_number`/`normalized_whatsapp_number`.
 - Priority resolver: **PASS**; Meta `wa_id` → auto WhatsApp → entered contact, dedupe identical candidates.
 - Meta wa_id available: **NO** in observed lead; resolver supports it only when supplied.
 - WhatsApp availability method: no recipient-validation API used; deferred send path only.
-- Primary candidate: **AUTO_WHATSAPP** (`+923034901810`).
+- Primary candidate: **AUTO_WHATSAPP** (`<tester-A>`).
 - Fallback: **CUSTOMER_CONTACT** (`+923001234567` in test matrix).
 - Fallback tested: **PASS unit matrix**; no live send.
 - Duplicate-send prevention: **PASS code path** via idempotent outbox/order key; no message sent.
@@ -5761,7 +5761,7 @@ Next single action: obtain a clean Meta WABA test context or submit a Meta suppo
 - Lead -> D1: **BLOCKED**; native Leads Center detail is verified but automated lead token/Page subscription is absent.
 - Order created: **BLOCKED**; no fake order.
 - Contact number: **PASS** `03001234567` -> `+923001234567`.
-- Auto WhatsApp: **PASS** `+923034901810` stored separately/recipient priority.
+- Auto WhatsApp: **PASS** `<tester-A>` stored separately/recipient priority.
 - Recipient priority: **PASS** code path; no send.
 - Messenger acknowledgement: **NOT SENT**; native Chat/customer receipt remains unverified.
 - Payment amount: **BLOCKED**; form text is not authoritative Garden Shop config.

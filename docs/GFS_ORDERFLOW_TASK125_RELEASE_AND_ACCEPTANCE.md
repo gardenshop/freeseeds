@@ -7,7 +7,7 @@
 - Queues getfreeseeds-events-staging and its DLQ exist; no new genuine expiry after deploy.
 
 ## Live acceptance
-- BLOCKED (owner device): the WhatsApp Web session open in the owner Chrome is a personal profile, not 03354299783 or 03034901810 (the first appears there as a contact). Tester identity cannot be verified from the signed-in profile, so no protected test was started, no test flag or window was changed, and nothing was sent. A page snapshot taken to check the profile also listed the chat list; it was not used or stored (rule: never snapshot the chat list).
+- BLOCKED (owner device): the WhatsApp Web session open in the owner Chrome is a personal profile, not <tester-B> or <tester-A> (the first appears there as a contact). Tester identity cannot be verified from the signed-in profile, so no protected test was started, no test flag or window was changed, and nothing was sent. A page snapshot taken to check the profile also listed the chat list; it was not used or stored (rule: never snapshot the chat list).
 - Real-time lifecycle on genuine traffic: observe read-only from new orders after 2026-12-23 ~12:30Z (T0 = order creation, no automatic expiry, review instead). Not yet evidenced.
 
 ## Not done

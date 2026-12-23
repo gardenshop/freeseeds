@@ -8,7 +8,7 @@ type BoundStatement = { sql: string; args: unknown[]; bind: (...args: unknown[])
 
 class AdminMemoryDb {
   conversations = new Map<string, ConversationFixture>();
-  exemptions = new Set(["923034901810"]);
+  exemptions = new Set(["920000000101"]);
   orders = new Map<string, OrderFixture>();
   payments = new Map<string, { amount: number }>();
   sql: string[] = [];
@@ -278,10 +278,10 @@ describe("GFS-109 admin controls", () => {
     expect(invalid.status).toBe(400);
     const add = await app.fetch(new Request("https://admin.example.test/api/test-controls/cooldown-exemptions", { method: "POST", headers: mutationHeaders(session), body: JSON.stringify({ waId: "923001234567", confirmation: "923001234567" }) }), env(db));
     expect(add.status).toBe(201);
-    expect(db.exemptions).toEqual(new Set(["923034901810", "923001234567"]));
+    expect(db.exemptions).toEqual(new Set(["920000000101", "923001234567"]));
     const remove = await app.fetch(new Request("https://admin.example.test/api/test-controls/cooldown-exemptions/923001234567", { method: "DELETE", headers: mutationHeaders(session), body: JSON.stringify({ confirmation: "923001234567" }) }), env(db));
     expect(remove.status).toBe(200);
-    expect(db.exemptions).toEqual(new Set(["923034901810"]));
+    expect(db.exemptions).toEqual(new Set(["920000000101"]));
   });
 
   it("cancels or archives only receipt-free unpaid orders without deleting history", async () => {
