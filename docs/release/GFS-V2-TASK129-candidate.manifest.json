@@ -1,0 +1,27 @@
+{
+  "task": "Task129",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "85361a01621ae4ba74a2ab9a67e7fa5586181cb5",
+  "tree": "60fb1aa1431afd701a80cd1292c09e5f033d0429",
+  "change": "API only, no migration. GFS-TESTER-ALLOWANCE-001: paid replies only to at most two registered tester numbers (secret TESTER_PAID_ALLOWANCE_RECIPIENTS), combined cap at most 1,000 milli-USD (USD 1) enforced by one atomic INSERT, at least 15 milli-USD reserved per message (verified Pakistan service rate USD 0.015 from 2026-10-01), mandatory expiry at most two hours ahead, every reservation counted whatever the outcome and never reused, unknown acceptance held, only for billing-evidence reasons (charge pause, opt-out and recipient blocks still deny). The global reactive budget is unchanged and stays off. Default TESTER_PAID_ALLOWANCE_ENABLED=false.",
+  "api": { "sha256": "d6de852d1ea485727973601a759adb02d479c3a79b94313ca2bc24be98f53157" },
+  "admin": "not deployed: ff34d927 stays (its rebuilt bundle aa1ffddf... differs only by the shared core module, which Admin does not use)",
+  "migration": "none (ledger stays 0075)",
+  "liveBefore": { "api": "34b2914d (bf75032)", "admin": "ff34d927", "ledger": "0075" },
+  "deploy": "wrangler deploy --keep-vars --strict from a clean release tree of 85361a0, API only, CLOUDFLARE_ACCOUNT_ID=cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "windowConfig": {
+    "secret": "TESTER_PAID_ALLOWANCE_RECIPIENTS = the held tester (COD_TESTER_WA_ID) only, for order journeys",
+    "vars": { "TESTER_PAID_ALLOWANCE_ENABLED": "true", "TESTER_PAID_ALLOWANCE_ID": "TASK129-W<n>", "TESTER_PAID_ALLOWANCE_EXPIRES_AT": "window start + at most 2 h", "TESTER_PAID_ALLOWANCE_UNIT_MILLI_USD": "20", "TESTER_PAID_ALLOWANCE_CAP_MILLI_USD": "1000 combined across all windows (later windows get the remainder)", "WHATSAPP_TEST_ORDER_ENABLED": "true", "WHATSAPP_TEST_REPLY_ALLOWANCE": "15", "WHATSAPP_TEST_WINDOW_START": "deploy + 3 min" },
+    "restore": { "TESTER_PAID_ALLOWANCE_ENABLED": "false", "WHATSAPP_TEST_ORDER_ENABLED": "false", "WHATSAPP_TEST_REPLY_ALLOWANCE": "10" }
+  },
+  "rollback": { "api": "34b2914d, then 2fcd99b4", "d1": "never reverse; reservation rows stay as the spend ledger" },
+  "tests": {
+    "vitest": "1303/1303 (new: tests/tester-paid-allowance.test.ts 8, guided-lead-only tester allowance 2)",
+    "runtime": "120/120",
+    "tsc": "0",
+    "eslint": "0",
+    "audit": "0 vulnerabilities",
+    "dryRun": "PASS",
+    "qa": "isolated QA Worker (code identical to live): 105 PASS, 0 FAIL at 14:27Z, run still in progress"
+  }
+}

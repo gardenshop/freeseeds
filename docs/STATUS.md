@@ -4430,3 +4430,6 @@ Migration 0075 (3f80e01) fully verified locally: plans SEARCH/COVERING, results 
 
 ## Task128 (2026-12-23)
 Migration 0075 applied once (owner-approved; bookmark 00000497-00000eaa-...; no Worker deploy). Ledger 0075, quick_check ok, financials unchanged, NO_DRIFT vs new GFS-V2-TASK128-LIVE. Hot queries 1.066 B rows/day -> 0; whole-DB reads projected -87%. Live: T0=DETAILS_COMPLETED, +10/+20/+25 delivered, T+30 review without consent (no expiry, no conversion); COD label/notice/retention live. Tester windows blocked by free-only policy. Report: docs/GFS_ORDERFLOW_TASK128_MIGRATION_AND_LIVE_ACCEPTANCE.md
+
+## Task129 (2026-12-23)
+Baseline NO_DRIFT (pricing row only), ledger 0075, financials unchanged, R2 private. Tester allowance candidate 85361a0 (API d6de852d..., USD 1 atomic cap, two recipients max, expiry <= 2 h, default off) tested; not deployed. Tester legacy order unpaid, awaiting owner authorization. 24 h D1 window completes 2026-12-24 12:57Z. Report: docs/GFS_ORDERFLOW_TASK129_FINAL_ACCEPTANCE_AND_LAUNCH_READINESS.md

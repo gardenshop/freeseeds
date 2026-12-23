@@ -218,3 +218,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task128 (2026-12-23)
 39/44 unchanged. Live evidence today (no gate in the 44): 30-minute lifecycle T0/+10/+20/+25 delivered, review instead of expiry, COD VPL/label/notice/retention. See docs/GFS_ORDERFLOW_TASK128_MIGRATION_AND_LIVE_ACCEPTANCE.md.
+
+## Task129 (2026-12-23)
+39/44 unchanged. Five open gates are external or owner scope (S2, S5, S6 deferred, S7, S8); none is PASS. See docs/GFS_ORDERFLOW_TASK129_FINAL_ACCEPTANCE_AND_LAUNCH_READINESS.md.

@@ -3754,3 +3754,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 
 - Task128 (owner): migration 0075 approved and applied once; no Worker deploy. Tester windows not opened: free-only policy leaves no enforceable tester-scoped USD 1 path; a tester paid allowance would be a new artifact needing approval.
 - Task128 correction: Task127 "identity mismatch" was a filtering error; the registered account was available and is pinned with CLOUDFLARE_ACCOUNT_ID.
+
+- Task129: tester-only paid replies are a separate capped allowance (GFS-TESTER-ALLOWANCE-001), never the global reactive budget; order journeys use only the held tester (COD_TESTER_WA_ID). Candidate 85361a0 awaits exact approval.

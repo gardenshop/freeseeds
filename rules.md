@@ -710,3 +710,8 @@ No production test runs during the freeze. Before any future authorized producti
 - A protected tester window is opened only when tester replies can actually be sent free or within an enforced tester-scoped cap; otherwise no configuration is changed.
 - Measure D1 savings from `wrangler d1 insights` windows that start after the change; rolling 24 h figures mix before and after.
 - Freeze: the live set above is verified functionality; further changes need a new manifest and exact approval.
+
+## GFS-TESTER-ALLOWANCE-001 (owner, Task129; candidate 85361a0, live only after exact approval)
+
+- Paid replies to testers only through `TESTER_PAID_ALLOWANCE_*`: at most two registered recipients (secret), combined cap at most USD 1 (1,000 milli-USD) enforced atomically, at least the verified service rate reserved per message, expiry at most two hours ahead, every reservation counted and never reused, unknown acceptance held. Charge pause, opt-out and recipient blocks still deny. The global reactive budget stays off.
+- Order journeys list only the held tester (`COD_TESTER_WA_ID`). After each window set `TESTER_PAID_ALLOWANCE_ENABLED` to `"false"` explicitly (`--keep-vars`).
