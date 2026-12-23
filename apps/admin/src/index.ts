@@ -2261,8 +2261,6 @@ function fulfillmentEvidenceSql(orderAlias: string): string {
 
 const ORDER_ADMIN_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_status,o.internal_sequence,o.internal_sequence_date,o.total_payable,o.province,o.created_at,o.updated_at,
   o.cancelled_at,o.cancelled_by,o.cancellation_reason,o.archived_at,o.archived_by,o.archive_reason,
-  (SELECT tr.prefix||tr.month||printf('%04d',tr.sequence) FROM tracking_references tr WHERE tr.order_id=o.id) AS assigned_article,
-  (SELECT CASE WHEN tr.sequence<1000 THEN 1 ELSE 0 END FROM tracking_references tr WHERE tr.order_id=o.id) AS article_quarantined,
   (SELECT created_at FROM audit_log confirmation WHERE confirmation.entity_type='ORDER' AND confirmation.entity_id=o.id AND confirmation.action='ORDER_CONFIRMED' ORDER BY confirmation.created_at DESC LIMIT 1) AS order_confirmed_at,
   (SELECT last_inbound_at FROM whatsapp_conversations wc WHERE wc.wa_id=c.wa_id) AS last_inbound_at,
   CASE WHEN cod.order_id IS NOT NULL OR p.method IS NOT NULL THEN 'SELECTED' WHEN EXISTS(SELECT 1 FROM outbox_jobs j WHERE j.entity_id=o.id AND j.kind='WHATSAPP_PAYMENT_CHOICE_RECOVERY' AND j.status IN ('DEAD_LETTER','PERMANENT_FAILURE')) OR EXISTS(SELECT 1 FROM outbound_messages m WHERE m.order_id=o.id AND m.kind='PAYMENT_CHOICE_RECOVERY' AND m.status IN ('FAILED','PERMANENT_FAILURE')) THEN 'FAILED' WHEN EXISTS(SELECT 1 FROM outbound_messages m WHERE m.order_id=o.id AND m.kind='PAYMENT_CHOICE_RECOVERY' AND m.status='READ') THEN 'READ' WHEN EXISTS(SELECT 1 FROM outbound_messages m WHERE m.order_id=o.id AND m.kind='PAYMENT_CHOICE_RECOVERY' AND m.status='DELIVERED') THEN 'DELIVERED' WHEN EXISTS(SELECT 1 FROM outbound_messages m WHERE m.order_id=o.id AND m.kind='PAYMENT_CHOICE_RECOVERY' AND m.status IN ('SENT','SENDING')) OR EXISTS(SELECT 1 FROM outbox_jobs j WHERE j.entity_id=o.id AND j.kind='WHATSAPP_PAYMENT_CHOICE_RECOVERY' AND j.status='SENT') THEN 'SENT' WHEN EXISTS(SELECT 1 FROM outbox_jobs j WHERE j.entity_id=o.id AND j.kind='WHATSAPP_PAYMENT_CHOICE_RECOVERY' AND j.status IN ('PENDING','RETRY','QUEUED')) THEN 'PENDING' ELSE 'UNKNOWN' END AS payment_choice_status,
@@ -2292,8 +2290,6 @@ const ORDER_ADMIN_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_status,
 // response is returned. Detail remains authoritative and is loaded on selection.
 const ORDER_ADMIN_LIST_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_status,o.internal_sequence,o.internal_sequence_date,o.total_payable,o.province,o.created_at,o.updated_at,
   o.cancelled_at,o.cancelled_by,o.cancellation_reason,o.archived_at,o.archived_by,o.archive_reason,
-  (SELECT tr.prefix||tr.month||printf('%04d',tr.sequence) FROM tracking_references tr WHERE tr.order_id=o.id) AS assigned_article,
-  (SELECT CASE WHEN tr.sequence<1000 THEN 1 ELSE 0 END FROM tracking_references tr WHERE tr.order_id=o.id) AS article_quarantined,
   c.full_name,c.delivery_address,c.nearby_place,c.city,c.contact_number,c.normalized_phone,c.normalized_contact_number,c.whatsapp_number,c.normalized_whatsapp_number,c.wa_id,c.whatsapp_username,
   p.id AS payment_id,p.method,p.expected_amount,p.approved_amount,p.review_state,p.submitted_at,p.approved_by,p.approved_at,p.rejection_reason,p.customer_transaction_reference,p.created_at AS payment_created_at,p.updated_at AS payment_updated_at,
   cod.status AS cod_status,cod.test_hold AS cod_test_hold,cod.base_amount_pkr AS cod_base_amount_pkr,cod.cod_fee_pkr,cod.quoted_total_pkr AS cod_quoted_total_pkr,cod.collection_at AS cod_collection_at,cod.remittance_at AS cod_remittance_at,mo.received_at AS cod_mo_received_at,historical_mo.order_id AS historical_mo_order_id,historical_mo.received_at AS historical_mo_received_at,historical_mo.receipt_date AS historical_mo_receipt_date,historical_mo.received_amount_pkr AS historical_mo_amount_pkr,
@@ -2512,6 +2508,23 @@ async function readOrderCounts(db: D1Database, plan: OrderFilterPlan): Promise<R
 type OrderIntentSnapshot = { state: string; presented_at: string | null; deadline_at: string | null };
 type OrderIntentSnapshots = { available: boolean | null; rows: Map<string, OrderIntentSnapshot> };
 
+type AssignedArticles = Map<string, { article: string; quarantined: boolean }>;
+// Task131: the allocated internal VPL/RGL article per order (primary-key lookups, 50 ids per statement). Not a postal booking.
+async function readAssignedArticles(db: D1Database, orderIds: string[]): Promise<AssignedArticles> {
+  const rows: AssignedArticles = new Map();
+  try {
+    for (let index = 0; index < orderIds.length; index += 50) {
+      const chunk = orderIds.slice(index, index + 50);
+      const result = await db.prepare(`SELECT order_id,prefix||month||printf('%04d',sequence) AS article,sequence FROM tracking_references WHERE order_id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<{ order_id: string; article: string; sequence: number }>();
+      for (const row of result.results ?? []) rows.set(String(row.order_id), { article: String(row.article), quarantined: Number(row.sequence) < 1000 });
+    }
+  } catch (error) {
+    if (!/no such table.*tracking_references/i.test(error instanceof Error ? error.message : String(error))) throw error;
+  }
+  return rows;
+}
+const articleFields = (articles: AssignedArticles, id: unknown) => { const entry = articles.get(String(id)); return { assigned_article: entry?.article ?? null, article_quarantined: entry ? (entry.quarantined ? 1 : 0) : null }; };
+
 async function readOrderIntentSnapshots(db: D1Database, orderIds: string[]): Promise<OrderIntentSnapshots> {
   if (orderIds.length === 0) return { available: null, rows: new Map() };
   const placeholders = orderIds.map(() => "?").join(",");
@@ -2569,6 +2582,7 @@ app.get("/api/orders", async (c) => {
   let syncCursor: { updatedAt: string; id: string } | null;
   let intentCount: { available: boolean; count: number | null } = { available: false, count: null };
   let intentSnapshots: OrderIntentSnapshots = { available: null, rows: new Map() };
+  let articles: AssignedArticles = new Map();
   try {
     [countsRow, result, syncCursor, intentCount] = await Promise.all([
       readOrderCounts(c.env.DB, plan),
@@ -2577,6 +2591,7 @@ app.get("/api/orders", async (c) => {
       plan.tab === "reconcile" ? readActiveOrderIntentCount(c.env.DB, plan) : Promise.resolve(intentCount)
     ]);
     intentSnapshots = await readOrderIntentSnapshots(c.env.DB, (result.results ?? []).map((row) => String((row as Record<string, unknown>).id)));
+    articles = await readAssignedArticles(c.env.DB, (result.results ?? []).map((row) => String((row as Record<string, unknown>).id)));
   } catch {
     return c.json({ error: "ORDER_ADMIN_QUERY_FAILED", message: "Orders are temporarily unavailable. No counts or records were returned; retry shortly." }, 503);
   }
@@ -2603,6 +2618,7 @@ app.get("/api/orders", async (c) => {
       const intent = intentSnapshots.rows.get(String(row.id));
       return orderView({
         ...row,
+        ...articleFields(articles, row.id),
         intent_state: intent?.state ?? null,
         intent_presented_at: intent?.presented_at ?? null,
         intent_deadline_at: intent?.deadline_at ?? null,
@@ -2649,13 +2665,14 @@ app.get("/api/orders/changes", async (c) => {
     const placeholders = ids.map(() => "?").join(",");
     const visible = await c.env.DB.prepare(`${ORDER_ADMIN_LIST_SELECT} WHERE o.id IN (${placeholders}) AND ${[...plan.commonWhere, ORDER_TAB_SQL[plan.tab]].join(" AND ")}`).bind(...ids, ...plan.commonBindings).all<Record<string, unknown>>();
     const intentSnapshots = await readOrderIntentSnapshots(c.env.DB, (visible.results ?? []).map((row) => String(row.id)));
+    const articles = await readAssignedArticles(c.env.DB, (visible.results ?? []).map((row) => String(row.id)));
     const visibleIds = new Set((visible.results ?? []).map((row) => String(row.id)));
     const removedIds = ids.filter((id) => !visibleIds.has(id));
     const next = limited[limited.length - 1];
     return c.json({
       changed: (visible.results ?? []).map((row) => {
         const intent = intentSnapshots.rows.get(String(row.id));
-        return orderView({ ...row, intent_state: intent?.state ?? null, intent_presented_at: intent?.presented_at ?? null, intent_deadline_at: intent?.deadline_at ?? null, intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0 }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
+        return orderView({ ...row, ...articleFields(articles, row.id), intent_state: intent?.state ?? null, intent_presented_at: intent?.presented_at ?? null, intent_deadline_at: intent?.deadline_at ?? null, intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0 }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
       }),
       removedIds,
       requiresFullReload: true,
@@ -2750,7 +2767,7 @@ app.get("/api/orders/:id", async (c) => {
     const audit = await c.env.DB.prepare("SELECT id,action,actor_type,actor_id,metadata_json,created_at FROM audit_log WHERE (entity_type='ORDER' AND entity_id=?) OR (entity_type='PAYMENT' AND entity_id=(SELECT id FROM payments WHERE order_id=?)) ORDER BY created_at DESC LIMIT 100").bind(c.req.param("id"), c.req.param("id")).all();
     const intentSnapshots = await readOrderIntentSnapshots(c.env.DB, [String(row.id)]);
     const intent = intentSnapshots.rows.get(String(row.id));
-    const order = orderView({ ...row, intent_state: intent?.state ?? null, intent_presented_at: intent?.presented_at ?? null, intent_deadline_at: intent?.deadline_at ?? null, intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0 }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
+    const order = orderView({ ...row, ...articleFields(await readAssignedArticles(c.env.DB, [String(row.id)]), row.id), intent_state: intent?.state ?? null, intent_presented_at: intent?.presented_at ?? null, intent_deadline_at: intent?.deadline_at ?? null, intent_schema_available: intentSnapshots.available === null ? null : intentSnapshots.available ? 1 : 0 }, c.env.REFERENCE_REQUESTS_ENABLED === "true");
     order.trackingNumber = await assignedTrackingNumber(c.env.DB, c.req.param("id")) ?? order.trackingNumber;
     const classifiedTest = (audit.results ?? []).some((entry) => (entry as { action?: string }).action === "ORDER_CLASSIFIED_TEST");
     let codMoSettlement: Record<string, unknown> | null = null;
