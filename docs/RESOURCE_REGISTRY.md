@@ -3594,3 +3594,4 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - Candidate (Task129): API 85361a0, bundle d6de852d1ea485727973601a759adb02d479c3a79b94313ca2bc24be98f53157 (tester allowance; not live). New Worker secret on approval: TESTER_PAID_ALLOWANCE_RECIPIENTS (value private).
 
 - Live (Task130): API getfreeseeds-api-staging d8e56ea8-d8af-4588-918c-c2e76ca304fd (85361a0), Admin ff34d927, ledger 0075; drift manifest GFS-V2-TASK130-LIVE; rollback API 34b2914d. Repair candidate 544d17a (API 96580434...).
+- Task131: production unchanged (API d8e56ea8, Admin ff34d927, ledger 0075). QA Worker getfreeseeds-api-qa now runs 544d17a (version f7ea0ddc-50e2-4522-9ac2-3621ff551a24; QA resources only). Candidate manifest docs/release/GFS-V2-TASK131-candidate.manifest.json.

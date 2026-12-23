@@ -320,3 +320,5 @@ API `fd3a5cdb` (code `84904bb`) live, Admin `736cdf5a`, schema 0062, NO_DRIFT. O
 Task123/124: DETAILS_COMPLETED recovery candidate (T0 at order creation, no automatic expiry, COD consent button) is built and tested but awaits deployment approval; see docs/GFS_ORDERFLOW_TASK123_DETAILS_COMPLETED_RECOVERY.md and docs/GFS_ORDERFLOW_TASK124_RUNTIME_REPAIR_AND_AD_ENTRY.md.
 
 Task130: 85361a0 is live (API d8e56ea8, Admin ff34d927, ledger 0075, drift manifest GFS-V2-TASK130-LIVE). Pending: tester charge repair 544d17a approval, then protected EN/UR windows; 24 h D1 measurement after 2026-12-24 12:57Z.
+
+Task131: Admin "missing tracking" was a display/search defect (allocations correct). Candidate 8ea5893 (Admin article display + unchanged billing repair 544d17a) awaits exact approval; tester windows follow its deployment. Report: docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md

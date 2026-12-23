@@ -1,0 +1,43 @@
+{
+  "task": "Task131",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "8ea5893a333f2f53e011724de1401dad895aa444",
+  "tree": "6c682758d0c8538e3a3f6b6855e963c0b7530fcf",
+  "change": {
+    "api": "Tester billing repair from 544d17a, unchanged (API code identical to 544d17a): an authorized tester service charge (SENT tester reservation with the same provider message id) is audited as WHATSAPP_TESTER_PAID_DELIVERY and creates no billing incident, recipient block or WABA_GLOBAL pause; every other charge still fails closed.",
+    "admin": "Tracking display repair (a670ceb + 8ea5893): Orders list and detail show each order's allocated VPL/RGL article (separate 'Article number' field marked 'assigned, not a postal booking' or 'legacy, quarantined'); exact indexed article search. Allocation, articles, labels, notices, postal records and layout CSS unchanged."
+  },
+  "bundles": {
+    "method": "git archive of the commit; build line removed from apps/<app>/wrangler.production.jsonc; node_modules junction to D:/free seeds/gfs-order-001-rev2/.gfs-next-v2/node_modules (uppercase drive: esbuild path comments carry the case); wrangler deploy --dry-run --outdir; sha256 of index.js. The same method reproduces live 85361a0 as d6de852d.",
+    "api": {
+      "sha256": "96580434d2ea5e6e98ee98bf44f6dae07cb78c5d8ed32e85c9ca6040257efe50",
+      "equals": "544d17a release bundle"
+    },
+    "admin": {
+      "sha256": "fca0ab698294eba0aa32a5124874e9678faf0af47904e74ecb3bf29054d91b64"
+    }
+  },
+  "migration": "none (ledger 0075)",
+  "liveBefore": {
+    "api": "d8e56ea8 (85361a0)",
+    "admin": "ff34d927 (bf75032)",
+    "ledger": "0075"
+  },
+  "rollback": {
+    "api": "d8e56ea8, then 34b2914d",
+    "admin": "ff34d927, then fafa2563",
+    "d1": "never reverse"
+  },
+  "deploy": "API then Admin, each with --keep-vars --strict from a clean archive; Time Travel bookmark first; TESTER_PAID_ALLOWANCE_ENABLED stays \"false\" until a protected window.",
+  "tests": {
+    "vitest": "1311/1311",
+    "runtime": "120/120",
+    "qa": "139/139 on QA Worker version f7ea0ddc (code 544d17a; API bundle identical to 8ea5893)",
+    "tsc": "0",
+    "eslint": "0",
+    "audit": "0 vulnerabilities",
+    "dryRun": "PASS",
+    "browser": "Admin Orders article walk-through PASS, no console error",
+    "report": "docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md"
+  }
+}

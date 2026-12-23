@@ -224,3 +224,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task130 (2026-12-23)
 39/44 unchanged. New genuine evidence: second COD fulfillment (VPL, label, notice, retention) and customer cancellation suppressing reminders. See docs/GFS_ORDERFLOW_TASK130_FINAL_RELEASE_AND_CLOSURE.md.
+
+## Task131 (2026-12-23)
+39/44 unchanged. New genuine evidence (no gate in the 44): O09 RGL26111005 on a verified Advance with label, notice and retention; consent-based automatic COD conversion observed live (15 total, each allocated and labelled). Admin article display defect repaired in candidate 8ea5893 (not live). See docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md.

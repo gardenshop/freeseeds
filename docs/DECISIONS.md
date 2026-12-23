@@ -3758,3 +3758,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task129: tester-only paid replies are a separate capped allowance (GFS-TESTER-ALLOWANCE-001), never the global reactive budget; order journeys use only the held tester (COD_TESTER_WA_ID). Candidate 85361a0 awaits exact approval.
 
 - Task130: the tester allowance is not usable until authorized tester charges are excluded from billing incidents and the account pause (candidate 544d17a). No paid tester send before that repair is live.
+
+- Task131: an allocated VPL/RGL article is shown in Admin as a separate "Article number (assigned, not a postal booking)" field and found by exact indexed search; the official Tracking field stays reserved for operator-recorded postal bookings. 544d17a has no existing approval (Task130 approved 85361a0 only), so it is presented with the Admin repair as candidate 8ea5893 for exact approval.

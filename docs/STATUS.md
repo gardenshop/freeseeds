@@ -4436,3 +4436,6 @@ Baseline NO_DRIFT (pricing row only), ledger 0075, financials unchanged, R2 priv
 
 ## Task130 (2026-12-23)
 API d8e56ea8 live (85361a0, d6de852d..., --keep-vars --strict; Admin ff34d927; ledger 0075); NO_DRIFT vs GFS-V2-TASK130-LIVE. Tester legacy order FS-261020-000001 cancelled through audited Admin. Tester windows not opened: charged tester deliveries would have set the account pause; repair candidate 544d17a (API 96580434...) awaits approval. Report: docs/GFS_ORDERFLOW_TASK130_FINAL_RELEASE_AND_CLOSURE.md
+
+## Task131 (2026-12-23)
+Tracking "missing" in Admin was a display/search defect: allocation, label, notice and retention were correct (selected COD order VPL26121101; 58 allocations since 12-16 unique, 11 characters, no low-sequence reuse, no duplicate labels/notices; 0 eligible orders unallocated). Admin repair 8ea5893 (article in list/detail, exact indexed search) plus unchanged billing repair 544d17a (API 96580434...) tested: vitest 1311/1311, runtime 120/120, tsc/ESLint/audit 0, QA 139/139, browser walk-through; not deployed (needs exact approval). Tester windows blocked until the billing repair is live. Production unchanged. Report: docs/GFS_ORDERFLOW_TASK131_TRACKING_REGRESSION_AND_TESTER_ACCEPTANCE.md

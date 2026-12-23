@@ -721,3 +721,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Live set: API d8e56ea8 (code 85361a0), Admin ff34d927, ledger 0075; `docs/release/GFS-V2-TASK130-LIVE.manifest.json` supersedes Task128 for drift. Rollback API 34b2914d, then 2fcd99b4; never reverse D1.
 - Before any paid tester send, prove the charge path: an authorized tester charge must not create a billing incident, recipient block or `WABA_GLOBAL` pause (candidate 544d17a). Until that is live, `TESTER_PAID_ALLOWANCE_ENABLED` stays `"false"`.
 - Freeze: the live set above is verified functionality.
+
+## GFS-TASK131-PROTOCOLS-001 (permanent)
+
+- Before calling an article "missing", compare D1 `tracking_references` and the order's ORDER-scoped audits with what Admin shows; a blank Admin Tracking field means no operator-recorded postal booking, not a missing allocation. Never renumber or reassign an existing article to repair a display.
+- Release bundle hashes are computed with the node_modules junction at the uppercase `D:/free seeds/...` path; drive-letter case changes only esbuild path comments, and a hash mismatch from it is never a reason to redeploy or to doubt a live artifact.
+- A candidate is deployed only under an approval that names its exact commit and bundle hashes; "the approved candidate" never extends to a successor commit.
