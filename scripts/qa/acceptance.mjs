@@ -312,7 +312,7 @@ async function remindersAndExpiry() {
   await control("tick", { time: Date.now() + 31 * 60_000 });
   const end = await orderOf(silent.wa);
   check("expiry: silence past 30 minutes never becomes a paid order", end.payment_status !== "PAID", end.state);
-  check("expiry: silence past 30 minutes ends as expired or as the configured COD fallback, once", ["EXPIRED", "COD_PENDING"].includes(end.state) && (await ordersOf(silent.wa)) === 1, `${end.state} ${(await intentOf(silent.wa))?.state}`);
+  check("expiry: silence past 30 minutes never expires a genuine order (held for review) or converts it only with recorded consent, once (Task123)", ["DETAILS_COMPLETED", "PAYMENT_PENDING", "COD_PENDING"].includes(end.state) && (await ordersOf(silent.wa)) === 1, `${end.state} ${(await intentOf(silent.wa))?.state}`);
   console.log(`INFO expiry outcome with production COD-fallback setting: order=${end.state} intent=${(await intentOf(silent.wa))?.state}`);
   check("expiry: the customer who had already chosen COD is untouched", (await orderOf(decided.wa)).state === "COD_PENDING");
 }
