@@ -34,4 +34,4 @@ Status: candidate gates green; NOT deployed (no exact-artifact approval). No pai
 - Acceptance register unchanged 39/44 (no gate newly proven live). S0-S9 unchanged. The O01-O23 list is not in this session's evidence and was not recomputed.
 
 ## 7. QA re-run
-See STATUS for the final QA acceptance result line.
+QA acceptance re-run on the isolated QA Worker (candidate 2c11b4b, version 753edf68): WA-QA 139/139 PASS (EN and UR, COD and advance, STOP, CANCEL, repeat, delayed, TIMER lifecycle, expiry-as-review). Nothing billable.
