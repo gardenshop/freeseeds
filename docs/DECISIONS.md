@@ -3743,3 +3743,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task120/121: Order Summary free of fallback text; Advance Special Note plus method-tap authorization; OFFER and SUMMARY text-only; PAYMENT card public (owner). Task122: final design frozen under GFS-CHECKOUT-CONTENT-FREEZE-001; audit only, no new features; GFS-STABLE-V2.0 stays reserved.
 
 - Task123 (owner): timer origin = DETAILS_COMPLETED; no automatic expiry of genuine orders (review instead); explicit COD-fallback consent on reminders; paid test only to the two named testers, USD 1 cap, only after exact-artifact approval and verified account pricing. Pakistan service rate USD 0.015 per delivered message after 1,000 free per number per month (official, 2026-10-01).
+
+- Task124 (owner): no artificial ad engagement; the desktop ad-entry test was replaced by read-only evidence (real referral counts, WhatsApp Manager pricing analytics showing all service messages free). Paid tester test not needed while the monthly free tier is unused.

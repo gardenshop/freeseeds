@@ -315,3 +315,6 @@ Admin `9ed12309` (3cbce3a) live: timeline query 14.4 s/29M rows to 4 ms/962 rows
 
 ## Task120-122 (2026-12-11/12)
 API `fd3a5cdb` (code `84904bb`) live, Admin `736cdf5a`, schema 0062, NO_DRIFT. OFFER and SUMMARY are text-only; PAYMENT OPTIONS carries the approved card (`VISUAL_CHECKOUT_ENABLED=true`); Advance Special Note with method-tap authorization. Acceptance 39/44 (88.6%). See `docs/GFS_ORDERFLOW_TASK122_FINAL_AUDIT.md`.
+
+
+Task123/124: DETAILS_COMPLETED recovery candidate (T0 at order creation, no automatic expiry, COD consent button) is built and tested but awaits deployment approval; see docs/GFS_ORDERFLOW_TASK123_DETAILS_COMPLETED_RECOVERY.md and docs/GFS_ORDERFLOW_TASK124_RUNTIME_REPAIR_AND_AD_ENTRY.md.

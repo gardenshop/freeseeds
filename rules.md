@@ -681,3 +681,11 @@ No production test runs during the freeze. Before any future authorized producti
 - No automatic expiry of a genuine order. Missing consent, ambiguous receipts, a disabled fallback or undelivered required notices go to operator review. Only the operator (or the customer cancelling) expires or cancels. Held test orders keep their cleanup expiry. No retrospective conversion of historical orders.
 - Consent: COD fallback applies only after the customer explicitly accepts it (payment-method tap on the disclosed Advance screen, or the ACCEPT_COD_FALLBACK button on a reminder); the exact transmitted text hash and event hash are recorded. Confirm Order alone never authorizes. Do not restore the Order Summary paragraph.
 - Tester billing: paid messaging is allowed only to the two numbers the owner authorized in Task123, capped at USD 1 total, only after the exact artifact is approved and actual account pricing and free-tier state are verified; stop if cost cannot be bounded. No global billing change, no paid message to any other recipient. Official rates (Pakistan, from 2026-10-01): service USD 0.015 per delivered message after 1,000 free per phone number per month.
+
+## GFS-TASK124-PROTOCOLS-001 (owner, Task124, 2026-12-23; permanent)
+
+- Desktop ad entry: Meta documents free entry points only for Android/iOS app clicks. Never click an ad CTA from desktop to manufacture a referral (artificial ad engagement); never treat an ad preview or a desktop session as free; never fabricate referral, click-id or pricing evidence. Verify referral and click-id from real inbound events (aggregate D1) and pricing from WhatsApp Manager analytics, read-only.
+- Ads Manager, Billing Hub and WhatsApp Manager inspection is read-only: no card pages, no Hoja assets, no setting changes.
+- QA secrets: the QA Worker secrets are random and private (`.audit-local`, never Git). When lost they are rotated on the QA Worker only (`wrangler secret put`), never production.
+- Runtime harness: a local ProxyWorker connection loss is retried once per idempotent event and printed as a NOTE; any other failure is a real failure.
+- A candidate is not deployed until the owner approves its exact commit and bundle hashes; live acceptance follows only after that.
