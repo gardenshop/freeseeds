@@ -3749,3 +3749,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task125 (owner): deploy of bf75032 approved by exact hashes; Offer Design 03 deferred.
 
 - Task126: Offer Design 03 stays deferred; D1 index migration 0075 prepared as a separate approval item.
+
+- Task127: 0075 is a migration-only change (bundles identical to live; no deploy). It is applied once by `wrangler d1 execute --file` after a Time Travel bookmark, only with exact owner approval and the registered Cloudflare account verified.

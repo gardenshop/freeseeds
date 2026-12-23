@@ -4424,3 +4424,6 @@ Deployed bf75032: API 34b2914d, Admin ff34d927, no migration, NO_DRIFT (GFS-V2-T
 
 ## Task126 (2026-12-23)
 Production verified NO_DRIFT (API 34b2914d, Admin ff34d927, ledger 0074, 0 payment mismatches). Tester QR login and post-deploy genuine orders outstanding. D1: three whatsapp_events full scans = ~1.08 billion rows/day; additive migration 0075 candidate prepared (not deployed; needs migration/deploy approval). Report: docs/GFS_ORDERFLOW_TASK126_LIVE_ACCEPTANCE_AND_CLOSURE.md
+
+## Task127 (2026-12-23)
+Migration 0075 (3f80e01) fully verified locally: plans SEARCH/COVERING, results identical, integrity ok; vitest 1293/1293, tsc/ESLint/audit 0, runtime 120/120, V1-on-V2 PASS; bundles identical to live so no Worker deploy needed. Not applied: needs owner approval and Wrangler signed in to the registered Cloudflare account (local OAuth is a different account). Tester profile matches an authorized tester (verified privately); display name In Review. Report: docs/GFS_ORDERFLOW_TASK127_D1_COST_AND_LIVE_ACCEPTANCE.md

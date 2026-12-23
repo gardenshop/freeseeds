@@ -698,3 +698,8 @@ No production test runs during the freeze. Before any future authorized producti
 
 - Hot-path reads on large tables (`whatsapp_events` has about 197,000 rows) must be indexed before release; check `wrangler d1 insights` after every release and treat a recurring query reading more than 10,000 rows per run as a defect.
 - Display-name rejection: never resubmit blindly; wait for the pending review, then submit only a guideline-compliant brand name. No ad or billing change is part of that remedy.
+
+## GFS-TASK127-PROTOCOLS-001 (permanent)
+
+- Before any remote Wrangler command, `wrangler whoami` must show account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; any other account stops the task without a remote call.
+- A migration-only change whose clean-archive bundles equal the live served bundles is not redeployed.

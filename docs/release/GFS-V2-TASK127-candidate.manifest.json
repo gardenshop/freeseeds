@@ -1,0 +1,48 @@
+{
+  "task": "Task127",
+  "status": "CANDIDATE_NOT_APPLIED (needs exact-artifact owner approval of the migration; no Worker deploy is part of it)",
+  "commit": "3f80e01bcc58a4d8e850fb709f0551d51856d486",
+  "tree": "2855453874a4f5cabeb87077d90fcdd2c7e8a9e5",
+  "change": "D1 migration 0075 only: two additive indexes on whatsapp_events, correlation_id and (event_type,status,created_at,id), plus ledger row 0075. No data change. Runtime code between live bf75032 and 3f80e01 differs only by this migration file.",
+  "migration": {
+    "file": "migrations/0075_whatsapp_events_hot_path_indexes.sql",
+    "sha256_lf": "1e4199e925d905f64f3a7b61ce7e2819a4542ef1a76273b1f9b9a639a26a4854",
+    "sha256_git_archive_crlf": "339b1e36fcd0989851655cd2cc35c36c450ba608d35c4e36fa3b99a993bb8727",
+    "idempotent": "CREATE INDEX IF NOT EXISTS and INSERT OR IGNORE; second apply changes nothing (ledger stays one row)",
+    "apply": "once, by `wrangler d1 execute getfreeseeds-staging --remote --file` of this exact file after the Time Travel bookmark; never through the empty Wrangler ledger"
+  },
+  "bundles": {
+    "api": "147a4f2bf857c738f57369077926aea2b4e5611deb000319ef55fc9f6f2ac6c5",
+    "admin": "5af40b7b612058eeb6984b67a09baa689e4cbe24d2c116007c4d7881f8c15490",
+    "note": "clean-archive dry-run index.js of 3f80e01; identical to the live GFS-V2-TASK125 served bundles, so no API or Admin deploy is needed"
+  },
+  "liveBefore": {
+    "api": "34b2914d-67a4-44f4-ad4d-86807f28396b (bf75032)",
+    "admin": "ff34d927-e808-4335-8f3b-66a97c65bd51",
+    "ledger": "0074"
+  },
+  "rollback": {
+    "workers": "nothing to roll back (no deploy)",
+    "d1": "never reverse D1. The indexes are additive and invisible to the live and rollback Workers (2fcd99b4 / fafa2563). If index write cost ever needs removing, that is a new forward migration with its own approval.",
+    "bookmark": "take a fresh Time Travel bookmark immediately before applying and record it here"
+  },
+  "localEvidence": {
+    "syntheticRows": 197000,
+    "plansBefore": "correlation COUNT: SCAN whatsapp_events; recovery scans: SCAN via created_type_id index + temp B-tree",
+    "plansAfter": "correlation COUNT: SEARCH USING COVERING INDEX whatsapp_events_correlation_idx; recovery PENDING_0052 and STORE_PENDING: SEARCH USING INDEX whatsapp_events_type_status_created_idx (event_type=? AND status=?), no temp B-tree; RESUME markers (automation off): SEARCH + temp B-tree on matching rows only",
+    "latencyMsMedianBeforeAfter": { "correlationCount": "14.276 -> 0.004", "recoveryPending": "0.469 -> 0.033", "recoveryResume": "17.034 -> 0.011" },
+    "writeOverhead": "synthetic 4,000 inserts + 4,000 status updates: median 40.6 ms -> 73.1 ms (n=5). D1 rows_written per insert about 4 -> 6 and per status update 1 -> 2 (index entries)",
+    "storage": "+15.4 MB on 197,000 synthetic rows",
+    "resultsIdentical": true,
+    "integrity": "PRAGMA integrity_check ok, foreign_key_check 0 rows, row count unchanged"
+  },
+  "tests": {
+    "vitest": "1293/1293",
+    "tsc": "0",
+    "eslint": "0",
+    "audit": "0 vulnerabilities",
+    "dryRun": "PASS (bundles identical to live)",
+    "runtime": "120/120 (0075 applied to a fresh local D1)",
+    "v1OnV2Schema": "PASS (commit 365003c, migrations 0054-0075, code_audit_rewrites=0)"
+  }
+}
