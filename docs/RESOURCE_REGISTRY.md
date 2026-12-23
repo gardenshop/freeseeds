@@ -3586,3 +3586,5 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - QA Worker secrets (Task124): rotated 2026-12-23; held only in the private owner folder `.audit-local/gfs-qa-secrets.json`. QA Worker version 753edf68 runs candidate 2c11b4b.
 
 - Live (Task125): API getfreeseeds-api-staging 34b2914d, Admin getfreeseeds-admin-staging ff34d927.
+
+- Meta phone number display name "Get Free Seeds": In Review (2026-12-23), quality Medium; earlier submissions rejected.

@@ -3747,3 +3747,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task124 (owner): no artificial ad engagement; the desktop ad-entry test was replaced by read-only evidence (real referral counts, WhatsApp Manager pricing analytics showing all service messages free). Paid tester test not needed while the monthly free tier is unused.
 
 - Task125 (owner): deploy of bf75032 approved by exact hashes; Offer Design 03 deferred.
+
+- Task126: Offer Design 03 stays deferred; D1 index migration 0075 prepared as a separate approval item.

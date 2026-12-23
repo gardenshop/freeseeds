@@ -318,3 +318,5 @@ API `fd3a5cdb` (code `84904bb`) live, Admin `736cdf5a`, schema 0062, NO_DRIFT. O
 
 
 Task123/124: DETAILS_COMPLETED recovery candidate (T0 at order creation, no automatic expiry, COD consent button) is built and tested but awaits deployment approval; see docs/GFS_ORDERFLOW_TASK123_DETAILS_COMPLETED_RECOVERY.md and docs/GFS_ORDERFLOW_TASK124_RUNTIME_REPAIR_AND_AD_ENTRY.md.
+
+Task125/126: bf75032 is live (API 34b2914d, Admin ff34d927). Pending: tester QR session for live acceptance; migration 0075 index candidate.

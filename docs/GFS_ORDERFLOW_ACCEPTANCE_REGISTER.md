@@ -211,3 +211,7 @@ No gate newly proven live: 39/44 unchanged. Local/QA evidence only (runtime 120/
 
 ## Task125 (2026-12-23)
 Candidate live; 39/44 unchanged until live tester evidence exists.
+
+
+## Task126 (2026-12-23)
+39/44 unchanged. O01-O23 statuses restated in docs/GFS_ORDERFLOW_TASK126_LIVE_ACCEPTANCE_AND_CLOSURE.md section 6.

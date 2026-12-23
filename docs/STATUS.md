@@ -4421,3 +4421,6 @@ Task124 final: QA acceptance re-run WA-QA 139/139.
 
 ## Task125 (2026-12-23)
 Deployed bf75032: API 34b2914d, Admin ff34d927, no migration, NO_DRIFT (GFS-V2-TASK125-LIVE). Live tester acceptance BLOCKED (signed-in WhatsApp is not a tester). Offer Design 03 deferred. Report: docs/GFS_ORDERFLOW_TASK125_RELEASE_AND_ACCEPTANCE.md
+
+## Task126 (2026-12-23)
+Production verified NO_DRIFT (API 34b2914d, Admin ff34d927, ledger 0074, 0 payment mismatches). Tester QR login and post-deploy genuine orders outstanding. D1: three whatsapp_events full scans = ~1.08 billion rows/day; additive migration 0075 candidate prepared (not deployed; needs migration/deploy approval). Report: docs/GFS_ORDERFLOW_TASK126_LIVE_ACCEPTANCE_AND_CLOSURE.md

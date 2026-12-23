@@ -693,3 +693,8 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-TASK125-PROTOCOLS-001 (permanent)
 
 - Before any protected live test, verify from the signed-in WhatsApp profile that it is one of the two authorized tester numbers; a personal profile in which a tester is only a contact is not a tester. Never snapshot the chat list; use element-level reads of the open business chat only.
+
+## GFS-TASK126-PROTOCOLS-001 (permanent)
+
+- Hot-path reads on large tables (`whatsapp_events` has about 197,000 rows) must be indexed before release; check `wrangler d1 insights` after every release and treat a recurring query reading more than 10,000 rows per run as a defect.
+- Display-name rejection: never resubmit blindly; wait for the pending review, then submit only a guideline-compliant brand name. No ad or billing change is part of that remedy.
