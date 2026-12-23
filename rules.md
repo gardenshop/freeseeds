@@ -705,3 +705,22 @@ No production test runs during the freeze. Before any future authorized producti
 - An unpublished app receives only dashboard test webhooks. Handset QA needs both a clean sender in its own WABA with no payment method and an owner-approved publication of the QA app.
 - Real Meta traffic from QA goes only through `scripts/qa/meta-test-transport.ts`: off by default, allowlisted recipients by hash, no templates, a send window of four hours or less, stopped by any billable status.
 - Test recipient numbers are never written to Git, docs or rules.
+
+## GFS-WA-META-042 (2026-12-23): existing-ad measurement and QA sender
+
+- Never reassign a Pixel or dataset on a published ad, and never open a published ad edit session to test a fix. The ad already reports to dataset `1618774386685895`, the only conversion destination. Pixel `5884814618202496` has no WhatsApp account or events and is not a conversion destination.
+- Confirm whether a brief id names a campaign, ad set or ad before acting; `120255790574660054` is a campaign.
+- The QA app `1719046063273181` is offered only the prohibited Meta test sender. Do not generate a token or send from it. A clean sender needs an owner-registered QA WABA number, with the owner entering the OTP.
+- A button tap that loses the conversation save to an unrelated state_data write is merged and saved again (max three); any other conflict is unchanged. Findings: `docs/release/GFS-WA-META-042.md`.
+
+## GFS-WA-META-043 (2026-12-23): sender check and runtime harness
+- The owner authorized +1 555 897 9372 as a test sender only if it is a Meta-provided QA resource that does not belong to Hoja or production. WhatsApp Manager shows it as "Hoja Seeds", Connected, in the Garden Shop WABA, so it fails that condition. Do not tokenise or send from it. Handset QA needs a clean sender the owner registers; the owner enters any OTP.
+- The two owner-supplied test numbers (kept out of Git) are recipients only; never migrate their accounts.
+- Run `npm run test:runtime` with TEMP and TMP on an SSD. On a hard disk the local D1 is slow enough that miniflare drops the connection (`WEBHOOK_500`, "Network connection lost").
+- QA secrets are regenerated with `wrangler secret put` on the QA Worker only, kept outside Git.
+
+## GFS-WA-META-044 (2026-12-23): QA webhook and handset prerequisites
+- The QA app `1719046063273181` has its callback set to the QA Worker with a QA-only verify token and the `messages` field subscribed. While the app is unpublished Meta delivers only dashboard test webhooks, so a real handset message needs owner-approved publication.
+- The +1 555 897 9372 number is the QA app's Meta test number in a zero-traffic WABA, but it is displayed as "Hoja Seeds" and its phone ID stays in `FORBIDDEN_TEST_SENDERS` until the owner confirms in writing that the guard may change. Never use the production WABA that has real delivery history.
+- Tokens and the app secret go onto the QA Worker only, by `wrangler secret put` from the clipboard; never through chat, screenshots or Git.
+- QA acceptance on the release candidate: 139/139.

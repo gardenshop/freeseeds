@@ -3688,10 +3688,9 @@ describe("Task073 voice, video, sticker, location and contact messages", () => {
   const accounting = (id: string) => sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${id}`) as { status: string };
   const post = async (...messages: Record<string, unknown>[]) => expect((await callback(messages)).status).toBe(200);
 
-  // Known defect, found by root-causing an intermittent failure of the test below (WA-TEST-041). The step save is
-  // conditional on state_data being unchanged and a button is never re-applied, so an unrelated write to the chat
-  // (for example free-window evidence from a status webhook) drops the tap without a reply. Remove .fails with the fix.
-  it.fails("applies a button tap when an unrelated write touches the chat during the save", async () => {
+  // Regression (WA-META-042): a button is never re-applied, so an unrelated write to the chat (for example free-window
+  // evidence from a status webhook) during the compare-and-swap save must be merged, not drop the tap without a reply.
+  it("applies a button tap when an unrelated write touches the chat during the save", async () => {
     await inbound("START");
     let fired = false;
     beforeRun = (sql) => {
@@ -3705,10 +3704,32 @@ describe("Task073 voice, video, sticker, location and contact messages", () => {
     expect(conversation()?.state).toBe("OFFER");
   });
 
+  it("keeps a button tap through repeated unrelated writes and answers it exactly once, even when the webhook repeats", async () => {
+    await inbound("START");
+    let fired = 0;
+    beforeRun = (sql) => {
+      if (fired >= 2 || !sql.includes("state_data=excluded.state_data")) return;
+      fired += 1;
+      sqlite.exec("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.unrelatedWrite'," + fired + ")");
+    };
+    const before = sends.length;
+    const language = tap("LANG_EN");
+    const tapId = "synthetic-duplicate-tap";
+    await inbound(language, tapId);
+    beforeRun = undefined;
+    expect(fired).toBe(2);
+    expect(conversation()?.state).toBe("OFFER");
+    expect(sends.length - before).toBe(1);
+    expect(conversation()!.data.unrelatedWrite).toBe(2);
+    await inbound(language, tapId);
+    expect(sends.length - before).toBe(1);
+    expect(conversation()?.state).toBe("OFFER");
+  });
+
   it.each([["en", "type your answer"], ["ur", "لکھ کر"]] as const)("guides in the chat's language without moving the step (%s)", async (locale, expected) => {
     await inbound("START");
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
-    // Without this, a dropped language tap shows up later as a confusing Welcome message (see the known defect below).
+    // Without this, a dropped language tap shows up later as a confusing Welcome message (see the button-tap regression above).
     expect(conversation()?.state, "precondition: the language tap was applied").toBe("OFFER");
     for (const type of ["audio", "video", "sticker", "location", "contacts"]) {
       sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.unsupportedGuidanceAt')").run();

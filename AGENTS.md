@@ -30,3 +30,5 @@ Read `rules.md` before doing anything.
 - **GFS-CAPI-ACCEPTANCE-001:** `capi.phone_match=ON` releases all eligible phone-matched events, not one; keep it off; canaries use a single-event authorization. Full rule in `rules.md`.
 - **GFS-CAPI-SINGLE-EVENT-001:** a hashed-phone canary is one owner-authorized `capi.single_event` row: one order, one attempt, closes itself. Never use `capi.phone_match=ON` for a canary. Full rule and rollback in `rules.md`.
 - **GFS-WA-QA-001 (sender and recipient):** test recipients are not senders; no Hoja or production sender in QA; real Meta QA only through the restricted transport. Full rule in `rules.md`.
+- **GFS-WA-META-042:** no Pixel or dataset change on a published ad; never send from the QA app offered Meta test sender. Full rule in `rules.md`.
+- **GFS-WA-META-043:** the +1 555 897 9372 test sender is Hoja-branded and must not be used; run the runtime harness with TEMP on an SSD. Full rule in `rules.md`.

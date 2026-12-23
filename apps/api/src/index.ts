@@ -1612,6 +1612,21 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
   return results.every((result) => Number(result.meta?.changes ?? 0) >= 1) ? "CREATED" : "NOT_ELIGIBLE";
 }
 
+/** Applies this step's own state_data changes onto a newer stored value. Returns null when the newer value changed a key this step also changed. */
+function mergeUnrelatedStateWrites(original: string, fresh: string, mine: Record<string, unknown>): Record<string, unknown> | null {
+  try {
+    const o = JSON.parse(original) as Record<string, unknown>;
+    const f = JSON.parse(fresh) as Record<string, unknown>;
+    const out: Record<string, unknown> = { ...f };
+    for (const key of new Set([...Object.keys(o), ...Object.keys(mine)])) {
+      if (JSON.stringify(o[key]) === JSON.stringify(mine[key])) continue;
+      if (JSON.stringify(o[key]) !== JSON.stringify(f[key])) return null;
+      if (mine[key] === undefined) delete out[key]; else out[key] = mine[key];
+    }
+    return out;
+  } catch { return null; }
+}
+
 async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string; payload: unknown }, flowId: string, flowTokenSecret?: string, checkoutMode: string = "guided", events?: Queue, codEnabled = false, codRolloutMode?: string, codTesterWaId?: string, paymentRemindersV2Enabled = false, paymentAutomationV2Enabled = false, orderIntentAutomationEnabled = false, reactiveBudget?: ReactiveResponseBudgetSettings, recipientScopedTestOrder = false, conflictRetries = 0, codFallbackEnabled = false): Promise<boolean> {
   // A held test order refuses the workflow's own writes, so it never enters the 30-minute workflow.
   if (recipientScopedTestOrder) orderIntentAutomationEnabled = false;
@@ -1627,7 +1642,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     db.prepare("SELECT provider_message_id,status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`conversation_reply:${event.id}`).first<{ provider_message_id: string | null; status: string; last_error: string | null }>(),
     db.prepare(`SELECT provider_event_id FROM checkout_cancellation_events WHERE provider_event_id=?
     UNION ALL SELECT provider_event_id FROM checkout_cancellation_feedback_events WHERE provider_event_id=? LIMIT 1`).bind(`message:${event.id}`, `message:${event.id}`).first<{ provider_event_id: string }>(),
-    db.prepare("SELECT id,state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ id: string; state: string; state_data: string }>(),
+    db.prepare("SELECT id,state,state_data,last_inbound_message_id FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ id: string; state: string; state_data: string; last_inbound_message_id: string | null }>(),
     isCodAdmitted(event.from, codEnabled, codRolloutMode, codTesterWaId) ? codPolicy(db) : null
   ]);
   if (prior?.provider_message_id) return true;
@@ -2394,11 +2409,12 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   keepEarlierLanguage(data, originalStateData);
   // No step, cancellation or reset may drop the chat's proof of a free entry point: without it every later reply is blocked.
   if (!data.freeMessagingEvidence && sessionFreeMessagingEvidence) data.freeMessagingEvidence = sessionFreeMessagingEvidence;
-  const conversationStatement = db.prepare(`INSERT INTO whatsapp_conversations (id,wa_id,state,state_data,last_inbound_message_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
+  const buildConversationSave = (dataJson: string, expectedStateData: string) => db.prepare(`INSERT INTO whatsapp_conversations (id,wa_id,state,state_data,last_inbound_message_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,state_data=excluded.state_data,last_inbound_message_id=excluded.last_inbound_message_id,updated_at=excluded.updated_at
     WHERE whatsapp_conversations.state=? AND whatsapp_conversations.state_data=?
     AND (? IS NULL OR ?='COD_PENDING' OR ?=1 OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))`)
-    .bind(conversationId, event.from, nextState, JSON.stringify(data), event.id, now, now, storedState, originalStateData, data.orderId ?? null, nextState, statusReply ? 1 : 0, data.orderId ?? null);
+    .bind(conversationId, event.from, nextState, dataJson, event.id, now, now, storedState, expectedStateData, data.orderId ?? null, nextState, statusReply ? 1 : 0, data.orderId ?? null);
+  const conversationStatement = buildConversationSave(JSON.stringify(data), originalStateData);
   const statements = [conversationStatement];
   if (pendingCancellationEvent) {
     statements.push(db.prepare(`INSERT INTO checkout_cancellation_events
@@ -2416,7 +2432,19 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       )`).bind(crypto.randomUUID(), pendingCancellationFeedback.cancellationEventId, pendingCancellationFeedback.eventType, pendingCancellationFeedback.reasonCode ?? null, pendingCancellationFeedback.suggestion ?? null, pendingCancellationFeedback.recoveryCode ?? null, pendingCancellationFeedback.responseOutcome, pendingCancellationFeedback.providerEventId, pendingCancellationFeedback.occurredAt, pendingCancellationFeedback.suggestionExpiresAt ?? null, now, pendingCancellationFeedback.cancellationEventId, event.id));
   }
   const savedResults = pendingCancellationEvent || pendingCancellationFeedback ? await db.batch(statements) : [await conversationStatement.run()];
-  const savedConversation = savedResults[0];
+  let savedConversation = savedResults[0];
+  // A write that is unrelated to this step (for example free-window evidence from a status callback) changes state_data
+  // without moving the step. A button is never re-applied from the start, so merge only this step's own changes onto the
+  // newer state_data and save again. Another inbound message, a moved step, or a write to a key this step also changed is
+  // a genuine conflict and is handled below.
+  for (let attempt = 0; attempt < 3 && !savedConversation.meta.changes && !typedInput && !pendingCancellationEvent && !pendingCancellationFeedback && row && nextState !== "EXPIRED"; attempt++) {
+    const fresh = await db.prepare("SELECT state,state_data,last_inbound_message_id FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string; state_data: string; last_inbound_message_id: string | null }>();
+    if (!fresh || fresh.state !== storedState || (fresh.last_inbound_message_id ?? null) !== (row.last_inbound_message_id ?? null)) break;
+    const merged = mergeUnrelatedStateWrites(originalStateData, fresh.state_data, data as unknown as Record<string, unknown>);
+    if (!merged) break;
+    const retry = await buildConversationSave(JSON.stringify(merged), fresh.state_data).run();
+    if (retry.meta.changes) { savedConversation = retry; data = merged as unknown as typeof data; originalStateData = fresh.state_data; }
+  }
   if (!savedConversation.meta.changes) {
     // The request expired while this input was being handled: read it again so it gets the expiry answer.
     if (nextState === "EXPIRED" && conflictRetries < 2) return processGuidedConversation(db, bucket, provider, event, flowId, flowTokenSecret, checkoutMode, events, codEnabled, codRolloutMode, codTesterWaId, paymentRemindersV2Enabled, paymentAutomationV2Enabled, orderIntentAutomationEnabled, reactiveBudget, recipientScopedTestOrder, conflictRetries + 1, codFallbackEnabled);
