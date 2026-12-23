@@ -705,3 +705,10 @@ No production test runs during the freeze. Before any future authorized producti
 - An unpublished app receives only dashboard test webhooks. Handset QA needs both a clean sender in its own WABA with no payment method and an owner-approved publication of the QA app.
 - Real Meta traffic from QA goes only through `scripts/qa/meta-test-transport.ts`: off by default, allowlisted recipients by hash, no templates, a send window of four hours or less, stopped by any billable status.
 - Test recipient numbers are never written to Git, docs or rules.
+
+## GFS-WA-META-042 (2026-12-23): existing-ad measurement and QA sender
+
+- Never reassign a Pixel or dataset on a published ad, and never open a published ad edit session to test a fix. The ad already reports to dataset `1618774386685895`, the only conversion destination. Pixel `5884814618202496` has no WhatsApp account or events and is not a conversion destination.
+- Confirm whether a brief id names a campaign, ad set or ad before acting; `120255790574660054` is a campaign.
+- The QA app `1719046063273181` is offered only the prohibited Meta test sender. Do not generate a token or send from it. A clean sender needs an owner-registered QA WABA number, with the owner entering the OTP.
+- A button tap that loses the conversation save to an unrelated state_data write is merged and saved again (max three); any other conflict is unchanged. Findings: `docs/release/GFS-WA-META-042.md`.
