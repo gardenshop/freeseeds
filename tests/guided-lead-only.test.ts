@@ -229,6 +229,29 @@ describe("a payment receipt is always acknowledged", () => {
     expect(sqlite.prepare("SELECT state FROM orders WHERE id=?").get(order.orderId)).toEqual({ state: "PAYMENT_REVIEW" });
     expect(sqlite.prepare("SELECT status,last_error FROM outbound_messages WHERE kind='PAYMENT_RECEIPT_ACKNOWLEDGEMENT'").get()).toEqual({ status: "SENT", last_error: null });
   });
+
+  // GFS-TESTER-ALLOWANCE-001: with the global budget off, only a configured tester is answered, from the capped allowance.
+  it.each([
+    ["registered tester", sender, "SENT"],
+    ["anyone else", "920000000999", "PERMANENT_FAILURE"]
+  ] as const)("uses the tester allowance only for the %s", async (_label, testers, expected) => {
+    injectSyntheticFreeEvidence = false;
+    await pendingPaymentFixture("JAZZCASH", "en");
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const runtime = { ...(env() as unknown as Record<string, unknown>), WHATSAPP_REACTIVE_RESPONSE_ENABLED: "false", TESTER_PAID_ALLOWANCE_ENABLED: "true", TESTER_PAID_ALLOWANCE_ID: "SYNTHETIC-W1", TESTER_PAID_ALLOWANCE_RECIPIENTS: testers, TESTER_PAID_ALLOWANCE_EXPIRES_AT: expiresAt, TESTER_PAID_ALLOWANCE_UNIT_MILLI_USD: "20", TESTER_PAID_ALLOWANCE_CAP_MILLI_USD: "1000" };
+    const send = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes("synthetic-tester-media")) return Response.json({ url: "https://synthetic-media.test/tester.png", mime_type: "image/png", file_size: 3 });
+      if (url === "https://synthetic-media.test/tester.png") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+      return send(input, init);
+    }));
+    const image = { from: sender, id: "synthetic-tester-receipt", timestamp: String(Math.floor(Date.now() / 1000)), type: "image", image: { id: "synthetic-tester-media", mime_type: "image/png" } };
+    expect((await callback([image], [], runtime as never)).status).toBe(200);
+    expect(sqlite.prepare("SELECT status FROM outbound_messages WHERE kind='PAYMENT_RECEIPT_ACKNOWLEDGEMENT'").get()).toEqual({ status: expected });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE kind='WHATSAPP_REACTIVE_RESERVATION'").get()).toEqual({ n: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(attempt_count),0) AS used FROM outbound_messages WHERE kind='WHATSAPP_TESTER_PAID_RESERVATION'").get()).toEqual(expected === "SENT" ? { n: 1, used: 20 } : { n: 0, used: 0 });
+  });
 });
 
 describe("receipt files", () => {

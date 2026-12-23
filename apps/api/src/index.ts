@@ -8,7 +8,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -89,6 +89,12 @@ type Env = {
     WHATSAPP_TEST_RECIPIENT?: string;
     WHATSAPP_TEST_WINDOW_START?: string;
     WHATSAPP_TEST_REPLY_ALLOWANCE?: string;
+    TESTER_PAID_ALLOWANCE_ENABLED?: string;
+    TESTER_PAID_ALLOWANCE_ID?: string;
+    TESTER_PAID_ALLOWANCE_RECIPIENTS?: string;
+    TESTER_PAID_ALLOWANCE_EXPIRES_AT?: string;
+    TESTER_PAID_ALLOWANCE_UNIT_MILLI_USD?: string;
+    TESTER_PAID_ALLOWANCE_CAP_MILLI_USD?: string;
     WHATSAPP_TEST_RELAY_ENABLED?: string;
     WHATSAPP_TEST_RELAY_URL?: string;
     WHATSAPP_TEST_RELAY_SECRET?: string;
@@ -1174,8 +1180,8 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   let reactiveReservationKey: string | undefined;
   let reactiveBlockReason: string | undefined;
   if (!freeDecision.eligible) {
-    if (!options.flow && association.reactiveBudget?.enabled && isReactiveFreeEligibilityReason(freeDecision.reason)) {
-      const reservation = await reserveReactiveResponse(db, association.reactiveBudget, inboundId, now);
+    if (!options.flow && association.reactiveBudget && reactiveBudgetActive(association.reactiveBudget) && isReactiveFreeEligibilityReason(freeDecision.reason)) {
+      const reservation = await reserveReactiveResponse(db, association.reactiveBudget, inboundId, now, { recipient: recipientWaId, freeReason: freeDecision.reason });
       if (reservation.allowed) {
         reactiveReservationKey = reservation.reservationKey;
       } else reactiveBlockReason = reservation.reason;
@@ -1223,7 +1229,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       return {sent:false};
     }
   }
-  await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? "REACTIVE_SERVICE_WINDOW" : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
+  await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
   const formattedBody=association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   try {
@@ -1449,8 +1455,8 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
   }
   const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
   let reactiveReservationKey: string | undefined;
-  if (!freeDecision.eligible && reactiveBudget?.enabled && isReactiveFreeEligibilityReason(freeDecision.reason)) {
-    const reservation = await reserveReactiveResponse(db, reactiveBudget, requestKey);
+  if (!freeDecision.eligible && reactiveBudget && reactiveBudgetActive(reactiveBudget) && isReactiveFreeEligibilityReason(freeDecision.reason)) {
+    const reservation = await reserveReactiveResponse(db, reactiveBudget, requestKey, undefined, { recipient: to, freeReason: freeDecision.reason });
     if (reservation.allowed) reactiveReservationKey = reservation.reservationKey;
     else {
       await markPaymentPartSkipped(db, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", `REACTIVE_RESPONSE_BLOCKED:${reservation.reason}`);
@@ -1508,8 +1514,8 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     qrStatus = await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", "PAYMENT_QR_NOT_CONFIGURED");
   } else {
     let qrReactiveReservationKey: string | undefined;
-    if (!freeDecision.eligible && reactiveBudget?.enabled) {
-      const reservation = await reserveReactiveResponse(db, reactiveBudget, `${requestKey}:qr`);
+    if (!freeDecision.eligible && reactiveBudget && reactiveBudgetActive(reactiveBudget)) {
+      const reservation = await reserveReactiveResponse(db, reactiveBudget, `${requestKey}:qr`, undefined, { recipient: to, freeReason: freeDecision.reason });
       if (reservation.allowed) qrReactiveReservationKey = reservation.reservationKey;
     }
     if (!freeDecision.eligible && !qrReactiveReservationKey) {
