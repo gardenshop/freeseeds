@@ -715,3 +715,9 @@ No production test runs during the freeze. Before any future authorized producti
 
 - Paid replies to testers only through `TESTER_PAID_ALLOWANCE_*`: at most two registered recipients (secret), combined cap at most USD 1 (1,000 milli-USD) enforced atomically, at least the verified service rate reserved per message, expiry at most two hours ahead, every reservation counted and never reused, unknown acceptance held. Charge pause, opt-out and recipient blocks still deny. The global reactive budget stays off.
 - Order journeys list only the held tester (`COD_TESTER_WA_ID`). After each window set `TESTER_PAID_ALLOWANCE_ENABLED` to `"false"` explicitly (`--keep-vars`).
+
+## GFS-TASK130-PROTOCOLS-001 (permanent)
+
+- Live set: API d8e56ea8 (code 85361a0), Admin ff34d927, ledger 0075; `docs/release/GFS-V2-TASK130-LIVE.manifest.json` supersedes Task128 for drift. Rollback API 34b2914d, then 2fcd99b4; never reverse D1.
+- Before any paid tester send, prove the charge path: an authorized tester charge must not create a billing incident, recipient block or `WABA_GLOBAL` pause (candidate 544d17a). Until that is live, `TESTER_PAID_ALLOWANCE_ENABLED` stays `"false"`.
+- Freeze: the live set above is verified functionality.

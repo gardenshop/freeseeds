@@ -1,0 +1,13 @@
+{
+  "task": "Task130",
+  "status": "CANDIDATE_NOT_LIVE (needs exact-artifact owner approval)",
+  "commit": "544d17ac07626118787e7cac7657f508fed01c72",
+  "tree": "fe944c1775b976b599b762f9c9763172cc9406e7",
+  "change": "API only, no migration. Repairs GFS-TESTER-ALLOWANCE-001: a charged service delivery whose provider message id matches a SENT tester reservation is audited as WHATSAPP_TESTER_PAID_DELIVERY and creates no billing incident, recipient block or WABA_GLOBAL pause; any other charge still fails closed. Delivery status callbacks no longer overwrite tester reservation rows.",
+  "api": { "sha256": "96580434d2ea5e6e98ee98bf44f6dae07cb78c5d8ed32e85c9ca6040257efe50" },
+  "admin": "not deployed: ff34d927 stays (rebuilt bundle differs only by shared core code)",
+  "migration": "none (ledger 0075)",
+  "liveBefore": { "api": "d8e56ea8 (85361a0)", "admin": "ff34d927", "ledger": "0075" },
+  "rollback": { "api": "d8e56ea8, then 34b2914d", "d1": "never reverse" },
+  "tests": { "vitest": "1303/1303", "runtime": "120/120", "tsc": "0", "eslint": "0", "audit": "0 vulnerabilities", "dryRun": "PASS", "qa": "139/139 on live-identical code before this repair; the repair touches only charged-delivery handling covered by unit tests" }
+}

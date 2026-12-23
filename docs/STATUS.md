@@ -4433,3 +4433,6 @@ Migration 0075 applied once (owner-approved; bookmark 00000497-00000eaa-...; no 
 
 ## Task129 (2026-12-23)
 Baseline NO_DRIFT (pricing row only), ledger 0075, financials unchanged, R2 private. Tester allowance candidate 85361a0 (API d6de852d..., USD 1 atomic cap, two recipients max, expiry <= 2 h, default off) tested; not deployed. Tester legacy order unpaid, awaiting owner authorization. 24 h D1 window completes 2026-12-24 12:57Z. Report: docs/GFS_ORDERFLOW_TASK129_FINAL_ACCEPTANCE_AND_LAUNCH_READINESS.md
+
+## Task130 (2026-12-23)
+API d8e56ea8 live (85361a0, d6de852d..., --keep-vars --strict; Admin ff34d927; ledger 0075); NO_DRIFT vs GFS-V2-TASK130-LIVE. Tester legacy order FS-261020-000001 cancelled through audited Admin. Tester windows not opened: charged tester deliveries would have set the account pause; repair candidate 544d17a (API 96580434...) awaits approval. Report: docs/GFS_ORDERFLOW_TASK130_FINAL_RELEASE_AND_CLOSURE.md

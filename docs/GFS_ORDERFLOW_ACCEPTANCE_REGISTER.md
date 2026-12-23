@@ -221,3 +221,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task129 (2026-12-23)
 39/44 unchanged. Five open gates are external or owner scope (S2, S5, S6 deferred, S7, S8); none is PASS. See docs/GFS_ORDERFLOW_TASK129_FINAL_ACCEPTANCE_AND_LAUNCH_READINESS.md.
+
+## Task130 (2026-12-23)
+39/44 unchanged. New genuine evidence: second COD fulfillment (VPL, label, notice, retention) and customer cancellation suppressing reminders. See docs/GFS_ORDERFLOW_TASK130_FINAL_RELEASE_AND_CLOSURE.md.

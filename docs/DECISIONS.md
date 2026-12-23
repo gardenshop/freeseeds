@@ -3756,3 +3756,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task128 correction: Task127 "identity mismatch" was a filtering error; the registered account was available and is pinned with CLOUDFLARE_ACCOUNT_ID.
 
 - Task129: tester-only paid replies are a separate capped allowance (GFS-TESTER-ALLOWANCE-001), never the global reactive budget; order journeys use only the held tester (COD_TESTER_WA_ID). Candidate 85361a0 awaits exact approval.
+
+- Task130: the tester allowance is not usable until authorized tester charges are excluded from billing incidents and the account pause (candidate 544d17a). No paid tester send before that repair is live.
