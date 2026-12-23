@@ -4427,3 +4427,6 @@ Production verified NO_DRIFT (API 34b2914d, Admin ff34d927, ledger 0074, 0 payme
 
 ## Task127 (2026-12-23)
 Migration 0075 (3f80e01) fully verified locally: plans SEARCH/COVERING, results identical, integrity ok; vitest 1293/1293, tsc/ESLint/audit 0, runtime 120/120, V1-on-V2 PASS; bundles identical to live so no Worker deploy needed. Not applied: needs owner approval and Wrangler signed in to the registered Cloudflare account (local OAuth is a different account). Tester profile matches an authorized tester (verified privately); display name In Review. Report: docs/GFS_ORDERFLOW_TASK127_D1_COST_AND_LIVE_ACCEPTANCE.md
+
+## Task128 (2026-12-23)
+Migration 0075 applied once (owner-approved; bookmark 00000497-00000eaa-...; no Worker deploy). Ledger 0075, quick_check ok, financials unchanged, NO_DRIFT vs new GFS-V2-TASK128-LIVE. Hot queries 1.066 B rows/day -> 0; whole-DB reads projected -87%. Live: T0=DETAILS_COMPLETED, +10/+20/+25 delivered, T+30 review without consent (no expiry, no conversion); COD label/notice/retention live. Tester windows blocked by free-only policy. Report: docs/GFS_ORDERFLOW_TASK128_MIGRATION_AND_LIVE_ACCEPTANCE.md

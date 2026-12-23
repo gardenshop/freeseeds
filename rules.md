@@ -701,5 +701,12 @@ No production test runs during the freeze. Before any future authorized producti
 
 ## GFS-TASK127-PROTOCOLS-001 (permanent)
 
-- Before any remote Wrangler command, `wrangler whoami` must show account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; any other account stops the task without a remote call.
+- Before any remote Wrangler command, `wrangler whoami` must list account `cb5066a6d71ecdee0bd7ed8aacb4d3c2` under the registered owner login, and every remote command pins `CLOUDFLARE_ACCOUNT_ID=cb5066a6d71ecdee0bd7ed8aacb4d3c2` (a second account is visible and is never used).
 - A migration-only change whose clean-archive bundles equal the live served bundles is not redeployed.
+
+## GFS-TASK128-PROTOCOLS-001 (permanent)
+
+- Live set after Task128: API 34b2914d, Admin ff34d927 (code bf75032), D1 ledger 0075; drift manifest `docs/release/GFS-V2-TASK128-LIVE.manifest.json` supersedes Task125. Rollback API 2fcd99b4, Admin fafa2563; never reverse D1 (0075 indexes are additive and invisible to rollback Workers).
+- A protected tester window is opened only when tester replies can actually be sent free or within an enforced tester-scoped cap; otherwise no configuration is changed.
+- Measure D1 savings from `wrangler d1 insights` windows that start after the change; rolling 24 h figures mix before and after.
+- Freeze: the live set above is verified functionality; further changes need a new manifest and exact approval.

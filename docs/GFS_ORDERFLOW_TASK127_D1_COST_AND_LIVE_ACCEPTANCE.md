@@ -29,3 +29,4 @@
 ## 5. Status
 - Task123 lifecycle live evidence BLOCKED; Task124 PASS; Task125 deploy PASS, tester acceptance BLOCKED; Task126 PASS except tester and orders; Task127 item 1 PASS, items 2–4 BLOCKED (approval, identity, test window), item 5 PASS (monitored), items 6–8 PASS for the work possible.
 - S0–S9: 39/44 = 88.6% unchanged. Not 100%.
+- Correction (Task128): the identity mismatch above was a filtering error; the registered account was available. See the Task128 report.

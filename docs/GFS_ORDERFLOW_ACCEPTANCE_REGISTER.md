@@ -215,3 +215,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task126 (2026-12-23)
 39/44 unchanged. O01-O23 statuses restated in docs/GFS_ORDERFLOW_TASK126_LIVE_ACCEPTANCE_AND_CLOSURE.md section 6.
+
+## Task128 (2026-12-23)
+39/44 unchanged. Live evidence today (no gate in the 44): 30-minute lifecycle T0/+10/+20/+25 delivered, review instead of expiry, COD VPL/label/notice/retention. See docs/GFS_ORDERFLOW_TASK128_MIGRATION_AND_LIVE_ACCEPTANCE.md.

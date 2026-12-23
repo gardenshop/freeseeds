@@ -3588,3 +3588,5 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - Live (Task125): API getfreeseeds-api-staging 34b2914d, Admin getfreeseeds-admin-staging ff34d927.
 
 - Meta phone number display name "Get Free Seeds": In Review (2026-12-23), quality Medium; earlier submissions rejected.
+
+- Live (Task128): API 34b2914d, Admin ff34d927 unchanged; D1 getfreeseeds-staging ledger 0075 (indexes whatsapp_events_correlation_idx, whatsapp_events_type_status_created_idx), 454.6 MB. Drift manifest GFS-V2-TASK128-LIVE. Remote Wrangler commands pin CLOUDFLARE_ACCOUNT_ID=cb5066a6d71ecdee0bd7ed8aacb4d3c2.
