@@ -97,7 +97,11 @@ async function say(from, input, extra = {}) {
   const base = { from, id: `rt-${from}-${++sequence}`, timestamp: String(Math.floor(Date.now() / 1000)) };
   const context = typeof input === "string" ? undefined : promptContext(from);
   const message = typeof input === "string" ? { ...base, type: "text", text: { body: input } } : { ...base, type: "interactive", interactive: input, ...(context ? { context: { id: context } } : {}) };
-  const response = await webhook([{ ...message, ...extra }]);
+  const sentAt = logs.length;
+  let response = await webhook([{ ...message, ...extra }]);
+  // Task124 root cause of the intermittent webhook 500: the local wrangler dev ProxyWorker drops the connection ("Network connection lost") before the Worker answers; production is unaffected. The same event id is replayed once (inbound de-duplication makes it idempotent) and the retry is printed as a NOTE.
+  if (response.status === 500) await new Promise((resolve) => setTimeout(resolve, 2000));
+  if (response.status === 500 && logs.slice(sentAt).join("").includes("Network connection lost")) { console.log(`NOTE webhook ${message.id} retried once after the local ProxyWorker connection loss`); response = await webhook([{ ...message, ...extra }]); }
   if (!response.ok) throw new Error(`WEBHOOK_${response.status}`);
   return message;
 }
@@ -359,7 +363,8 @@ try {
       await say(from, button("CONFIRM_ORDER"));
       const intent = intentOf(from);
       const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: PHONE }, statuses: [{ id: intent?.presentation_message_id, status: "delivered", timestamp: String(Math.floor(Date.now() / 1000) + 1), recipient_id: from }] } }] }] });
-      await (await fetch(`${API}/webhooks/whatsapp`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}` }, body })).arrayBuffer();
+      // Task124: a status callback is idempotent; replay it when the local ProxyWorker drops the connection.
+      for (let attempt = 0; attempt < 3; attempt += 1) { try { const sentStatus = await fetch(`${API}/webhooks/whatsapp`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}` }, body }); await sentStatus.arrayBuffer(); if (sentStatus.ok) break; } catch { /* retry */ } await new Promise((resolve) => setTimeout(resolve, 1500)); }
       return intentOf(from);
     };
     const tick = async (minutes) => {
@@ -383,10 +388,10 @@ try {
     await tick(31);
     // Task087 (GFS-REMINDER-DELIVERY-001): a customer no reminder reached is held for operator review, never expired silently.
     check("30 minutes: an order whose customer no reminder reached is held for review, not expired", intentOf("923000000214").state !== "EXPIRED" && orderOf("923000000214").state !== "EXPIRED" && count(`order_intent_reviews WHERE order_id='${unpaid.order_id}' AND reason='NO_REMINDER_DELIVERED' AND resolved_at IS NULL`) === 1, intentOf("923000000214").state);
-    check("30 minutes: silence expires the order and never converts it to COD", intentOf("923000000212").state === "EXPIRED" && orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0, `${intentOf("923000000212").state} ${orderOf("923000000212").state}`);
+    check("30 minutes: silence never expires or converts the order; it is held for review (Task123)", intentOf("923000000212").state !== "EXPIRED" && orderOf("923000000212").state === "DETAILS_COMPLETED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0, `${intentOf("923000000212").state} ${orderOf("923000000212").state}`);
     check("30 minutes: the confirmed order is left alone", orderOf("923000000213").state === "COD_PENDING" && intentOf("923000000213").state === "CONFIRMED_COD");
     await say("923000000212", button("PAY_COD"));
-    check("30 minutes: a late COD tap confirms nothing", orderOf("923000000212").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 0);
+    check("30 minutes: a late COD tap on a held order is explicit consent and confirms once (Task123)", orderOf("923000000212").state === "COD_PENDING" && count(`cod_order_details WHERE order_id='${silent.order_id}'`) === 1);
 
     // Task076: T+25, Urdu reminder, duplicates, method switching, late receipt and expiry, in the real Worker with its scheduler.
     const lifecycle = await present("923000000215", "ur");
@@ -406,9 +411,9 @@ try {
     await tick(26); await tick(27);
     check("30 minutes: repeated scheduler ticks send no second reminder", t25Count() === 1 && count(`outbound_messages WHERE kind='ORDER_INTENT_T10' AND order_id='${lifecycle.order_id}'`) <= 1);
     await tick(31);
-    check("30 minutes UR: expiry at +30 ends the order, nothing is paid or COD", intentOf("923000000215").state === "EXPIRED" && orderOf("923000000215").state === "EXPIRED" && count(`cod_order_details WHERE order_id='${lifecycle.order_id}'`) === 0, `${intentOf("923000000215").state} ${orderOf("923000000215").state}`);
+    check("30 minutes UR: +30 never expires the order (held for review); nothing is paid or COD (Task123)", intentOf("923000000215").state !== "EXPIRED" && orderOf("923000000215").state !== "EXPIRED" && count(`cod_order_details WHERE order_id='${lifecycle.order_id}'`) === 0, `${intentOf("923000000215").state} ${orderOf("923000000215").state}`);
     await say("923000000215", "x", { type: "image", text: undefined, image: { id: "synthetic-runtime-media", mime_type: "image/png" } });
-    check("30 minutes: a receipt after expiry never marks the order paid or revives it", orderOf("923000000215").state === "EXPIRED" && orderOf("923000000215").payment_status !== "PAID" && count(`payments WHERE order_id='${lifecycle.order_id}' AND approved_amount IS NOT NULL`) === 0, `${orderOf("923000000215").state} ${orderOf("923000000215").payment_status}`);
+    check("30 minutes: a receipt after +30 never marks the order paid on its own (Task123)", orderOf("923000000215").state !== "EXPIRED" && orderOf("923000000215").payment_status !== "PAID" && count(`payments WHERE order_id='${lifecycle.order_id}' AND approved_amount IS NOT NULL`) === 0, `${orderOf("923000000215").state} ${orderOf("923000000215").payment_status}`);
     check("30 minutes: nobody else's order was touched by these ticks", orderOf("923000000213").state === "COD_PENDING");
 
     // Shipment notices, switched on in this local runtime only. This contact has verified free evidence.

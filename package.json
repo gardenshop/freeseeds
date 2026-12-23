@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@resvg/resvg-wasm": "2.6.2",
-    "hono": "4.13.16",
+    "hono": "4.13.28",
     "zod": "^4.6.7"
   },
   "devDependencies": {
