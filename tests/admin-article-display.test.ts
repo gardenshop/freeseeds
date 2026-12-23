@@ -77,6 +77,17 @@ describe("Task131 Admin article display and search", () => {
     expect(byNumber.orders.map((order) => order.id)).toEqual(["o1002"]);
   });
 
+  it("auto-refresh delivers a newly allocated article through the change feed", async () => {
+    const { sqlite, db } = fixture();
+    const later = "2026-12-23T14:05:00.000Z";
+    sqlite.prepare("INSERT INTO tracking_references(order_id,reference,prefix,month,sequence,allocated_by,allocated_at) VALUES('o1004','VPL26121102','VPL','2612',1102,'SYSTEM:TEST',?)").run(later);
+    sqlite.prepare("INSERT INTO outbox_jobs(id,idempotency_key,kind,entity_id,payload_json,status,attempts,available_at,created_at,updated_at) VALUES('j1','order_fulfillment:o1004','ORDER_FULFILLMENT_NOTICE','o1004','{}','PENDING',0,?,?,?)").run(later, later, later);
+    const response = await call(db, `/api/orders/changes?archived=active&pageSize=25&tab=all&page=1&sinceUpdatedAt=${encodeURIComponent(now)}&sinceId=o9999`);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { changed: Listed["orders"] };
+    expect(body.changed.map((order) => [order.id, order.assignedArticle])).toEqual([["o1004", "VPL26121102"]]);
+  });
+
   it("uses the unique index for article search and primary-key lookups for display", () => {
     const { sqlite } = fixture();
     const search = sqlite.prepare("EXPLAIN QUERY PLAN SELECT tr.order_id FROM tracking_references tr WHERE tr.prefix=? AND tr.month=? AND tr.sequence=?").all("VPL", "2612", 1101) as Array<{ detail: string }>;
