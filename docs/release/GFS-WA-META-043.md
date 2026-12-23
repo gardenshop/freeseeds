@@ -42,3 +42,10 @@ Reuses META-042 evidence. Integrated candidate: branch `gfs-043-rc` = PR #52 (10
 - The +1 555 897 9372 number is Meta's single test number for the QA app (free for 90 days), in the "Garden Shop" WABA that shows 0 deliveries and $0.00, separate from the WABA with 15,036 deliveries. Its display name reads "Hoja Seeds", which could not be proven cosmetic. The Hoja-labelled WABA is not subscribed to the QA app.
 - `scripts/qa/meta-test-transport.ts` forbids phone ID 856755960854355. Removing it was blocked as a guard change and was not made; it needs the owner's explicit confirmation.
 - Real replies also need the QA app's access token and app secret on the QA Worker (set by the owner without showing them), the transport variables, a recipient allowlist hash, and recipient verification on the test number (OTP entered by the owner).
+
+## META-045 sender isolation findings (2026-12-23, read-only, Meta Business Settings)
+- Test sender phone ID 856755960854355 sits in WABA 1547337179939904, named "Garden Shop", owned by portfolio "Garden Shop", with no payment method and exactly one linked number. It is the QA app's single test number.
+- The production WABA is 2616648355452496 ("Get Free Seeds", card on file). Three separate "Hoja Seeds" messaging accounts and a WhatsApp Business App exist in the portfolio; none is the test WABA.
+- QA app 1719046063273181 has one assigned person and no connected assets; the separate "Hoja Lead Integration" app is not linked to the test WABA in anything visible.
+- Verdict: no asset relationship to Hoja or production was found; "Hoja Seeds" is the number's display name. This cannot be proven by Meta's UI alone, so the QA-only allowlist change stays a proposal until the owner approves it. The proposal is kept outside Git for review.
+- The dashboard "messages" sample was sent to the QA callback twice. Worker log tailing returned no output, so processing is NOT verified. The QA Worker holds a random app secret, so it would reject a dashboard-signed sample until the owner puts the real QA app secret on the QA Worker.
