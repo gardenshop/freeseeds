@@ -1,0 +1,36 @@
+# GFS-WA-META-043 (2026-12-23)
+
+Reuses META-042 evidence. Integrated candidate: branch `gfs-043-rc` = PR #52 (105c91c) + race fix (0cd0335) + META-042 docs (76a79c1) + audit fixes.
+
+## Sender authorization result
+- Owner authorized +1 555 897 9372 as sender with the condition "verify it is a Meta-provided QA resource and does not belong to Hoja or production".
+- WhatsApp Manager (portfolio 568026370701542, WABA "Garden Shop") lists the number with display name "Hoja Seeds", status Connected, quality High, and the banner "Missing valid payment method: free tier conversations can only be initiated by your customers".
+- The condition fails: the number is Hoja-branded and connected. No token was generated, nothing was sent, no recipient was registered. Handset QA stays BLOCKED until the owner supplies a clean sender (steps in the final report).
+- The two owner-supplied recipient numbers (kept out of Git) stay test recipients only; their WhatsApp accounts are not migrated.
+
+## WEBHOOK_500 (root cause found)
+- The 500 body was `Error: Network connection lost` from miniflare `entry.worker.js`, not application code.
+- The runtime harness keeps its local D1 SQLite in the OS temp folder. On this machine TEMP is on a 5400 rpm HDD (F:), so each webhook took 4-9 s and the local proxy dropped the connection at a varying step (10/11 to 18/19).
+- With TEMP and TMP on the SSD (C:) the harness passed 120/120, twice on the RC and once after the dependency update. Run the harness with TEMP on an SSD.
+
+## Dependency audit
+- `npm audit fix` (no force) cleared semver and vite; hono pinned 4.13.16 -> 4.13.28 (patch, exact). `npm audit`: 0 vulnerabilities. Unit 1357/1357, build, lint and runtime 120/120 repeated after the change.
+
+## QA credentials
+- QA-only `QA_CONTROL_KEY` and `META_APP_SECRET` were regenerated and set with `wrangler secret put` on `getfreeseeds-api-qa` only (account cb5066a6...). They are stored outside Git in the owner's home folder. Production secrets untouched.
+- The RC was deployed to the QA Worker only.
+
+## Release gates
+- Config parity: `PARITY_OK` for api (live version 2fcd99b4-e820-40fb-ad57-c351162f57a0) and admin (fafa2563-d755-41af-8190-6695f9b847f4). The API live version is the rollback target.
+- Schema: no new migration in the RC; QA D1 reports no migrations to apply.
+- Rollback: redeploy API version 2fcd99b4... (`wrangler rollback`); `capi.delivery` unchanged; never reverse D1.
+- Production deploy: NOT done; needs owner approval.
+
+## CAPI (read-only, 2026-12-23)
+- LeadSubmitted SENT 34 (last send 2026-12-22T15:10:15Z). UNKNOWN_ACCEPTANCE: LeadSubmitted 2 (META_CAPI_NETWORK, META_CAPI_500 code 2), QualifiedLead 1 (META_CAPI_NETWORK). Outcome unknown, so never resent (Meta does not dedupe messaging events).
+- Purchase FAILED 2: both `META_CAPI_DISABLED_UNTIL_CLEAN_EVENT_SOURCE` in October 2026 after 5 attempts; expired, never resent or redated.
+- Legacy Lead QUARANTINED_CAPI_RELEASE_OFF 2971. Config: `capi.delivery` ON only; no `capi.phone_match`, no `capi.single_event`.
+- No fresh eligible Purchase candidate. Ad attribution is not proven by API acceptance and was not measured separately.
+
+## Meta error #1634013
+- Still unverified. It appears in the owner's unpublished standalone editing session on the active ad. Reproducing or repairing it means working in the active ad's editor, which GFS-ADS-READONLY-001 forbids. Ads Manager still shows "Review and publish" for the owner's pending edit; it was not touched.

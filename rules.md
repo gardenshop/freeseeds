@@ -712,3 +712,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Confirm whether a brief id names a campaign, ad set or ad before acting; `120255790574660054` is a campaign.
 - The QA app `1719046063273181` is offered only the prohibited Meta test sender. Do not generate a token or send from it. A clean sender needs an owner-registered QA WABA number, with the owner entering the OTP.
 - A button tap that loses the conversation save to an unrelated state_data write is merged and saved again (max three); any other conflict is unchanged. Findings: `docs/release/GFS-WA-META-042.md`.
+
+## GFS-WA-META-043 (2026-12-23): sender check and runtime harness
+- The owner authorized +1 555 897 9372 as a test sender only if it is a Meta-provided QA resource that does not belong to Hoja or production. WhatsApp Manager shows it as "Hoja Seeds", Connected, in the Garden Shop WABA, so it fails that condition. Do not tokenise or send from it. Handset QA needs a clean sender the owner registers; the owner enters any OTP.
+- The two owner-supplied test numbers (kept out of Git) are recipients only; never migrate their accounts.
+- Run `npm run test:runtime` with TEMP and TMP on an SSD. On a hard disk the local D1 is slow enough that miniflare drops the connection (`WEBHOOK_500`, "Network connection lost").
+- QA secrets are regenerated with `wrangler secret put` on the QA Worker only, kept outside Git.
