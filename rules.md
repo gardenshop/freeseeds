@@ -734,3 +734,16 @@ No production test runs during the freeze. Before any future authorized producti
 - `TESTER_PAID_ALLOWANCE_RECIPIENTS` holds only the registered tester (suffix 1810); set by piping from D1, never printed. A window needs a signed-in tester WhatsApp Web tab kept open; if it disappears, restore the flags at once.
 - `wrangler deploy --outdir` is relative to the config folder (`apps/<app>/`); hash the uploaded bundle there.
 - Freeze: the live set above is verified functionality.
+
+## GFS-QA-SCOPE-001 (owner, Task133; permanent; refines GFS-WA-QA-001)
+
+- Run the full isolated QA suite (`node scripts/qa/acceptance.mjs`) only when the API release bundle SHA-256 changes, and always before releasing a changed API hash.
+- For the same exact API hash, cite the previous complete QA result (hash, QA Worker version, PASS/TOTAL, time) and run focused tests for any changed Admin, configuration or documentation work.
+- After each code change: reproduce the issue, repair it, retest (focused tests, then the affected regression).
+
+## GFS-TASK133-PROTOCOLS-001 (permanent)
+
+- Live set: API config version f1dc359d (code 8ea5893, bundle 96580434...), Admin 66f4f306, ledger 0075; `docs/release/GFS-V2-TASK133-LIVE.manifest.json` supersedes Task132 for drift (private baseline `.audit-local/gfs-v2-task133-private.json`). Rollback unchanged; never reverse D1.
+- Record a new drift baseline only after tester windows close, so window config versions are not reported as drift.
+- Before calling an automatic expiry a Task123 defect, compare its time with the deploy time of the first API containing `60e8ea8`; earlier expiries are history, never revived automatically.
+- Freeze: the live set above is verified functionality.

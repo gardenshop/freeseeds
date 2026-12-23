@@ -230,3 +230,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task132 (2026-12-23)
 39/44 unchanged. Live: Admin article display and search for direct COD, automatic COD and verified Advance; billing repair live (tester charge path). Tester windows not run (session unavailable). See docs/GFS_ORDERFLOW_TASK132_TRACKING_FIX_RELEASE_AND_FINAL_ACCEPTANCE.md.
+
+## Task133 (2026-12-23/24)
+39/44 unchanged. Device-observed: EN/UR protected tester checkout to the held Advance screen, JazzCash/Easypaisa instructions and QR images, cancellation-closed restart. Live (D1): reminders, consent-based COD (3 in 24 h), operator review instead of expiry, VPL/RGL allocation. Synthetic only: two-button card and COD tap on device, reminder consent button, receipt races. See docs/GFS_ORDERFLOW_TASK133_TESTER_ACCEPTANCE_AND_OPERATIONS_CLOSE.md.

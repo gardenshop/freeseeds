@@ -4442,3 +4442,6 @@ Tracking "missing" in Admin was a display/search defect: allocation, label, noti
 
 ## Task132 (2026-12-23)
 8ea5893 live after all gates (QA 139/139, vitest 1312/1312, runtime 120/120, tsc/ESLint 0, audit 0 after dev-only fix f97ce55): API 6de821e5 (96580434...) 22:36 PKT, Admin 66f4f306 (fca0ab69...) 22:37 PKT, ledger 0075, NO_DRIFT vs GFS-V2-TASK132-LIVE. Live Admin shows and searches VPL/RGL articles (direct COD, automatic COD, verified Advance). Tester windows blocked: WhatsApp Web tab closed, nothing sent, flags restored (version 89c983e2). Report: docs/GFS_ORDERFLOW_TASK132_TRACKING_FIX_RELEASE_AND_FINAL_ACCEPTANCE.md
+
+## Task133 (2026-12-23/24)
+GFS-QA-SCOPE-001 added. Live API config version f1dc359d (code 8ea5893, bundle 96580434...), Admin 66f4f306, ledger 0075, NO_DRIFT vs GFS-V2-TASK133-LIVE. Protected EN and UR tester windows completed on device (held orders, QR images, cleanup via Admin, flags restored after each); 27 messages, 540 milli-USD reserved (~USD 0.405), no billing incident. Task123 no-expiry verified live: the 10 automatic expiries all predate the first Task123 API (16:42 PKT); since then overdue intents go to operator review. 24 h D1 measurement available after 17:57 PKT 2026-12-24. Report: docs/GFS_ORDERFLOW_TASK133_TESTER_ACCEPTANCE_AND_OPERATIONS_CLOSE.md
