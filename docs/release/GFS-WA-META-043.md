@@ -34,3 +34,11 @@ Reuses META-042 evidence. Integrated candidate: branch `gfs-043-rc` = PR #52 (10
 
 ## Meta error #1634013
 - Still unverified. It appears in the owner's unpublished standalone editing session on the active ad. Reproducing or repairing it means working in the active ad's editor, which GFS-ADS-READONLY-001 forbids. Ads Manager still shows "Review and publish" for the owner's pending edit; it was not touched.
+
+## META-044 closure (2026-12-23)
+- QA E2E `scripts/qa/acceptance.mjs` against the QA Worker running this candidate: 139/139, no failures (about 45 minutes; each control call takes 0.5-0.9 s).
+- QA webhook: callback `https://getfreeseeds-api-qa.get-free-seeds.workers.dev/webhooks/whatsapp` verified and saved in app 1719046063273181 with a fresh QA-only verify token (set on the QA Worker only, kept outside Git). GET challenge: right token 200, wrong token 403. Field `messages` subscribed. The dashboard "Send to My Server" sample was not sent.
+- The app page states: unpublished apps receive only test webhooks sent from the dashboard; no real messages, including from admins, developers and testers, until the app is published.
+- The +1 555 897 9372 number is Meta's single test number for the QA app (free for 90 days), in the "Garden Shop" WABA that shows 0 deliveries and $0.00, separate from the WABA with 15,036 deliveries. Its display name reads "Hoja Seeds", which could not be proven cosmetic. The Hoja-labelled WABA is not subscribed to the QA app.
+- `scripts/qa/meta-test-transport.ts` forbids phone ID 856755960854355. Removing it was blocked as a guard change and was not made; it needs the owner's explicit confirmation.
+- Real replies also need the QA app's access token and app secret on the QA Worker (set by the owner without showing them), the transport variables, a recipient allowlist hash, and recipient verification on the test number (OTP entered by the owner).

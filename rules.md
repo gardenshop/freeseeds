@@ -718,3 +718,9 @@ No production test runs during the freeze. Before any future authorized producti
 - The two owner-supplied test numbers (kept out of Git) are recipients only; never migrate their accounts.
 - Run `npm run test:runtime` with TEMP and TMP on an SSD. On a hard disk the local D1 is slow enough that miniflare drops the connection (`WEBHOOK_500`, "Network connection lost").
 - QA secrets are regenerated with `wrangler secret put` on the QA Worker only, kept outside Git.
+
+## GFS-WA-META-044 (2026-12-23): QA webhook and handset prerequisites
+- The QA app `1719046063273181` has its callback set to the QA Worker with a QA-only verify token and the `messages` field subscribed. While the app is unpublished Meta delivers only dashboard test webhooks, so a real handset message needs owner-approved publication.
+- The +1 555 897 9372 number is the QA app's Meta test number in a zero-traffic WABA, but it is displayed as "Hoja Seeds" and its phone ID stays in `FORBIDDEN_TEST_SENDERS` until the owner confirms in writing that the guard may change. Never use the production WABA that has real delivery history.
+- Tokens and the app secret go onto the QA Worker only, by `wrangler secret put` from the clipboard; never through chat, screenshots or Git.
+- QA acceptance on the release candidate: 139/139.
