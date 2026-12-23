@@ -674,3 +674,10 @@ No production test runs during the freeze. Before any future authorized producti
 - A Meta test number, when used, lives in its own QA app so production webhook subscriptions are never changed. No payment method and no paid test messages.
 - Simulated purchases and QA events never go to the production conversion dataset. A STOP opt-out is never removed to enable a test.
 - Rollback: deleting the QA Worker and its four resources has no effect on production.
+
+## GFS-TASK123-PROTOCOLS-001 (owner, Task123, 2026-12-23; permanent)
+
+- Timer origin: the 30-minute lifecycle T0 is the moment the order reaches DETAILS_COMPLETED (order creation). Delivery receipts, payment selection and method changes never move T0. Stages are T+10, T+20, T+25, T+30 from that origin.
+- No automatic expiry of a genuine order. Missing consent, ambiguous receipts, a disabled fallback or undelivered required notices go to operator review. Only the operator (or the customer cancelling) expires or cancels. Held test orders keep their cleanup expiry. No retrospective conversion of historical orders.
+- Consent: COD fallback applies only after the customer explicitly accepts it (payment-method tap on the disclosed Advance screen, or the ACCEPT_COD_FALLBACK button on a reminder); the exact transmitted text hash and event hash are recorded. Confirm Order alone never authorizes. Do not restore the Order Summary paragraph.
+- Tester billing: paid messaging is allowed only to the two numbers the owner authorized in Task123, capped at USD 1 total, only after the exact artifact is approved and actual account pricing and free-tier state are verified; stop if cost cannot be bounded. No global billing change, no paid message to any other recipient. Official rates (Pakistan, from 2026-10-01): service USD 0.015 per delivered message after 1,000 free per phone number per month.

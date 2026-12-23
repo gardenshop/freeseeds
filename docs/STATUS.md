@@ -4411,3 +4411,6 @@ API 7fa8451b (c0aa95a, visual cards off) live, NO_DRIFT. Candidate 4faaf52 (TEST
 
 ## Task122 (2026-12-12)
 API `fd3a5cdb` (84904bb, bundle `3d17f862...34e2`) and Admin `736cdf5a` live, ledger 0062, NO_DRIFT (`GFS-V2-TASK121-LIVE.manifest.json`). Final audit: `docs/GFS_ORDERFLOW_TASK122_FINAL_AUDIT.md`. Acceptance 39/44 unchanged; first genuine VPL allocations 26121000-26121004 verified.
+
+## Task123 (2026-12-23)
+Candidate (DETAILS_COMPLETED recovery: T0 at order creation, no automatic expiry, explicit COD consent button on T+10/T+20, T+25 advisory, Admin countdown) built and tested locally (vitest 1292/1292, tsc, ESLint). NOT deployed; awaits exact-artifact approval. Live is API 2fcd99b4 / Admin fafa2563 (others deployed after Task122; DRIFT vs the Task121 manifest). Runtime acceptance fails at HEAD independently of this change. Acceptance 39/44 unchanged. Report: docs/GFS_ORDERFLOW_TASK123_DETAILS_COMPLETED_RECOVERY.md

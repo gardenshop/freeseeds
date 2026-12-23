@@ -3741,3 +3741,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task118: RGL2611 confirmed intentional; 6b5bf07 deployed as successor 5ed0b2e (never deletes quarantined labels); visual checkout implemented as candidate c0aa95a, off by default.
 - Task119: c0aa95a deployed dark as approved; live visual test needs a tester-only mode (candidate 4faaf52, new hash, own approval); legacy low-number articles closed.
 - Task120/121: Order Summary free of fallback text; Advance Special Note plus method-tap authorization; OFFER and SUMMARY text-only; PAYMENT card public (owner). Task122: final design frozen under GFS-CHECKOUT-CONTENT-FREEZE-001; audit only, no new features; GFS-STABLE-V2.0 stays reserved.
+
+- Task123 (owner): timer origin = DETAILS_COMPLETED; no automatic expiry of genuine orders (review instead); explicit COD-fallback consent on reminders; paid test only to the two named testers, USD 1 cap, only after exact-artifact approval and verified account pricing. Pakistan service rate USD 0.015 per delivered message after 1,000 free per number per month (official, 2026-10-01).

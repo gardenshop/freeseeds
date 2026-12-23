@@ -138,7 +138,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     sqlite.exec(readFileSync("migrations/0052_whatsapp_lead_accounting_and_billing_incidents.sql", "utf8"));
   });
 
-  it("anchors T0 and all stages to the first qualifying provider timestamp", async () => {
+  it("anchors T0 and all stages to DETAILS_COMPLETED (intent creation), never the delivery time", async () => {
     const started = Date.parse("2026-11-25T10:00:00.000Z");
     vi.useFakeTimers();
     vi.setSystemTime(started + 90_000);
@@ -151,11 +151,11 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(await anchorOrderIntentOnDelivery(db, "intent-synthetic", "wamid-synthetic-options", new Date(started + 90_000))).toBe(true);
     expect(await anchorOrderIntentOnDelivery(db, "intent-synthetic", "wamid-synthetic-options", new Date(started + 90_000))).toBe(false);
     const intent = sqlite.prepare("SELECT state,presented_at,deadline_at FROM order_confirmation_intents WHERE intent_id=?").get("intent-synthetic");
-    expect(intent).toEqual({ state: "AWAITING_DECISION", presented_at: new Date(started + 60_000).toISOString(), deadline_at: new Date(started + 60_000 + ORDER_INTENT_DURATION_MS).toISOString() });
+    expect(intent).toEqual({ state: "AWAITING_DECISION", presented_at: new Date(started).toISOString(), deadline_at: new Date(started + ORDER_INTENT_DURATION_MS).toISOString() });
     expect(sqlite.prepare("SELECT stage_minutes,due_at,status FROM order_confirmation_intent_stages ORDER BY stage_minutes").all()).toEqual([
-      { stage_minutes: 10, due_at: new Date(started + 11 * 60_000).toISOString(), status: "PENDING" },
-      { stage_minutes: 25, due_at: new Date(started + 26 * 60_000).toISOString(), status: "PENDING" },
-      { stage_minutes: 30, due_at: new Date(started + 31 * 60_000).toISOString(), status: "PENDING" }
+      { stage_minutes: 10, due_at: new Date(started + 10 * 60_000).toISOString(), status: "PENDING" },
+      { stage_minutes: 25, due_at: new Date(started + 25 * 60_000).toISOString(), status: "PENDING" },
+      { stage_minutes: 30, due_at: new Date(started + 30 * 60_000).toISOString(), status: "PENDING" }
     ]);
     expect(ORDER_INTENT_VERSION).toBe("GFS-ORDERFLOW-INTENT-030-V1");
   });

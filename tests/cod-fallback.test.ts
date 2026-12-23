@@ -129,13 +129,15 @@ describe("Task087 COD fallback on migration 0061", () => {
 
   it("never converts without the feature switch, without authorization, or when nobody was warned", async () => {
     seed(); await authorize(); warned();
-    expect(await expireDueOrderIntents(makeDb(), at(30))).toBe(1);
-    expect(order()).toEqual({ state: "EXPIRED", payment_status: "EXPIRED" });
+    expect(await expireDueOrderIntents(makeDb(), at(30))).toBe(0);
+    expect(order()).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT json_extract(details_json,'$.reason') r FROM order_intent_reviews").get()).toEqual({ r: "FALLBACK_DISABLED" });
     expect(count("cod_order_details")).toBe(0);
 
     sqlite.close(); sqlite = new DatabaseSync(":memory:"); applyMigrations(); seed(); warned();
-    expect(await expireDueOrderIntents(makeDb(), at(30), { codFallbackEnabled: true })).toBe(1);
-    expect(order()).toEqual({ state: "EXPIRED", payment_status: "EXPIRED" });
+    expect(await expireDueOrderIntents(makeDb(), at(30), { codFallbackEnabled: true })).toBe(0);
+    expect(order()).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING" });
+    expect(sqlite.prepare("SELECT json_extract(details_json,'$.reason') r,json_extract(details_json,'$.fallbackAuthorized') a FROM order_intent_reviews").get()).toEqual({ r: "NO_CONSENT", a: 0 });
     expect(count("cod_order_details")).toBe(0);
 
     sqlite.close(); sqlite = new DatabaseSync(":memory:"); applyMigrations(); seed(); await authorize();

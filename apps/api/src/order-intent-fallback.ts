@@ -80,7 +80,14 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
     await openOrderIntentReview(db, input.intentId, input.orderId, "LATE_PAYMENT_EVIDENCE", { remindersDelivered }, now);
     return { outcome: "REVIEW", remindersDelivered };
   }
-  if (!authorization || !input.codFallbackEnabled) return { outcome: "NOT_AUTHORIZED", remindersDelivered };
+  // Task123: no automatic expiry. Missing consent (or a disabled fallback) is held for the operator, never expired.
+  // Held test orders are never customers: they keep the scheduled cleanup expiry.
+  const testOrder = await db.prepare("SELECT test_order FROM orders WHERE id=?").bind(input.orderId).first<{ test_order: number }>();
+  if (Number(testOrder?.test_order ?? 0) === 1 && (!authorization || !input.codFallbackEnabled)) return { outcome: "NOT_AUTHORIZED", remindersDelivered };
+  if (!authorization || !input.codFallbackEnabled) {
+    await openOrderIntentReview(db, input.intentId, input.orderId, "FALLBACK_NOT_DELIVERABLE", { remindersDelivered, reasons, fallbackAuthorized: Boolean(authorization), reason: authorization ? "FALLBACK_DISABLED" : "NO_CONSENT" }, now);
+    return { outcome: "REVIEW", remindersDelivered };
+  }
 
   const nowIso = now.toISOString();
   const conversionId = crypto.randomUUID();

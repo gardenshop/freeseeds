@@ -272,6 +272,16 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
 
   const count = (sql: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get() as { count: number }).count);
   const intent = () => sqlite.prepare("SELECT intent_id,order_id,state,deadline_at,presentation_message_id FROM order_confirmation_intents").get() as { intent_id: string; order_id: string; state: string; deadline_at: string | null; presentation_message_id: string };
+  // Task123: no automatic expiry. An unconsented request is held for review; only the operator expires it (mirrors the audited Admin path).
+  const operatorExpire = async () => {
+    expect(await expireDueOrderIntents(db, new Date())).toBe(0);
+    expect(sqlite.prepare("SELECT COUNT(*) AS c FROM order_intent_reviews WHERE resolved_at IS NULL").get()).toEqual({ c: 1 });
+    const row = intent();
+    sqlite.prepare("UPDATE orders SET state='EXPIRED',payment_status='EXPIRED' WHERE id=?").run(row.order_id);
+    sqlite.prepare("UPDATE order_confirmation_intents SET state='EXPIRED' WHERE intent_id=?").run(row.intent_id);
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='EXPIRED' WHERE state IN ('REVIEW','PAYMENT_METHOD','PAYMENT_PENDING','COD_CONFIRM')").run();
+    sqlite.prepare("UPDATE order_intent_reviews SET resolved_at=?,resolved_by='synthetic-admin',resolution='EXPIRED_BY_OPERATOR' WHERE intent_id=?").run(new Date().toISOString(), row.intent_id);
+  };
 
   async function reachOptions(locale: "en" | "ur") {
     await enableAuditedCodPolicy();
@@ -342,6 +352,27 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, env());
       expect(sends).toHaveLength(sentBefore + 1);
       expect([count("orders"), count("cod_order_details"), count("audit_log WHERE action='COD_ORDER_CONFIRMED'")]).toEqual([1, 1, 1]);
+    } finally { codFallbackOn = false; }
+  });
+
+  it.each(["en", "ur"] as const)("Task123: the T+10 reminder offers explicit consent; the tap records it against the exact text and converts at T+30 (%s)", async (locale) => {
+    codFallbackOn = true;
+    try {
+      await reachOptions(locale);
+      await sendReminder();
+      const reminderBody = body();
+      expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD", "ACCEPT_COD_FALLBACK"]);
+      expect(reminderBody).toContain(locale === "ur" ? "COD کی اجازت" : "tap \"Allow COD\"");
+      expect(reminderBody).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
+      if (locale === "ur") expect(reminderBody).not.toMatch(/Rs\.|PKR/);
+      expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
+      await inbound(tap("ACCEPT_COD_FALLBACK"));
+      expect(sqlite.prepare("SELECT cod_total_pkr,advance_total_pkr,consent_action,locale,disclosure_sha256 FROM order_intent_cod_fallback_authorizations").all()).toEqual([{ cod_total_pkr: 250, advance_total_pkr: 125, consent_action: "PAY_ADVANCE", locale, disclosure_sha256: createHash("sha256").update(reminderBody).digest("hex") }]);
+      expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
+      expect(count("cod_order_details")).toBe(0);
+      vi.setSystemTime(Date.now() + 20 * 60_000);
+      expect(await expireDueOrderIntents(db, new Date(), { codFallbackEnabled: true })).toBe(1);
+      expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
     } finally { codFallbackOn = false; }
   });
 
@@ -472,7 +503,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     const first = intent();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 60_000);
-    await expireDueOrderIntents(db, new Date());
+    await operatorExpire();
     expect(intent().state).toBe("EXPIRED");
     await inbound(tap("PAY_COD"));
     expect(buttons()).toEqual(["START"]);
@@ -530,7 +561,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 60_000);
-    await expireDueOrderIntents(db, new Date());
+    await operatorExpire();
     expect(intent().state).toBe("EXPIRED");
     publishSyntheticWelcome();
     await inbound(tap("START"));
@@ -649,7 +680,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     confirmedOnce(deadline);
   });
 
-  it.each(["en", "ur"] as const)("skips reminders with a recorded reason and still expires on time without a free window (%s)", async (locale) => {
+  it.each(["en", "ur"] as const)("skips reminders with a recorded reason and is held for review, never expired, without a free window (%s)", async (locale) => {
     const { runtime, say } = await reachOptionsWithoutFreeWindow(locale);
     const accounting = () => sqlite.prepare("SELECT inbound_event_hash,outcome,reason_code FROM whatsapp_lead_accounting ORDER BY inbound_event_hash").all();
     const answered = accounting();
@@ -678,9 +709,10 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     expect(count("audit_log WHERE action='ORDER_INTENT_REVIEW_OPENED'")).toBe(1);
     expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=30").get()).toEqual({ status: "SUPPRESSED", last_error: "ORDER_INTENT_UNDER_REVIEW" });
     expect(await expireDueOrderIntents(db, new Date())).toBe(0);
+    // Task123: the held order is still alive, so the customer's own COD amount tap is explicit consent and confirms once.
     await say(tap("PAY_COD"));
-    expect(count("cod_order_details")).toBe(0);
-    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "DETAILS_COMPLETED", payment_status: "PENDING" });
+    expect(count("cod_order_details")).toBe(1);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
     expect(sends.length).toBeGreaterThan(sentBefore);
   });
 
@@ -782,16 +814,25 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     confirmedOnce(deadline);
   });
 
-  it.each(["en", "ur"] as const)("answers a COD tap after T+30 with the expiry notice and no order change (%s)", async (locale) => {
+  it.each(["en", "ur"] as const)("Task123: a COD tap after T+30 on an unexpired request is honoured once as explicit consent (%s)", async (locale) => {
     await reachOptions(locale);
-    // Task087: the customer received a reminder, so expiry (not operator review) applies.
     sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
-    const sentBefore = sends.length;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 60_000);
     await inbound(tap("PAY_COD"));
     await inbound(tap("PAY_COD"));
-    expect(sends.length).toBeGreaterThan(sentBefore);
+    expect(body()).not.toContain(locale === "ur" ? "میعاد ختم" : "has expired");
+    expect(count("cod_order_details")).toBe(1);
+    expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
+  });
+
+  it.each(["en", "ur"] as const)("Task123: after the operator expires a held request a COD tap gets the expiry notice and changes nothing (%s)", async (locale) => {
+    await reachOptions(locale);
+    sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE stage_minutes=10").run();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await operatorExpire();
+    await inbound(tap("PAY_COD"));
     expect(body()).toContain(locale === "ur" ? "میعاد ختم" : "has expired");
     expect(buttons()).toEqual(["START"]);
     expect(count("cod_order_details")).toBe(0);
@@ -808,6 +849,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     await inbound({ type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 60_000);
+    await operatorExpire();
     const sentBefore = sends.length;
     const image = { from: sender, id: "synthetic-late-receipt", timestamp: String(Math.floor(Date.now() / 1000)), type: "image", image: { id: "synthetic-late-media", mime_type: "image/png" }, ...(asReply ? { context: { id: "synthetic-payment-message" } } : {}) };
     expect((await callback([image])).status).toBe(200);
@@ -3775,7 +3817,7 @@ describe("Task073 held test orders and the 30-minute workflow", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_confirmation_intents").get()).toEqual({ count: 0 });
   });
 
-  it("expires other requests when one cannot be expired", async () => {
+  it("Task123: holds every unconsented request for review and expires none", async () => {
     await enableAuditedCodPolicy();
     await enableSyntheticPaymentMethod();
     codEnabled = true; intentEnabled = true;
@@ -3791,8 +3833,8 @@ describe("Task073 held test orders and the 30-minute workflow", () => {
     sqlite.prepare("UPDATE order_confirmation_intents SET presented_at=?,deadline_at=?,state='AWAITING_DECISION'").run(at, due);
     // Task087: both customers were warned, so both are due for expiry rather than review.
     for (const row of intents) sqlite.prepare("INSERT OR REPLACE INTO order_confirmation_intent_stages(intent_id,stage_minutes,due_at,status,idempotency_key,created_at,updated_at) VALUES(?,10,?,'SENT',?,?,?)").run(row.intent_id, at, `synthetic-sent-${row.intent_id}`, at, at);
-    beforeBatch = (sql) => { if (sql.some((statement) => statement.includes("SET state='EXPIRED',payment_status='EXPIRED'"))) { beforeBatch = undefined; throw new Error("SYNTHETIC_EXPIRY_REFUSED"); } };
-    expect(await expireDueOrderIntents(db, new Date())).toBe(1);
+    expect(await expireDueOrderIntents(db, new Date())).toBe(0);
+    expect(sqlite.prepare("SELECT (SELECT COUNT(*) FROM orders WHERE state='EXPIRED') AS expired,(SELECT COUNT(*) FROM order_intent_reviews WHERE resolved_at IS NULL) AS reviews").get()).toEqual({ expired: 0, reviews: 2 });
   });
 });
 

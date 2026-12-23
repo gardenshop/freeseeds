@@ -102,13 +102,14 @@ describe.each(["en", "ur"] as const)("held test order lifecycle (%s, synthetic c
 });
 
 describe("ordinary orders are unchanged", () => {
-  it("an ordinary order still expires and queues reminders exactly as before", async () => {
+  it("Task123: an ordinary order queues reminders as before but is held for review, never expired, without consent", async () => {
     seed({ test: false, locale: "en" });
     const db = makeDb();
     expect(await queueDueOrderIntentReminders(db, at(10))).toBe(1);
     sqlite.prepare("UPDATE order_confirmation_intent_stages SET status='SENT' WHERE intent_id='i' AND stage_minutes=10").run();
-    expect(await expireDueOrderIntents(db, at(30))).toBe(1);
-    expect(order()).toMatchObject({ state: "EXPIRED", test_order: 0, h: 0 });
+    expect(await expireDueOrderIntents(db, at(30))).toBe(0);
+    expect(order()).toMatchObject({ state: "DETAILS_COMPLETED", test_order: 0, h: 0 });
+    expect(sqlite.prepare("SELECT reason,json_extract(details_json,'$.reason') r FROM order_intent_reviews WHERE intent_id='i'").get()).toEqual({ reason: "FALLBACK_NOT_DELIVERABLE", r: "NO_CONSENT" });
   });
 
   it("Task087: an order whose customer received no reminder is held for review, never expired silently", async () => {
