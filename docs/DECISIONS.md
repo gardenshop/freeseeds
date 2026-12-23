@@ -3745,3 +3745,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - Task123 (owner): timer origin = DETAILS_COMPLETED; no automatic expiry of genuine orders (review instead); explicit COD-fallback consent on reminders; paid test only to the two named testers, USD 1 cap, only after exact-artifact approval and verified account pricing. Pakistan service rate USD 0.015 per delivered message after 1,000 free per number per month (official, 2026-10-01).
 
 - Task124 (owner): no artificial ad engagement; the desktop ad-entry test was replaced by read-only evidence (real referral counts, WhatsApp Manager pricing analytics showing all service messages free). Paid tester test not needed while the monthly free tier is unused.
+
+- Task125 (owner): deploy of bf75032 approved by exact hashes; Offer Design 03 deferred.

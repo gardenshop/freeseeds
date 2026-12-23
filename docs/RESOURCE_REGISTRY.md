@@ -3584,3 +3584,5 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - API Worker live version fd3a5cdb-79ca-4f8c-8feb-9de0a98d880f (Task121, code 84904bb, `VISUAL_CHECKOUT_ENABLED=true`); rollback 1e81cd32 then 7fa8451b. Admin 736cdf5a unchanged.
 
 - QA Worker secrets (Task124): rotated 2026-12-23; held only in the private owner folder `.audit-local/gfs-qa-secrets.json`. QA Worker version 753edf68 runs candidate 2c11b4b.
+
+- Live (Task125): API getfreeseeds-api-staging 34b2914d, Admin getfreeseeds-admin-staging ff34d927.

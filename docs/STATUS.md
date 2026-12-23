@@ -4418,3 +4418,6 @@ Candidate (DETAILS_COMPLETED recovery: T0 at order creation, no automatic expiry
 ## Task124 (2026-12-23)
 Reconciled live manifest GFS-V2-TASK124-LIVE: NO_DRIFT (API 2fcd99b4, Admin fafa2563, ledger 0074). Candidate gates: vitest 1292/1292, runtime 120/120, tsc, ESLint, audit 0, dry-run API 147a4f2b.../Admin 5af40b7b..., QA acceptance 138/139 then stale expectation fixed (re-run in progress). hono 4.13.28. Not deployed; awaits exact-artifact approval. Report: docs/GFS_ORDERFLOW_TASK124_RUNTIME_REPAIR_AND_AD_ENTRY.md
 Task124 final: QA acceptance re-run WA-QA 139/139.
+
+## Task125 (2026-12-23)
+Deployed bf75032: API 34b2914d, Admin ff34d927, no migration, NO_DRIFT (GFS-V2-TASK125-LIVE). Live tester acceptance BLOCKED (signed-in WhatsApp is not a tester). Offer Design 03 deferred. Report: docs/GFS_ORDERFLOW_TASK125_RELEASE_AND_ACCEPTANCE.md

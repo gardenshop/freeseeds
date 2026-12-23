@@ -689,3 +689,7 @@ No production test runs during the freeze. Before any future authorized producti
 - QA secrets: the QA Worker secrets are random and private (`.audit-local`, never Git). When lost they are rotated on the QA Worker only (`wrangler secret put`), never production.
 - Runtime harness: a local ProxyWorker connection loss is retried once per idempotent event and printed as a NOTE; any other failure is a real failure.
 - A candidate is not deployed until the owner approves its exact commit and bundle hashes; live acceptance follows only after that.
+
+## GFS-TASK125-PROTOCOLS-001 (permanent)
+
+- Before any protected live test, verify from the signed-in WhatsApp profile that it is one of the two authorized tester numbers; a personal profile in which a tester is only a contact is not a tester. Never snapshot the chat list; use element-level reads of the open business chat only.

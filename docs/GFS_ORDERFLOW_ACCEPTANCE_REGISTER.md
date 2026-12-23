@@ -207,3 +207,7 @@ REL02 closed on the owner's statement. Gates 35/44. Stage percentages: S0 100, S
 
 ## Task124 (2026-12-23)
 No gate newly proven live: 39/44 unchanged. Local/QA evidence only (runtime 120/120, QA 138/139 pre-fix). Live 30-minute acceptance blocked on exact-artifact approval.
+
+
+## Task125 (2026-12-23)
+Candidate live; 39/44 unchanged until live tester evidence exists.
