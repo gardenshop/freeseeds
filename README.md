@@ -328,3 +328,5 @@ Task132: 8ea5893 live (API 6de821e5, Admin 66f4f306; drift manifest GFS-V2-TASK1
 Task133: tester windows completed (EN/UR, ~USD 0.405); live API config version f1dc359d (code 8ea5893), Admin 66f4f306; drift manifest GFS-V2-TASK133-LIVE. Report: docs/GFS_ORDERFLOW_TASK133_TESTER_ACCEPTANCE_AND_OPERATIONS_CLOSE.md
 
 Task135-140: OFFER v30 live with the approved Design 03 header (content only); Design 3 API flag not released; Task135 API approved for supervised deployment after the 18:10 D1 capture; Admin+0076 candidate 8c28eb4 awaits approval. Report: docs/GFS_ORDERFLOW_TASK140_OFFER_V30_AND_RELEASE_CLOSURE.md.
+
+Task141-146: combined candidate 34dad17 live (API caed15fa..., Admin 171ddad3..., ledger 0076, OFFER v31, three province buttons ON); live EN/UR journeys verified; see docs/GFS_ORDERFLOW_TASK146_FINAL_RELEASE_AND_ACCEPTANCE.md.

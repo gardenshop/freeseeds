@@ -1,0 +1,166 @@
+{
+  "release": "GFS-V2-TASK146-LIVE",
+  "status": "Live since 2026-12-24 14:27 PKT: combined candidate 34dad17 (Task135 D1 fixes, Task141 single OFFER button, Task143 three province buttons, Task144 payment card or text, never both). API config version a8e0e635-9de1-4af5-84af-79148c94bf75 (bundle caed15fa..., PROVINCE_BUTTONS_ENABLED=true, tester allowance false, test order false, allowance 10), Admin c90a8ad6-e92d-4ef7-89e5-8ac656b594f0 (bundle 171ddad3...), ledger 0076, OFFER v31.",
+  "candidateCommit": "34dad17e99b21c30aeb9f9a1bd9c831f039d0e0f",
+  "candidateManifest": "docs/release/GFS-V2-TASK144-combined-candidate.manifest.json",
+  "approvals": [
+    "Task145 (owner): I approve combined candidate 34dad17, API caed15fa..., Admin 171ddad3..., migration 0076 and OFFER v31; activate the three province buttons after successful release verification.",
+    "Task146 (owner, 2026-12-24 ~14:20 PKT): capture D1 statistics now, normalize to 24 h, proceed with the approved release; open the protected tester windows within the remaining 460 milli-USD cap."
+  ],
+  "deployments": {
+    "migration0076": {
+      "at": "2026-12-24T09:24:18Z",
+      "sha256": "d4b4a05540f08c58792b7578f250ff32ad6d9888db944c58e4cbe3abf5e15e81",
+      "timeTravelBookmarkBefore": "00000499-00004508-0000514b-c7e845448a7fb85d49438ab26ae3a294"
+    },
+    "admin": {
+      "version": "c90a8ad6-e92d-4ef7-89e5-8ac656b594f0",
+      "at": "2026-12-24T09:26:46Z"
+    },
+    "api": {
+      "version": "01ff7195-fb2d-4686-ab0a-86dfb588babb",
+      "at": "2026-12-24T09:27:16Z"
+    },
+    "apiConfigOnly": [
+      {
+        "version": "9f87a442-d617-4e4e-8f19-3539d750c828",
+        "change": "PROVINCE_BUTTONS_ENABLED=true"
+      },
+      {
+        "version": "4a92a431-5026-4781-a6a5-30d1dfa97c14",
+        "change": "tester window TASK146-W1 open (EN)"
+      },
+      {
+        "version": "139e528e-ed6c-4575-8c52-602a265480dd",
+        "change": "window W1 closed"
+      },
+      {
+        "version": "2c454b36-edb5-422a-b79e-73c121c593a7",
+        "change": "tester window TASK146-W2 open (UR)"
+      },
+      {
+        "version": "a8e0e635-9de1-4af5-84af-79148c94bf75",
+        "change": "window W2 closed (first close attempt failed at upload with Cloudflare code 10021, nothing deployed; retried once)"
+      }
+    ]
+  },
+  "rollback": {
+    "api": "f1dc359d-f010-4827-b72e-ed51db760cd8, then d8e56ea8-d8af-4588-918c-c2e76ca304fd",
+    "admin": "66f4f306-9866-4874-a38b-95a590dc814f, then ff34d927-e808-4335-8f3b-66a97c65bd51",
+    "provinceButtonsOnly": "config-only redeploy with PROVINCE_BUTTONS_ENABLED=\"false\" (the list returns)",
+    "offer": "OFFER v30: re-enable media 64f92089 first, then publish v30 content",
+    "d1": "never reverse D1; 0076 is additive and invisible to the rollback Workers (Admin falls back to COUNT(*))"
+  },
+  "servedBundles": {
+    "api": "caed15fac0a7a827206b7881bd2ad69c3214dfb563de9493b3a7e30fa9ab1879",
+    "admin": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb",
+    "note": "index.js SHA-256 of every deploy --outdir output; equal to the clean-archive dry-run and the QA bundle"
+  },
+  "content": {
+    "OFFER": {
+      "publishedVersion": 31,
+      "media": "45b0d8c5-5d15-4f97-b2ad-147f41bf88f2",
+      "sha256": "13a5c07daa5cf3ec754496c60d8161d607d5b850b9b0cc4e1eb0ad1c89ef0bea",
+      "bytes": 2788089,
+      "disabled": [
+        "64f92089",
+        "db3e44e7",
+        "c66faf1f",
+        "d10eefb9"
+      ]
+    },
+    "WELCOME": {
+      "publishedVersion": 18,
+      "unchanged": true
+    },
+    "PROVINCE_DELIVERY": {
+      "publishedVersion": 2,
+      "unchanged": true
+    }
+  },
+  "parityNote": "API parity passed with GFS_APPROVED_CHANGES naming five live-only items left from the Task132 tester window (TESTER_PAID_ALLOWANCE_CAP_MILLI_USD, _EXPIRES_AT, _ID, _UNIT_MILLI_USD and secret TESTER_PAID_ALLOWANCE_RECIPIENTS); --keep-vars keeps them unchanged; TESTER_PAID_ALLOWANCE_ENABLED=false.",
+  "driftNote": "Row whatsapp.pricing_month is rewritten hourly by the system (Meta pricing snapshot); expected drift. Private baseline .audit-local/gfs-v2-task146-private.json.",
+  "live": {
+    "apiVersion": "a8e0e635-9de1-4af5-84af-79148c94bf75",
+    "adminVersion": "c90a8ad6-e92d-4ef7-89e5-8ac656b594f0",
+    "apiSecretNames": [
+      "COD_SYNC_SECRET",
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "META_CAPI_TOKEN",
+      "REPLY_WATCHDOG_ALERT_WA_ID",
+      "TESTER_PAID_ALLOWANCE_RECIPIENTS",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0076",
+      "tables": 83,
+      "indexes": 73,
+      "triggers": 104,
+      "testOrderSafeguards": 37,
+      "sha256": "600210fba3dd44d77dcde59705152b324873e1190564eceb81b935cec99484a7"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 51,
+        "sha256": "9db7a015fea2e1d4e1e2e67a09b30bf761824ca49f14fa251ed9a6eef31b4f71"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "003b1112cc0c5cc639db36b32fc7f1dfbf5cdf90ee4f47532efa3b4b11bc3923"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 100,
+        "sha256": "7c5276002add12a5f1cf848058ce71d3115bd82ec11b4308621ad98e3ed5029c"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 145,
+        "sha256": "ff3505f3bfb972fe86b68019e0d9c8982250760a35cf509129d317409074a685"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  }
+}

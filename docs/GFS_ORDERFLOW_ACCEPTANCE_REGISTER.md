@@ -236,3 +236,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task135-140 (2026-12-24)
 39/44 unchanged. Content: OFFER v30 live with the approved Design 03 header and native buttons (Admin readback; synthetic payload previews, no device capture). Synthetic only: Design 3 API flag QA 139/139 (not released), Admin+0076 runtime 97/97 and browser walk-through. Pending: supervised Task135 deployment, 0076 approval. See docs/GFS_ORDERFLOW_TASK140_OFFER_V30_AND_RELEASE_CLOSURE.md.
+
+## Task141-146 (2026-12-24)
+39/44 = 88.6% unchanged (S0 100, S1 100, S2 75, S3 100, S4 100, S5 66.7, S6 66.7, S7 50, S8 50, S9 100). Released and verified live: single OFFER button (v31), three province buttons with region resolution and clarification (device EN/UR), payment card-or-text rule (QA 139/139 and exact tests; graphical card not shown to held tester orders by design). Open: O06, O07, O12 (owner), O16 (external), O19/O20 (genuine traffic), O23 handover (Task146 report).
