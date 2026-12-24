@@ -1,7 +1,8 @@
 // GFS-DELIVERY-BUTTONS-001 (owner, Task143): the province step shows at most three native reply buttons, one per
 // delivery fee, built from the live Admin tariffs (province_delivery_rates). Fees are never hard-coded here.
 // A fee shared by several provinces becomes one group button; the actual province is resolved later from the
-// customer's city and address, and the customer is asked only when that is not clear.
+// Task149: tapping a shared-fee button asks for the exact province at once (province stage only); a recognized
+// city that conflicts with the choice corrects the province before the Order Summary. Never asked after the city.
 import { formatPkr } from "./currency";
 import type { ProvinceDeliveryRow } from "./province-list";
 
@@ -68,7 +69,7 @@ export function provinceDeliveryButtons(rows: ProvinceDeliveryRow[], locale: "en
       const title = locale === "ur" ? `${names[0].ur} ${formatPkr("ur", group.feePkr)}` : `${names[0].en} ${formatPkr("en", group.feePkr)}`;
       return { id: provinceActionId(group.provinces[0]), title };
     }
-    const title = locale === "ur" ? `دیگر علاقے ${formatPkr("ur", group.feePkr)}` : `${names.map((name) => name.abbr).join("/")} ${group.feePkr}`;
+    const title = locale === "ur" ? `دیگر صوبے ${formatPkr("ur", group.feePkr)}` : `${names.map((name) => name.abbr).join("/")} ${group.feePkr}`;
     return { id: `${PROVINCE_GROUP_PREFIX}${group.feePkr}`, title };
   });
   if (buttons.some((button) => [...button.title].length > MAX_BUTTON_TITLE)) return undefined;
@@ -108,4 +109,10 @@ export function resolveProvinceFromDetails(enabledProvinces: string[], details: 
   if (fromCity.length > 1) return undefined;
   const fromAddress = lookup(`${details.address ?? ""} ${details.nearby ?? ""}`);
   return fromAddress.length === 1 ? fromAddress[0] : undefined;
+}
+
+/** Display name of an enabled province for customer text, or undefined when unknown. */
+export function provinceDisplayName(province: string, locale: "en" | "ur"): string | undefined {
+  const item = info(province);
+  return item ? (locale === "ur" ? item.ur : item.en) : undefined;
 }

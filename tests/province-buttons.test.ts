@@ -15,7 +15,7 @@ describe("Task143 province buttons", () => {
 
   it("builds exact EN and UR titles within 20 characters", () => {
     expect(provinceDeliveryButtons(rows, "en")?.buttons.map((b) => b.title)).toEqual(["Punjab Rs.250", "SD/ISB/GB/KP/AJK 300", "Balochistan Rs.350"]);
-    expect(provinceDeliveryButtons(rows, "ur")?.buttons.map((b) => b.title)).toEqual(["پنجاب 250 روپے", "دیگر علاقے 300 روپے", "بلوچستان 350 روپے"]);
+    expect(provinceDeliveryButtons(rows, "ur")?.buttons.map((b) => b.title)).toEqual(["پنجاب 250 روپے", "دیگر صوبے 300 روپے", "بلوچستان 350 روپے"]);
   });
 
   it("follows tariff changes and refuses layouts that do not fit", () => {
