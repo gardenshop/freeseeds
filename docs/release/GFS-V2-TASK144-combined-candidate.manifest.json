@@ -65,7 +65,7 @@
     "tsc": "0 errors",
     "eslint": "0 problems",
     "runtime": "120/120 on 34dad17 (fresh local D1, both Workers), 13:25 PKT; ports freed",
-    "qa": "RUNNING: full run on QA Worker version fd694491-2006-41df-b998-2532b6095e21 (API caed15fa...), started 13:20 PKT 2026-12-24"
+    "qa": "139/139 on QA Worker getfreeseeds-api-qa version fd694491-2006-41df-b998-2532b6095e21 (API caed15fa...), 2026-12-24 13:20:28-14:15:08 PKT, QA_EXIT=0"
   },
   "rollback": "PROVINCE_BUTTONS_ENABLED=\"false\" (no deploy) for Task143; code rollback to the Task142 API (53d59c8). Never reverse D1.",
   "ownerApprovals": {
