@@ -29,6 +29,13 @@ type Message = { direction: "INBOUND" | "OUTBOUND"; kind: string; status: string
 
 function queryName(sql: string): string { return sql.replace(/\s+/g, " ").trim().slice(0, 100); }
 
+const ACTIVITY_WINDOW_MAX_ROWS = 2000;
+const ACTIVITY_SQL = "CASE WHEN last_inbound_at IS NOT NULL AND (updated_at IS NULL OR last_inbound_at > updated_at) THEN last_inbound_at ELSE updated_at END";
+export const ACTIVITY_THRESHOLD_SQL = `SELECT MIN(activity) AS threshold,COUNT(*) AS candidates FROM (SELECT ${ACTIVITY_SQL} AS activity FROM whatsapp_conversations WHERE id IN (SELECT id FROM (SELECT id FROM whatsapp_conversations WHERE last_inbound_at IS NOT NULL ORDER BY last_inbound_at DESC LIMIT ?) UNION SELECT id FROM (SELECT id FROM whatsapp_conversations WHERE updated_at IS NOT NULL ORDER BY updated_at DESC LIMIT ?)) ORDER BY activity DESC LIMIT ?)`;
+// Two non-overlapping index ranges: last_inbound_at >= since, plus updated_at >= since where last_inbound_at is not.
+export const ACTIVITY_WINDOW_PREDICATE = "wc.id IN (SELECT id FROM whatsapp_conversations WHERE last_inbound_at>=? UNION ALL SELECT id FROM whatsapp_conversations WHERE updated_at>=?)";
+export const ACTIVE_SINCE_COUNT_SQL = "SELECT (SELECT COUNT(*) FROM whatsapp_conversations WHERE last_inbound_at>=?)+(SELECT COUNT(*) FROM whatsapp_conversations WHERE updated_at>=? AND (last_inbound_at IS NULL OR last_inbound_at<?)) AS total";
+
 export async function readConversations(db: D1Like, filters: ConversationFilters): Promise<{ conversations: ConversationSummary[]; pagination: { page: number; pageSize: number; total: number; totalPages: number }; queryCosts: Cost[] }> {
   const costs: Cost[] = [];
   const run = async <T extends Row>(sql: string, args: unknown[]): Promise<T[]> => { const result = await db.prepare(sql).bind(...args).all<T>() as unknown as Query; costs.push({ query: queryName(sql), rowsRead: rowsRead(result) }); return (result.results ?? []) as T[]; };
@@ -36,8 +43,18 @@ export async function readConversations(db: D1Like, filters: ConversationFilters
   if (filters.q) { where.push("(wc.wa_id=? OR c.id=? OR EXISTS (SELECT 1 FROM orders oq WHERE oq.customer_id=c.id AND oq.order_number=?))"); args.push(filters.q, filters.q, filters.q); }
   if (filters.state) { where.push("wc.state=?"); args.push(filters.state); }
   if (filters.paymentStatus) { where.push("EXISTS (SELECT 1 FROM orders op JOIN payments pp ON pp.order_id=op.id WHERE op.customer_id=c.id AND pp.review_state=?)"); args.push(filters.paymentStatus); }
+  const unfiltered = where.length === 1;
+  const count = await run<{ total: number }>(`SELECT COUNT(*) AS total FROM whatsapp_conversations wc LEFT JOIN customers c ON c.wa_id=wc.wa_id WHERE ${where.join(" AND ")}`, args);
+  // Task136 (GFS-TASK126): the unfiltered page reads only the newest rows through the last_inbound_at and updated_at
+  // indexes instead of sorting every conversation. Activity is the newer of the two, so every row with activity >= T
+  // has last_inbound_at >= T or updated_at >= T. T is the need-th newest activity among the newest need rows of each
+  // index, which is never above the true need-th value, so the page (ties included) is identical to the full sort.
+  const need = filters.page * filters.pageSize;
+  if (unfiltered && need <= ACTIVITY_WINDOW_MAX_ROWS) {
+    const [threshold] = await run<{ threshold: string | null; candidates: number }>(ACTIVITY_THRESHOLD_SQL, [need, need, need]);
+    if (threshold && Number(threshold.candidates) >= need && threshold.threshold) { where.push(ACTIVITY_WINDOW_PREDICATE); args.push(threshold.threshold, threshold.threshold); }
+  }
   const predicate = where.join(" AND ");
-  const count = await run<{ total: number }>(`SELECT COUNT(*) AS total FROM whatsapp_conversations wc LEFT JOIN customers c ON c.wa_id=wc.wa_id WHERE ${predicate}`, args);
   const listSql = `SELECT wc.id AS conversation_id,wc.wa_id,wc.state,wc.last_inbound_at AS last_customer_message_at,wc.updated_at AS last_conversation_updated_at,
       CASE WHEN wc.last_inbound_at IS NOT NULL AND (wc.updated_at IS NULL OR wc.last_inbound_at > wc.updated_at) THEN wc.last_inbound_at ELSE wc.updated_at END AS last_activity_at,
       (SELECT COUNT(*) FROM orders ox WHERE ox.customer_id=c.id) AS order_count,
@@ -71,7 +88,8 @@ export async function readConversationSummary(db: D1Like, now = new Date()): Pro
   const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const [total, activeLast24Hours, paymentReviewPending, codPending] = await Promise.all([
     run("SELECT COUNT(*) AS total FROM whatsapp_conversations", []),
-    run("SELECT COUNT(*) AS total FROM whatsapp_conversations WHERE CASE WHEN last_inbound_at IS NOT NULL AND (updated_at IS NULL OR last_inbound_at>updated_at) THEN last_inbound_at ELSE updated_at END>=?", [since]),
+    // Same rows as activity >= since (activity is the newer of the two), read through two index ranges.
+    run(ACTIVE_SINCE_COUNT_SQL, [since, since, since]),
     run("SELECT COUNT(DISTINCT wc.id) AS total FROM whatsapp_conversations wc JOIN customers c ON c.wa_id=wc.wa_id JOIN orders o ON o.customer_id=c.id JOIN payments p ON p.order_id=o.id WHERE o.state='PAYMENT_REVIEW' AND p.review_state='REVIEW'", []),
     run("SELECT COUNT(DISTINCT wc.id) AS total FROM whatsapp_conversations wc JOIN customers c ON c.wa_id=wc.wa_id JOIN orders o ON o.customer_id=c.id WHERE o.payment_status='COD_PENDING'", [])
   ]);

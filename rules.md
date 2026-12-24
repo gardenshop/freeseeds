@@ -753,3 +753,11 @@ No production test runs during the freeze. Before any future authorized producti
 - Genuine unpaid orders in operator review stay open: never expired or converted by an agent, singly or in bulk. Only the owner decides their outcome.
 - Admin "resolve" is used only where its recorded outcome is accurate: an order already PAID with verified approval is resolved as `PAID`; a customer-confirmed COD order as `CUSTOMER_CONFIRMED`. Never use it to expire a review, and never on an order cancelled by an operator (it would record `CANCELLED_BY_CUSTOMER`, which is false). Those reviews stay open until an accurate resolution exists (workflow gap recorded in Task135).
 - Count open reviews from Admin `/api/order-intent-reviews` (all open rows), not from a 24-hour intent query.
+
+## GFS-PARALLEL-DEVELOPMENT-001 (owner, Task136, 2026-12-24; permanent)
+
+- A candidate under QA or awaiting approval is never modified. Parallel work starts in its own worktree and branch from that candidate commit (Task136: `.gfs-design03`, `codex/gfs-design03`), with `node scripts/install-v2-isolation.mjs` and the shared `node_modules` junction; no remote command runs from a V2 worktree.
+- The QA Worker `getfreeseeds-api-qa` holds one candidate at a time. Deploy to it only from a clean archive, after checking that no `scripts/qa/acceptance.mjs` process is running and that the previous result is recorded (API hash, QA Worker version, PASS/TOTAL, time). Never overwrite an active QA Worker.
+- Full QA runs once per final changed API bundle hash: combine pending API changes first, then run QA. A run whose hash is superseded before it finishes is stopped and recorded as not counted; a result is reused only for a byte-identical hash.
+- Each candidate keeps its own manifest; a combined candidate names its parent commits and hashes. An earlier candidate stays releasable on its own QA result, and an approval never carries over to a successor commit.
+- New customer-visible behaviour ships behind a flag that is off by default; its wording stays in the published registry (GFS-APPROVED-CONTENT-001), and switching it on is a separate owner approval.
