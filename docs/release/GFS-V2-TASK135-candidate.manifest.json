@@ -1,0 +1,31 @@
+{
+  "task": "Task135",
+  "status": "CANDIDATE (not live; needs the owner's exact approval of this commit and both bundle hashes)",
+  "commit": "3098d5271ef2b19985515763a3da9a90442d65c7",
+  "tree": "c39d9a0c44ffecebf394fc6ec32de15edc1c911f",
+  "change": {
+    "api": "D1 hot-path repair, results unchanged: (1) automatic COD conversion and both COD confirmation guards check prior payment history with audit_log entity_type IN ('ORDER','PAYMENT') so audit_log_entity_created_idx is used (live: full audit_log scan, about 290,000 rows per run); (2) fulfillment enqueue drives from tracking_references (CROSS JOIN orders), 14,929 -> 294 rows per run, measured read-only on production. No migration, no configuration change.",
+    "admin": "None (bundle identical to live 66f4f306)."
+  },
+  "bundles": {
+    "method": "git archive of the commit; build line removed from apps/<app>/wrangler.production.jsonc; node_modules junction at uppercase D:/free seeds/gfs-order-001-rev2/.gfs-next-v2/node_modules; wrangler deploy --dry-run --outdir; sha256 of index.js.",
+    "api": {
+      "sha256": "7d18bb8452a39b80630df29184051401ea3ea50e7ef2f10ddd6e1fadf9048757",
+      "replaces": "96580434d2ea5e6e98ee98bf44f6dae07cb78c5d8ed32e85c9ca6040257efe50"
+    },
+    "admin": {
+      "sha256": "fca0ab698294eba0aa32a5124874e9678faf0af47904e74ecb3bf29054d91b64",
+      "equals": "live Admin 66f4f306"
+    }
+  },
+  "gates": {
+    "vitest": "1316/1316 (includes tests/d1-hot-query-plans.test.ts, which fails 3/4 on the live code)",
+    "tsc": "0 errors",
+    "eslint": "0 problems",
+    "npmAudit": "0 vulnerabilities",
+    "qa": "139/139 on QA Worker e10e047e (clean archive of 3098d52), finished 10:51 PKT 2026-12-24",
+    "runtime": "120/120 (three webhooks retried once after local ProxyWorker connection loss, per GFS-TASK124)"
+  },
+  "rollback": "API f1dc359d (current live config version, bundle 96580434...), then d8e56ea8; never reverse D1.",
+  "deploy": "Only after exact owner approval: wrangler deploy --keep-vars --strict from the staged clean archive; verify the uploaded bundle hash equals the value above."
+}

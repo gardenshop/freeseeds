@@ -747,3 +747,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Record a new drift baseline only after tester windows close, so window config versions are not reported as drift.
 - Before calling an automatic expiry a Task123 defect, compare its time with the deploy time of the first API containing `60e8ea8`; earlier expiries are history, never revived automatically.
 - Freeze: the live set above is verified functionality.
+
+## GFS-REVIEW-RECONCILIATION-001 (owner, Task135, 2026-12-24; permanent)
+
+- Genuine unpaid orders in operator review stay open: never expired or converted by an agent, singly or in bulk. Only the owner decides their outcome.
+- Admin "resolve" is used only where its recorded outcome is accurate: an order already PAID with verified approval is resolved as `PAID`; a customer-confirmed COD order as `CUSTOMER_CONFIRMED`. Never use it to expire a review, and never on an order cancelled by an operator (it would record `CANCELLED_BY_CUSTOMER`, which is false). Those reviews stay open until an accurate resolution exists (workflow gap recorded in Task135).
+- Count open reviews from Admin `/api/order-intent-reviews` (all open rows), not from a 24-hour intent query.
