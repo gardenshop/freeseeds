@@ -8,7 +8,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -113,6 +113,8 @@ type Env = {
     ORDER_FULFILLMENT_AUTOMATION_ENABLED?: string;
     /** GFS-VISUAL-CHECKOUT-001: server-rendered OFFER / ORDER SUMMARY / PAYMENT OPTIONS header images. "true" = public, "TESTER_ONLY" = the configured tester only, otherwise off. */
     VISUAL_CHECKOUT_ENABLED?: string;
+    /** GFS-DELIVERY-BUTTONS-001 (Task143): three delivery-fee buttons at the province step. "true" = public, "TESTER_ONLY" = the configured tester only, otherwise the existing list. */
+    PROVINCE_BUTTONS_ENABLED?: string;
     /** Recorded written permission to read the Pakistan Post tracking site. Unset = no retrieval. */
     POSTAL_PROVIDER_AUTHORIZATION_REF?: string;
     LABEL_SENDER?: string;
@@ -704,7 +706,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 // GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
 async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
@@ -900,6 +902,9 @@ async function paymentCopyForOrder(db: D1Database, orderId: string | undefined, 
 // any failure returns undefined and the approved registry image/text and native buttons are sent unchanged.
 // VISUAL_CHECKOUT_ENABLED: "true" = every customer; "TESTER_ONLY" = only the configured tester (COD_TESTER_WA_ID); anything else = off.
 let visualCheckoutMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
+// GFS-DELIVERY-BUTTONS-001 (Task143): set per webhook event from PROVINCE_BUTTONS_ENABLED; off keeps the existing province list.
+let provinceButtonsMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
+const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
   try {
     let card: CheckoutCard;
@@ -2128,7 +2133,17 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "FULL_NAME") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid full name.")).text; else { data.fullName = text; nextState = "ADDRESS"; reply = (await sessionContent("FIELD_DELIVERY_ADDRESS", "Please reply with your complete delivery address.")).text; } }
   else if (state === "ADDRESS") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a complete delivery address.")).text; else { data.deliveryAddress = text; nextState = "NEARBY"; reply = (await sessionContent("FIELD_NEARBY_PLACE", "Please reply with a nearby famous place.")).text; } }
   else if (state === "NEARBY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a nearby famous place.")).text; else { data.nearbyPlace = text; nextState = "CITY"; reply = (await sessionContent("FIELD_CITY", "Please reply with your city.")).text; } }
-  else if (state === "CITY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid city.")).text; else { data.city = text; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; } }
+  else if (state === "CITY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid city.")).text; else {
+      data.city = text;
+      // Task143: a fee-group choice is resolved to one province from the city and address; ask only when unclear.
+      if (data.provinceGroup && !data.province) {
+        const enabled = ((await db.prepare("SELECT province FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string }>()).results ?? []).map((item) => item.province);
+        const resolved = resolveProvinceFromDetails(enabled, { city: text, address: data.deliveryAddress, nearby: data.nearbyPlace });
+        const inGroup = resolved !== undefined && data.provinceGroup.provinces.some((item) => item.toLowerCase() === resolved.toLowerCase());
+        if (inGroup) { data.province = resolved; delete data.provinceGroup; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
+        else { data.provinceClarify = resolved ? enabled : [...data.provinceGroup.provinces]; nextState = "PROVINCE"; reply = PROVINCE_CLARIFY_TEXT[data.language === "ur" ? "ur" : "en"]; }
+      } else { nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
+    } }
   else if (state === "CONTACT") {
     if (!guidedFieldIsValid(state, text)) {
       reply = (await sessionContent("VALIDATION", "Please enter a valid contact number.")).text;
@@ -2150,7 +2165,29 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   else if (state === "PRODUCT") { if (!/^(YES|SEEDS_ONLY|ADD_FERTILIZER)$/i.test(normalized)) { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; } else { data.fertilizerSelected = normalized === "ADD_FERTILIZER"; nextState = "PROVINCE"; reply = (await sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery.")).text; } }
-  else if (state === "PROVINCE") { const provinceChoice = normalized.startsWith("PROVINCE_") ? normalized.slice(9).replace(/_/g, " ") : text; try { const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: provinceChoice, fertilizerSelected: data.fertilizerSelected ?? false }); data.province = quote.province; nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; } catch { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; } }
+  else if (state === "PROVINCE") {
+    const clarify = data.provinceClarify;
+    const groupFee = clarify ? undefined : new RegExp("^" + PROVINCE_GROUP_PREFIX + "(\\d{1,6})$").exec(normalized)?.[1];
+    if (groupFee !== undefined) {
+      // Task143: one button covers every province with this fee; the fee is read again from the live tariffs.
+      const members = ((await db.prepare("SELECT province FROM province_delivery_rates WHERE enabled=1 AND delivery_fee_pkr=? ORDER BY province").bind(Number(groupFee)).all<{ province: string }>()).results ?? []).map((item) => item.province);
+      if (!members.length) reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text;
+      else {
+        if (members.length === 1) { data.province = members[0]; delete data.provinceGroup; }
+        else { delete data.province; data.provinceGroup = { feePkr: Number(groupFee), provinces: members }; }
+        nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text;
+      }
+    } else {
+      const provinceChoice = normalized.startsWith("PROVINCE_") ? normalized.slice(9).replace(/_/g, " ") : text;
+      try {
+        const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: provinceChoice, fertilizerSelected: data.fertilizerSelected ?? false });
+        if (clarify && !clarify.some((item) => item.toLowerCase() === quote.province.toLowerCase())) throw new Error("PROVINCE_NOT_OFFERED");
+        data.province = quote.province; delete data.provinceGroup;
+        if (clarify) { delete data.provinceClarify; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
+        else { nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
+      } catch { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; }
+    }
+  }
   else if (state === "FERTILIZER") { if (!/^(YES|NO|ADD_FERTILIZER|SEEDS_ONLY)$/i.test(normalized)) reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; else { data.fertilizerSelected = /^(YES|ADD_FERTILIZER)$/i.test(normalized); nextState = "PROVINCE"; reply = (await sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery.")).text; } }
   else if (orderIntentAutomationEnabled && intentActionState && data.orderId && ["REVIEW", "PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && (normalized === "PAY_COD" || state === "PAYMENT_METHOD" && normalized === "COD")) {
     const intentId = data.intentId!;
@@ -2305,15 +2342,27 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   const sessionFlowToken = checkoutMode !== "guided" && state === "OFFER" && normalized === "CONTINUE_ORDER" && flowTokenSecret ? await createFlowToken(event.from, event.id, flowTokenSecret) : undefined;
   let provinceRows: Array<{ id: string; title: string; description: string }> = [];
+  let provinceButtons: ProvinceDeliveryButtons | undefined;
   const province = nextState === "PROVINCE" ? await sessionContent("PROVINCE_DELIVERY", "Choose your province for delivery.") : undefined;
   if (province) {
     const enabledProvinces = (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
-    try {
-      provinceRows = provinceDeliveryListRows(enabledProvinces, data.language ?? "en");
-    } catch {
-      provinceRows = [];
+    const provinceLocale = data.language === "ur" ? "ur" : "en";
+    const clarify = data.provinceClarify;
+    const buttonsAllowed = !clarify && (provinceButtonsMode === "PUBLIC" || (provinceButtonsMode === "TESTER_ONLY" && String(codTesterWaId ?? "").replace(/\D/g, "").length > 0 && String(codTesterWaId ?? "").replace(/\D/g, "") === String(event.from).replace(/\D/g, "")));
+    if (buttonsAllowed) provinceButtons = provinceDeliveryButtons(enabledProvinces, provinceLocale);
+    if (provinceButtons) {
+      // Full province names and fees go in the body; the three titles are short (WhatsApp limit 20).
+      if (!reply.includes(provinceButtons.body)) reply = `${reply}\n\n${provinceButtons.body}`;
+    } else {
+      const listed = clarify ? enabledProvinces.filter((row) => clarify.some((item) => item.toLowerCase() === row.province.toLowerCase())) : enabledProvinces;
+      try {
+        provinceRows = provinceDeliveryListRows(listed, data.language ?? "en");
+      } catch {
+        provinceRows = [];
+      }
+      if (clarify && reply === province.text) reply = PROVINCE_CLARIFY_TEXT[provinceLocale];
     }
-    if (!provinceRows.length || !province.listButtonLabel?.trim()) {
+    if (!provinceButtons && (!provinceRows.length || !province.listButtonLabel?.trim())) {
       nextState = state;
       reply = (await sessionContent("VALIDATION", "Province delivery options are temporarily unavailable. Please try again later.")).text;
     }
@@ -2359,6 +2408,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     ] };
   } else if (nextState === "FERTILIZER") {
     options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer!, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer!, "SEEDS_ONLY") }] };
+  } else if (nextState === "PROVINCE" && provinceButtons) {
+    options = { buttons: provinceButtons.buttons };
   } else if (nextState === "PROVINCE" && provinceRows.length) {
     options = { list: { buttonText: province!.listButtonLabel!, rows: provinceRows } };
   } else if (nextState === "EXPIRED") {
@@ -2868,6 +2919,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     const testRecipient = c.env.WHATSAPP_TEST_RECIPIENT ?? c.env.COD_TESTER_WA_ID;
     const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
     visualCheckoutMode = c.env.VISUAL_CHECKOUT_ENABLED === "true" ? "PUBLIC" : c.env.VISUAL_CHECKOUT_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
+    provinceButtonsMode = c.env.PROVINCE_BUTTONS_ENABLED === "true" ? "PUBLIC" : c.env.PROVINCE_BUTTONS_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true");
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";

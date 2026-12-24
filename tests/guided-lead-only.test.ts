@@ -28,6 +28,7 @@ let queueSend: ReturnType<typeof vi.fn>;
 let receiptPuts: number;
 let codEnabled: boolean;
 let visualOn: boolean | "TESTER_ONLY" = false;
+let provinceButtonsOn: boolean | "TESTER_ONLY" = false;
 let codRolloutMode: "OFF" | "TESTER_ONLY" | "PUBLIC";
 let codTesterWaId: string;
 const codHmacKey = "synthetic-guided-cod-hmac-key-v1-2026-synthetic";
@@ -92,7 +93,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs, VISUAL_CHECKOUT_ENABLED: visualOn === "TESTER_ONLY" ? "TESTER_ONLY" : visualOn ? "true" : "false" } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs, VISUAL_CHECKOUT_ENABLED: visualOn === "TESTER_ONLY" ? "TESTER_ONLY" : visualOn ? "true" : "false", PROVINCE_BUTTONS_ENABLED: provinceButtonsOn === "TESTER_ONLY" ? "TESTER_ONLY" : provinceButtonsOn ? "true" : "false" } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -2419,6 +2420,7 @@ beforeEach(() => {
   reminderAutomationEnabled = false;
   recoveryEnabled = false;
   visualOn = false;
+  provinceButtonsOn = false;
   lastSqliteFailure = null;
   queueSend = vi.fn(async () => undefined);
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
@@ -4331,5 +4333,142 @@ describe("GFS-WA-RELIABILITY-001 recovering a chat stuck at a button step", () =
     expect(sends).toHaveLength(before + 1);
     expect(conversation()?.state).toBe(state);
     expect(JSON.stringify((sends.at(-1) as { interactive?: { action?: unknown } }).interactive?.action)).toBe(shown);
+  });
+});
+
+// Task143 (owner): three native delivery-fee buttons at the province step (behind PROVINCE_BUTTONS_ENABLED).
+describe("Task143 three-button delivery selection", () => {
+  const LIVE_RATES: Array<[string, number]> = [["AJK", 300], ["Balochistan", 350], ["Gilgit Baltistan", 300], ["Islamabad", 300], ["KPK", 300], ["Punjab", 250], ["Sindh", 300]];
+  const seedLiveRates = () => {
+    sqlite.exec("DELETE FROM province_delivery_rates");
+    for (const [province, fee] of LIVE_RATES) sqlite.prepare("INSERT INTO province_delivery_rates(province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES(?,?,1,'2026-01-01','2026-01-01')").run(province, fee);
+  };
+  const count = (sql: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get() as { n: number }).n);
+  async function reachProvince(locale: "en" | "ur", waId = sender) {
+    await inbound("START", undefined, waId);
+    await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"), undefined, waId);
+    await inbound(tap("CONTINUE_ORDER"), undefined, waId);
+    await inbound(tap("SEEDS_ONLY"), undefined, waId);
+    expect(conversation(waId)?.state).toBe("PROVINCE");
+  }
+  afterEach(() => { intentEnabled = false; codEnabled = false; });
+
+  it.each([
+    ["en", ["Punjab Rs.250", "SD/ISB/GB/KP/AJK 300", "Balochistan Rs.350"], ["Punjab: Rs.250", "Sindh, Islamabad, Gilgit-Baltistan, Khyber Pakhtunkhwa, Azad Jammu & Kashmir: Rs.300", "Balochistan: Rs.350"]],
+    ["ur", ["پنجاب 250 روپے", "دیگر علاقے 300 روپے", "بلوچستان 350 روپے"], ["پنجاب: 250 روپے", "سندھ، اسلام آباد، گلگت بلتستان، خیبر پختونخوا، آزاد جموں و کشمیر: 300 روپے", "بلوچستان: 350 روپے"]]
+  ] as const)("shows exactly three native buttons and the full names and fees in the body (%s)", async (locale, titles, lines) => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince(locale);
+    expect(buttons()).toEqual(["PROVINCE_PUNJAB", "PROVINCE_GROUP_300", "PROVINCE_BALOCHISTAN"]);
+    expect(buttonTitles()).toEqual(titles);
+    for (const title of buttonTitles()) expect([...title].length).toBeLessThanOrEqual(20);
+    for (const line of lines) expect(body()).toContain(line);
+    expect(listRows()).toEqual([]);
+    if (locale === "ur") expect(body() + buttonTitles().join(" ")).not.toMatch(/Rs\.|PKR/);
+  });
+
+  it("keeps the existing seven-row list while the switch is off", async () => {
+    seedLiveRates();
+    await reachProvince("en");
+    expect(buttons()).toEqual([]);
+    expect(listRows().map((row) => row.id)).toHaveLength(7);
+  });
+
+  it("shows the buttons only to the configured tester in TESTER_ONLY mode", async () => {
+    seedLiveRates(); provinceButtonsOn = "TESTER_ONLY"; codTesterWaId = "923000000999";
+    await reachProvince("en");
+    expect(listRows()).toHaveLength(7);
+    codTesterWaId = sender;
+    sqlite.exec("DELETE FROM whatsapp_conversations");
+    await reachProvince("en");
+    expect(buttons()).toHaveLength(3);
+  });
+
+  // Every region: the delivery fee, Advance and COD (Rs.125 fee) come from the live tariff of the resolved province.
+  it.each([
+    ["Punjab", "PROVINCE_PUNJAB", "Lahore", 250],
+    ["Sindh", "PROVINCE_GROUP_300", "Karachi", 300],
+    ["Islamabad", "PROVINCE_GROUP_300", "Islamabad", 300],
+    ["Gilgit Baltistan", "PROVINCE_GROUP_300", "Skardu", 300],
+    ["KPK", "PROVINCE_GROUP_300", "Peshawar", 300],
+    ["AJK", "PROVINCE_GROUP_300", "Muzaffarabad", 300],
+    ["Balochistan", "PROVINCE_BALOCHISTAN", "Quetta", 350]
+  ] as const)("%s: resolves the province and quotes Advance and COD from its tariff", async (province, id, city, fee) => {
+    seedLiveRates(); provinceButtonsOn = true; await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; intentEnabled = true;
+    await reachProvince("en");
+    await inbound(tap(id));
+    expect(conversation()?.state).toBe("FULL_NAME");
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", city, "03001234567"]) await inbound(value);
+    expect(conversation()?.state).toBe("REVIEW");
+    expect(conversation()?.data).toMatchObject({ province });
+    expect(conversation()?.data.provinceGroup).toBeUndefined();
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(sqlite.prepare("SELECT total_payable FROM orders").all()).toEqual([{ total_payable: fee }]);
+    expect(buttonTitles()).toEqual([`Pay Advance Rs.${fee}`, `Pay COD Rs.${fee + 125}`]);
+  });
+
+  it.each(["en", "ur"] as const)("asks once for the province when the city does not identify it, then continues to contact (%s)", async (locale) => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince(locale);
+    await inbound(tap("PROVINCE_GROUP_300"));
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic Town"]) await inbound(value);
+    expect(conversation()?.state).toBe("PROVINCE");
+    expect(body()).toBe(locale === "ur" ? "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" : "Please choose your province so we can deliver your parcel correctly.");
+    expect(listRows().map((row) => row.id).sort()).toEqual(["PROVINCE_AJK", "PROVINCE_GILGIT_BALTISTAN", "PROVINCE_ISLAMABAD", "PROVINCE_KPK", "PROVINCE_SINDH"]);
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_KPK", title: "KPK" } });
+    expect(conversation()?.state).toBe("CONTACT");
+    expect(conversation()?.data).toMatchObject({ province: "KPK", city: "Synthetic Town" });
+    expect(conversation()?.data.provinceClarify).toBeUndefined();
+    await inbound("03001234567");
+    expect(conversation()?.state).toBe("REVIEW");
+  });
+
+  it("offers every province when the city belongs to a different fee, so the quoted fee is the real one", async () => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince("en");
+    await inbound(tap("PROVINCE_GROUP_300"));
+    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Lahore"]) await inbound(value);
+    expect(conversation()?.state).toBe("PROVINCE");
+    expect(listRows()).toHaveLength(7);
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_PUNJAB", title: "Punjab" } });
+    expect(conversation()?.data).toMatchObject({ province: "Punjab" });
+    expect(conversation()?.state).toBe("CONTACT");
+  });
+
+  it("a repeated button tap advances once and creates no order", async () => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince("en");
+    const message = await inbound(tap("PROVINCE_GROUP_300"));
+    const before = sends.length;
+    await callback([message]);
+    await inbound(tap("PROVINCE_GROUP_300"));
+    expect(conversation()?.state).toBe("FULL_NAME");
+    expect(sends.length - before).toBeLessThanOrEqual(1);
+    expect(count("orders")).toBe(0);
+  });
+
+  it("an existing session with the old province list still accepts its list choice", async () => {
+    seedLiveRates();
+    await reachProvince("en");
+    expect(listRows()).toHaveLength(7);
+    provinceButtonsOn = true;
+    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SINDH", title: "Sindh" } });
+    expect(conversation()?.state).toBe("FULL_NAME");
+    expect(conversation()?.data).toMatchObject({ province: "Sindh" });
+  });
+
+  it("typed province names still work at the button step", async () => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince("en");
+    await inbound("Balochistan");
+    expect(conversation()?.data).toMatchObject({ province: "Balochistan" });
+  });
+
+  it("falls back to the list when the tariffs do not fit three buttons", async () => {
+    seedLiveRates(); provinceButtonsOn = true;
+    sqlite.prepare("UPDATE province_delivery_rates SET delivery_fee_pkr=275 WHERE province='Sindh'").run();
+    await reachProvince("en");
+    expect(buttons()).toEqual([]);
+    expect(listRows()).toHaveLength(7);
   });
 });

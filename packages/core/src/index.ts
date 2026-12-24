@@ -25,6 +25,7 @@ export * from "./order-status";
 export * from "./whatsapp-content";
 export * from "./whatsapp-media";
 export * from "./province-list";
+export * from "./province-buttons";
 export * from "./service-window";
 export * from "./free-messaging";
 export * from "./whatsapp-formatting";
