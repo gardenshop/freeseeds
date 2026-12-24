@@ -3606,3 +3606,11 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - Worker `getfreeseeds-api-coex` (`https://getfreeseeds-api-coex.get-free-seeds.workers.dev`), version `790fd4f3-4e9e-434f-a84f-469f25694ae3`, no cron; D1 `getfreeseeds-coex-staging` `3bbbaaca-f4c8-4769-9f6e-a85237d5bf60` (ledger 66, latest 0077, marker `GFS_WA_COEX_005`, zero customer rows); R2 `getfreeseeds-coex-staging-receipts`; queues `getfreeseeds-coex-staging-events` and `getfreeseeds-coex-staging-events-dlq`.
 - Secret names only: COEX_CONTROL_KEY, META_APP_SECRET (synthetic placeholder), COEX_SECONDARY_PHONE_NUMBER_ID, META_PHONE_NUMBER_ID, COEX_TEST_CONTACTS (synthetic placeholder), COEX_BUSINESS_NUMBER. Values in `.audit-local/coex006/` (owner ACL), never in Git. META_ACCESS_TOKEN not set (owner gate).
 - Meta: secondary number in WABA `2787084731522350` (Garden Shop portfolio `568026370701542`), labelled "WhatsApp Business App" by WhatsApp Manager. App `2354726831735899`: `whatsapp_business_messaging` and `whatsapp_business_management` at Standard access ("Ready for testing", read 2026-12-24); not a Tech Provider.
+
+## GFS-WA-COEX-008 coexistence Meta app (created 2026-12-24 PKT; staging)
+
+- App "Get Free Seeds Coexistence", id `1504680381861367`, business portfolio Garden Shop `568026370701542` (business verification complete), use case Connect with customers through WhatsApp, status Unpublished. Contact email: the registered owner account (not recorded here).
+- Permissions: `whatsapp_business_messaging`, `whatsapp_business_management` at Standard access ("Ready for testing"); Advanced Access and Tech Provider not requested (owner gates).
+- Webhook: callback `https://getfreeseeds-api-coex.get-free-seeds.workers.dev/webhooks/whatsapp`, verified by Meta (verify token = staging Worker secret `WEBHOOK_VERIFY_TOKEN`, value only in `.audit-local/coex006/`). Fields subscribed (v27.0): account_update, history, messages, smb_app_state_sync, smb_message_echoes; all others unsubscribed.
+- While unpublished, Meta delivers only dashboard test webhooks, no production data.
+- Existing app `2354726831735899` unchanged.
