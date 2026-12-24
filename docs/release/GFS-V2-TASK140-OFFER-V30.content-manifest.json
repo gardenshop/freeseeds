@@ -1,0 +1,53 @@
+{
+  "task": "Task140",
+  "status": "LIVE CONTENT (published through live Admin under the owner approval in Task140 item 1; no code, migration or Worker change)",
+  "template": "OFFER",
+  "publishedVersion": 30,
+  "publishedAt": "2026-12-24T06:46Z (~11:46 PKT)",
+  "replaces": {
+    "version": 29,
+    "note": "v29 carried the Design 03 reference frame (painted button) and a stock-availability sentence"
+  },
+  "image": {
+    "mediaId": "64f92089-0627-4f92-b61c-8689df8c2459",
+    "file": "GFS-Offer-Design-03 assets/offer-header.jpg (approved)",
+    "sha256": "5d4029d03e8383508ce5e716bc2a8e193b8d9384a15c80000079dd19cad81713",
+    "bytes": 421397,
+    "mime": "image/jpeg",
+    "masterEqualsVariant": true,
+    "servedSha256Readback": "5d4029d03e8383508ce5e716bc2a8e193b8d9384a15c80000079dd19cad81713"
+  },
+  "disabledMedia": [
+    {
+      "mediaId": "db3e44e7-e8b9-48ae-b696-d815513230de",
+      "sha256": "b2c4116b2c394ed710c15e7e49b8eb5b5a5fe2c406fe3d8c713d1dce1e5be7ea",
+      "reason": "reference frame with painted button; kept, not deleted"
+    }
+  ],
+  "text": {
+    "enSha256": "ee5428577561cd9c5416d9a970f5f78b1b739c54afb56fb36b9cebc51c4fe6b8",
+    "urSha256": "a6ff3c6c5ca0de52b7b7908a42837a12c5416f1768618802afcadf053f303793",
+    "changes": [
+      "EN and UR stock sentence replaced with the owner-approved wording (five packets from the available seasonal varieties)",
+      "EN duplicate Lettuce removed"
+    ]
+  },
+  "buttons": {
+    "CONTINUE_ORDER": {
+      "en": "Continue Order",
+      "ur": "آرڈر جاری رکھیں"
+    },
+    "CANCEL_OFFER": {
+      "en": "Cancel Offer (code label)",
+      "ur": "آفر منسوخ کریں. (code label)"
+    }
+  },
+  "unchanged": [
+    "WELCOME v18 and its image 1731cf758c3d...",
+    "PROVINCE_DELIVERY v2 (delivery prices)",
+    "API and Admin Workers"
+  ],
+  "apiFeature": "OFFER_DESIGN_03_ENABLED (codex/gfs-design03 1b27d7a/9620064) is redundant and not released: the live registry path already sends the approved header.",
+  "evidence": ".audit-local/task136/offer-v30-publish-evidence.md, preview/task140-offer-v30-final.png (synthetic render of exact payloads)",
+  "rollback": "Re-enable media db3e44e7 if v29 must show its image, then POST /api/whatsapp-content/OFFER/rollback {version:29, confirmation:\"OFFER:29\"}."
+}

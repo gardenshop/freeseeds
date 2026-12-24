@@ -1,0 +1,24 @@
+{
+  "task": "Task136/Task138",
+  "status": "NOT RELEASED: superseded by the published content registry (OFFER v30, Task140). Kept for history; never deploy without a new approval.",
+  "branch": "codex/gfs-design03",
+  "commits": {
+    "design03": "1b27d7a (OFFER_DESIGN_03_ENABLED, off by default)",
+    "combined": "96200642fc9a4e341a9dcd519adcbdd3c775f97f (merge of 150a8df)"
+  },
+  "tree": "5736471a66837b02d94bfde97e89d71198970d1e",
+  "bundles": {
+    "api": "68d76809a0298d7f9e9e95a010a8434e4205c9fa06fef98574e7685dfbc23465",
+    "admin": "67c7de1ab621178eaacd487b22a8e6ca504c01165a6ee9a871b03601ed5d2298"
+  },
+  "parents": {
+    "task135": "3098d52 (API 7d18bb84...)",
+    "task136Admin": "150a8df"
+  },
+  "gates": {
+    "qa": "139/139 on QA Worker 280397d4-b4ca-4694-b7f4-feda449df19d (clean archive of 1b27d7a; API bundle identical to 9620064), 11:18:50-12:03:52 PKT 2026-12-24",
+    "runtime": "97/97 on 9620064; Admin browser walk-through with no console error",
+    "vitest": "offer-design-03 14/14 and guided Offer Design 03 webhook tests pass"
+  },
+  "reason": "The live registry path already sends the approved header (offer-header.jpg, 5d4029d0...) with native buttons; a code flag would duplicate it."
+}

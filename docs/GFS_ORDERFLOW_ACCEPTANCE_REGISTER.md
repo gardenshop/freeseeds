@@ -233,3 +233,6 @@ Candidate live; 39/44 unchanged until live tester evidence exists.
 
 ## Task133 (2026-12-23/24)
 39/44 unchanged. Device-observed: EN/UR protected tester checkout to the held Advance screen, JazzCash/Easypaisa instructions and QR images, cancellation-closed restart. Live (D1): reminders, consent-based COD (3 in 24 h), operator review instead of expiry, VPL/RGL allocation. Synthetic only: two-button card and COD tap on device, reminder consent button, receipt races. See docs/GFS_ORDERFLOW_TASK133_TESTER_ACCEPTANCE_AND_OPERATIONS_CLOSE.md.
+
+## Task135-140 (2026-12-24)
+39/44 unchanged. Content: OFFER v30 live with the approved Design 03 header and native buttons (Admin readback; synthetic payload previews, no device capture). Synthetic only: Design 3 API flag QA 139/139 (not released), Admin+0076 runtime 97/97 and browser walk-through. Pending: supervised Task135 deployment, 0076 approval. See docs/GFS_ORDERFLOW_TASK140_OFFER_V30_AND_RELEASE_CLOSURE.md.

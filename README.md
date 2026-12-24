@@ -326,3 +326,5 @@ Task131: Admin "missing tracking" was a display/search defect (allocations corre
 Task132: 8ea5893 live (API 6de821e5, Admin 66f4f306; drift manifest GFS-V2-TASK132-LIVE). Admin shows/searches VPL/RGL articles. Tester windows pending an open tester WhatsApp Web session. Report: docs/GFS_ORDERFLOW_TASK132_TRACKING_FIX_RELEASE_AND_FINAL_ACCEPTANCE.md
 
 Task133: tester windows completed (EN/UR, ~USD 0.405); live API config version f1dc359d (code 8ea5893), Admin 66f4f306; drift manifest GFS-V2-TASK133-LIVE. Report: docs/GFS_ORDERFLOW_TASK133_TESTER_ACCEPTANCE_AND_OPERATIONS_CLOSE.md
+
+Task135-140: OFFER v30 live with the approved Design 03 header (content only); Design 3 API flag not released; Task135 API approved for supervised deployment after the 18:10 D1 capture; Admin+0076 candidate 8c28eb4 awaits approval. Report: docs/GFS_ORDERFLOW_TASK140_OFFER_V30_AND_RELEASE_CLOSURE.md.

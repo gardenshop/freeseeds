@@ -1,0 +1,42 @@
+{
+  "task": "Task136/Task138",
+  "status": "CANDIDATE (not live). Admin and migration 0076 need the owner's exact approval of this commit, the Admin bundle hash and the migration hash; 0076 also needs the backup/Time Travel protocol before it is applied.",
+  "commit": "8c28eb4bc2a15dd849de832e4ddd6a976375e063",
+  "tree": "a0d564698682ab695b49b509d153e34b6c493cc1",
+  "parents": {
+    "task135": "3098d5271ef2b19985515763a3da9a90442d65c7 (API 7d18bb84..., approved for deployment after the 18:07 PKT D1 capture)",
+    "task136Admin": "150a8df4c2667049fd06df31f0dfcf0689bd2e4f (Conversations page and 24 h count through indexes)"
+  },
+  "change": {
+    "api": "None. API bundle is byte-identical to the Task135 candidate.",
+    "admin": "(1) Conversations page: unfiltered list reads only the newest activity window (at most 2,000 candidate ids) through last_inbound_at/updated_at indexes, with a full-sort fallback; randomized equivalence tests against the old query. (2) 24 h active count as two indexed range counts. (3) Unfiltered page count and summary total read admin_row_counts (0076); without 0076 they fall back to the original COUNT(*). Locked layouts unchanged.",
+    "migration": "0076_admin_read_counters.sql: index outbound_messages(customer_id, created_at) for the customer-history fallback; table admin_row_counts seeded once from whatsapp_conversations and kept exact by AFTER INSERT/DELETE triggers; ledger row 0076. Additive and forward-only; rollback Workers ignore it."
+  },
+  "bundles": {
+    "method": "git archive of the commit; build line removed from apps/<app>/wrangler.production.jsonc; node_modules junction at uppercase D:/free seeds/gfs-order-001-rev2/.gfs-next-v2/node_modules; wrangler deploy --dry-run --outdir; sha256 of index.js.",
+    "api": {
+      "sha256": "7d18bb8452a39b80630df29184051401ea3ea50e7ef2f10ddd6e1fadf9048757",
+      "equals": "Task135 candidate 3098d52"
+    },
+    "admin": {
+      "sha256": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb",
+      "replaces": "fca0ab698294eba0aa32a5124874e9678faf0af47904e74ecb3bf29054d91b64 (live 66f4f306)"
+    },
+    "migration0076": {
+      "sha256": "d4b4a05540f08c58792b7578f250ff32ad6d9888db944c58e4cbe3abf5e15e81"
+    }
+  },
+  "gates": {
+    "vitest": "1330/1330",
+    "tsc": "0 errors",
+    "eslint": "0 problems",
+    "npmAudit": "0 vulnerabilities",
+    "rollbackSchema": "verify-v1-on-v2-schema PASS through 0076",
+    "qa": "API unchanged from Task135: reuse 139/139 on QA Worker e10e047e (byte-identical API hash), per GFS-QA-SCOPE-001",
+    "runtime": "97/97 on 8c28eb4 (fresh local D1 with 0001-0076), 12:04 PKT 2026-12-24; Admin Conversations browser walk-through with no console error: page count and summary total read admin_row_counts (1 row each), totals equal, filtered path unchanged.",
+    "designThreeQa": "Not needed for this candidate (API unchanged). For the record: the redundant Design 3 API 68d76809 passed 139/139 on QA Worker 280397d4, 11:18:50-12:03:52 PKT."
+  },
+  "d1": "Measured read-only before the change (16 h insights after 0075): conversations list 38,032 rows/run, conversations COUNT with LEFT JOIN 19,472, COUNT(*) 16,574, 24 h active count 16,570, outbound by customer 104,243. Post-change figures need the release and a fresh insights window.",
+  "rollback": "Admin 66f4f306, then ff34d927; never reverse D1.",
+  "deploy": "Only after exact owner approval: apply 0076 (after a fresh Time Travel point), then wrangler deploy --keep-vars --strict of Admin from a staged clean archive; verify the uploaded bundle hash equals the value above."
+}

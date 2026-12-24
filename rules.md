@@ -761,3 +761,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Full QA runs once per final changed API bundle hash: combine pending API changes first, then run QA. A run whose hash is superseded before it finishes is stopped and recorded as not counted; a result is reused only for a byte-identical hash.
 - Each candidate keeps its own manifest; a combined candidate names its parent commits and hashes. An earlier candidate stays releasable on its own QA result, and an approval never carries over to a successor commit.
 - New customer-visible behaviour ships behind a flag that is off by default; its wording stays in the published registry (GFS-APPROVED-CONTENT-001), and switching it on is a separate owner approval.
+
+## GFS-TASK140-PROTOCOLS-001 (owner, Task138-140, 2026-12-24; permanent)
+
+- Design 3 reaches customers only through the published content registry: OFFER v30 (published 2026-12-24 ~11:46 PKT) carries the approved `offer-header.jpg` (SHA-256 `5d4029d0...`, stored as both master and variant, media `64f92089`) with native buttons. The API flag `OFFER_DESIGN_03_ENABLED` (branch `codex/gfs-design03`, `1b27d7a`/`9620064`) is redundant and is not released.
+- A registry image never shows painted buttons, chat chrome or a "Next" step: the Design 03 reference frame (media `db3e44e7`, published by mistake in v28/v29) is disabled and kept. Rolling back to v29 first needs that media re-enabled; check before using the rollback.
+- Approved artwork is uploaded as the exact approved bytes (master = variant) and its served SHA-256 is read back after publishing. Every Admin write is preceded by an Access identity check against the registered owner, and is recorded in `.audit-local`.
+- Customer wording changes only with an owner-approved preview of the exact EN and UR payload rendered from the live registry code path; no stock or scarcity wording (OFFER v30 replaced "based on stock availability").
+- Scheduled work: an in-session wake-up dies with the session. A production deployment never runs unattended; a one-time Windows task may run only a read-only, account-pinned capture that stops before any call unless `wrangler whoami` lists the GFS account, and is deleted after it runs.
+- Migration 0076 (`admin_row_counts` with insert/delete triggers, `outbound_messages_customer_created_idx`) is additive; Admin falls back to `COUNT(*)` without it. It is applied only after its own owner approval, a fresh Time Travel point and the rollback check; the stored count is exact through inserts, upserts and deletes (tests).
