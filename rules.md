@@ -787,3 +787,10 @@ No production test runs during the freeze. Before any future authorized producti
 - Tester windows are opened and closed by `.audit-local/task146-window.mjs` (same bundle, account check, read-back of every variable). A failed close is checked with `deployments status` before one retry; the allowance and test window expire by themselves.
 - WhatsApp Web captures: hide the chat list with `display:none` (visibility is not enough), then crop to the chat pane; delete at once, unused, any capture that shows the list. Bring the tab forward and scroll to the end before reading.
 - Task123 tester cap: 930 of 1,000 milli-USD used (Task133 540, Task146 390). A further paid window needs a new owner decision.
+
+## GFS-TASK147-PROTOCOLS-001 (Task147, 2026-12-24; permanent)
+
+- Never run `PRAGMA quick_check`, `integrity_check` or any full-database scan on production D1: on the 460 MB database it caused overload 7429 (2026-12-24 ~15:25 PKT). Integrity checks run only on an encrypted snapshot or restore target. Pace manual production queries at least 1.5 s apart and prefer `rowid DESC LIMIT` samples; recovery follows GFS-DATABASE-PERFORMANCE-001.
+- The drift check reports `configuration` when only the row `whatsapp.pricing_month` (hourly Meta pricing meter written by the Worker) changed. Before calling it drift, compare per table and per row; that row alone is runtime metering, not a configuration change.
+- Live set unchanged from GFS-TASK146-PROTOCOLS-001 and frozen as verified functionality. The typed-cancel WELCOME banner correction (section 3 of `docs/GFS_ORDERFLOW_TASK147_FINAL_PRODUCTION_CLOSURE.md`) changes the API hash: new candidate, full QA and exact approval first.
+- Pending genuine orders are reconciled only by the owner or operator in Admin from the private action list (`.audit-local/task147/`); an agent never expires, cancels, approves or converts them.
