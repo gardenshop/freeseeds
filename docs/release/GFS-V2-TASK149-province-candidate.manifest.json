@@ -1,0 +1,32 @@
+{
+  "task": "Task149 (province UX correction)",
+  "status": "CANDIDATE (not live). Full QA 139/139 on this exact API hash. Awaiting exact release approval of commit and hashes.",
+  "commit": "9f8ef602d8c5c205100c65ad1ecff86d4e8289d2",
+  "tree": "76363b014e65a1fcea21a0ffe56075c612f46b96",
+  "parent": "34dad17 (live API caed15fa..., Admin 171ddad3...)",
+  "change": {
+    "api": "1) Urdu shared-fee button title 'دیگر صوبے 300 روپے' (was 'دیگر علاقے'). 2) A shared-fee tap (PROVINCE_GROUP_<fee>) shows the exact provinces of that fee at once (province stage); the chosen province is stored before the details. After the city the flow always goes to the contact number; the province is never asked again. 3) A recognized city (one unambiguous match, city field only) in another enabled province corrects the province; the Order Summary shows 'Province: X (based on your city)' / 'صوبہ: X (آپ کے شہر کے مطابق)' directly above the delivery fee; quote, Advance and COD (Rs.125) use the corrected tariff. Address text never overrides. Sessions started before this release that still hold a fee group keep their one-time clarification.",
+    "admin": "None (bundle identical to live 171ddad3...)",
+    "migration": "None (schema 0076 unchanged)",
+    "content": "None (registry unchanged; OFFER v31, REVIEW v10)",
+    "flags": "None (PROVINCE_BUTTONS_ENABLED=true unchanged)"
+  },
+  "bundles": {
+    "api": "80c1fa735f29acf2027351f600cc90710656486cfb7b2010d186dc1d12a53bbb",
+    "admin": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb (unchanged, not deployed)"
+  },
+  "stage": "F:/Temp/claude/s/055571493733/scratchpad/release-149 (git archive of the commit, no .env, build line removed, node_modules junction)",
+  "tests": {
+    "full": "106 files, 1399/1399",
+    "lint": "pass",
+    "typecheck": "pass"
+  },
+  "qa": {
+    "worker": "getfreeseeds-api-qa 6c28d590-747e-4871-bb0b-a0a226c862f9",
+    "apiHash": "80c1fa73...",
+    "run1": "138/139 (17:43-18:38 PKT): pricingGuards NO_OPENING_RESPONSE, harness reads the opening reply without waiting; six identical cases before it passed; not counted",
+    "run2": "139/139 PASS (18:38:39-19:35:00 PKT, QA_EXIT=0)"
+  },
+  "deploy": "API only: wrangler deploy --config wrangler.production.jsonc --keep-vars --strict from the stage after config parity from a detached checkout; rollback API a8e0e635 (same config, bundle caed15fa) then f1dc359d; never reverse D1.",
+  "d1Monitoring": "A deployment inside the Task146 capture window (2026-12-24T10:00:20Z to 2026-12-25 14:35 PKT) must be recorded in the comparison."
+}
