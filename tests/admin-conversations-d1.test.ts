@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { ACTIVE_SINCE_COUNT_SQL, ACTIVITY_THRESHOLD_SQL, ACTIVITY_WINDOW_PREDICATE, parseConversationFilters, readConversations, readConversationSummary } from "../apps/admin/src/conversations";
+import { ACTIVE_SINCE_COUNT_SQL, ACTIVITY_THRESHOLD_SQL, ACTIVITY_WINDOW_PREDICATE, STORED_CONVERSATION_COUNT_SQL, parseConversationFilters, readConversations, readConversationSummary } from "../apps/admin/src/conversations";
 
 type Statement = { bind: (...args: unknown[]) => Statement; all: <T>() => Promise<{ results: T[]; meta: { rows_read: number } }>; first: <T>() => Promise<T | null> };
 class SqliteD1 {
@@ -100,5 +100,49 @@ describe("Task136 Admin conversations D1 reads", () => {
     const page = plan(`SELECT wc.id FROM whatsapp_conversations wc LEFT JOIN customers c ON c.wa_id=wc.wa_id WHERE 1=1 AND ${ACTIVITY_WINDOW_PREDICATE} ORDER BY ${activity} DESC,wc.id LIMIT ? OFFSET ?`, 4);
     expect(scans(page)).toEqual([]);
     expect(page.some((d) => d.includes("SEARCH wc USING INDEX sqlite_autoindex_whatsapp_conversations_1 (id=?)"))).toBe(true);
+  });
+
+  it("0076 seeds the exact count from existing rows and keeps it exact through inserts, upsert conflicts and deletes", () => {
+    const sqlite = new DatabaseSync(":memory:");
+    const files = readdirSync("migrations").filter((file) => /^\d{4}_.*\.sql$/.test(file)).sort();
+    for (const name of files.filter((file) => file < "0076")) sqlite.exec(readFileSync(`migrations/${name}`, "utf8"));
+    seed(sqlite, 120, 6);
+    for (const name of files.filter((file) => file >= "0076")) sqlite.exec(readFileSync(`migrations/${name}`, "utf8"));
+    const stored = () => (sqlite.prepare(STORED_CONVERSATION_COUNT_SQL).get() as { row_count: number }).row_count;
+    const actual = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM whatsapp_conversations").get() as { n: number }).n;
+    expect(stored()).toBe(120);
+    seed(sqlite, 30, 7);
+    expect(stored()).toBe(actual());
+    const upsert = sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at");
+    upsert.run("conv-dup", "920000600000", "OFFER", "{}", "2026-12-24T00:00:00Z", "2026-12-24T00:00:00Z");
+    upsert.run("conv-new", "920000699999", "OFFER", "{}", "2026-12-24T00:00:00Z", "2026-12-24T00:00:00Z");
+    sqlite.prepare("INSERT OR IGNORE INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at) VALUES(?,?,?,?,?,?)").run("conv-ignored", "920000699999", "OFFER", "{}", "x", "x");
+    expect(stored()).toBe(actual());
+    sqlite.exec("DELETE FROM whatsapp_conversations WHERE rowid IN (SELECT rowid FROM whatsapp_conversations LIMIT 7)");
+    expect(stored()).toBe(actual());
+  });
+
+  it("the page and summary totals read the stored count; without 0076 they count as before", async () => {
+    const sqlite = migrated();
+    seed(sqlite, 80, 8);
+    const db = new SqliteD1(sqlite);
+    const page = await readConversations(db as unknown as D1Database, parseConversationFilters({}));
+    const summary = await readConversationSummary(db as unknown as D1Database, new Date(Date.UTC(2026, 11, 2)));
+    expect(page.pagination.total).toBe(80);
+    expect(summary.summary.total).toBe(80);
+    expect(db.statements.filter((sql) => /SELECT COUNT\(\*\) AS total FROM whatsapp_conversations( wc LEFT JOIN customers c ON c.wa_id=wc.wa_id WHERE 1=1)?$/.test(sql))).toEqual([]);
+    sqlite.exec("DROP TABLE admin_row_counts");
+    const fallback = new SqliteD1(sqlite);
+    expect((await readConversations(fallback as unknown as D1Database, parseConversationFilters({}))).pagination.total).toBe(80);
+    expect((await readConversationSummary(fallback as unknown as D1Database, new Date(Date.UTC(2026, 11, 2)))).summary.total).toBe(80);
+  });
+
+  it("the legacy per-customer history reads through the customer index", () => {
+    const sqlite = migrated();
+    const source = readFileSync("apps/admin/src/conversations.ts", "utf8");
+    const sql = source.match(/`(SELECT kind,status,created_at,provider_message_id FROM outbound_messages WHERE customer_id=\? ORDER BY created_at LIMIT 200)`/)![1];
+    const details = (sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("x") as Array<{ detail: string }>).map((row) => row.detail);
+    expect(details.some((d) => d.includes("SEARCH outbound_messages USING INDEX outbound_messages_customer_created_idx (customer_id=?)"))).toBe(true);
+    expect(details.some((d) => /TEMP B-TREE/.test(d))).toBe(false);
   });
 });

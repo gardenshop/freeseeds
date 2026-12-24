@@ -31,8 +31,18 @@ describe("V2 upgrade rehearsal from the production schema", () => {
     for (const name of additions) {
       // 0060, 0071 and 0074 drop and recreate only the settlement guards; the first test proves what changed in them.
       const statements = sqlOf(name).replace(/--.*$/gm, "").replace(/^00(?:60|7[124])_/.test(name) ? /^DROP TRIGGER IF EXISTS (?:cod_\w+|historical_rcv_settlement)_guard;\r?$/gm : /(?!)/g, "");
-      expect(statements, name).not.toMatch(/^\s*(ALTER|DROP|UPDATE|DELETE|REPLACE)\b(?![^;]*\bBEGIN\b)/im);
-      for (const insert of statements.matchAll(/^\s*INSERT[^(]*?INTO\s+(\w+)/gim)) expect(insert[1], name).toBe("cod_schema_migrations");
+      // 0076 writes only its own new counter table: the seed row and the trigger bodies that keep it in step. Nothing existing changes.
+      const ownTable = /^0076_/.test(name) ? "admin_row_counts" : undefined;
+      const checked = ownTable ? statements.replace(/^\s*UPDATE admin_row_counts SET row_count=row_count[+-]1,updated_at=strftime\([^;]*WHERE table_name='whatsapp_conversations';\r?$/gm, "") : statements;
+      expect(checked, name).not.toMatch(/^\s*(ALTER|DROP|UPDATE|DELETE|REPLACE)\b(?![^;]*\bBEGIN\b)/im);
+      for (const insert of checked.matchAll(/^\s*INSERT[^(]*?INTO\s+(\w+)/gim)) expect(["cod_schema_migrations", ownTable], name).toContain(insert[1]);
     }
+  });
+
+  it("0076 creates its counter table before writing to it and touches no existing table", () => {
+    const sql = sqlOf("0076_admin_read_counters.sql").replace(/--.*$/gm, "");
+    expect(sql.indexOf("CREATE TABLE IF NOT EXISTS admin_row_counts")).toBeGreaterThan(-1);
+    expect(sql.indexOf("CREATE TABLE IF NOT EXISTS admin_row_counts")).toBeLessThan(sql.indexOf("INSERT OR REPLACE INTO admin_row_counts"));
+    for (const target of sql.matchAll(/^\s*(?:UPDATE|INSERT[^(]*?INTO)\s+(\w+)/gim)) expect(["admin_row_counts", "cod_schema_migrations"]).toContain(target[1]);
   });
 });
