@@ -4,8 +4,12 @@ import production from "../../apps/api/src/index";
 import { loadControl, setControl } from "../../apps/api/src/coexistence-control";
 import { PRODUCTION_IDENTIFIERS, coexEnvironmentProblems, coexOutboundRefusal, coexWebhookRefusal } from "./isolation";
 import { SIGNUP_PATH, signupResponse } from "./signup-page";
+import { SIGNUP_COMPLETE_PATH, completeOnboarding, issueState, loadOnboarding, onboardingSummary, runPostOnboarding, storedAccessToken } from "./onboarding";
 
-type CoexEnv = Parameters<typeof production.scheduled>[1] & { COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string; COEX_META_APP_ID?: string; COEX_SIGNUP_CONFIG_ID?: string; COEX_GRAPH_VERSION?: string };
+type CoexEnv = Parameters<typeof production.scheduled>[1] & {
+  COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string;
+  COEX_META_APP_ID?: string; COEX_SIGNUP_CONFIG_ID?: string; COEX_GRAPH_VERSION?: string; COEX_TOKEN_KEY?: string;
+};
 
 const realFetch = globalThis.fetch.bind(globalThis);
 let secondaryId = "";
@@ -21,9 +25,19 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promis
   return realFetch(input, init);
 }) as typeof fetch;
 
+/** Onboarding Graph calls use the real fetch; scripts/coex/onboarding.ts applies its own fixed allowlist. */
+const onboardingFetch = (url: string, init?: RequestInit) => realFetch(url, init);
+
 function configure(env: CoexEnv): void {
   secondaryId = env.COEX_SECONDARY_PHONE_NUMBER_ID ?? "";
   recipients = (env.COEX_TEST_CONTACTS ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+}
+
+/** When no token secret is set, the staging Worker sends with the encrypted business token from onboarding. */
+async function withToken(env: CoexEnv): Promise<CoexEnv> {
+  if (env.META_ACCESS_TOKEN) return env;
+  const token = await storedAccessToken(env, new Date());
+  return token ? { ...env, META_ACCESS_TOKEN: token } : env;
 }
 
 async function refusal(env: CoexEnv): Promise<Response | null> {
@@ -48,13 +62,32 @@ export default {
     configure(env);
     const refused = await refusal(env);
     if (refused) return refused;
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url), path = url.pathname;
     if (path === SIGNUP_PATH) {
       if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
-      return signupResponse({ appId: env.COEX_META_APP_ID, configId: env.COEX_SIGNUP_CONFIG_ID, graphVersion: env.COEX_GRAPH_VERSION }, PRODUCTION_IDENTIFIERS);
+      const state = await issueState(env.DB, new Date()).catch(() => "");
+      return signupResponse({ appId: env.COEX_META_APP_ID, configId: env.COEX_SIGNUP_CONFIG_ID, graphVersion: env.COEX_GRAPH_VERSION }, PRODUCTION_IDENTIFIERS, state);
+    }
+    if (path === SIGNUP_COMPLETE_PATH) {
+      if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+      if (request.headers.get("origin") !== url.origin) return Response.json({ error: "COEX_SIGNUP_ORIGIN_FORBIDDEN" }, { status: 403 });
+      if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return Response.json({ error: "COEX_SIGNUP_CONTENT_TYPE" }, { status: 415 });
+      const text = await request.text();
+      if (text.length > 4096) return Response.json({ error: "COEX_SIGNUP_BODY_TOO_LARGE" }, { status: 413 });
+      let input: Record<string, unknown> = {};
+      try { input = JSON.parse(text) as Record<string, unknown>; } catch { return Response.json({ error: "COEX_SIGNUP_BODY_INVALID" }, { status: 400 }); }
+      const result = await completeOnboarding(env, input, onboardingFetch, new Date());
+      return Response.json(result.body, { status: result.httpStatus, headers: { "cache-control": "no-store" } });
     }
     if (path.startsWith("/__coex/")) {
       if (!authorized(request, env)) return new Response("Forbidden", { status: 403 });
+      if (path === "/__coex/onboarding") return Response.json(onboardingSummary(await loadOnboarding(env.DB).catch(() => null)));
+      if (path === "/__coex/onboarding/resume" && request.method === "POST") {
+        const row = await loadOnboarding(env.DB);
+        if (!row) return Response.json({ error: "COEX_NO_ONBOARDING" }, { status: 404 });
+        const result = await runPostOnboarding(env, row, onboardingFetch, new Date());
+        return Response.json(result.body, { status: result.httpStatus });
+      }
       const { waId } = (request.method === "POST" ? await request.json().catch(() => ({})) : {}) as { waId?: string };
       const allowed = recipients.map((c) => c.replace(/\D/g, ""));
       if (path !== "/__coex/health" && (!waId || !allowed.includes(waId.replace(/\D/g, "")))) return Response.json({ error: "COEX_CONTACT_NOT_ALLOWLISTED" }, { status: 400 });
@@ -70,16 +103,16 @@ export default {
       const rejected = coexWebhookRefusal(payload, env.COEX_SECONDARY_PHONE_NUMBER_ID ?? "");
       if (rejected && payload !== null) return Response.json({ error: rejected }, { status: 403 });
     }
-    return production.fetch(request, env, ctx);
+    return production.fetch(request, await withToken(env), ctx);
   },
   async scheduled(controller: ScheduledController, env: CoexEnv, ctx: ExecutionContext): Promise<void> {
     configure(env);
     if (await refusal(env)) return;
-    await production.scheduled(controller, env, ctx);
+    await production.scheduled(controller, await withToken(env), ctx);
   },
   async queue(batch: Parameters<typeof production.queue>[0], env: CoexEnv): Promise<void> {
     configure(env);
     if (await refusal(env)) { batch.retryAll({ delaySeconds: 60 }); return; }
-    await production.queue(batch, env);
+    await production.queue(batch, await withToken(env));
   }
 };

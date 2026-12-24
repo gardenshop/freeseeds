@@ -4,6 +4,7 @@ import { SIGNUP_PATH, signupConfigProblems, signupPageHtml, signupResponse } fro
 
 // Synthetic identifiers only.
 const ok = { appId: "100000000000001", configId: "200000000000002", graphVersion: "v27.0" };
+const STATE = "S".repeat(43);
 
 describe("GFS-WA-COEX-008 Embedded Signup page (synthetic)", () => {
   it("serves only with a complete, non-production configuration", () => {
@@ -20,7 +21,7 @@ describe("GFS-WA-COEX-008 Embedded Signup page (synthetic)", () => {
   });
 
   it("launches coexistence onboarding with the configured ids", () => {
-    const html = signupPageHtml(ok, "n0nce");
+    const html = signupPageHtml(ok, "n0nce", STATE);
     expect(html).toContain('"featureType":"whatsapp_business_app_onboarding"');
     expect(html).toContain('"config_id":"200000000000002"');
     expect(html).toContain('"response_type":"code"');
@@ -30,15 +31,23 @@ describe("GFS-WA-COEX-008 Embedded Signup page (synthetic)", () => {
     expect(html).toContain("<b>Decline</b> sharing chat history");
   });
 
-  it("never sends, stores or displays the authorization code", () => {
-    const html = signupPageHtml(ok, "n0nce");
-    expect(html).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie/);
-    expect(html).not.toMatch(/authResponse\.code\s*\)?\s*[+,]/);
+  it("sends the code once, same-origin only, with the state; never displays or stores it", () => {
+    const html = signupPageHtml(ok, "n0nce", STATE);
+    expect(html.match(/fetch\(/g)).toHaveLength(1);
+    expect(html).toContain("fetch('/coex/signup/complete',{method:'POST',credentials:'omit'");
+    expect(html).toContain('STATE="' + STATE + '"');
+    expect(html).not.toMatch(/XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie/);
+    expect(html).not.toMatch(/show\([^)]*[^_.a-z]code\b/);
     expect(html).not.toMatch(/show\([^)]*authResponse/);
+    expect(html).toContain("if(sent) return; sent=true;");
+  });
+  it("refuses to serve without a one-time state", () => {
+    expect(signupResponse(ok, PRODUCTION_IDENTIFIERS).status).toBe(503);
+    expect(signupResponse(ok, PRODUCTION_IDENTIFIERS, "short").status).toBe(503);
   });
 
   it("accepts window messages only from facebook.com origins", () => {
-    const html = signupPageHtml(ok, "n0nce");
+    const html = signupPageHtml(ok, "n0nce", STATE);
     const source = /if\(!\/(.+?)\/\.test\(event\.origin\)\) return;/.exec(html)![1].replace(/\\\\/g, "\\");
     const re = new RegExp(source);
     expect(re.test("https://www.facebook.com")).toBe(true);
@@ -49,13 +58,14 @@ describe("GFS-WA-COEX-008 Embedded Signup page (synthetic)", () => {
   });
 
   it("is served with a nonce CSP, no caching and no framing", async () => {
-    const r = signupResponse(ok, PRODUCTION_IDENTIFIERS);
+    const r = signupResponse(ok, PRODUCTION_IDENTIFIERS, STATE);
     expect(r.status).toBe(200);
     const csp = r.headers.get("content-security-policy")!;
     const nonce = /'nonce-([a-f0-9]{32})'/.exec(csp)![1];
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("form-action 'none'");
     expect(csp).not.toContain("unsafe-inline");
+    expect(csp).toContain("connect-src 'self'");
     expect(r.headers.get("cache-control")).toBe("no-store");
     const html = await r.text();
     for (const tag of html.match(/<(script|style)\b[^>]*>/g)!) expect(tag).toContain(`nonce="${nonce}"`);
