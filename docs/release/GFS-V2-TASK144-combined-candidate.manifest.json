@@ -1,0 +1,71 @@
+{
+  "task": "Task143+Task144 (combined)",
+  "status": "CANDIDATE (not live). Task143 wording owner-approved 2026-12-24; Task144 preview shown. Needs: full isolated QA on this exact API hash (after the Task141 QA run is recorded), then exact release approval of commit and hashes. PROVINCE_BUTTONS_ENABLED stays off until separately approved.",
+  "commit": "34dad17e99b21c30aeb9f9a1bd9c831f039d0e0f",
+  "tree": "f47db8158386dac6586fd550f821aed460a2c3ba",
+  "parents": {
+    "task143": "0233e41 (API 46a7c47a..., superseded, never QA-run)",
+    "task142": "53d59c8 (API 33777246..., approved for the Task142 release; unaffected)"
+  },
+  "change": {
+    "task143": {
+      "api": "Province step: when PROVINCE_BUTTONS_ENABLED is \"true\" (or TESTER_ONLY for the configured tester) and the enabled tariffs form at most three fee groups with known province names, the step sends up to three native reply buttons (one per fee, ascending) instead of the list. Body = published PROVINCE_DELIVERY text + full province names and fees from D1. A one-province fee keeps its PROVINCE_<NAME> id; a shared fee is PROVINCE_GROUP_<fee>, which records the group and asks the province later: after the city is typed, the province is resolved from city, then address/nearby place (well-known cities and province names only, one match required). Unclear: a list of the group provinces; a city of another fee: a list of all provinces. Anything that does not fit falls back to the existing list.",
+      "admin": "None (bundle identical).",
+      "migration": "None.",
+      "pricing": "Unchanged: fees always from province_delivery_rates; quote recomputed from the resolved province; COD fee Rs.125 unchanged.",
+      "compatibility": "Old province lists (stored action ids), typed province names, sessions already past PROVINCE, and the flag-off path are unchanged."
+    },
+    "task144": {
+      "api": "With the graphical PAYMENT OPTIONS card (VISUAL_CHECKOUT_ENABLED, live true) the message body keeps only the order reference (EN \"Order: {order}\", UR \"آرڈر: {order}\"); the card shows both amounts and the Rs.125 fee, the native buttons keep the amounts (Pay Advance Rs.X / Pay COD Rs.Y; UR ایڈوانس X روپے / COD Y روپے). Without the card (render failure) the complete text is sent as before. If the card message certainly did not reach the customer (media upload failed, or Meta refused the send with 4xx other than 429) the complete text is sent once without the image, audit WHATSAPP_IMAGE_TEXT_FALLBACK. An uncertain result (5xx, network error on send) is never retried. Action ids, consent records, quotes, payment methods, reminders, tracking and test holds unchanged.",
+      "admin": "None.",
+      "migration": "None."
+    }
+  },
+  "bundles": {
+    "method": "as GFS-V2-TASK138-admin-candidate.manifest.json",
+    "api": {
+      "sha256": "caed15fac0a7a827206b7881bd2ad69c3214dfb563de9493b3a7e30fa9ab1879"
+    },
+    "admin": {
+      "sha256": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb",
+      "note": "unchanged"
+    }
+  },
+  "content": {
+    "task143": {
+      "buttons": {
+        "en": [
+          "Punjab Rs.250",
+          "SD/ISB/GB/KP/AJK 300",
+          "Balochistan Rs.350"
+        ],
+        "ur": [
+          "پنجاب 250 روپے",
+          "دیگر علاقے 300 روپے",
+          "بلوچستان 350 روپے"
+        ],
+        "urNote": "The Urdu group title is proposed (the English abbreviations would be unreadable in Urdu); awaits owner approval."
+      },
+      "clarification": {
+        "en": "Please choose your province so we can deliver your parcel correctly.",
+        "ur": "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔"
+      },
+      "liveTariffsReadOnly": "2026-12-24 12:47 PKT: Punjab 250; Sindh, Islamabad, Gilgit Baltistan, KPK, AJK 300; Balochistan 350 (7 rows read)"
+    },
+    "task144": {
+      "cardBody": {
+        "en": "Order: {order}",
+        "ur": "آرڈر: {order}"
+      },
+      "fallback": "orderIntentPaymentMessage (unchanged approved text)"
+    }
+  },
+  "gates": {
+    "vitest": "1384/1384 (Task143 36 new; Task144 11 new + Task121 card test updated to the Task144 rule)",
+    "tsc": "0 errors",
+    "eslint": "0 problems",
+    "runtime": "PENDING on 34dad17 (0233e41: 120/120)",
+    "qa": "RUNNING: full run on QA Worker version fd694491-2006-41df-b998-2532b6095e21 (API caed15fa...), started 13:20 PKT 2026-12-24"
+  },
+  "rollback": "PROVINCE_BUTTONS_ENABLED=\"false\" (no deploy) for Task143; code rollback to the Task142 API (53d59c8). Never reverse D1."
+}

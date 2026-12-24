@@ -1,6 +1,6 @@
 {
   "task": "Task143",
-  "status": "CANDIDATE (not live). Needs: owner approval of the EN/UR preview (incl. Urdu group title), full isolated QA on this exact API hash, then exact release approval of commit and hashes; switching PROVINCE_BUTTONS_ENABLED on is a separate approval.",
+  "status": "SUPERSEDED by GFS-V2-TASK144-combined-candidate.manifest.json (34dad17). Never deployed.",
   "commit": "0233e4164c258d2ebf155f647d0572d49ecb7ca6",
   "tree": "22c018274df81f2896ac612ebf62ac1795c019a2",
   "parent": "5ee8dec (docs) on 53d59c8 = Task141/142 combined candidate (API 33777246..., approved for the Task142 release)",
