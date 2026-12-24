@@ -1,6 +1,6 @@
 // GFS-WA-COEX-005. Independent coexistence staging: the production API code on separate resources.
 // NEVER a production config: separate Worker name, D1, R2 and queue; no cron; no production identifiers.
-// The D1/R2/queue below are created for staging only, and database_id stays a placeholder until the owner-account
+// The D1/R2/queue below were created for staging only on 2026-12-24 (GFS-WA-COEX-006) after the owner-account
 // check (`wrangler whoami` lists cb5066a6d71ecdee0bd7ed8aacb4d3c2) has been recorded. The Worker refuses to serve while
 // any placeholder, production identifier or missing secret is present (scripts/coex/isolation.ts).
 // Secrets (set with `wrangler secret put`, never in Git): META_ACCESS_TOKEN, META_APP_SECRET, COEX_CONTROL_KEY,

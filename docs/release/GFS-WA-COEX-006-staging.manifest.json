@@ -1,0 +1,12 @@
+{
+  "release": "GFS-WA-COEX-006-STAGING",
+  "scope": "Independent coexistence staging only. Not a production release; no production approval implied.",
+  "liveProductionBaseline": { "commit": "34dad17e99b21c30aeb9f9a1bd9c831f039d0e0f", "manifest": "GFS-V2-TASK146-LIVE.manifest.json", "api": "a8e0e635-9de1-4af5-84af-79148c94bf75", "admin": "c90a8ad6-e92d-4ef7-89e5-8ac656b594f0", "ledger": "0076", "verifiedUnchangedAt": ["2026-12-24T19:30:22+05:00", "2026-12-24T19:35:35+05:00"] },
+  "candidate": { "branch": "codex/gfs-coex-staging", "parent": "34dad17", "commits": ["d36a2e4", "7e5c978"], "deployedFrom": "7e5c978 (clean archive, autocrlf off, F:/GFS-Releases/coex-staging-7e5c978)", "portedFrom": "codex/gfs-coex 1cf86af (coexistence files only)" },
+  "worker": { "name": "getfreeseeds-api-coex", "version": "790fd4f3-4e9e-434f-a84f-469f25694ae3", "bundleSha256": "a81fa6f7101ef41d0e765533d69c2f1f584fcb307980e8bbe4343ab4af28bb7c", "cron": "none", "COEX_ENABLED": "false" },
+  "resources": { "d1": { "name": "getfreeseeds-coex-staging", "id": "3bbbaaca-f4c8-4769-9f6e-a85237d5bf60", "ledger": 66, "latest": "0077_coex_conversation_control.sql" }, "r2": "getfreeseeds-coex-staging-receipts", "queue": "getfreeseeds-coex-staging-events", "dlq": "getfreeseeds-coex-staging-events-dlq" },
+  "migrations": { "0076": "d4b4a05540f08c58792b7578f250ff32ad6d9888db944c58e4cbe3abf5e15e81 (already live in production)", "0077": "a3424e39cd3d0466b39bf31da39af6df03cc367441d59f40bcb21f405781974f (additive, staging only)" },
+  "secretNames": ["COEX_CONTROL_KEY", "META_APP_SECRET (synthetic placeholder)", "COEX_SECONDARY_PHONE_NUMBER_ID", "META_PHONE_NUMBER_ID", "COEX_TEST_CONTACTS (synthetic placeholder)", "COEX_BUSINESS_NUMBER"],
+  "tests": { "fullSuite": "110 files / 1468 tests PASS (coexistence off)", "focusedCoexistence": "81 PASS + 4 guided reminder tests", "typecheck": "clean", "lint": "clean", "remoteIsolation": "10/10 PASS twice" },
+  "rollback": "Set COEX_ENABLED=\"false\" or delete getfreeseeds-api-coex and its D1/R2/queue/DLQ; production untouched. Never deregister the production number."
+}
