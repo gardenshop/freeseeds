@@ -13,7 +13,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
-  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-coex-staging", "database_id": "PENDING-CREATE-STAGING-D1", "migrations_dir": "../../migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-coex-staging", "database_id": "3bbbaaca-f4c8-4769-9f6e-a85237d5bf60", "migrations_dir": "../../migrations" }],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "getfreeseeds-coex-staging-receipts" }],
   "queues": {
     "producers": [{ "binding": "EVENTS", "queue": "getfreeseeds-coex-staging-events" }],
