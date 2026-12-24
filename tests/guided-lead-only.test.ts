@@ -124,6 +124,11 @@ async function adminPost(path: string, body: Record<string, unknown>, referenceR
   return admin.fetch(new Request(`https://admin.example.test${path}`, { method: "POST", headers: { ...identity, origin:"https://admin.example.test", cookie, "x-csrf-token": csrf.csrfToken, "content-type": "application/json" }, body: JSON.stringify(body) }), adminEnv);
 }
 
+// Task141: an OFFER sent before the single-button release still carries CANCEL_OFFER; simulate that stored prompt.
+function legacyTwoButtonOffer(waId = sender) {
+  sqlite.prepare(`UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.currentPromptActionIds',json('["CONTINUE_ORDER","CANCEL_OFFER"]')) WHERE wa_id=? AND state='OFFER'`).run(waId);
+}
+
 async function inbound(input: string | Record<string, unknown>, id = `synthetic-inbound-${++sequence}`, waId = sender, runtime: unknown = env()) {
   if (typeof input !== "string" && "type" in input && input.type === "button_reply") {
     const button = input as { button_reply: { id: string; title?: string } };
@@ -153,7 +158,7 @@ async function reachReview(locale: "en" | "ur", fertilizer = false, waId = sende
   expect(buttons()).toEqual(["LANG_UR", "LANG_EN"]);
   await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"), undefined, waId);
   expect(conversation(waId)?.state).toBe("OFFER");
-  expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+  expect(buttons()).toEqual(["CONTINUE_ORDER"]);
   await inbound(tap("CONTINUE_ORDER"), undefined, waId);
   expect(conversation(waId)?.state).toBe("FERTILIZER");
   expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY"]);
@@ -567,7 +572,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
   const expectOfferThenFertilizer = async (locale: "en" | "ur") => {
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
     expect(conversation()?.state).toBe("OFFER");
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
     await inbound(tap("CONTINUE_ORDER"));
     expect(conversation()?.state).toBe("FERTILIZER");
     expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY"]);
@@ -609,7 +614,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     publishSyntheticWelcome();
     await inbound("START");
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
-    await inbound(tap("CANCEL_OFFER"));
+    await inbound(locale === "ur" ? "منسوخ" : "CANCEL");
     expect(conversation()?.state).toBe("CANCELLED");
     await inbound({ type: "list_reply", list_reply: { id: "SKIP_FEEDBACK", title: "Skip" } });
     await inbound("START");
@@ -1672,7 +1677,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await inbound(tap("CONFIRM_ORDER")); snap("PAYMENT");
     expect(seen.map((item) => item.screen)).toEqual(["OFFER", "SUMMARY", "PAYMENT"]);
     expect(seen.map((item) => item.header)).toEqual([false, false, true]);
-    expect(seen[0]!.buttons).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(seen[0]!.buttons).toEqual(["CONTINUE_ORDER"]);
     expect(seen[1]!.buttons).toEqual(["CONFIRM_ORDER"]);
     expect(seen[2]!.buttons).toEqual(["ADVANCE_PAYMENT", "COD"]);
     // The accessible text still carries the exact amounts and the COD terms that are hashed into any authorization.
@@ -2484,7 +2489,7 @@ describe("GFS-474 interrupted checkout resume", () => {
 
     await inbound("resume offer");
     expect(conversation()).toMatchObject({ state: "OFFER", data: { language: locale } });
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
 
     await inbound(tap("CONTINUE_ORDER"));
     await inbound("resume fertilizer");
@@ -2817,12 +2822,12 @@ describe("GFS-178 simulated signed-webhook lead-only journey", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
   });
 
-  it.each(["en", "ur"] as const)("offers bilingual Continue/Cancel and safely restarts after $language cancellation", async (language) => {
+  it.each(["en", "ur"] as const)("offers the single Continue button and safely restarts after typed $language cancellation", async (language) => {
     await inbound("START");
     await inbound(tap(language === "ur" ? "LANG_UR" : "LANG_EN"));
     expect(conversation()?.state).toBe("OFFER");
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
-    const cancel = await inbound(tap("CANCEL_OFFER"), `synthetic-cancel-${language}`);
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
+    const cancel = await inbound(language === "ur" ? "منسوخ" : "CANCEL", `synthetic-cancel-${language}`);
     expect(conversation()?.state).toBe("CANCELLED");
     expect(body()).toContain(language === "ur" ? "منسوخ" : "cancelled");
     expect(sqlite.prepare("SELECT count(*) AS count FROM orders").get()).toEqual({ count: 0 });
@@ -3414,8 +3419,9 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
   it.each(["en", "ur"] as const)("uses the distinct OFFER action and completes optional %s feedback without creating an order", async (locale) => {
     await inbound("START");
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
-    expect(buttonTitles()[1]).toBe(locale === "ur" ? "آفر منسوخ کریں." : "Cancel Offer");
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
+    expect(buttonTitles()).toHaveLength(1);
+    legacyTwoButtonOffer();
 
     await inbound(tap("CANCEL_OFFER"), `gfs403-cancel-${locale}`);
     expect(conversation()?.state).toBe("CANCELLED");
@@ -3442,6 +3448,7 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
   it("accepts legacy OFFER cancellation, classifies REVIEW and other pre-submission stages, and keeps states independent", async () => {
     await inbound("START");
     await inbound(tap("LANG_EN"));
+    legacyTwoButtonOffer();
     await inbound(tap("CANCEL_ORDER"), "gfs403-legacy-offer");
     expect(sqlite.prepare("SELECT original_stage FROM checkout_cancellation_events WHERE provider_event_id='message:gfs403-legacy-offer'").get()).toEqual({ original_stage: "OFFER" });
 
@@ -3463,6 +3470,7 @@ describe("GFS-403 cancellation reasons, feedback, and immutable stage facts", ()
   it("deduplicates cancellation callbacks, ignores stale cancellation actions, and allows skip without pressure", async () => {
     await inbound("START");
     await inbound(tap("LANG_EN"));
+    legacyTwoButtonOffer();
     await inbound(tap("CANCEL_ORDER"), "gfs403-dedupe");
     await inbound(tap("CANCEL_ORDER"), "gfs403-dedupe");
     await inbound(tap("CANCEL_ORDER"), "gfs403-stale-cancel");
@@ -4044,7 +4052,7 @@ describe("FLOW_V2 offer in the first message", () => {
     await say("Hello");
     await say(tap("LANG_EN"));
     expect(conversation()).toMatchObject({ state: "OFFER", data: { language: "en" } });
-    expect(buttons()).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
     await say(tap("CONTINUE_ORDER"));
     expect(conversation()?.state).toBe("FERTILIZER");
     await finish(v2());
@@ -4111,6 +4119,57 @@ describe("ad measurement opt-out by message", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity_type='AD_MEASUREMENT_OPT_OUT' AND entity_id=?").get(sender)).toMatchObject({ n: 1 });
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM payment_reminder_v2_opt_outs").get()).toMatchObject({ n: 0 });
     expect(JSON.stringify(sends.at(-1))).toContain(confirmation);
+  });
+// Task141 (owner): OFFER shows exactly one native button, CONTINUE_ORDER, titled by the published registry label.
+  const publishOfferLabel = () => {
+    const version = (sqlite.prepare("SELECT published_version AS v FROM whatsapp_content_templates WHERE template_key='OFFER'").get() as { v: number }).v;
+    sqlite.prepare("INSERT OR REPLACE INTO whatsapp_content_version_action_labels(template_key,version,action_id,label_en,label_ur,created_at,created_by) VALUES('OFFER',?,'CONTINUE_ORDER',?,?,?,?)").run(version, "I Agree & Continue", "متفق ہوں، آگے بڑھیں", new Date().toISOString(), "synthetic");
+  };
+  it.each([["en", "I Agree & Continue"], ["ur", "متفق ہوں، آگے بڑھیں"]] as const)("Task141: OFFER has one native button with the registry label (%s); a repeated tap advances once", async (locale, title) => {
+    publishOfferLabel();
+    await inbound("START");
+    await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
+    expect(conversation()?.state).toBe("OFFER");
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
+    expect(buttonTitles()).toEqual([title]);
+    const offerPromptId = (sqlite.prepare("SELECT provider_message_id FROM outbound_messages WHERE kind='CONVERSATION_OFFER' ORDER BY created_at DESC,id DESC LIMIT 1").get() as { provider_message_id: string }).provider_message_id;
+    await inbound(tap("CONTINUE_ORDER"));
+    expect(conversation()?.state).toBe("FERTILIZER");
+    const sendsAfterFirst = sends.length;
+    // The same button tapped again on the used OFFER changes nothing; the customer is answered with the current question.
+    await callback([{ from: sender, id: "task141-repeat-tap", timestamp: String(Math.floor(Date.now() / 1000)), type: "interactive", context: { id: offerPromptId }, interactive: tap("CONTINUE_ORDER") }]);
+    expect(conversation()?.state).toBe("FERTILIZER");
+    expect(sends.length).toBeLessThanOrEqual(sendsAfterFirst + 1);
+    expect(buttons()).toEqual(["ADD_FERTILIZER", "SEEDS_ONLY"]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+  });
+
+  it("Task141: an outdated Cancel Offer tap on the single-button OFFER cancels nothing and is answered with the OFFER", async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    const before = sends.length;
+    await inbound(tap("CANCEL_OFFER"), "task141-outdated-cancel");
+    expect(conversation()?.state).toBe("OFFER");
+    expect(sends.length).toBeGreaterThan(before);
+    expect(buttons()).toEqual(["CONTINUE_ORDER"]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM checkout_cancellation_events").get()).toEqual({ count: 0 });
+  });
+
+  it.each([["en", "CANCEL"], ["ur", "منسوخ کریں"], ["ur", "کینسل"]] as const)("Task141: typed cancel still closes the OFFER (%s %s) without an order", async (locale, word) => {
+    await inbound("START");
+    await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
+    await inbound(word);
+    expect(conversation()?.state).toBe("CANCELLED");
+    expect(sqlite.prepare("SELECT original_stage FROM checkout_cancellation_events").get()).toEqual({ original_stage: "OFFER" });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get()).toEqual({ count: 0 });
+  });
+
+  it("Task141: STOP at the OFFER is recorded without moving the step", async () => {
+    await inbound("START");
+    await inbound(tap("LANG_EN"));
+    await inbound("STOP");
+    expect(conversation()?.state).toBe("OFFER");
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity_type='AD_MEASUREMENT_OPT_OUT' AND entity_id=?").get(sender)).toMatchObject({ n: 1 });
   });
 });
 

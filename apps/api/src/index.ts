@@ -2352,9 +2352,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   } else if (sessionFlowToken) {
     options = { flow: { id: flowId, token: sessionFlowToken } };
   } else if (nextState === "OFFER") {
+    // Task141 (owner): OFFER shows one native button; its title comes from the published registry label.
+    // Outdated CANCEL_OFFER taps, typed cancel and STOP keep working (handled above).
     options = { buttons: [
-      { id: "CONTINUE_ORDER", title: offer?.actionLabels?.CONTINUE_ORDER ?? (data.language === "ur" ? "آرڈر جاری رکھیں" : "Continue Order") },
-      { id: "CANCEL_OFFER", title: data.language === "ur" ? "آفر منسوخ کریں." : "Cancel Offer" }
+      { id: "CONTINUE_ORDER", title: offer?.actionLabels?.CONTINUE_ORDER ?? (data.language === "ur" ? "آرڈر جاری رکھیں" : "Continue Order") }
     ] };
   } else if (nextState === "FERTILIZER") {
     options = { buttons: [{ id: "ADD_FERTILIZER", title: whatsAppActionLabel(fertilizer!, "ADD_FERTILIZER") }, { id: "SEEDS_ONLY", title: whatsAppActionLabel(fertilizer!, "SEEDS_ONLY") }] };
