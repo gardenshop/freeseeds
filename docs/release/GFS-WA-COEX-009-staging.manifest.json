@@ -1,0 +1,56 @@
+{
+  "release": "GFS-WA-COEX-009-STAGING",
+  "scope": "Independent coexistence staging only. Not a production release; no production approval implied.",
+  "date": "2026-12-24",
+  "candidate": {
+    "branch": "codex/gfs-coex-staging",
+    "deployedCommit": "064a0ed",
+    "deployedFrom": "F:/GFS-Releases/coex-staging-064a0ed (clean archive, autocrlf off)"
+  },
+  "worker": {
+    "name": "getfreeseeds-api-coex",
+    "version": "1192b829-48be-4468-bcdf-b5d494f3dad1",
+    "COEX_ENABLED": "false"
+  },
+  "meta": {
+    "app": "1504680381861367",
+    "appStatus": "Published",
+    "signupConfig": "1506968641582057",
+    "waba": "2787084731522350",
+    "systemUser": "61598183572891",
+    "tokenScopes": [
+      "whatsapp_business_management",
+      "whatsapp_business_messaging"
+    ],
+    "productionWabaAccess": "denied (HTTP 400)",
+    "onboarding": "BLOCKED by Meta pending Advanced Access"
+  },
+  "secretNames": [
+    "COEX_CONTROL_KEY",
+    "WEBHOOK_VERIFY_TOKEN",
+    "META_APP_SECRET",
+    "META_ACCESS_TOKEN",
+    "COEX_TOKEN_KEY",
+    "COEX_SECONDARY_PHONE_NUMBER_ID",
+    "META_PHONE_NUMBER_ID",
+    "COEX_TEST_CONTACTS",
+    "COEX_BUSINESS_NUMBER"
+  ],
+  "tests": {
+    "focused": "20/20",
+    "fullSuite": "112 files / 1488 tests PASS",
+    "typecheck": "clean",
+    "lint": "clean",
+    "remote": "10/10 isolation + 8/8 completion after final token"
+  },
+  "gates": {
+    "1": "PASS",
+    "2": "PASS",
+    "3": "PASS",
+    "4": "PASS",
+    "5": "PARTIAL",
+    "6": "BLOCKED (Meta)",
+    "7": "PENDING"
+  },
+  "rollback": "COEX_ENABLED=false (already); revoke Coexistence Bot tokens; or delete the staging Worker and resources. Production untouched."
+}

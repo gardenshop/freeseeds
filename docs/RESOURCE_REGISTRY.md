@@ -3609,12 +3609,16 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 
 ## GFS-WA-COEX-008 coexistence Meta app (created 2026-12-24 PKT; staging)
 
-- App "Get Free Seeds Coexistence", id `1504680381861367`, business portfolio Garden Shop `568026370701542` (business verification complete), use case Connect with customers through WhatsApp, status Unpublished. Contact email: the registered owner account (not recorded here).
+- App "Get Free Seeds Coexistence", id `1504680381861367`, business portfolio Garden Shop `568026370701542` (business verification complete), use case Connect with customers through WhatsApp, status Published 2026-12-24 (COEX-009; no messaging enabled). Contact email: the registered owner account (not recorded here).
 - Permissions: `whatsapp_business_messaging`, `whatsapp_business_management` at Standard access ("Ready for testing"); Advanced Access and Tech Provider not requested (owner gates).
 - Webhook: callback `https://getfreeseeds-api-coex.get-free-seeds.workers.dev/webhooks/whatsapp`, verified by Meta (verify token = staging Worker secret `WEBHOOK_VERIFY_TOKEN`, value only in `.audit-local/coex006/`). Fields subscribed (v27.0): account_update, history, messages, smb_app_state_sync, smb_message_echoes; all others unsubscribed.
 - While unpublished, Meta delivers only dashboard test webhooks, no production data.
 - Existing app `2354726831735899` unchanged.
 - Tech Provider: declared by the owner 2026-12-24 (irreversible). Embedded Signup configuration `1506968641582057` (template "WhatsApp Embedded Signup Configuration With 60 Expiration Token": login variation WhatsApp Embedded Signup, system-user token, WhatsApp accounts, whatsapp_business_management + whatsapp_business_messaging).
 - Facebook Login for Business settings: Client OAuth, Web OAuth, Embedded browser OAuth, JavaScript SDK login ON; strict redirect URIs; redirect URI `https://getfreeseeds-api-coex.get-free-seeds.workers.dev/coex/signup`; JS SDK allowed domain `https://getfreeseeds-api-coex.get-free-seeds.workers.dev/`.
-- Basic settings: privacy policy and data deletion URLs point to the existing published notice (`/privacy`, `/data-deletion` on the production API host; read-only use, production unchanged). App still Unpublished.
+- Basic settings: privacy policy and data deletion URLs `https://getfreeseeds-api-staging.get-free-seeds.workers.dev/privacy` and `/data-deletion` (COEX-009). App Published.
 - Staging Worker `getfreeseeds-api-coex` version `f80ad3a1-072f-4a0e-b936-71f493bde1d5` (code `47029ee`) serves the signup page `/coex/signup` (public ids only; code never sent or stored). Remote isolation checks 10/10 PASS after deploy.
+- COEX-009: staging Worker version `1192b829-48be-4468-bcdf-b5d494f3dad1` (code `064a0ed`, server-side signup completion); staging D1 tables `coex_signup_state`, `coex_onboarding`.
+- COEX-009: system user "Coexistence Bot" `61598183572891` (Employee): app 1504680381861367 partial access, WABA 2787084731522350 full access; token never-expiring, two WhatsApp scopes, staging secret `META_ACCESS_TOKEN`. Duplicate empty system user "CoexistenceStaging" `61598215401612` (no assets, no token) awaits removal.
+- COEX-009: staging secrets `META_APP_SECRET` (real), `COEX_TEST_CONTACTS` (registered tester only), `COEX_TOKEN_KEY`; values only in `.audit-local/coex006/`.
+- COEX-009: Meta onboarding blocked, session `01a2a8ca-dc33-76bd-abfc-4fc18ac110be` ("Garden Shop can't onboard customers right now"); needs Advanced Access.
