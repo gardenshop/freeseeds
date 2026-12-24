@@ -4357,7 +4357,7 @@ describe("Task143 three-button delivery selection", () => {
 
   it.each([
     ["en", ["Punjab Rs.250", "SD/ISB/GB/KP/AJK 300", "Balochistan Rs.350"], ["Punjab: Rs.250", "Sindh, Islamabad, Gilgit-Baltistan, Khyber Pakhtunkhwa, Azad Jammu & Kashmir: Rs.300", "Balochistan: Rs.350"]],
-    ["ur", ["پنجاب 250 روپے", "دیگر علاقے 300 روپے", "بلوچستان 350 روپے"], ["پنجاب: 250 روپے", "سندھ، اسلام آباد، گلگت بلتستان، خیبر پختونخوا، آزاد جموں و کشمیر: 300 روپے", "بلوچستان: 350 روپے"]]
+    ["ur", ["پنجاب 250 روپے", "دیگر صوبے 300 روپے", "بلوچستان 350 روپے"], ["پنجاب: 250 روپے", "سندھ، اسلام آباد، گلگت بلتستان، خیبر پختونخوا، آزاد جموں و کشمیر: 300 روپے", "بلوچستان: 350 روپے"]]
   ] as const)("shows exactly three native buttons and the full names and fees in the body (%s)", async (locale, titles, lines) => {
     seedLiveRates(); provinceButtonsOn = true;
     await reachProvince(locale);
@@ -4386,67 +4386,132 @@ describe("Task143 three-button delivery selection", () => {
     expect(buttons()).toHaveLength(3);
   });
 
-  // Every region: the delivery fee, Advance and COD (Rs.125 fee) come from the live tariff of the resolved province.
-  it.each([
-    ["Punjab", "PROVINCE_PUNJAB", "Lahore", 250],
-    ["Sindh", "PROVINCE_GROUP_300", "Karachi", 300],
-    ["Islamabad", "PROVINCE_GROUP_300", "Islamabad", 300],
-    ["Gilgit Baltistan", "PROVINCE_GROUP_300", "Skardu", 300],
-    ["KPK", "PROVINCE_GROUP_300", "Peshawar", 300],
-    ["AJK", "PROVINCE_GROUP_300", "Muzaffarabad", 300],
-    ["Balochistan", "PROVINCE_BALOCHISTAN", "Quetta", 350]
-  ] as const)("%s: resolves the province and quotes Advance and COD from its tariff", async (province, id, city, fee) => {
-    seedLiveRates(); provinceButtonsOn = true; await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; intentEnabled = true;
-    await reachProvince("en");
+  // Task149: every region, EN and UR. A shared-fee button asks for the exact province at once (province stage only);
+  // after the city the flow always goes straight to the contact number. Fees from the live tariffs, COD fee Rs.125.
+  const REGIONS = [
+    ["Punjab", "PROVINCE_PUNJAB", undefined, "Lahore", 250],
+    ["Sindh", "PROVINCE_GROUP_300", "PROVINCE_SINDH", "Karachi", 300],
+    ["Islamabad", "PROVINCE_GROUP_300", "PROVINCE_ISLAMABAD", "Islamabad", 300],
+    ["Gilgit Baltistan", "PROVINCE_GROUP_300", "PROVINCE_GILGIT_BALTISTAN", "Skardu", 300],
+    ["KPK", "PROVINCE_GROUP_300", "PROVINCE_KPK", "Peshawar", 300],
+    ["AJK", "PROVINCE_GROUP_300", "PROVINCE_AJK", "Muzaffarabad", 300],
+    ["Balochistan", "PROVINCE_BALOCHISTAN", undefined, "Quetta", 350]
+  ] as const;
+  const clarifyText = (locale: "en" | "ur") => (locale === "ur" ? "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" : "Please choose your province so we can deliver your parcel correctly.");
+  const pick = (id: string) => inbound({ type: "list_reply", list_reply: { id, title: id } });
+  const details = async (city: string, address = "123 Synthetic Street") => { for (const value of ["Synthetic Customer", address, "Synthetic Park", city]) await inbound(value); };
+  const enableCheckout = async () => { seedLiveRates(); provinceButtonsOn = true; await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; intentEnabled = true; };
+
+  it.each((["en", "ur"] as const).flatMap((locale) => REGIONS.map((region) => [locale, ...region] as const)))("%s %s: province settled before the details, no question after the city, Advance and COD from its tariff", async (locale, province, id, exact, city, fee) => {
+    await enableCheckout();
+    await reachProvince(locale);
     await inbound(tap(id));
+    if (exact) {
+      expect(conversation()?.state).toBe("PROVINCE");
+      expect(body()).toBe(clarifyText(locale));
+      expect(listRows().map((row) => row.id).sort()).toEqual(["PROVINCE_AJK", "PROVINCE_GILGIT_BALTISTAN", "PROVINCE_ISLAMABAD", "PROVINCE_KPK", "PROVINCE_SINDH"]);
+      await pick(exact);
+    }
     expect(conversation()?.state).toBe("FULL_NAME");
-    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", city, "03001234567"]) await inbound(value);
+    expect(conversation()?.data).toMatchObject({ province });
+    await details(city);
+    expect(conversation()?.state).toBe("CONTACT");
+    await inbound("03001234567");
     expect(conversation()?.state).toBe("REVIEW");
     expect(conversation()?.data).toMatchObject({ province });
-    expect(conversation()?.data.provinceGroup).toBeUndefined();
+    expect(conversation()?.data.provinceClarify).toBeUndefined();
+    expect(conversation()?.data.provinceCorrectedFrom).toBeUndefined();
+    expect(body()).not.toMatch(/based on your city|آپ کے شہر کے مطابق/);
     await inbound(tap("CONFIRM_ORDER"));
-    expect(sqlite.prepare("SELECT total_payable FROM orders").all()).toEqual([{ total_payable: fee }]);
-    expect(buttonTitles()).toEqual([`Pay Advance Rs.${fee}`, `Pay COD Rs.${fee + 125}`]);
+    expect(sqlite.prepare("SELECT province,total_payable FROM orders").all()).toEqual([{ province, total_payable: fee }]);
+    expect(buttonTitles()).toEqual(locale === "ur" ? [`ایڈوانس ${fee} روپے`, `COD ${fee + 125} روپے`] : [`Pay Advance Rs.${fee}`, `Pay COD Rs.${fee + 125}`]);
   });
 
-  it.each(["en", "ur"] as const)("asks once for the province when the city does not identify it, then continues to contact (%s)", async (locale) => {
+  it.each(["en", "ur"] as const)("an unrecognized city never brings the province question back (%s)", async (locale) => {
     seedLiveRates(); provinceButtonsOn = true;
     await reachProvince(locale);
     await inbound(tap("PROVINCE_GROUP_300"));
-    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic Town"]) await inbound(value);
-    expect(conversation()?.state).toBe("PROVINCE");
-    expect(body()).toBe(locale === "ur" ? "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" : "Please choose your province so we can deliver your parcel correctly.");
-    expect(listRows().map((row) => row.id).sort()).toEqual(["PROVINCE_AJK", "PROVINCE_GILGIT_BALTISTAN", "PROVINCE_ISLAMABAD", "PROVINCE_KPK", "PROVINCE_SINDH"]);
-    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_KPK", title: "KPK" } });
+    await pick("PROVINCE_KPK");
+    await details("Synthetic Town");
     expect(conversation()?.state).toBe("CONTACT");
     expect(conversation()?.data).toMatchObject({ province: "KPK", city: "Synthetic Town" });
-    expect(conversation()?.data.provinceClarify).toBeUndefined();
+  });
+
+  it.each([
+    ["en", "PROVINCE_GROUP_300", "PROVINCE_SINDH", "Lahore", "Punjab", 250, "Province: Punjab (based on your city)"],
+    ["ur", "PROVINCE_GROUP_300", "PROVINCE_SINDH", "Lahore", "Punjab", 250, "صوبہ: پنجاب (آپ کے شہر کے مطابق)"],
+    ["en", "PROVINCE_PUNJAB", undefined, "Karachi", "Sindh", 300, "Province: Sindh (based on your city)"],
+    ["ur", "PROVINCE_PUNJAB", undefined, "Quetta", "Balochistan", 350, "صوبہ: بلوچستان (آپ کے شہر کے مطابق)"]
+  ] as const)("%s: a recognized city in another province corrects it and the summary shows province and fee before confirmation (%s -> %s)", async (locale, id, exact, city, province, fee, line) => {
+    await enableCheckout();
+    await reachProvince(locale);
+    await inbound(tap(id));
+    if (exact) await pick(exact);
+    await details(city);
+    expect(conversation()?.state).toBe("CONTACT");
     await inbound("03001234567");
     expect(conversation()?.state).toBe("REVIEW");
+    expect(conversation()?.data).toMatchObject({ province });
+    expect(body()).toContain(line);
+    expect(body()).toMatch(new RegExp(`${line.replace(/[()]/g, "\\$&")}\\n\\n[^\\n]*(Delivery|ڈلیوری|ڈیلیوری)[^\\n]*${fee}`));
+    expect(count("orders")).toBe(0);
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(sqlite.prepare("SELECT province,total_payable FROM orders").all()).toEqual([{ province, total_payable: fee }]);
   });
 
-  it("offers every province when the city belongs to a different fee, so the quoted fee is the real one", async () => {
+  it("an address that names another province does not override the chosen province (only a recognized city does)", async () => {
     seedLiveRates(); provinceButtonsOn = true;
     await reachProvince("en");
-    await inbound(tap("PROVINCE_GROUP_300"));
-    for (const value of ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Lahore"]) await inbound(value);
-    expect(conversation()?.state).toBe("PROVINCE");
-    expect(listRows()).toHaveLength(7);
-    await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_PUNJAB", title: "Punjab" } });
-    expect(conversation()?.data).toMatchObject({ province: "Punjab" });
+    await inbound(tap("PROVINCE_PUNJAB"));
+    await details("Synthetic Town", "Karachi Road, Synthetic Colony");
     expect(conversation()?.state).toBe("CONTACT");
+    expect(conversation()?.data).toMatchObject({ province: "Punjab" });
+    expect(conversation()?.data.provinceCorrectedFrom).toBeUndefined();
   });
 
-  it("a repeated button tap advances once and creates no order", async () => {
+  it("a city naming two provinces is ambiguous and changes nothing", async () => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince("en");
+    await inbound(tap("PROVINCE_BALOCHISTAN"));
+    await details("Lahore Karachi");
+    expect(conversation()?.state).toBe("CONTACT");
+    expect(conversation()?.data).toMatchObject({ province: "Balochistan" });
+  });
+
+  it("a repeated group tap re-shows the same choice and creates no order", async () => {
     seedLiveRates(); provinceButtonsOn = true;
     await reachProvince("en");
     const message = await inbound(tap("PROVINCE_GROUP_300"));
-    const before = sends.length;
     await callback([message]);
     await inbound(tap("PROVINCE_GROUP_300"));
-    expect(conversation()?.state).toBe("FULL_NAME");
-    expect(sends.length - before).toBeLessThanOrEqual(1);
+    expect(conversation()?.state).toBe("PROVINCE");
+    expect(conversation()?.data.provinceClarify).toHaveLength(5);
     expect(count("orders")).toBe(0);
+    await pick("PROVINCE_SINDH");
+    expect(conversation()?.state).toBe("FULL_NAME");
+    expect(conversation()?.data).toMatchObject({ province: "Sindh" });
+  });
+
+  it("the exact-province list refuses a province outside the shared fee", async () => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince("en");
+    await inbound(tap("PROVINCE_GROUP_300"));
+    await pick("PROVINCE_PUNJAB");
+    expect(conversation()?.state).toBe("PROVINCE");
+    expect(conversation()?.data.province).toBeUndefined();
+  });
+
+  it.each([["Peshawar", "CONTACT", "KPK"], ["Synthetic Town", "PROVINCE", undefined]] as const)("a session started before Task149 with a fee group still finishes (%s)", async (city, state, province) => {
+    seedLiveRates(); provinceButtonsOn = true;
+    await reachProvince("en");
+    await inbound(tap("PROVINCE_PUNJAB"));
+    const data = { ...conversation()!.data, provinceGroup: { feePkr: 300, provinces: ["AJK", "Gilgit Baltistan", "Islamabad", "KPK", "Sindh"] } } as Record<string, unknown>;
+    delete data.province;
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=? WHERE wa_id=?").run(JSON.stringify(data), sender);
+    await details(city);
+    expect(conversation()?.state).toBe(state);
+    if (province) expect(conversation()?.data).toMatchObject({ province });
+    else { await pick("PROVINCE_AJK"); expect(conversation()?.state).toBe("CONTACT"); expect(conversation()?.data).toMatchObject({ province: "AJK" }); }
   });
 
   it("an existing session with the old province list still accepts its list choice", async () => {

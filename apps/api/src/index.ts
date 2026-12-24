@@ -8,7 +8,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -712,7 +712,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; provinceCorrectedFrom?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 // GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
 async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
@@ -2013,6 +2013,15 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: data.province ?? "", fertilizerSelected: data.fertilizerSelected ?? false });
     const itemLines = checkoutItemLines(quote.items, locale);
     let text = (await sessionContent("REVIEW", checkoutReviewLinesFromItems(itemLines, quote.deliveryFeePkr, quote.totalPayablePkr, locale).join("\n"), { orderSummaryItems: itemLines.join("\n"), deliveryFee: quote.deliveryFeePkr, orderTotal: quote.totalPayablePkr })).text;
+    // Task149: a province corrected from the customer's city is shown before confirmation.
+    const correctedName = data.provinceCorrectedFrom && data.province ? provinceDisplayName(data.province, locale) : undefined;
+    if (correctedName) {
+      const provinceLine = locale === "ur" ? `صوبہ: ${correctedName} (آپ کے شہر کے مطابق)` : `Province: ${correctedName} (based on your city)`;
+      const lines = text.split("\n");
+      const feeLine = lines.findIndex((line) => /delivery|ڈلیوری|ڈیلیوری/i.test(line) && line.includes(String(quote.deliveryFeePkr)));
+      if (feeLine >= 0) lines.splice(feeLine, 0, provinceLine, ""); else lines.push("", provinceLine);
+      text = lines.join("\n");
+    }
     delete data.codReviewDisclosure;
     void withCodTerms; // Task120: the Order Summary carries no COD terms; consent is a separate step before the authorizing tap.
     reply = text;
@@ -2159,14 +2168,21 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "NEARBY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a nearby famous place.")).text; else { data.nearbyPlace = text; nextState = "CITY"; reply = (await sessionContent("FIELD_CITY", "Please reply with your city.")).text; } }
   else if (state === "CITY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid city.")).text; else {
       data.city = text;
-      // Task143: a fee-group choice is resolved to one province from the city and address; ask only when unclear.
+      // Task149: the province is never asked again after the city; the flow goes on to the contact number.
+      const enabled = ((await db.prepare("SELECT province FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string }>()).results ?? []).map((item) => item.province);
       if (data.provinceGroup && !data.province) {
-        const enabled = ((await db.prepare("SELECT province FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string }>()).results ?? []).map((item) => item.province);
+        // Only a session started before Task149 still holds a fee group: resolve from city and address; if unclear
+        // it keeps the old one-time clarification. New sessions settle the province at the province step.
         const resolved = resolveProvinceFromDetails(enabled, { city: text, address: data.deliveryAddress, nearby: data.nearbyPlace });
         const inGroup = resolved !== undefined && data.provinceGroup.provinces.some((item) => item.toLowerCase() === resolved.toLowerCase());
         if (inGroup) { data.province = resolved; delete data.provinceGroup; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
         else { data.provinceClarify = resolved ? enabled : [...data.provinceGroup.provinces]; nextState = "PROVINCE"; reply = PROVINCE_CLARIFY_TEXT[data.language === "ur" ? "ur" : "en"]; }
-      } else { nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
+      } else {
+        // A recognized city in another enabled province corrects the earlier choice; the Order Summary shows it.
+        const fromCity = data.province ? resolveProvinceFromDetails(enabled, { city: text }) : undefined;
+        if (fromCity && data.province && fromCity.toLowerCase() !== data.province.toLowerCase()) { data.provinceCorrectedFrom = data.province; data.province = fromCity; }
+        nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text;
+      }
     } }
   else if (state === "CONTACT") {
     if (!guidedFieldIsValid(state, text)) {
@@ -2197,18 +2213,21 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       const members = ((await db.prepare("SELECT province FROM province_delivery_rates WHERE enabled=1 AND delivery_fee_pkr=? ORDER BY province").bind(Number(groupFee)).all<{ province: string }>()).results ?? []).map((item) => item.province);
       if (!members.length) reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text;
       else {
-        if (members.length === 1) { data.province = members[0]; delete data.provinceGroup; }
-        else { delete data.province; data.provinceGroup = { feePkr: Number(groupFee), provinces: members }; }
-        nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text;
+        if (members.length === 1) { data.province = members[0]; delete data.provinceGroup; nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
+        else {
+          // Task149: the exact province is chosen now, at the province stage, never after the address or city.
+          delete data.province; delete data.provinceGroup; data.provinceClarify = members;
+          nextState = "PROVINCE"; reply = PROVINCE_CLARIFY_TEXT[data.language === "ur" ? "ur" : "en"];
+        }
       }
     } else {
       const provinceChoice = normalized.startsWith("PROVINCE_") ? normalized.slice(9).replace(/_/g, " ") : text;
       try {
         const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: provinceChoice, fertilizerSelected: data.fertilizerSelected ?? false });
         if (clarify && !clarify.some((item) => item.toLowerCase() === quote.province.toLowerCase())) throw new Error("PROVINCE_NOT_OFFERED");
-        data.province = quote.province; delete data.provinceGroup;
-        if (clarify) { delete data.provinceClarify; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
-        else { nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
+        data.province = quote.province; delete data.provinceGroup; delete data.provinceCorrectedFrom;
+        if (clarify && data.city) { delete data.provinceClarify; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
+        else { delete data.provinceClarify; nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
       } catch { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; }
     }
   }
