@@ -1596,8 +1596,8 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
   const auditId = crypto.randomUUID();
   const eligibleOrderState = intentId ? "o.state IN ('DETAILS_COMPLETED','PAYMENT_PENDING')" : "o.state='DETAILS_COMPLETED'";
   const priorAdvanceGuard = intentId
-    ? "AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED'))"
-    : "AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_METHOD_SELECTED','PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED'))";
+    ? "AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_type IN ('ORDER','PAYMENT') AND h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED'))"
+    : "AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_type IN ('ORDER','PAYMENT') AND h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_METHOD_SELECTED','PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED'))";
   const instructionsGuard = intentId ? "" : "AND NOT EXISTS(SELECT 1 FROM outbox_jobs j WHERE j.entity_id=o.id AND j.kind='WHATSAPP_PAYMENT_INSTRUCTIONS')";
   const intentGuard = intentId ? "AND EXISTS(SELECT 1 FROM order_confirmation_intents i WHERE i.intent_id=? AND i.order_id=o.id AND i.workflow_version=? AND i.state='COD_CONFIRM_PENDING' AND (i.deadline_at IS NULL OR i.deadline_at>? OR 1=1))" : "";
   const results = await db.batch([

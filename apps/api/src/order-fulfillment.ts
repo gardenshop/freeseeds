@@ -26,9 +26,10 @@ const audit = (db: D1Database, action: string, orderId: string, metadata: Record
   db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'SYSTEM','order-fulfillment','ORDER',?,?,?,?)")
     .bind(crypto.randomUUID(), action, orderId, crypto.randomUUID(), JSON.stringify(metadata), at).run();
 
-/** Orders with an allocated article, eligible for a customer label, that have no fulfillment job yet. */
+/** Orders with an allocated article, eligible for a customer label, that have no fulfillment job yet.
+ *  Task135: CROSS JOIN keeps the small tracking table as the driver (about 300 rows, not every order). */
 async function enqueue(db: D1Database, from: string, now: string, limit: number): Promise<number> {
-  const due = await db.prepare(`SELECT t.order_id,t.allocated_at,${PUBLIC_ARTICLE_SQL("t")} AS article FROM tracking_references t JOIN orders o ON o.id=t.order_id
+  const due = await db.prepare(`SELECT t.order_id,t.allocated_at,${PUBLIC_ARTICLE_SQL("t")} AS article FROM tracking_references t CROSS JOIN orders o ON o.id=t.order_id
     LEFT JOIN cod_order_details cod ON cod.order_id=o.id
     WHERE t.allocated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.state NOT IN ('CANCELLED','EXPIRED','DELIVERED')
       AND (cod.order_id IS NOT NULL AND COALESCE(cod.test_hold,0)=0 OR cod.order_id IS NULL AND o.payment_status='PAID')

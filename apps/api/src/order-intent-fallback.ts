@@ -110,7 +110,7 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
           AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)
           AND NOT EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id)
           AND NOT EXISTS(SELECT 1 FROM order_intent_reviews rv WHERE rv.intent_id=i.intent_id)
-          AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED','ORDER_INTENT_CANCELLED'))`)
+          AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_type IN ('ORDER','PAYMENT') AND h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED','ORDER_INTENT_CANCELLED'))`)
         .bind(conversionId, Math.min(remindersDelivered, 3), nowIso, input.intentId, ORDER_INTENT_VERSION, input.presentedAt, input.deadlineAt, nowIso),
       db.prepare(`UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error='ORDER_INTENT_COD_FALLBACK',updated_at=? WHERE entity_id=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS' AND status IN ('PENDING','RETRY','QUEUED') AND ${converted}`).bind(nowIso, input.orderId),
       db.prepare(`UPDATE payments SET method=NULL,updated_at=? WHERE order_id=? AND method IS NOT NULL AND method<>'COD' AND ${converted}`).bind(nowIso, input.orderId),
