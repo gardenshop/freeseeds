@@ -19,6 +19,7 @@ import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthoriz
 import { orderIntentPaymentMessage, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
+import { coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges } from "./coexistence-control";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -47,6 +48,12 @@ type Env = {
     META_DIAGNOSTIC_EXPIRES_AT?: string;
     META_APP_ID?: string;
     META_PHONE_NUMBER_ID?: string;
+    COEX_ENABLED?: string;
+    COEX_TEST_CONTACTS?: string;
+    COEX_ALLOWED_AD_SOURCE_IDS?: string;
+    COEX_START_KEYWORDS?: string;
+    COEX_BUSINESS_NUMBER?: string;
+    COEX_AUTO_RESUME?: string;
     META_WABA_ID?: string;
     META_FLOW_ID?: string;
     WEBHOOK_VERIFY_TOKEN?: string;
@@ -2750,6 +2757,12 @@ app.post("/webhooks/whatsapp", async (c) => {
     if (marker?.status !== "RECOVERY_PAYLOAD_RESUMING" || savedEvent?.status !== "RECOVERY_RESUME_PROCESSING" || !(await verifyRecoveryResumeProof(resumeSecret,resumePayloadHash,resumeMessageId,resumeProof))) return c.text("Forbidden",403);
     recoveryResumeEventId = resumeMessageId;
   }
+  // GFS-WA-COEX-005: staff-message echoes, history and contact-sync fields. Off unless COEX_ENABLED="true"; a storage failure
+  // returns 5xx so Meta redelivers and the exactly-once echo ledger finishes the work.
+  if (coexEnabled(c.env) && !testMode && !recoveryMode) {
+    try { await ingestCoexistenceChanges(c.env, c.env.DB, payload, configuredPhoneId, new Date().toISOString()); }
+    catch { return c.json({ error: "COEX_INGEST_UNAVAILABLE" }, 503); }
+  }
   const orderIntentAutomationEnabled = c.env.ORDER_INTENT_AUTOMATION_ENABLED === "true";
   const captureIntentReceipts = !recoveryMode || Boolean(await c.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_delivery_receipts'").first());
   const eventCount = await persistWebhookRecords(c.env.DB, payload, processingRaw, correlationId, captureIntentReceipts, captureLeadAccounting, resumePayloadHash);
@@ -2817,6 +2830,18 @@ app.post("/webhooks/whatsapp", async (c) => {
     const leftTime = left.providerTimestamp ? Date.parse(left.providerTimestamp) : Number.NaN, rightTime = right.providerTimestamp ? Date.parse(right.providerTimestamp) : Number.NaN;
     return (Number.isFinite(leftTime) ? leftTime : Number.MAX_SAFE_INTEGER) - (Number.isFinite(rightTime) ? rightTime : Number.MAX_SAFE_INTEGER);
   });
+  // GFS-WA-COEX-005: default-deny automation gate and human takeover. Every refused message gets a named terminal outcome.
+  if (coexEnabled(c.env) && !testMode && activeInbound.length > 0) {
+    const coex = await filterInboundForCoexistence(c.env, c.env.DB, activeInbound, new Date().toISOString());
+    for (const refusal of coex.suppressed) {
+      // whatsapp_lead_accounting has a closed CHECK list (0052) that cannot be widened additively, so the accounting row uses the
+      // existing policy-suppression outcome and carries the exact coexistence reason; the event row keeps the precise status.
+      if (captureLeadAccounting) await recordInboundLeadOutcome(c.env.DB, refusal.id, "SUPPRESSED_TEST_POLICY", `COEX_${refusal.outcome}`);
+      await c.env.DB.prepare("UPDATE whatsapp_events SET status='SUPPRESSED_COEX' WHERE provider_event_id=? AND event_type<>'STATUS'").bind(`message:${refusal.id}`).run();
+    }
+    activeInbound.length = 0;
+    activeInbound.push(...coex.kept);
+  }
   if (!testMode && activeInbound.length > 0 && !(await admitWhatsAppSenders(c.env.DB,activeInbound))) {
     await Promise.all(activeInbound.map((event) => recordInboundLeadOutcome(c.env.DB,event.id,"UNRESOLVED_RATE_LIMITED","DURABLE_SENDER_ADMISSION_LIMIT")));
     c.header("Retry-After","60");
