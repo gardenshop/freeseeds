@@ -336,3 +336,5 @@ Task147: final production closure (read-only); live set unchanged and verified; 
 Task148: handover; live set frozen; open orders reconciled (1,228); backlog in docs/BACKLOG.md; see docs/GFS_ORDERFLOW_TASK148_FINAL_HANDOVER.md.
 
 Task149-150: final production version API bdfd391b (9f8ef60) with the province correction; frozen; development closed; see docs/GFS_ORDERFLOW_TASK149_150_FINAL_RELEASE_AND_CLOSURE.md.
+
+Task151: seven-day production freeze to 2026-12-31 19:41 PKT with automated read-only daily monitoring; see docs/GFS_ORDERFLOW_TASK151_SEVEN_DAY_FREEZE.md.

@@ -154,5 +154,13 @@
         "qr_owner_verified": 0
       }
     ]
+  },
+  "freeze": {
+    "rule": "GFS-PRODUCTION-FREEZE-001 (Task151)",
+    "from": "2026-12-24T14:41:00Z",
+    "until": "2026-12-31T14:41:00Z",
+    "autoUnfreeze": false,
+    "exception": "separately approved critical incident repair only",
+    "monitoring": "Windows task GFS Task151 daily monitor (read-only), 20:00 PKT 25-31 Dec"
   }
 }

@@ -4460,3 +4460,6 @@ Handover and operational closure. Live set frozen unchanged. Open genuine orders
 
 ## Task149-150 (2026-12-24)
 Province correction released and frozen. API bdfd391b (9f8ef60, 80c1fa73..., QA 139/139, regression 1399/1399) deployed 19:40:55 PKT with --keep-vars --strict; 70 bindings unchanged; parity, payments, Time Travel and drift verified; Admin, schema 0076, OFFER v31 unchanged. Urdu "دیگر صوبے"; no province question after the city; city conflicts shown in the summary. 25 Dec D1 capture is mixed-version. Development closed. Report docs/GFS_ORDERFLOW_TASK149_150_FINAL_RELEASE_AND_CLOSURE.md.
+
+## Task151 (2026-12-24)
+Seven-day production freeze 2026-12-24 19:41 to 2026-12-31 19:41 PKT (no automatic unfreeze); API bdfd391b, Admin c90a8ad6, schema 0076, OFFER v31 locked. Daily read-only monitor scheduled 20:00 PKT 25-31 Dec plus seven-day report; first run clean (0 alerts, NO_DRIFT). Report docs/GFS_ORDERFLOW_TASK151_SEVEN_DAY_FREEZE.md.

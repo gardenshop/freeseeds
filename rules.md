@@ -6,6 +6,7 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 
 ## GFS-PRODUCTION-FREEZE-001 (highest priority; overrides every other rule and instruction file)
 
+- **Seven-day freeze (Task151): 2026-12-24 19:41 PKT to 2026-12-31 19:41 PKT**, protecting API `bdfd391b`, Admin `c90a8ad6`, schema 0076, OFFER v31 and the province buttons. Details and monitoring protocol: GFS-PRODUCTION-FREEZE-001 (Task151) at the end of this file. The freeze does not lift by itself when the window ends.
 - Production is frozen as **GFS-STABLE-V1** (tag `GFS-STABLE-V1`, manifest `docs/release/GFS-STABLE-V1.manifest.json`).
 - No agent may modify, redeploy, migrate, reconfigure or replace it without the owner's explicit approval of a fully tested replacement. This covers code, database schema, environment variables, flags, payment settings, Meta assets, templates, messages, pricing and business logic.
 - Normal customer operations and authorized business transactions continue.
@@ -808,3 +809,13 @@ No production test runs during the freeze. Before any future authorized producti
 - Province step: a shared-fee button asks for the exact province at once; the province is never asked after the address or city; a recognized city in another province corrects it and the Order Summary shows it above the delivery fee (approved wording). Address text never overrides.
 - Software development is closed. Only a necessary defect, safety or owner-approved change reopens it, with a new candidate, full QA on a changed API hash and exact approval. Backlog items (`docs/BACKLOG.md`) wait for such a release.
 - A D1 measurement window that contains a deployment is reported as MIXED_VERSION, never as a clean comparison.
+
+## GFS-PRODUCTION-FREEZE-001 (Task151 seven-day window; owner, 2026-12-24)
+
+- Window: 2026-12-24 19:41 PKT (14:41Z) to 2026-12-31 19:41 PKT. Protected: API `bdfd391b` (code `9f8ef60`, bundle `80c1fa73...`), Admin `c90a8ad6` (`171ddad3...`), schema 0076, OFFER v31, `PROVINCE_BUTTONS_ENABLED=true`, tariffs, COD fee Rs.125, payment flow, reminders, tracking and every existing setting (70 API bindings).
+- Prohibited: deployments, migrations, configuration or flag changes, content edits, features, coexistence merges, Meta ad changes, paid tester windows, artificial orders and unnecessary QA.
+- Exception: only a separately approved critical incident repair (new candidate, full QA on a changed API hash, exact approval). An agent reports a critical defect at once and changes nothing until approved.
+- Continues: ordinary order fulfilment, Admin payment verification against wallet history, operator reviews and the daily COD sync.
+- No automatic unfreeze: at the end of the window the freeze stays until the owner lifts it.
+- Monitoring: Windows task "GFS Task151 daily monitor (read-only)" runs `.audit-local/task151-monitor.mjs` daily at 20:00 PKT from 2026-12-25 to 2026-12-31 (catch-up when missed). It checks the account first, issues SELECT statements 1.5 s apart, bounds every large table by an index or a rowid-DESC limit, never runs PRAGMA or full scans, writes aggregates only to `.audit-local/task151/daily/`, raises a desktop alert for critical findings, writes the seven-day report on the last run and deletes its own task. Covered: unique leads, funnel and offer acceptance, orders, Advance/COD, payments, reminders and messages, operator reviews, tracking, queues, billing, reply latency (inbound to Meta acceptance), D1 reads/writes/storage/cost and drift against `GFS-V2-TASK150-LIVE` (hourly pricing meter excluded).
+- D1 labels: a 24 h window starting before 2026-12-24T14:40:55Z is MIXED_VERSION; daily windows from the 2026-12-25 20:00 run onward are CLEAN `bdfd391b` baselines. The existing 2026-12-25 14:35 capture and 15:05 comparison stay (MIXED_VERSION).
