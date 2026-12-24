@@ -18,7 +18,7 @@ Evidence types used in this document:
 | Use case | Connect with customers through WhatsApp | LIVE |
 | Publish status | Unpublished | LIVE |
 | Permissions | whatsapp_business_messaging and whatsapp_business_management, Standard access ("Ready for testing") | LIVE |
-| Tech Provider | not declared (irreversible owner declaration; owner gate) | PENDING |
+| Tech Provider | declared by the owner 2026-12-24 | LIVE |
 | Advanced Access / App Review | not requested | PENDING |
 | Existing app 2354726831735899 | not opened for editing, unchanged | LIVE |
 
@@ -39,9 +39,9 @@ Evidence types used in this document:
 | Staging webhook verified by Meta | n/a | **PASS** (LIVE) |
 | Field subscriptions limited to coexistence | n/a | **PASS** (LIVE) |
 | Independent app secret and token on staging | synthetic | PENDING (owner `wrangler secret put`) |
-| Tech Provider | not possible on old app | PENDING (owner declaration, irreversible) |
+| Tech Provider | not possible on old app | **declared** (owner, LIVE) |
 | Advanced Access / App Review | n/a | PENDING (needs Tech Provider and owner consent) |
-| Embedded Signup v4 configuration (`whatsapp_business_app_onboarding`) | prepared in code | PENDING (Facebook Login for Business configuration after Tech Provider) |
+| Embedded Signup configuration | prepared in code | **created** `1506968641582057`; signup page `/coex/signup` live on staging `f80ad3a1`; Login settings and domain set (LIVE). Handset run PENDING |
 | Secondary number registration type | Business app (COEX-003) | unchanged; re-check at onboarding (error 3441030 = already on Cloud API) |
 | Pakistan eligibility | third-party list only | PENDING (Meta returns 3441042 if the region is unsupported; only a real onboarding attempt decides) |
 | Pakistan service rate | USD 0.015 after 1,000 free (GFS-TASK123) | unchanged; no paid message authorized |
@@ -108,3 +108,11 @@ Recordings must be captured from the real staging flow after the live gates pass
 
 - Worktree `.gfs-coex-staging`, branch `codex/gfs-coex-staging`. Records: `rules.md` GFS-COEX-TWO-APP-001, `docs/DECISIONS.md`, `docs/RESOURCE_REGISTRY.md`, this file.
 - No code change in COEX-008 so far.
+
+## 9. Onboarding order (after Tech Provider)
+
+1. Owner sets the real `META_APP_SECRET`, `META_ACCESS_TOKEN` and `COEX_TEST_CONTACTS` on the staging Worker (section 5); isolation checks are re-run.
+2. The app is published (privacy and data deletion URLs already set) so Meta delivers real webhooks; before that, real events would fail the synthetic signature check.
+3. Owner opens `https://getfreeseeds-api-coex.get-free-seeds.workers.dev/coex/signup` signed in to Facebook as the app admin, runs the flow, declines history, and sends back the WABA and phone number ids shown.
+4. Within 24 hours Meta requires the contact-sync and history-sync requests (`POST /<PHONE_NUMBER_ID>/smb_app_data`, `sync_type` `smb_app_state_sync` then `history`); with history declined Meta answers the history webhook with error 2593109, which staging records as a decline. Staging stores counts only. The owner runs these calls with the system-user token (commands supplied then); otherwise the number must be offboarded and onboarded again.
+5. No `/register` call for a coexistence number. Health check: `GET /<PHONE_NUMBER_ID>?fields=is_on_biz_app,platform_type` expects `true` and `CLOUD_API`. Throughput is fixed at 20 mps.
