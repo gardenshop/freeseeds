@@ -28,6 +28,8 @@ let queueSend: ReturnType<typeof vi.fn>;
 let receiptPuts: number;
 let codEnabled: boolean;
 let visualOn: boolean | "TESTER_ONLY" = false;
+let offerDesign03On = false;
+let failNextMediaUpload = false;
 let codRolloutMode: "OFF" | "TESTER_ONLY" | "PUBLIC";
 let codTesterWaId: string;
 const codHmacKey = "synthetic-guided-cod-hmac-key-v1-2026-synthetic";
@@ -92,7 +94,7 @@ function listRows() {
 }
 
 function env() {
-  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs, VISUAL_CHECKOUT_ENABLED: visualOn === "TESTER_ONLY" ? "TESTER_ONLY" : visualOn ? "true" : "false" } as never;
+  return { DB: db, RECEIPTS: { get: vi.fn(async () => { qrReads++; return qrAvailable ? { httpMetadata: { contentType: "image/png" }, arrayBuffer: async () => syntheticQrBytes.buffer } : null; }), put: vi.fn(async () => { receiptPuts++; }), delete: vi.fn(async () => undefined) }, EVENTS: { send: queueSend }, DEPLOYMENT_STATE: "LOCAL", WHATSAPP_PROVIDER: "meta", META_PROVIDER_ENABLED: "true", META_PHONE_NUMBER_ID: phoneId, META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: secret, META_CAPI_ENABLED: "false", WHATSAPP_CHECKOUT_MODE: "guided", COD_V1_ENABLED: codEnabled ? "true" : "false", COD_ROLLOUT_MODE: codRolloutMode, COD_TESTER_WA_ID: codTesterWaId, COD_REFERENCE_HMAC_KEY: codRuntimeHmacKey, PAYMENT_REMINDERS_V2_ENABLED: remindersEnabled ? "true" : "false", PAYMENT_AUTOMATION_V2_ENABLED: reminderAutomationEnabled ? "true" : "false", PAYMENT_UTILITY_TEMPLATES_APPROVED: "false", PAYMENT_CHOICE_RECOVERY_ENABLED: recoveryEnabled ? "true" : "false", CF_VERSION_METADATA: { id: "synthetic-worker-version" }, ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_AUTOMATION_ENABLED: intentEnabled ? "true" : "false", ORDER_INTENT_COD_FALLBACK_ENABLED: codFallbackOn ? "true" : "false", CHAT_TURN_WAIT_MS: chatTurnWaitMs, VISUAL_CHECKOUT_ENABLED: visualOn === "TESTER_ONLY" ? "TESTER_ONLY" : visualOn ? "true" : "false", OFFER_DESIGN_03_ENABLED: offerDesign03On ? "true" : "false" } as never;
 }
 
 async function callback(messages: Record<string, unknown>[], extraChanges: unknown[] = [], runtime = env()) {
@@ -1679,6 +1681,50 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(seen[2]!.body).toMatch(locale === "ur" ? /روپے/ : /Rs\.125/);
   });
 
+  // GFS Offer Design 03 (Task136): the flag adds only the approved OFFER header; wording, buttons, later screens unchanged.
+  it.each(["en", "ur"] as const)("Offer Design 03: only the OFFER gains the header; text, buttons and later screens are identical to flag off (%s)", async (locale) => {
+    await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; codRolloutMode = "PUBLIC";
+    const walk = async (on: boolean, who: string, contact: string) => {
+      offerDesign03On = on; sends.length = 0;
+      const seen: Array<{ header: string | undefined; body: string; buttons: string[] }> = [];
+      const snap = () => { const last = sends.at(-1)!; const interactive = last.interactive as { header?: { type?: string }; body: { text: string }; action?: { buttons?: Array<{ reply: { id: string } }> } } | undefined; seen.push({ header: interactive?.header?.type, body: interactive ? interactive.body.text : String((last.text as { body?: string } | undefined)?.body), buttons: (interactive?.action?.buttons ?? []).map((button) => button.reply.id) }); };
+      await inbound("START", undefined, who); snap();
+      await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"), undefined, who); snap();
+      await inbound(tap("CONTINUE_ORDER"), undefined, who); snap();
+      await inbound(tap("SEEDS_ONLY"), undefined, who);
+      await inbound({ type: "list_reply", list_reply: { id: "PROVINCE_SYNTHETIC_PROVINCE", title: "Synthetic Province" } }, undefined, who);
+      const details = on ? ["Synthetic Buyer", "456 Synthetic Road", "Synthetic Garden", "Synthetic Town", contact] : ["Synthetic Customer", "123 Synthetic Street", "Synthetic Park", "Synthetic City", contact];
+      for (const value of details) await inbound(value, undefined, who);
+      snap();
+      await inbound(tap("CONFIRM_ORDER"), undefined, who); snap();
+      return seen.map((item) => ({ ...item, body: details.reduce((text, value, index) => text.replaceAll(value, `<field${index}>`), item.body).replace(/FS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/g, "<order>") }));
+    };
+    const off = await walk(false, sender, "03001234567");
+    const on = await walk(true, "920000000777", "03001234568");
+    expect(off[1]!.buttons).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+    expect(off[1]!.header).toBeUndefined();
+    expect(on[1]!.header).toBe("image");
+    expect(on.map((item) => item.body)).toEqual(off.map((item) => item.body));
+    expect(on.map((item) => item.buttons)).toEqual(off.map((item) => item.buttons));
+    expect(on.filter((_item, index) => index !== 1).map((item) => item.header)).toEqual(off.filter((_item, index) => index !== 1).map((item) => item.header));
+    expect(on.at(-1)!.buttons).toEqual(["ADVANCE_PAYMENT", "COD"]);
+  });
+
+  it("Offer Design 03: a failed media upload sends the same OFFER text and buttons without the header, once", async () => {
+    offerDesign03On = true;
+    await inbound("START"); await inbound(tap("LANG_EN"));
+    const withHeader = sends.at(-1)!.interactive as { header?: { type?: string }; body: { text: string } };
+    expect(withHeader.header?.type).toBe("image");
+    sends.length = 0;
+    failNextMediaUpload = true;
+    await inbound("START", undefined, "920000000778"); await inbound(tap("LANG_EN"), undefined, "920000000778");
+    expect(sends).toHaveLength(2);
+    const fallback = sends.at(-1)!.interactive as { header?: unknown; body: { text: string }; action: { buttons: Array<{ reply: { id: string } }> } };
+    expect(fallback.header).toBeUndefined();
+    expect(fallback.body.text).toBe(withHeader.body.text);
+    expect(fallback.action.buttons.map((button) => button.reply.id)).toEqual(["CONTINUE_ORDER", "CANCEL_OFFER"]);
+  });
+
   it.each([["tester", true], ["unset", false], ["other", false]] as const)("visual checkout: TESTER_ONLY gives the payment card only to the configured tester (%s)", async (who, expected) => {
     const { prepareLabelRenderer } = await import("../apps/api/src/label-render");
     await prepareLabelRenderer(readFileSync("node_modules/@resvg/resvg-wasm/index_bg.wasm"));
@@ -2414,12 +2460,14 @@ beforeEach(() => {
   reminderAutomationEnabled = false;
   recoveryEnabled = false;
   visualOn = false;
+  offerDesign03On = false;
+  failNextMediaUpload = false;
   lastSqliteFailure = null;
   queueSend = vi.fn(async () => undefined);
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
     if (timeoutNextSend) { timeoutNextSend = false; throw new DOMException("Synthetic timeout", "AbortError"); }
     if (failNextSend) { failNextSend = false; return new Response("{}", { status: 429 }); }
-    if (init.body instanceof FormData) return Response.json({ id: "synthetic-nonpayable-media" });
+    if (init.body instanceof FormData) { if (failNextMediaUpload) { failNextMediaUpload = false; return new Response("{}", { status: 503 }); } return Response.json({ id: "synthetic-nonpayable-media" }); }
     sends.push(JSON.parse(String(init.body)) as Record<string, unknown>);
     return Response.json({ messages: [{ id: `synthetic-outbound-${sends.length}` }] });
   }));

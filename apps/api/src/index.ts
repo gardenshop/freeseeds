@@ -28,6 +28,7 @@ import { enrollPostalShipments, syncDuePostalShipments } from "./postal-sync";
 import { pakistanPostProvider } from "../../../packages/core/src/postal";
 import { labelRendererPrepared, prepareLabelRenderer } from "./label-render";
 import { checkoutHeaderImage, type CheckoutCard, type VisualMethod } from "./visual-checkout";
+import { applyOfferDesign03, OFFER_DESIGN_03_FILENAME, sendOfferDesign03WithFallback } from "./offer-design-03";
 import { anonymizeTestWebhookPayload, createSignedTestRelayRequest, isolatedTestConversationKey, isolatedTestRelayUrl, splitTestWebhookPayload, validateAnonymizedTestWebhookPayload, validateSignedTestRelayRequest } from "./whatsapp-test-relay";
 
 type Env = {
@@ -113,6 +114,8 @@ type Env = {
     ORDER_FULFILLMENT_AUTOMATION_ENABLED?: string;
     /** GFS-VISUAL-CHECKOUT-001: server-rendered OFFER / ORDER SUMMARY / PAYMENT OPTIONS header images. "true" = public, "TESTER_ONLY" = the configured tester only, otherwise off. */
     VISUAL_CHECKOUT_ENABLED?: string;
+    /** GFS Offer Design 03 (Task136): "true" attaches the approved header image to OFFER; anything else = off. Wording stays the published registry. */
+    OFFER_DESIGN_03_ENABLED?: string;
     /** Recorded written permission to read the Pakistan Post tracking site. Unset = no retrieval. */
     POSTAL_PROVIDER_AUTHORIZATION_REF?: string;
     LABEL_SENDER?: string;
@@ -628,6 +631,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 app.use("*", async (c, next) => {
   configureCtwaAttribution(c.env.CTWA_ATTRIBUTION_CAPTURE);
   configureFlowV2(c.env.FLOW_V2);
+  offerDesign03Enabled = c.env.OFFER_DESIGN_03_ENABLED === "true";
   const isolatedReadOnlyHealth = c.req.method === "GET" && c.req.path === "/health";
   if (c.env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST" && c.req.path !== "/webhooks/whatsapp" && !isolatedReadOnlyHealth) return c.json({ error: "ISOLATED_WHATSAPP_TEST_PATH_ONLY" }, 404);
   if (c.env.WHATSAPP_TEST_MODE === "true" && c.env.DEPLOYMENT_STATE !== "ISOLATED_WHATSAPP_TEST") return c.json({ error: "WHATSAPP_TEST_ISOLATION_REQUIRED" }, 503);
@@ -900,6 +904,7 @@ async function paymentCopyForOrder(db: D1Database, orderId: string | undefined, 
 // any failure returns undefined and the approved registry image/text and native buttons are sent unchanged.
 // VISUAL_CHECKOUT_ENABLED: "true" = every customer; "TESTER_ONLY" = only the configured tester (COD_TESTER_WA_ID); anything else = off.
 let visualCheckoutMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
+let offerDesign03Enabled = false;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
   try {
     let card: CheckoutCard;
@@ -1232,8 +1237,12 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
   const formattedBody=association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  // GFS Offer Design 03 (off unless OFFER_DESIGN_03_ENABLED="true"): only the OFFER header image changes.
+  options = { ...options, image: applyOfferDesign03({ enabled: offerDesign03Enabled, kind: association.kind, options }).image };
   try {
-    sent = options.list ? await provider.sendList(to, formattedBody, options.list.buttonText, options.list.rows, options.image) : options.buttons?.length ? await provider.sendInteractive(to, formattedBody, options.buttons, options.image) : options.image ? await provider.sendImage(to, formattedBody, options.image) : await provider.sendText(to, formattedBody);
+    sent = options.buttons?.length && options.image?.filename === OFFER_DESIGN_03_FILENAME
+      ? await sendOfferDesign03WithFallback(options.image, (image) => provider.sendInteractive(to, formattedBody, options.buttons!, image))
+      : options.list ? await provider.sendList(to, formattedBody, options.list.buttonText, options.list.rows, options.image) : options.buttons?.length ? await provider.sendInteractive(to, formattedBody, options.buttons, options.image) : options.image ? await provider.sendImage(to, formattedBody, options.image) : await provider.sendText(to, formattedBody);
   } catch (error) {
       const failure=classifyProviderSendFailure(error);
        const failedAt=new Date().toISOString();
@@ -3330,6 +3339,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     configureFlowV2(env.FLOW_V2);
+    offerDesign03Enabled = env.OFFER_DESIGN_03_ENABLED === "true";
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
     // Before the recovery-mode exit: silence during recovery is exactly what must be reported.
     await watchReplies(env, controller.scheduledTime);
@@ -3474,6 +3484,7 @@ export default {
   async queue(batch: MessageBatch<{ kind: string; idempotencyKey: string; entityId: string; schemaVersion: 1 }>, env: Env["Bindings"]): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     configureFlowV2(env.FLOW_V2);
+    offerDesign03Enabled = env.OFFER_DESIGN_03_ENABLED === "true";
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
     for (const message of batch.messages) {
       if (isRecoveryMode(env)) {
