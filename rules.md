@@ -794,3 +794,10 @@ No production test runs during the freeze. Before any future authorized producti
 - The drift check reports `configuration` when only the row `whatsapp.pricing_month` (hourly Meta pricing meter written by the Worker) changed. Before calling it drift, compare per table and per row; that row alone is runtime metering, not a configuration change.
 - Live set unchanged from GFS-TASK146-PROTOCOLS-001 and frozen as verified functionality. The typed-cancel WELCOME banner correction (section 3 of `docs/GFS_ORDERFLOW_TASK147_FINAL_PRODUCTION_CLOSURE.md`) changes the API hash: new candidate, full QA and exact approval first.
 - Pending genuine orders are reconciled only by the owner or operator in Admin from the private action list (`.audit-local/task147/`); an agent never expires, cancels, approves or converts them.
+
+## GFS-TASK148-HANDOVER-001 (owner, Task148, 2026-12-24; permanent)
+
+- The live set (API `a8e0e635`, Admin `c90a8ad6`, schema 0076, OFFER v31, province buttons ON) is frozen as the handover baseline. No development or deployment without a necessary defect, safety or owner-approved change.
+- Deferred items live in `docs/BACKLOG.md`; they ship only inside the next necessary API release (new hash, full QA, exact approval), never as a reason to deploy.
+- Open order counts are exclusive groups (review, rejected, stale unpaid, recent unpaid); intent reviews are an overlay on those orders, never added to the total.
+- Local one-time tasks may compare private captures and delete completed scheduled tasks; they make no network call and change no production resource.
