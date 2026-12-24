@@ -821,6 +821,42 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     await sendReminder();
   });
 
+  // GFS-WA-COEX-006: with coexistence on, a reminder never reaches a chat a human owns; it closes once with a named reason.
+  it.each(["BOT_PAUSED", "HUMAN_ACTIVE", "CONVERSATION_CLOSED"] as const)("GFS-WA-COEX-006: no reminder reaches a human-owned chat (%s)", async (state) => {
+    await reachOptions("en");
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound(tap("PAY_JAZZCASH"));
+    const sentBefore = sends.length;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    sqlite.prepare("INSERT INTO coex_conversation_control(wa_id,state,version,human_until,updated_at) VALUES(?,?,1,?,?)").run(sender, state, new Date(Date.now() + 30 * 60_000).toISOString(), new Date().toISOString());
+    expect(await queueDueOrderIntentReminders(db, new Date())).toBe(1);
+    const job = sqlite.prepare("SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE'").get() as { idempotency_key: string; entity_id: string };
+    sqlite.prepare("UPDATE outbox_jobs SET status='QUEUED' WHERE idempotency_key=?").run(job.idempotency_key);
+    const message = { body: { kind: "WHATSAPP_ORDER_INTENT_STAGE", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+    const runtime = { ...(env() as unknown as Record<string, unknown>), COEX_ENABLED: "true", COEX_TEST_CONTACTS: sender };
+    await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, runtime as never);
+    expect(sends.length).toBe(sentBefore);
+    expect((sqlite.prepare("SELECT last_error FROM order_confirmation_intent_stages WHERE stage_minutes=10").get() as { last_error: string }).last_error).toBe("COEX_HUMAN_OWNED_NO_BOT_REPLY");
+    expect(message.ack).toHaveBeenCalledTimes(1);
+    expect(message.retry).not.toHaveBeenCalled();
+  });
+
+  it("GFS-WA-COEX-006: with coexistence on and the chat bot-owned, the reminder is sent exactly as before", async () => {
+    await reachOptions("en");
+    await inbound(tap("PAY_ADVANCE"));
+    await inbound(tap("PAY_JAZZCASH"));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    expect(await queueDueOrderIntentReminders(db, new Date())).toBe(1);
+    const job = sqlite.prepare("SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE'").get() as { idempotency_key: string; entity_id: string };
+    sqlite.prepare("UPDATE outbox_jobs SET status='QUEUED' WHERE idempotency_key=?").run(job.idempotency_key);
+    const message = { body: { kind: "WHATSAPP_ORDER_INTENT_STAGE", idempotencyKey: job.idempotency_key, entityId: job.entity_id, schemaVersion: 1 as const }, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+    const runtime = { ...(env() as unknown as Record<string, unknown>), COEX_ENABLED: "true", COEX_TEST_CONTACTS: sender };
+    await api.queue({ messages: [message] } as unknown as MessageBatch<typeof message.body>, runtime as never);
+    expect(sqlite.prepare("SELECT status,last_error FROM order_confirmation_intent_stages WHERE stage_minutes=10").get()).toEqual({ status: "SENT", last_error: null });
+  });
+
   // GFS-URDU-CURRENCY-001: scan every rendered outbound payload of an Urdu journey (options, Advance buttons, QR/instructions, reminder, COD).
   it("Task097: no Rs. or PKR reaches an Urdu customer anywhere in the rendered journey", async () => {
     await reachOptions("ur");

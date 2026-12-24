@@ -31,6 +31,7 @@ const GRAPH_CALLERS = [
   "packages/core/src/meta-activation.ts",
   "packages/core/src/provider.ts",
   "packages/core/src/reply-watchdog.ts",
+  "scripts/coex/isolation.ts", // GFS-WA-COEX-005: outbound allowlist guard for the staging Worker; names the host only to refuse everything else
   "scripts/qa/api-qa.ts", "scripts/runtime/api-mock-graph.ts"
 ];
 
