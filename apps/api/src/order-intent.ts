@@ -122,6 +122,15 @@ export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber
   return `${head}${advance}\n\n${rule}\n\n🚚 *CASH ON DELIVERY*\n*Rs.${codTotalPkr}*\n*Includes Rs.${codFeePkr} Cash Collection Fee.*\nPay when you receive your parcel.`;
 }
 
+/**
+ * Task144 (owner): body sent with the graphical PAYMENT OPTIONS card. The card already shows the confirmation, both amounts
+ * and the Rs.125 fee, and the native buttons carry the amounts, so the text keeps only the order reference. When the card
+ * cannot be delivered the full orderIntentPaymentMessage is sent instead; the two are never sent together.
+ */
+export function orderIntentPaymentCardBody(locale: OrderIntentLocale, orderNumber: string): string {
+  return locale === "ur" ? `آرڈر: ${orderNumber}` : `Order: ${orderNumber}`;
+}
+
 /** One compact status line for a reminder: time left and both amounts. */
 export function orderIntentStatusLine(locale: OrderIntentLocale, remainingTime: string, advanceTotalPkr: number, codTotalPkr?: number): string {
   if (locale === "ur") return `⏳ ${remainingTime} باقی · پیشگی ${formatPkr("ur", advanceTotalPkr)}${codTotalPkr === undefined ? "" : ` · COD ${formatPkr("ur", codTotalPkr)}`}`;

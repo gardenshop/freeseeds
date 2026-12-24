@@ -16,7 +16,7 @@ import { admitWhatsAppSenders } from "./rate-limit";
 import { createPaymentV2Schedule, enqueueDuePaymentV2Stages, isPaymentReminderV2ServiceWindowOpen, resolvePaymentReminderCodFallback, setPaymentReminderV2OptOut } from "./payment-reminders-v2";
 import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from "./payment-choice-recovery";
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
-import { orderIntentPaymentMessage, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
+import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
@@ -597,6 +597,12 @@ function inboundIdFromInitialReplyKey(key: string): string | undefined {
   return undefined;
 }
 
+// Task144: true only when the image message certainly did not reach the customer: the media upload failed before any send,
+// or Meta refused the send outright (4xx other than the 429 rate limit). Uncertain results are never retried.
+function imageFallbackAllowed(reason: string): boolean {
+  return /^META_MEDIA_UPLOAD_(RETRYABLE|\d{3})$/.test(reason) || (/^META_MESSAGE_SEND_4\d\d$/.test(reason) && reason !== "META_MESSAGE_SEND_429");
+}
+
 function classifyProviderSendFailure(error: unknown): { kind: "RETRYABLE" | "PERMANENT" | "UNKNOWN" | "POLICY"; reason: string } {
   const message = error instanceof Error ? error.message : "META_CONVERSATION_REPLY_FAILED";
   if (["META_MESSAGE_SEND_429", "META_MEDIA_UPLOAD_RETRYABLE", "WHATSAPP_TEST_RETRYABLE_REJECTION"].includes(message)) return { kind: "RETRYABLE", reason: message === "WHATSAPP_TEST_RETRYABLE_REJECTION" ? "META_MESSAGE_SEND_429" : message };
@@ -775,7 +781,7 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
   return undefined;
 }
 
-type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string } };
+type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
 type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean };
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
@@ -1237,8 +1243,18 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
   const formattedBody=association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const dispatch = (image: OutboundImage | undefined, text: string) => options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
-    sent = options.list ? await provider.sendList(to, formattedBody, options.list.buttonText, options.list.rows, options.image) : options.buttons?.length ? await provider.sendInteractive(to, formattedBody, options.buttons, options.image) : options.image ? await provider.sendImage(to, formattedBody, options.image) : await provider.sendText(to, formattedBody);
+    try {
+      sent = await dispatch(options.image, formattedBody);
+    } catch (imageError) {
+      // Task144: the complete text replaces the image message only when that message was certainly not delivered: the
+      // upload failed before any send, or Meta refused the send outright. An uncertain result is never retried.
+      const imageReason = imageError instanceof Error ? imageError.message : String(imageError);
+      if (!options.image || options.imageFallbackBody === undefined || !imageFallbackAllowed(imageReason)) throw imageError;
+      await db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), "WHATSAPP_IMAGE_TEXT_FALLBACK", "SYSTEM", "OUTBOUND_MESSAGE", outboundId, crypto.randomUUID(), JSON.stringify({ reason: imageReason, kind: association.kind ?? "CONVERSATION_REPLY" }), new Date().toISOString()).run();
+      sent = await dispatch(undefined, formatWhatsAppText(options.imageFallbackBody, freeDecision.eligible ? freeDecision.locale : (association.locale ?? "en")));
+    }
   } catch (error) {
       const failure=classifyProviderSendFailure(error);
        const failedAt=new Date().toISOString();
@@ -1853,6 +1869,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const underReviewNotice = () => data.language === "ur" ? "آپ کی رسید ایڈمن کے جائزے میں ہے۔ ادائیگی کی تصدیق تک آرڈر نہیں بھیجا جائے گا۔" : "Your receipt is under Admin review. The order will not be dispatched until payment is verified.";
   const quoteChangedNotice = () => data.language === "ur" ? "کوٹ یا آرڈر کی حالت تبدیل ہو چکی ہے؛ کوئی COD آرڈر جمع نہیں ہوا۔ نیا کوٹ دیکھ کر دوبارہ تصدیق کریں۔" : "The quote or order eligibility changed; no COD confirmation was applied. Check the fresh quote and confirm it again.";
   // Shows Image1 and records the exact COD quote it displays, so one tap on it is complete consent.
+  // Task144: the full payment text of this reply and its order, so a graphical card can replace it (never both).
+  let paymentDetails: { full: string; orderNumber: string } | undefined;
   const presentPaymentChoice = (orderNumber: string, advanceTotal: number) => {
     const feePkr = Number(codSettings!.fee_pkr);
     data.codQuote = { baseAmountPkr: advanceTotal, feePkr, totalPkr: codQuote(advanceTotal, feePkr), policyRevision: codSettings!.revision, collectionPolicyHash: codSettings!.collection_policy_hash, remittancePolicyHash: codSettings!.remittance_policy_hash };
@@ -1860,7 +1878,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     showPaymentChoice = true;
     paymentChoiceAdvancePkr = advanceTotal;
     paymentChoiceCodPkr = data.codQuote.totalPkr;
-    return paymentChoiceMessage(data.language ?? "en", orderNumber, advanceTotal, feePkr);
+    const full = paymentChoiceMessage(data.language ?? "en", orderNumber, advanceTotal, feePkr);
+    paymentDetails = { full, orderNumber };
+    return full;
   };
   const ensureProvisionalOrder = async () => {
     if (data.orderId) {
@@ -1974,6 +1994,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
             const fallbackDisclosed = codFallbackEnabled && Boolean(data.codQuote) && await orderIntentSchema0061(db);
             void fallbackDisclosed;
             reply = orderIntentPaymentMessage(locale, provisional.orderNumber, provisional.quote.totalPayablePkr, data.codQuote?.totalPkr, data.codQuote?.feePkr ?? Number(codSettings?.fee_pkr ?? 125), false);
+            paymentDetails = { full: reply, orderNumber: provisional.orderNumber };
             // The exact text the customer sees before choosing is bound to any later fallback authorization.
             delete data.codFallbackDisclosure; // set only by the Advance method prompt that discloses the terms
             showOrderIntentOptions = true;
@@ -2029,7 +2050,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (intentActionState && ["REVIEW", "PAYMENT_METHOD", "PAYMENT_PENDING", "COD_CONFIRM"].includes(state) && (invalidAction && ["REVIEW", "COD_CONFIRM"].includes(state) || state === "REVIEW" && !/^(PAY_ADVANCE|PAY_COD|STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized))) {
     nextState = "REVIEW";
     repeatOrderIntentOptions = true;
-    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\n\n${orderIntentPaymentMessage(data.language === "ur" ? "ur" : "en", String(intentRow!.order_number ?? data.orderNumber ?? ""), Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr ?? 125, Boolean(data.codFallbackDisclosure))}`;
+    const repeatOrderNumber = String(intentRow!.order_number ?? data.orderNumber ?? "");
+    const full = orderIntentPaymentMessage(data.language === "ur" ? "ur" : "en", repeatOrderNumber, Number(intentRow!.advance_total_pkr), data.codQuote?.totalPkr, data.codQuote?.feePkr ?? 125, Boolean(data.codFallbackDisclosure));
+    paymentDetails = { full, orderNumber: repeatOrderNumber };
+    reply = `${data.language === "ur" ? "اس پیغام سے کوئی تبدیلی نہیں ہوئی۔" : "Nothing was changed by that message."}\n\n${full}`;
   }
   else if (intentRow?.state === "PAYMENT_REVIEW" && /^(PAY_ADVANCE|PAY_COD|CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = underReviewNotice(); }
   else if (invalidAction) { reply = (await sessionContent("VALIDATION", "Please choose one of the listed options.")).text; }
@@ -2447,7 +2471,14 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const visual = (showOrderIntentOptions || repeatOrderIntentOptions) && data.codQuote ? await visualCheckoutHeader(db, visualLocale, "PAYMENT", { advancePkr: Number(intentRow?.advance_total_pkr ?? data.amountPkr), codPkr: data.codQuote.totalPkr, codFeePkr: data.codQuote.feePkr ?? 125 })
       : showPaymentChoice && paymentChoiceCodPkr !== undefined ? await visualCheckoutHeader(db, visualLocale, "PAYMENT", { advancePkr: paymentChoiceAdvancePkr ?? data.amountPkr, codPkr: paymentChoiceCodPkr, codFeePkr: Number(codSettings?.fee_pkr ?? 125) })
       : undefined;
-    if (visual) options.image = visual;
+    if (visual) {
+      options.image = visual;
+      // Task144: the card carries the payment details, so the text below it keeps only the order reference.
+      if (paymentDetails && paymentDetails.orderNumber && reply.includes(paymentDetails.full)) {
+        options.imageFallbackBody = reply;
+        reply = reply.replace(paymentDetails.full, orderIntentPaymentCardBody(visualLocale, paymentDetails.orderNumber));
+      }
+    }
   }
   const now = new Date().toISOString();
   const statusReply = /^(STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized) || (normalized === "START" && ["PAYMENT_PENDING", "COMPLETE"].includes(state));

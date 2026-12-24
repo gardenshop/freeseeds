@@ -1681,8 +1681,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(seen[0]!.buttons).toEqual(["CONTINUE_ORDER"]);
     expect(seen[1]!.buttons).toEqual(["CONFIRM_ORDER"]);
     expect(seen[2]!.buttons).toEqual(["ADVANCE_PAYMENT", "COD"]);
-    // The accessible text still carries the exact amounts and the COD terms that are hashed into any authorization.
-    expect(seen[2]!.body).toMatch(locale === "ur" ? /روپے/ : /Rs\.125/);
+    // Task144: the card carries the payment details; the text keeps only the order reference and the buttons keep the amounts.
+    expect(visibleWhatsAppText(seen[2]!.body).trim()).toMatch(locale === "ur" ? /^آرڈر: FS-[A-Z0-9-]+$/ : /^Order: FS-[A-Z0-9-]+$/);
+    expect(seen[2]!.body).not.toMatch(/Rs\.|روپے|125/);
+    expect(buttonTitles()).toEqual(locale === "ur" ? ["ایڈوانس 125 روپے", "COD 250 روپے"] : ["Pay Advance Rs.125", "Pay COD Rs.250"]);
   });
 
   it.each([["tester", true], ["unset", false], ["other", false]] as const)("visual checkout: TESTER_ONLY gives the payment card only to the configured tester (%s)", async (who, expected) => {
@@ -4470,5 +4472,96 @@ describe("Task143 three-button delivery selection", () => {
     await reachProvince("en");
     expect(buttons()).toEqual([]);
     expect(listRows()).toHaveLength(7);
+  });
+});
+
+// Task144 (owner): graphical payment details OR the complete text, never both; text only when the card certainly failed.
+describe("Task144 payment screen: card or text, never both", () => {
+  const audits = (action: string) => Number((sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action=?").get(action) as { n: number }).n);
+  let mediaFailure: "NONE" | "UPLOAD_400" | "UPLOAD_NETWORK" = "NONE";
+  let imageSendResult: "OK" | "REJECT_400" | "UNKNOWN_500" | "NETWORK" = "OK";
+  let attempts: Array<{ image: boolean }> = [];
+  const stubMeta = () => vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
+    if (init.body instanceof FormData) {
+      if (mediaFailure === "UPLOAD_400") return new Response("{}", { status: 400 });
+      if (mediaFailure === "UPLOAD_NETWORK") throw new TypeError("synthetic network failure");
+      return Response.json({ id: "synthetic-nonpayable-media" });
+    }
+    const payload = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const image = (payload.interactive as { header?: { type?: string } } | undefined)?.header?.type === "image";
+    attempts.push({ image });
+    if (image && imageSendResult === "REJECT_400") return new Response(JSON.stringify({ error: { code: 131053 } }), { status: 400 });
+    if (image && imageSendResult === "UNKNOWN_500") return new Response("{}", { status: 500 });
+    if (image && imageSendResult === "NETWORK") throw new TypeError("synthetic network failure");
+    sends.push(payload);
+    return Response.json({ messages: [{ id: `synthetic-outbound-${sends.length}` }] });
+  }));
+  const header = () => (sends.at(-1)?.interactive as { header?: { type?: string } } | undefined)?.header?.type;
+  async function reachPayment(locale: "en" | "ur", intent: boolean) {
+    const { prepareLabelRenderer } = await import("../apps/api/src/label-render");
+    await prepareLabelRenderer(readFileSync("node_modules/@resvg/resvg-wasm/index_bg.wasm"));
+    await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; codRolloutMode = "PUBLIC"; intentEnabled = intent; visualOn = true;
+    stubMeta();
+    await reachReview(locale);
+    attempts = [];
+    await inbound(tap("CONFIRM_ORDER"));
+  }
+  afterEach(() => { mediaFailure = "NONE"; imageSendResult = "OK"; intentEnabled = false; });
+
+  it.each([["en", true], ["ur", true], ["en", false], ["ur", false]] as const)("card sent: the body is only the order reference and the buttons keep the amounts (%s, intent %s)", async (locale, intent) => {
+    await reachPayment(locale, intent);
+    expect(header()).toBe("image");
+    expect(visibleWhatsAppText(body()).trim()).toMatch(locale === "ur" ? /^آرڈر: FS-[A-Z0-9-]+$/ : /^Order: FS-[A-Z0-9-]+$/);
+    expect(buttons()).toEqual(intent ? ["PAY_ADVANCE", "PAY_COD"] : ["ADVANCE_PAYMENT", "COD"]);
+    expect(buttonTitles()).toEqual(locale === "ur" ? ["ایڈوانس 125 روپے", "COD 250 روپے"] : ["Pay Advance Rs.125", "Pay COD Rs.250"]);
+    expect(attempts).toEqual([{ image: true }]);
+    expect(audits("WHATSAPP_IMAGE_TEXT_FALLBACK")).toBe(0);
+  });
+
+  it.each([["UPLOAD_400", "en"], ["UPLOAD_NETWORK", "ur"]] as const)("upload failure (%s): one complete text message with the same buttons, no image (%s)", async (failure, locale) => {
+    mediaFailure = failure;
+    await reachPayment(locale, true);
+    expect(header()).toBeUndefined();
+    expect(attempts).toEqual([{ image: false }]);
+    expect(body()).toContain(locale === "ur" ? "125 روپے" : "Rs.125");
+    expect(body()).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
+    expect(buttons()).toEqual(["PAY_ADVANCE", "PAY_COD"]);
+    expect(audits("WHATSAPP_IMAGE_TEXT_FALLBACK")).toBe(1);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE kind='ORDER_INTENT_OPTIONS' AND status='SENT'").get()).toEqual({ n: 1 });
+  });
+
+  it("definitive rejection of the image message: the complete text is sent once", async () => {
+    imageSendResult = "REJECT_400";
+    await reachPayment("en", true);
+    expect(attempts).toEqual([{ image: true }, { image: false }]);
+    expect(header()).toBeUndefined();
+    expect(body()).toContain("Rs.250");
+    expect(audits("WHATSAPP_IMAGE_TEXT_FALLBACK")).toBe(1);
+  });
+
+  it.each(["UNKNOWN_500", "NETWORK"] as const)("uncertain send (%s): nothing is retried and no text is sent", async (result) => {
+    imageSendResult = result;
+    await reachPayment("en", true);
+    expect(attempts).toEqual([{ image: true }]);
+    expect(audits("WHATSAPP_IMAGE_TEXT_FALLBACK")).toBe(0);
+    expect(sqlite.prepare("SELECT status FROM outbound_messages WHERE kind='ORDER_INTENT_OPTIONS'").get()).toEqual({ status: "UNKNOWN_ACCEPTANCE" });
+  });
+
+  it("without the card the complete text is sent as before", async () => {
+    await enableAuditedCodPolicy(); await enableSyntheticPaymentMethod(); codEnabled = true; intentEnabled = true;
+    stubMeta();
+    await reachReview("en");
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(header()).toBeUndefined();
+    expect(body()).toContain("Rs.250");
+    expect(body()).toContain("Includes Rs.125 Cash Collection Fee.");
+  });
+
+  it("a repeated Confirm Order tap after the card creates no second order or second card", async () => {
+    await reachPayment("en", true);
+    const before = sends.length;
+    await inbound(tap("CONFIRM_ORDER"));
+    expect(Number((sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get() as { n: number }).n)).toBe(1);
+    expect(sends.slice(before).filter((send) => (send.interactive as { header?: { type?: string } } | undefined)?.header?.type === "image").length).toBeLessThanOrEqual(1);
   });
 });
