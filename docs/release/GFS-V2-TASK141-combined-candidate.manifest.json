@@ -1,0 +1,67 @@
+{
+  "task": "Task141/Task142",
+  "status": "APPROVED FOR RELEASE (owner, Task142): API 53d59c8 (33777246...), Admin 8c28eb4 (171ddad3...), migration 0076 (d4b4a055...), OFFER v31 after the API is live. Deploy only after the 18:10 PKT D1 capture, a fresh Time Travel point and the full QA result on this exact API hash.",
+  "commit": "53d59c8934193cc5708719f943b6789ae9ae64b9",
+  "tree": "ca735101bd767037e13ab9aa3db13926d935071c",
+  "parents": {
+    "task138Admin": "8c28eb4bc2a15dd849de832e4ddd6a976375e063 (Admin 171ddad3..., 0076)",
+    "task135": "3098d5271ef2b19985515763a3da9a90442d65c7 (API 7d18bb84...; superseded by this combined API, not deployed separately)"
+  },
+  "change": {
+    "api": "OFFER sends one native reply button, CONTINUE_ORDER, titled from the published registry label. The Cancel Offer button is removed from OFFER only. Typed cancel (CANCEL, منسوخ, منسوخ کریں, کینسل), STOP and outdated CANCEL_OFFER taps keep working: an OFFER sent before the release keeps its stored action ids; an outdated Cancel tap on a single-button OFFER cancels nothing and is answered with the OFFER.",
+    "admin": "None beyond 8c28eb4 (bundle identical).",
+    "migration": "0076 unchanged from 8c28eb4."
+  },
+  "bundles": {
+    "method": "as in GFS-V2-TASK138-admin-candidate.manifest.json",
+    "api": {
+      "sha256": "33777246aa08fccc812f8618028d380cdd996d135be59d6b3c03cfbfcb353a3f"
+    },
+    "admin": {
+      "sha256": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb"
+    },
+    "migration0076": {
+      "sha256": "d4b4a05540f08c58792b7578f250ff32ad6d9888db944c58e4cbe3abf5e15e81",
+      "note": "committed (LF) bytes; a CRLF checkout hashes 7afc7080..., apply only the LF bytes"
+    }
+  },
+  "content": {
+    "template": "OFFER",
+    "version": 31,
+    "from": 30,
+    "image": {
+      "source": "GFS-Offer-Design-03 Image 2, rows 0-1311 (painted button area removed; all other pixels identical)",
+      "mime": "image/png",
+      "bytes": 2788089,
+      "width": 1024,
+      "height": 1312,
+      "sha256": "13a5c07daa5cf3ec754496c60d8161d607d5b850b9b0cc4e1eb0ad1c89ef0bea"
+    },
+    "textSha256": {
+      "en": "5546f934368d5d31c78742379460679f87e954c59cdd5c7b8a954e57a6e168da",
+      "ur": "147fb22e4cac3c769fa9e5bc4d8a59fa25f80d91ecc22985b06225ccd022f020"
+    },
+    "labels": {
+      "CONTINUE_ORDER": {
+        "en": "I Agree & Continue",
+        "ur": "متفق ہوں، آگے بڑھیں"
+      },
+      "CANCEL_OFFER": "kept in the registry for the validator; not shown by API 53d59c8"
+    },
+    "removed": "the repeated five-packets sentence (shown in the artwork)",
+    "unchanged": "WELCOME v18, PROVINCE_DELIVERY and every later step"
+  },
+  "gates": {
+    "vitest": "1337/1337",
+    "tsc": "0 errors",
+    "eslint": "0 problems",
+    "qa": "PENDING: full run on QA Worker a9dac0c1 (API 33777246), started 12:26 PKT",
+    "runtime": "Admin unchanged from 8c28eb4: 97/97 + browser PASS reused"
+  },
+  "rollback": {
+    "content": "OFFER v30 (media 64f92089 must be re-enabled first)",
+    "api": "f1dc359d, then d8e56ea8",
+    "admin": "66f4f306, then ff34d927",
+    "d1": "never reverse"
+  }
+}
