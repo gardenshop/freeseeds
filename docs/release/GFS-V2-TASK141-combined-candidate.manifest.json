@@ -55,7 +55,7 @@
     "vitest": "1337/1337",
     "tsc": "0 errors",
     "eslint": "0 problems",
-    "qa": "PENDING: full run on QA Worker a9dac0c1 (API 33777246), started 12:26 PKT",
+    "qa": "139/139 on QA Worker getfreeseeds-api-qa version a9dac0c1-436b-436c-8104-baf5b91c3d2c (API 33777246...), 2026-12-24 12:26:52-13:19:32 PKT, QA_EXIT=0",
     "runtime": "Admin unchanged from 8c28eb4: 97/97 + browser PASS reused"
   },
   "rollback": {
