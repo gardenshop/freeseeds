@@ -1,0 +1,52 @@
+{
+  "task": "Task143",
+  "status": "CANDIDATE (not live). Needs: owner approval of the EN/UR preview (incl. Urdu group title), full isolated QA on this exact API hash, then exact release approval of commit and hashes; switching PROVINCE_BUTTONS_ENABLED on is a separate approval.",
+  "commit": "0233e4164c258d2ebf155f647d0572d49ecb7ca6",
+  "tree": "22c018274df81f2896ac612ebf62ac1795c019a2",
+  "parent": "5ee8dec (docs) on 53d59c8 = Task141/142 combined candidate (API 33777246..., approved for the Task142 release)",
+  "change": {
+    "api": "Province step: when PROVINCE_BUTTONS_ENABLED is \"true\" (or TESTER_ONLY for the configured tester) and the enabled tariffs form at most three fee groups with known province names, the step sends up to three native reply buttons (one per fee, ascending) instead of the list. Body = published PROVINCE_DELIVERY text + full province names and fees from D1. A one-province fee keeps its PROVINCE_<NAME> id; a shared fee is PROVINCE_GROUP_<fee>, which records the group and asks the province later: after the city is typed, the province is resolved from city, then address/nearby place (well-known cities and province names only, one match required). Unclear: a list of the group provinces; a city of another fee: a list of all provinces. Anything that does not fit falls back to the existing list.",
+    "admin": "None (bundle identical).",
+    "migration": "None.",
+    "pricing": "Unchanged: fees always from province_delivery_rates; quote recomputed from the resolved province; COD fee Rs.125 unchanged.",
+    "compatibility": "Old province lists (stored action ids), typed province names, sessions already past PROVINCE, and the flag-off path are unchanged."
+  },
+  "bundles": {
+    "method": "as GFS-V2-TASK138-admin-candidate.manifest.json",
+    "api": {
+      "sha256": "46a7c47a2b1f4f5572648e280e9c0ceea50365c2bd68698cfa12699856111b63"
+    },
+    "admin": {
+      "sha256": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb",
+      "note": "unchanged"
+    }
+  },
+  "content": {
+    "buttons": {
+      "en": [
+        "Punjab Rs.250",
+        "SD/ISB/GB/KP/AJK 300",
+        "Balochistan Rs.350"
+      ],
+      "ur": [
+        "پنجاب 250 روپے",
+        "دیگر علاقے 300 روپے",
+        "بلوچستان 350 روپے"
+      ],
+      "urNote": "The Urdu group title is proposed (the English abbreviations would be unreadable in Urdu); awaits owner approval."
+    },
+    "clarification": {
+      "en": "Please choose your province so we can deliver your parcel correctly.",
+      "ur": "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔"
+    },
+    "liveTariffsReadOnly": "2026-12-24 12:47 PKT: Punjab 250; Sindh, Islamabad, Gilgit Baltistan, KPK, AJK 300; Balochistan 350 (7 rows read)"
+  },
+  "gates": {
+    "vitest": "1373/1373 (36 new: tests/province-buttons.test.ts 18, guided Task143 18)",
+    "tsc": "0 errors",
+    "eslint": "0 problems",
+    "runtime": "120/120 on 0233e41 (fresh local D1, both Workers; flag off path), 13:07 PKT; ports freed",
+    "qa": "NOT RUN: waits for owner approval of the preview (final hash), and for the Task141 QA run to finish on the QA Worker"
+  },
+  "rollback": "Flag off (PROVINCE_BUTTONS_ENABLED=\"false\") restores the list without a deploy; code rollback to the Task142 API."
+}
