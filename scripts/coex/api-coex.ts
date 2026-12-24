@@ -2,9 +2,10 @@
 // Fails closed: serves nothing unless the environment, database and recipients prove they are the staging setup.
 import production from "../../apps/api/src/index";
 import { loadControl, setControl } from "../../apps/api/src/coexistence-control";
-import { coexEnvironmentProblems, coexOutboundRefusal, coexWebhookRefusal } from "./isolation";
+import { PRODUCTION_IDENTIFIERS, coexEnvironmentProblems, coexOutboundRefusal, coexWebhookRefusal } from "./isolation";
+import { SIGNUP_PATH, signupResponse } from "./signup-page";
 
-type CoexEnv = Parameters<typeof production.scheduled>[1] & { COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string };
+type CoexEnv = Parameters<typeof production.scheduled>[1] & { COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string; COEX_META_APP_ID?: string; COEX_SIGNUP_CONFIG_ID?: string; COEX_GRAPH_VERSION?: string };
 
 const realFetch = globalThis.fetch.bind(globalThis);
 let secondaryId = "";
@@ -48,6 +49,10 @@ export default {
     const refused = await refusal(env);
     if (refused) return refused;
     const path = new URL(request.url).pathname;
+    if (path === SIGNUP_PATH) {
+      if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+      return signupResponse({ appId: env.COEX_META_APP_ID, configId: env.COEX_SIGNUP_CONFIG_ID, graphVersion: env.COEX_GRAPH_VERSION }, PRODUCTION_IDENTIFIERS);
+    }
     if (path.startsWith("/__coex/")) {
       if (!authorized(request, env)) return new Response("Forbidden", { status: 403 });
       const { waId } = (request.method === "POST" ? await request.json().catch(() => ({})) : {}) as { waId?: string };
