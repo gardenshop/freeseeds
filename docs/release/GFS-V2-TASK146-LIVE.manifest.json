@@ -180,5 +180,6 @@
     "backlog": "docs/BACKLOG.md",
     "openOrders": 1228,
     "report": "docs/GFS_ORDERFLOW_TASK148_FINAL_HANDOVER.md"
-  }
+  },
+  "supersededBy": "GFS-V2-TASK150-LIVE (2026-12-24T14:40:55Z)"
 }

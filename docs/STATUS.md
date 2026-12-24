@@ -4457,3 +4457,6 @@ Final production closure, read-only. Live set unchanged (API a8e0e635, Admin c90
 
 ## Task148 (2026-12-24)
 Handover and operational closure. Live set frozen unchanged. Open genuine orders 1,228 in exclusive groups (review 67, rejected 9, stale unpaid 1,135, recent 17); intent reviews (36) overlap 35 of them plus 1 cancelled, which explains the earlier 1,265. Cancel-banner fix deferred as BL-001. D1 capture 25 Dec 14:35 PKT and local compare/cleanup task 15:05 PKT both Ready. Report docs/GFS_ORDERFLOW_TASK148_FINAL_HANDOVER.md.
+
+## Task149-150 (2026-12-24)
+Province correction released and frozen. API bdfd391b (9f8ef60, 80c1fa73..., QA 139/139, regression 1399/1399) deployed 19:40:55 PKT with --keep-vars --strict; 70 bindings unchanged; parity, payments, Time Travel and drift verified; Admin, schema 0076, OFFER v31 unchanged. Urdu "دیگر صوبے"; no province question after the city; city conflicts shown in the summary. 25 Dec D1 capture is mixed-version. Development closed. Report docs/GFS_ORDERFLOW_TASK149_150_FINAL_RELEASE_AND_CLOSURE.md.

@@ -334,3 +334,5 @@ Task141-146: combined candidate 34dad17 live (API caed15fa..., Admin 171ddad3...
 Task147: final production closure (read-only); live set unchanged and verified; operational launch GO, V2.0 acceptance 39/44; see docs/GFS_ORDERFLOW_TASK147_FINAL_PRODUCTION_CLOSURE.md.
 
 Task148: handover; live set frozen; open orders reconciled (1,228); backlog in docs/BACKLOG.md; see docs/GFS_ORDERFLOW_TASK148_FINAL_HANDOVER.md.
+
+Task149-150: final production version API bdfd391b (9f8ef60) with the province correction; frozen; development closed; see docs/GFS_ORDERFLOW_TASK149_150_FINAL_RELEASE_AND_CLOSURE.md.

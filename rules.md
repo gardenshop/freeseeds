@@ -801,3 +801,10 @@ No production test runs during the freeze. Before any future authorized producti
 - Deferred items live in `docs/BACKLOG.md`; they ship only inside the next necessary API release (new hash, full QA, exact approval), never as a reason to deploy.
 - Open order counts are exclusive groups (review, rejected, stale unpaid, recent unpaid); intent reviews are an overlay on those orders, never added to the total.
 - Local one-time tasks may compare private captures and delete completed scheduled tasks; they make no network call and change no production resource.
+
+## GFS-FINAL-FREEZE-150 (owner, Task150, 2026-12-24; permanent)
+
+- Final production version: API `bdfd391b` (code `9f8ef60`, bundle `80c1fa73...`), Admin `c90a8ad6` (bundle `171ddad3...`), schema 0076, OFFER v31, `PROVINCE_BUTTONS_ENABLED=true`; `docs/release/GFS-V2-TASK150-LIVE.manifest.json` supersedes Task146 for drift (private `.audit-local/gfs-v2-task150-private.json`). Rollback API `a8e0e635` then `f1dc359d`; never reverse D1.
+- Province step: a shared-fee button asks for the exact province at once; the province is never asked after the address or city; a recognized city in another province corrects it and the Order Summary shows it above the delivery fee (approved wording). Address text never overrides.
+- Software development is closed. Only a necessary defect, safety or owner-approved change reopens it, with a new candidate, full QA on a changed API hash and exact approval. Backlog items (`docs/BACKLOG.md`) wait for such a release.
+- A D1 measurement window that contains a deployment is reported as MIXED_VERSION, never as a clean comparison.

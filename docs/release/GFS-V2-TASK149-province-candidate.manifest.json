@@ -1,6 +1,6 @@
 {
   "task": "Task149 (province UX correction)",
-  "status": "CANDIDATE (not live). Full QA 139/139 on this exact API hash. Awaiting exact release approval of commit and hashes.",
+  "status": "RELEASED 2026-12-24T14:40:55Z as API bdfd391b (owner approval Task150); see GFS-V2-TASK150-LIVE.manifest.json.",
   "commit": "9f8ef602d8c5c205100c65ad1ecff86d4e8289d2",
   "tree": "76363b014e65a1fcea21a0ffe56075c612f46b96",
   "parent": "34dad17 (live API caed15fa..., Admin 171ddad3...)",

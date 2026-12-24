@@ -1,0 +1,158 @@
+{
+  "release": "GFS-V2-TASK150-LIVE",
+  "status": "LIVE (Task150, 2026-12-24). Supersedes GFS-V2-TASK146-LIVE for drift.",
+  "candidateCommit": "9f8ef602d8c5c205100c65ad1ecff86d4e8289d2",
+  "candidateManifest": "docs/release/GFS-V2-TASK149-province-candidate.manifest.json",
+  "approvals": [
+    "Owner Task150 2026-12-24: API commit 9f8ef602d8c5c205100c65ad1ecff86d4e8289d2, bundle 80c1fa735f29acf2027351f600cc90710656486cfb7b2010d186dc1d12a53bbb, province-correction wording approved"
+  ],
+  "deployments": {
+    "api": {
+      "version": "bdfd391b-421f-4ccb-a659-36aa669cb0d2",
+      "deployedAt": "2026-12-24T14:40:55Z",
+      "bundle": "80c1fa735f29acf2027351f600cc90710656486cfb7b2010d186dc1d12a53bbb",
+      "flags": "--keep-vars --strict",
+      "bindings": "70 identical to a8e0e635"
+    },
+    "admin": {
+      "version": "c90a8ad6-e92d-4ef7-89e5-8ac656b594f0",
+      "bundle": "171ddad3db03efce2368aa54849bf1f6991b5f0437b20844daaa710421212dbb",
+      "changed": false
+    }
+  },
+  "rollback": {
+    "api": [
+      "a8e0e635-9de1-4af5-84af-79148c94bf75 (bundle caed15fa)",
+      "f1dc359d"
+    ],
+    "admin": [
+      "66f4f306",
+      "ff34d927"
+    ],
+    "d1": "never reverse"
+  },
+  "preDeploy": {
+    "timeTravelBookmark": "00000499-0000851f-0000514b-e50a883ef710e10bb3373cc5e91ca049",
+    "financial": {
+      "amount_mismatches": 0,
+      "receipt_mismatches": 0,
+      "cod_mismatches": 0,
+      "cod_fee_not_125": 0,
+      "approved_total": 72375,
+      "approved_payments": 169
+    },
+    "parity": "PARITY_OK with GFS_APPROVED_CHANGES naming PROVINCE_BUTTONS_ENABLED (live true, kept) and the five Task132 tester leftovers"
+  },
+  "qa": {
+    "apiHash": "80c1fa73...",
+    "result": "139/139 (run 2, 18:38-19:35 PKT; run 1 138/139 harness race, not counted)",
+    "regression": "1399/1399"
+  },
+  "content": {
+    "OFFER": {
+      "publishedVersion": 31,
+      "media": "45b0d8c5-5d15-4f97-b2ad-147f41bf88f2",
+      "sha256": "13a5c07daa5cf3ec754496c60d8161d607d5b850b9b0cc4e1eb0ad1c89ef0bea",
+      "bytes": 2788089,
+      "disabled": [
+        "64f92089",
+        "db3e44e7",
+        "c66faf1f",
+        "d10eefb9"
+      ]
+    },
+    "WELCOME": {
+      "publishedVersion": 18,
+      "unchanged": true
+    },
+    "PROVINCE_DELIVERY": {
+      "publishedVersion": 2,
+      "unchanged": true
+    }
+  },
+  "schema": "0076",
+  "d1Monitoring": "Deployment at 2026-12-24T14:40:55Z lies inside the Task146 post-release capture window (from 2026-12-24T10:00:20Z): that capture is mixed-version (a8e0e635 then bdfd391b).",
+  "live": {
+    "apiVersion": "bdfd391b-421f-4ccb-a659-36aa669cb0d2",
+    "adminVersion": "c90a8ad6-e92d-4ef7-89e5-8ac656b594f0",
+    "apiSecretNames": [
+      "COD_SYNC_SECRET",
+      "COD_TESTER_WA_ID",
+      "FLOW_PRIVATE_KEY",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "META_CAPI_TOKEN",
+      "REPLY_WATCHDOG_ALERT_WA_ID",
+      "TESTER_PAID_ALLOWANCE_RECIPIENTS",
+      "WEBHOOK_VERIFY_TOKEN"
+    ],
+    "adminSecretNames": [
+      "COD_REFERENCE_HMAC_KEY",
+      "FLOW_PUBLIC_KEY",
+      "META_ACCESS_TOKEN"
+    ],
+    "schema": {
+      "latest": "0076",
+      "tables": 83,
+      "indexes": 73,
+      "triggers": 104,
+      "testOrderSafeguards": 37,
+      "sha256": "600210fba3dd44d77dcde59705152b324873e1190564eceb81b935cec99484a7"
+    },
+    "configuration": {
+      "products": {
+        "rows": 2,
+        "sha256": "726ec80c82ff28d38cef70df79fabb4e14ac1de8e499e963209b63b8be67009b"
+      },
+      "province_delivery_rates": {
+        "rows": 7,
+        "sha256": "1055e01a9da20ddf484073a4dca81e0886196e27a2e570df3965705d9cc6e809"
+      },
+      "cod_configuration": {
+        "rows": 1,
+        "sha256": "98719c1d1537f02aaf1593b2196de4b17d6624c47b8c00aa1fbe227efda1015e"
+      },
+      "configuration": {
+        "rows": 51,
+        "sha256": "e3bf76a96be6b447ba44b6ab3e0dcb23d2382d16a1f98ad7163d3698c69cc734"
+      },
+      "whatsapp_content_templates": {
+        "rows": 16,
+        "sha256": "003b1112cc0c5cc639db36b32fc7f1dfbf5cdf90ee4f47532efa3b4b11bc3923"
+      },
+      "whatsapp_content_template_versions": {
+        "rows": 100,
+        "sha256": "7c5276002add12a5f1cf848058ce71d3115bd82ec11b4308621ad98e3ed5029c"
+      },
+      "whatsapp_content_version_action_labels": {
+        "rows": 145,
+        "sha256": "ff3505f3bfb972fe86b68019e0d9c8982250760a35cf509129d317409074a685"
+      },
+      "payment_choice_recovery_template_versions": {
+        "rows": 4,
+        "sha256": "595c283cf5ac601028c998bb1cd6177691011f481a3e0dd4dc8c7c01f3f03ecb"
+      },
+      "payment_v2_template_versions": {
+        "rows": 10,
+        "sha256": "de40b9d3ace1a628dd2dd2296127f48765c3248afc9e866724c43857db7f5fd0"
+      }
+    },
+    "paymentMethods": [
+      {
+        "method": "JAZZCASH",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "EASYPAISA",
+        "enabled": 1,
+        "qr_owner_verified": 1
+      },
+      {
+        "method": "BANK_TRANSFER",
+        "enabled": 0,
+        "qr_owner_verified": 0
+      }
+    ]
+  }
+}
