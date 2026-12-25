@@ -33,3 +33,14 @@ Meta's test number (phone id `856755960854355`, WABA `1547337179939904`, labelle
 - Submission `1504691331860272`: **Not submitted**.
 - Testing page 13:0x PKT: management Completed; messaging 0 of 1 (Meta: counts can take up to 24 h; calls made 12:xx-13:02 with the coexistence app's token on the test number and earlier on the secondary number).
 - Remaining: messaging test call registered; screencasts uploaded with the sandbox and Hoja-name disclosure; owner's allowed-usage agreement and Submit.
+
+## Screencast upload attempt (13:2x-13:5x PKT)
+
+- Videos prepared (private, `.audit-local/coex012/`): messaging `coex012-messaging-app-review.mp4` (41 s: title cards, the browser API reply, the tester's chat pane showing the reply at 13:02; chat list hidden) and management `coex012-management-sandbox-browser.mp4`. All valid MP4 (ISO base media).
+- The App Review form accepts one video per permission. Automated file selection and three owner attempts (button and drag-and-drop, fresh tab) did not upload. Meta's upload-destination call answered `{"destinationcmsid":"0"}` each time (no destination issued), so the upload is refused server-side; nothing was saved to the submission.
+- Status: submission `1504691331860272` still **Not submitted**; messaging test call 0 of 1.
+
+## Incident: session cookies in tool output
+
+- 13:5x PKT: a DevTools network-request inspection, intended to save only the response body to a file, also printed the request headers in the agent session, including the owner's Facebook session cookies. They were not written to Git, documents or logs in the repository; both saved files were deleted. Under the secrets rule the session is treated as compromised; ending it (Facebook Settings, Where you're logged in) is the owner's decision because it signs out the operator browser session.
+- Protocol: never call network-request inspection on an authenticated Meta page; use page-level `fetch` results reduced to booleans instead.
