@@ -37,3 +37,7 @@ Posted a sanitized follow-up in report 1193626810269452 (no duplicate case): tes
 - Posted a sanitized follow-up in report 1193626810269452 asking for a supported way to submit the recordings. Status Open.
 - Meta guides read (screen-recordings guide, Developing for Success video page): recordings must show login, permission grant, feature use and data use; English or captions; 1080p or better. Our recordings lack the login/grant step and captions: re-recording is an optional owner decision.
 - Direct Support (business.facebook.com/direct-support) offers private questions with "Add file" and WABA selection. Not used: it would be a second case; needs owner approval.
+
+## 7. Direct Support (owner approved one question)
+
+Direct Support in Business Manager is a Meta AI business assistant chat, not a case form. Add file did nothing there (attach silently failed), so the question was sent as text only, without claiming attachments. Its answer: developer and app issues belong to Developer Support Home (developers.facebook.com/support); existing cases unchanged. No Direct Support case was created (list shows none), so there is no duplicate. The upload problem stays in report 1193626810269452. State: **WAITING FOR META**.
