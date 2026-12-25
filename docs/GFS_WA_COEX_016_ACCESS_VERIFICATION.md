@@ -45,3 +45,10 @@ Direct Support in Business Manager is a Meta AI business assistant chat, not a c
 ## 8. Upload cause checks (read-only)
 
 Owner confirmed Add file fails in Direct Support too (only Select WABA works): every Meta file upload fails in the owner browsers. From this PC rupload/upload/graph/fbcdn hosts answer normally (HTTP 400/204 without payload is expected), no proxy, DNS is the router: not a network block. Business Support Home shows no portfolio-level restriction or messaging-account issue (older ad-account restrictions, May 2026 and Aug 2025, are pre-existing and untouched). No evident local cause: Meta-side defect remains the conclusion; state WAITING FOR META.
+
+## 9. Meta reply 19:34 PKT and our answer
+
+- Meta (Katherine): **Access Verification is deprecated**, nothing to complete; business verification Verified and connected, so the only remaining step is App Review for Advanced Access to whatsapp_business_messaging and whatsapp_business_management. Test calls: nothing more needed. The ticket is now **private**. Meta asked for: a screen recording of the failure, the exact error text, the uploader user ID; keep the draft submission unchanged (do not delete or recreate).
+- Done: recorded the failure (Allowed usage, choose MP4, No file chosen, Save) as `coex016-upload-failure.mp4` (private folder, never Git) and attached it to the private ticket (Add Attachment works in the bug report); posted exact error text and context. Status Open.
+- Not done: the uploader user ID. An agent-side attempt to put it into the comment was blocked by the safety classifier; it is left for the owner to post (Graph API Explorer: GET me?fields=id, or the numeric Facebook ID) in the private ticket. No token is needed or to be shown.
+- Observation: Add Attachment in the bug report works, so file upload is not broken on every Meta page; the failing paths are the App Review form and the two chat boxes.
