@@ -1,0 +1,9 @@
+{
+  "release": "GFS-WA-COEX-013-RECOVERY",
+  "scope": "Security recovery and App Review progress. No code or Worker change.",
+  "date": "2026-12-25",
+  "stagingWorker": { "name": "getfreeseeds-api-coex", "version": "a89e70a3-29df-43f5-a8ce-d4adc7c3f928", "changed": false },
+  "security": { "exposedSessionEnded": true, "otherOwnerSessionsKept": 2, "ownerConfirmedOtherSessions": true, "reloginVerified": true, "unrecognizedLoginNoticeAfter": false },
+  "appReview": { "submission": "1504691331860272", "status": "Not submitted", "managementTestCall": "Completed", "messagingTestCall": "0 of 1 (14:00 PKT)", "screencastUpload": "refused (destinationcmsid 0); retries stopped; support case drafted" },
+  "rollback": "Nothing to roll back."
+}
