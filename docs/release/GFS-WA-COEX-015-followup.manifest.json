@@ -1,0 +1,16 @@
+{
+  "release": "GFS-WA-COEX-015-FOLLOWUP",
+  "scope": "Meta support follow-up. No code or Worker change.",
+  "date": "2026-12-25",
+  "stagingWorker": { "name": "getfreeseeds-api-coex", "version": "a89e70a3-29df-43f5-a8ce-d4adc7c3f928", "changed": false },
+  "supportCase": {
+    "id": "1193626810269452",
+    "metaReply": "2026-12-25 15:29 PKT (Need More Info)",
+    "ourReply": "posted, sanitized, no attachments",
+    "status": "Open",
+    "finding": "Access Verification of the business portfolio not completed; apps at standard access"
+  },
+  "appReview": { "submission": "1504691331860272", "status": "Not submitted" },
+  "next": "WAITING FOR META; recheck messaging test call after 2026-12-26 13:00 PKT; owner decision on Access Verification",
+  "rollback": "Nothing to roll back."
+}
