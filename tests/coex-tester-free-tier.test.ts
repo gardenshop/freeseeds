@@ -117,6 +117,10 @@ describe("coexistence tester free allowance (GFS-WA-COEX-011)", () => {
     ] }] } };
     expect(summarizePricingAnalytics(body, NOW)).toMatchObject({ month: "2026-12", freeVolume: 5, regularVolume: 1, cost: 0.015 });
     expect(summarizePricingAnalytics({}, NOW)).toHaveProperty("error");
+    expect(summarizePricingAnalytics({ id: "1000000000000001" }, NOW, "1000000000000001")).toMatchObject({ freeVolume: 0, regularVolume: 0, cost: 0 });
+    expect(summarizePricingAnalytics({ id: "1000000000000002" }, NOW, "1000000000000001")).toHaveProperty("error");
+    expect(summarizePricingAnalytics({ id: "1000000000000001" }, NOW)).toHaveProperty("error");
+    expect(summarizePricingAnalytics({ id: "1000000000000001", other: 1 }, NOW, "1000000000000001")).toHaveProperty("error");
   });
 
   it("stores a failed meter read as an error so replies fail closed", async () => {

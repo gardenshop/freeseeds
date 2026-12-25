@@ -35,9 +35,14 @@ export function testerFreeTierPolicy(): TesterFreeTierPolicy | null { return act
 
 export type TesterFreeTierSnapshot = { observedAt: string; month: string; freeVolume: number; regularVolume: number; cost: number; error?: undefined } | { observedAt: string; error: Record<string, unknown> };
 
-/** Aggregates a pricing_analytics answer for one number: free volume (entry-point messages excluded), paid volume, cost. */
-export function summarizePricingAnalytics(body: unknown, now: Date): TesterFreeTierSnapshot {
-  const points = (body as { pricing_analytics?: { data?: Array<{ data_points?: Array<Record<string, unknown>> }> } } | null)?.pricing_analytics?.data?.flatMap((d) => d.data_points ?? []);
+/**
+ * Aggregates a pricing_analytics answer for one number: free volume (entry-point messages excluded), paid volume, cost.
+ * Meta answers a number with no usage this month with the account id alone; that counts as zero only when the id is the expected account.
+ */
+export function summarizePricingAnalytics(body: unknown, now: Date, expectedWabaId?: string): TesterFreeTierSnapshot {
+  const typed = body as { id?: unknown; pricing_analytics?: { data?: Array<{ data_points?: Array<Record<string, unknown>> }> } } | null;
+  const noUsage = Boolean(expectedWabaId) && typed?.id === expectedWabaId && typed?.pricing_analytics === undefined && Object.keys(typed ?? {}).length === 1;
+  const points = noUsage ? [] : typed?.pricing_analytics?.data?.flatMap((d) => d.data_points ?? []);
   if (!points) return { observedAt: now.toISOString(), error: { reason: "PRICING_ANALYTICS_MISSING" } };
   const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000;
   let freeVolume = 0, regularVolume = 0, cost = 0;

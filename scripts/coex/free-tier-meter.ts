@@ -30,7 +30,7 @@ export async function refreshTesterFreeTierMeter(db: D1Database, env: MeterEnv, 
   try {
     const response = await fetcher(`https://graph.facebook.com/${env.COEX_GRAPH_VERSION ?? "v27.0"}/${encodeURIComponent(env.COEX_WABA_ID ?? "")}?fields=${encodeURIComponent(fields)}`, { headers: { authorization: `Bearer ${env.META_ACCESS_TOKEN ?? ""}` } });
     const body = await response.json().catch(() => ({})) as { error?: { code?: number; error_subcode?: number } };
-    snapshot = response.ok ? summarizePricingAnalytics(body, now) : { observedAt: now.toISOString(), error: { httpStatus: response.status, code: body.error?.code ?? null, subcode: body.error?.error_subcode ?? null } };
+    snapshot = response.ok ? summarizePricingAnalytics(body, now, env.COEX_WABA_ID) : { observedAt: now.toISOString(), error: { httpStatus: response.status, code: body.error?.code ?? null, subcode: body.error?.error_subcode ?? null } };
   } catch {
     snapshot = { observedAt: now.toISOString(), error: { reason: "PRICING_ANALYTICS_UNREACHABLE" } };
   }
