@@ -13,6 +13,7 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - Keep V1 artifacts, versions and rollback capability. Never overwrite live customer data with an old snapshot.
 - All improvements are built and tested in the isolated **GFS-NEXT-V2** worktree (local resources, synthetic data, mocked providers; no production bindings, queues or messaging) until the whole replacement passes every release gate and receives final owner approval.
 - Check drift read-only with `node scripts/verify-gfs-stable-v1.mjs`.
+- Owner decision (2026-12-25): the production freeze stands until 1 January 2027. No release or production change before then without a separate explicit owner approval.
 
 ## GFS-FAST-EXECUTION-001
 
@@ -27,6 +28,26 @@ This file holds the active mandatory rules. The full earlier rule log is in `doc
 - Prioritize business-critical functionality.
 - Speed must not weaken security, financial controls or regression coverage.
 - Reuse a verified encrypted D1 snapshot regardless of age when SHA-256, decrypt/in-memory SQLite integrity, schema compatibility and financial aggregates match. Immediately before each production change, obtain a fresh D1 Time Travel point and verify it covers all transactions since that snapshot. Re-export only if integrity/compatibility fails, Time Travel coverage is unavailable, or the operation is destructive.
+
+## GFS-PARALLEL-EXECUTION-001 (owner, 2026-12-25)
+
+- Detect CPU cores, RAM and current utilisation before a long run; size parallel work to leave headroom (record the figures once per task).
+- Run independent tasks concurrently within those limits. While tests, builds or audits run, do other independent authorized work; do not idle-wait.
+- Parallel only where there is no conflicting file, database, port or browser operation. Runtime acceptance and anything using fixed ports run alone; one browser tab is never driven by two tasks.
+- Avoid unnecessary reasoning, repeated investigations and duplicate reports; reuse valid evidence.
+- Use lightweight models for routine automation and stronger models for complex debugging when the client offers a choice.
+- Pulse about every 60 seconds during long execution, in this format: `[TIME PKT] [TASK] [RUNNING/PASS/FAIL] [COMPLETION %] [ACTIVE TASKS] [NEXT STEP]`.
+- After every modification, test the affected functionality; repair and retest until every applicable check passes. A pass needs a run, not inspection.
+- Record approved decisions and final implementations in the repository docs so later tasks do not drift from them.
+
+## GFS-META-ADS-001 (owner, 2026-12-25)
+
+- Active Meta ads, campaigns, ad sets, budgets, targeting, creatives, placements, Pixel/CAPI and Advantage+ settings are read-only unless the owner approves a specific change. No new ads, designs, videos or campaigns without that approval.
+- Opening an ad editor can create an Ads Manager draft: prefer read views (Account Quality, previews); if the editor is needed, record it and clean up only a draft proven empty and created by the agent.
+- A Meta review or appeal is filed only on the owner's explicit instruction, once, for the named ad (scope "Only this rejected ad"), with facts verified from evidence. Never claim that every policy is satisfied. Record the confirmation, timestamp and status; Meta's confirmation may show no case ID.
+- Pricing truth: seeds PKR 0, mandatory province delivery charge, COD collection fee shown before COD consent (GFS-DIRECT-COD-CONFIRMATION-001). Ad copy must not say "pay only the delivery fee" without the COD fee and delivery amounts. No unevidenced claims (land coverage, yield, taste).
+- Score every future ad with `docs/meta/PRE_PUBLICATION_AD_CHECKLIST.md`; passing it is not a guarantee of approval.
+- Hoja Seeds, SeedExpress, WhatsApp Coexistence, Label Printer and ePost stay separate; the Garden Shop portfolio's legal name is Hoja Seeds (Meta-only exception already in the registry).
 
 ## GFS-RESPONSE-PERFORMANCE-001
 
