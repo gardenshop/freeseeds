@@ -30,3 +30,10 @@ Testing page 2026-12-25 evening: "Testing complete"; whatsapp_business_messaging
 ## 5. Support report update
 
 Posted a sanitized follow-up in report 1193626810269452 (no duplicate case): test calls complete, business verification Verified, no Access Verification control found, Tech Provider onboarding panel empty, upload still refused. Asked where Access Verification starts and for a supported upload route. Status Open; waiting for Meta.
+
+## 6. Upload retried in other browsers (2026-12-25 evening)
+
+- Owner tried the upload in Edge (normal, non-automated window): file box stays empty, nothing kept. Same in Chrome 159. A Chrome attempt once showed "Invalid file type: submit a video/* MIME type file" (empty browser-reported type under automation); the same real MP4 injected with type video/mp4 passes that check and is still not kept. Windows maps .mp4 to video/mp4; all four files are valid MP4 (ftyp isom). Conclusion: the form's upload step fails on Meta's side (destinationcmsid 0).
+- Posted a sanitized follow-up in report 1193626810269452 asking for a supported way to submit the recordings. Status Open.
+- Meta guides read (screen-recordings guide, Developing for Success video page): recordings must show login, permission grant, feature use and data use; English or captions; 1080p or better. Our recordings lack the login/grant step and captions: re-recording is an optional owner decision.
+- Direct Support (business.facebook.com/direct-support) offers private questions with "Add file" and WABA selection. Not used: it would be a second case; needs owner approval.
