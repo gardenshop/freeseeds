@@ -1,0 +1,20 @@
+{
+  "release": "GFS-WA-COEX-012-SANDBOX-DEMO",
+  "scope": "Meta test number sandbox demonstration for App Review. Not live Coexistence. No code or Worker change.",
+  "date": "2026-12-25",
+  "stagingWorker": { "name": "getfreeseeds-api-coex", "version": "a89e70a3-29df-43f5-a8ce-d4adc7c3f928", "changed": false },
+  "tokens": { "userTokensIssued": 4, "userTokensRevoked": 4, "restrictedToTestWabaOnly": "token #4", "systemUserTokenValid": true, "productionRefused": true },
+  "demo": {
+    "testPhoneId": "856755960854355",
+    "testWaba": "1547337179939904",
+    "displayName": "Hoja Seeds (owner-approved one-time exception)",
+    "inboundAtPkt": "12:59",
+    "replyAtPkt": "13:02",
+    "replyHttp": 200,
+    "deliveredOnTesterDevice": true,
+    "managementReadCallsHttp": [200, 200, 200, 200],
+    "recordings": "private .audit-local/coex012 (not in Git)"
+  },
+  "appReview": { "submission": "1504691331860272", "status": "Not submitted", "messagingTestCall": "0 of 1 at 13:0x PKT (up to 24 h)", "managementTestCall": "Completed" },
+  "rollback": "Nothing to roll back; no configuration or code changed."
+}
