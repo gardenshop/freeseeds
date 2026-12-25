@@ -1,0 +1,11 @@
+{
+  "release": "GFS-WA-COEX-016-ACCESS-VERIFICATION",
+  "scope": "Verification review and App Review draft. No code or Worker change.",
+  "date": "2026-12-25",
+  "stagingWorker": { "name": "getfreeseeds-api-coex", "version": "a89e70a3-29df-43f5-a8ce-d4adc7c3f928", "changed": false },
+  "verification": { "businessVerification": "Verified (portfolio Garden Shop, connected to app)", "separateAccessVerificationControl": "not present", "changed": false },
+  "testing": { "messaging": "Completed", "management": "Completed", "publicProfile": "18 calls", "status": "Testing complete" },
+  "appReview": { "submission": "1504691331860272", "status": "Not submitted", "reviewerInstructions": "corrected to match recordings", "screencastUpload": "refused again (retry after status change)", "ownerGates": ["agreement ticks", "Submit", "video upload (private window)"] },
+  "supportCase": { "id": "1193626810269452", "status": "Open" },
+  "rollback": "Nothing to roll back."
+}
