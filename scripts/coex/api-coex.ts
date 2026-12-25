@@ -4,11 +4,14 @@ import production from "../../apps/api/src/index";
 import { loadControl, setControl } from "../../apps/api/src/coexistence-control";
 import { PRODUCTION_IDENTIFIERS, coexEnvironmentProblems, coexOutboundRefusal, coexPartyRefusal, coexWebhookRefusal } from "./isolation";
 import { SIGNUP_PATH, signupResponse } from "./signup-page";
+import { configureTesterFreeTier } from "../../packages/core/src/coex-tester-free-tier";
+import { refreshTesterFreeTierMeter, testerFreeTierPolicyFromEnv } from "./free-tier-meter";
 import { SIGNUP_COMPLETE_PATH, completeOnboarding, issueState, loadOnboarding, onboardingSummary, runPostOnboarding, storedAccessToken } from "./onboarding";
 
 type CoexEnv = Parameters<typeof production.scheduled>[1] & {
   COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string; COEX_BUSINESS_NUMBER?: string;
   COEX_META_APP_ID?: string; COEX_SIGNUP_CONFIG_ID?: string; COEX_GRAPH_VERSION?: string; COEX_TOKEN_KEY?: string;
+  COEX_TESTER_FREE_TIER_ENABLED?: string; COEX_TESTER_FREE_TIER_MONTHLY_CAP?: string; COEX_WABA_ID?: string;
 };
 
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -31,6 +34,8 @@ const onboardingFetch = (url: string, init?: RequestInit) => realFetch(url, init
 function configure(env: CoexEnv): void {
   secondaryId = env.COEX_SECONDARY_PHONE_NUMBER_ID ?? "";
   recipients = (env.COEX_TEST_CONTACTS ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+  // GFS-WA-COEX-011: the tester-only free monthly allowance; off unless every input is configured.
+  configureTesterFreeTier(testerFreeTierPolicyFromEnv(env));
 }
 
 /** When no token secret is set, the staging Worker sends with the encrypted business token from onboarding. */
@@ -91,7 +96,13 @@ export default {
       const { waId } = (request.method === "POST" ? await request.json().catch(() => ({})) : {}) as { waId?: string };
       const allowed = recipients.map((c) => c.replace(/\D/g, ""));
       if (path !== "/__coex/health" && (!waId || !allowed.includes(waId.replace(/\D/g, "")))) return Response.json({ error: "COEX_CONTACT_NOT_ALLOWLISTED" }, { status: 400 });
-      if (path === "/__coex/health") return Response.json({ ok: true, enabled: env.COEX_ENABLED === "true" });
+      if (path === "/__coex/meter" && request.method === "POST") {
+        if (!testerFreeTierPolicyFromEnv(env)) return Response.json({ error: "COEX_TESTER_FREE_TIER_OFF" }, { status: 409 });
+        const status = await refreshTesterFreeTierMeter(env.DB, env, new Date(), onboardingFetch, true);
+        const row = await env.DB.prepare("SELECT value FROM configuration WHERE key='coex.pricing_month'").first<{ value: string }>();
+        return Response.json({ status, snapshot: row ? JSON.parse(row.value) as unknown : null });
+      }
+      if (path === "/__coex/health") return Response.json({ ok: true, enabled: env.COEX_ENABLED === "true", testerFreeTier: testerFreeTierPolicyFromEnv(env) !== null });
       if (path === "/__coex/state") return Response.json(await loadControl(env.DB, waId!.replace(/\D/g, "")));
       if (path === "/__coex/return-to-bot") return Response.json(await setControl(env.DB, waId!, "RETURN_TO_BOT", new Date().toISOString()));
       if (path === "/__coex/close") return Response.json(await setControl(env.DB, waId!, "CLOSE", new Date().toISOString()));
@@ -104,6 +115,8 @@ export default {
       if (rejected && payload !== null) return Response.json({ error: rejected }, { status: 403 });
       const outsider = payload === null ? null : coexPartyRefusal(payload, recipients, env.COEX_BUSINESS_NUMBER ?? "");
       if (outsider) return Response.json({ ok: true, ignored: outsider }, { status: 200 });
+      // A tester message may need a reply under the free allowance: refresh the meter first (fails closed on error).
+      if (testerFreeTierPolicyFromEnv(env) && JSON.stringify(payload ?? {}).includes("\"messages\"")) await refreshTesterFreeTierMeter(env.DB, env, new Date(), onboardingFetch).catch(() => "FAILED");
     }
     return production.fetch(request, await withToken(env), ctx);
   },

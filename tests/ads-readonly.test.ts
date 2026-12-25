@@ -31,6 +31,7 @@ const GRAPH_CALLERS = [
   "packages/core/src/meta-activation.ts",
   "packages/core/src/provider.ts",
   "packages/core/src/reply-watchdog.ts",
+  "scripts/coex/free-tier-meter.ts", // GFS-WA-COEX-011: one GET of the secondary WABA's WhatsApp pricing_analytics (message volume and cost); no ads path
   "scripts/coex/isolation.ts", // GFS-WA-COEX-005: outbound allowlist guard for the staging Worker; names the host only to refuse everything else
   "scripts/coex/onboarding.ts", // GFS-WA-COEX-009: fixed Embedded Signup completion calls only (oauth, debug_token, phone health, subscribed_apps, smb_app_data); no ads path
   "scripts/qa/api-qa.ts", "scripts/runtime/api-mock-graph.ts"

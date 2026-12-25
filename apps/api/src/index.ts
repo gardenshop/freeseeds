@@ -991,8 +991,8 @@ async function linkOrderIntentPresentation(db: D1Database, intentId: string, pro
   await db.prepare("DELETE FROM whatsapp_delivery_receipts WHERE provider_message_id=? AND EXISTS(SELECT 1 FROM order_confirmation_intents WHERE intent_id=? AND presented_at IS NOT NULL)").bind(providerMessageId,intentId).run();
 }
 
-async function evaluateConversationFreeMessage(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), allowFepOpeningResponse = false, allowFepOpeningResponseRetry = false, fepOpeningResponseKeyHash?: string, recipientWaId = waId): Promise<FreeMessagingDecision> {
-  return evaluateStoredFreeWhatsAppOutbound(db,waId,localeHint,now,{allowFepOpeningResponse,allowFepOpeningResponseRetry,fepOpeningResponseKeyHash},recipientWaId);
+async function evaluateConversationFreeMessage(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), allowFepOpeningResponse = false, allowFepOpeningResponseRetry = false, fepOpeningResponseKeyHash?: string, recipientWaId = waId, allowTesterFreeTier = false): Promise<FreeMessagingDecision> {
+  return evaluateStoredFreeWhatsAppOutbound(db,waId,localeHint,now,{allowFepOpeningResponse,allowFepOpeningResponseRetry,fepOpeningResponseKeyHash,allowTesterFreeTier},recipientWaId);
 }
 
 async function hashSourceEvidence(value:string):Promise<string>{
@@ -1183,7 +1183,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   // Both are reads; the window is still judged first below.
   const [inboundContext,freeDecision]=await Promise.all([
     db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>(),
-    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), !association.proactive, knownRetry, knownRetryKeyHash, recipientWaId)
+    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), !association.proactive, knownRetry, knownRetryKeyHash, recipientWaId, !association.proactive)
   ]);
   // A late-input notice answers an older message by definition; the window is still the chat's own latest inbound.
   const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE?inboundContext?.last_inbound_at??null:null;
@@ -1383,7 +1383,7 @@ async function sendPaymentPart(db: D1Database, to: string, orderId: string, key:
     await db.prepare("UPDATE outbound_messages SET status='UNKNOWN_ACCEPTANCE',last_error=COALESCE(last_error,'PAYMENT_OUTBOUND_PRIOR_ATTEMPT_UNKNOWN'),updated_at=? WHERE id=? AND provider_message_id IS NULL AND status='PENDING'").bind(new Date().toISOString(),row.id).run();
     return "UNKNOWN_ACCEPTANCE";
   } else if (row.status !== "PENDING") return "FAILED";
-  const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
+  const freeDecision = await evaluateConversationFreeMessage(db, to, locale, new Date(), false, false, undefined, to, true);
   if (!freeDecision.eligible && !reactiveAuthorized) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
     await db.prepare("UPDATE outbound_messages SET status='SKIPPED',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(reason, new Date().toISOString(), row.id).run();
@@ -1482,7 +1482,7 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     await db.prepare("UPDATE outbox_jobs SET status=?,updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(orderReason,new Date().toISOString(),requestKey).run();
     return { textSent:false,qrStatus:"SKIPPED",disposition:orderReason };
   }
-  const freeDecision = await evaluateConversationFreeMessage(db, to, locale);
+  const freeDecision = await evaluateConversationFreeMessage(db, to, locale, new Date(), false, false, undefined, to, true);
   let reactiveReservationKey: string | undefined;
   if (!freeDecision.eligible && reactiveBudget && reactiveBudgetActive(reactiveBudget) && isReactiveFreeEligibilityReason(freeDecision.reason)) {
     const reservation = await reserveReactiveResponse(db, reactiveBudget, requestKey, undefined, { recipient: to, freeReason: freeDecision.reason });

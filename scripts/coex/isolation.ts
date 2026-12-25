@@ -29,6 +29,13 @@ export function coexEnvironmentProblems(env: Record<string, unknown>): string[] 
   if (env.TESTER_PAID_ALLOWANCE_ENABLED === "true") problems.push("PAID_TESTER_ALLOWANCE_MUST_BE_OFF");
   if (env.ORDER_INTENT_AUTOMATION_ENABLED === "true") problems.push("REMINDERS_OFF_UNTIL_HUMAN_OWNERSHIP_GUARD_EXISTS");
   if (env.WHATSAPP_TEST_MODE === "true") problems.push("GLOBAL_TEST_MODE_MUST_BE_OFF");
+  if (env.COEX_TESTER_FREE_TIER_ENABLED === "true") {
+    // GFS-WA-COEX-011: the free allowance needs its own meter target and a bounded cap; anything else refuses to serve.
+    if (typeof env.COEX_WABA_ID !== "string" || !/^\d{10,20}$/.test(env.COEX_WABA_ID)) problems.push("TESTER_FREE_TIER_WABA_MISSING");
+    const cap = Number(env.COEX_TESTER_FREE_TIER_MONTHLY_CAP ?? "50");
+    if (!Number.isInteger(cap) || cap < 1 || cap > 200) problems.push("TESTER_FREE_TIER_CAP_INVALID");
+    if (typeof env.COEX_BUSINESS_NUMBER !== "string" || !digitsOnly(env.COEX_BUSINESS_NUMBER)) problems.push("TESTER_FREE_TIER_BUSINESS_NUMBER_MISSING");
+  }
   return problems;
 }
 
