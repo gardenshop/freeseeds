@@ -51,6 +51,41 @@ export function coexWebhookRefusal(payload: unknown, secondaryPhoneNumberId: str
   return null;
 }
 
+type PartyValue = {
+  messages?: Array<{ from?: unknown }>;
+  contacts?: Array<{ wa_id?: unknown }>;
+  statuses?: Array<{ recipient_id?: unknown }>;
+  message_echoes?: Array<{ from?: unknown; to?: unknown }>;
+  state_sync?: Array<{ contact?: { phone_number?: unknown } }>;
+};
+
+/** Every person a webhook names: message senders, contacts, status recipients, echo parties, synced contacts. */
+export function webhookParties(payload: unknown): string[] {
+  const parties: string[] = [];
+  const add = (value: unknown) => { if (value !== undefined && value !== null && String(value) !== "") parties.push(digitsOnly(String(value))); };
+  const entries = (payload as { entry?: Array<{ changes?: Array<{ value?: PartyValue }> }> } | null)?.entry ?? [];
+  for (const entry of entries) for (const change of entry.changes ?? []) {
+    const value = change.value ?? {};
+    for (const m of value.messages ?? []) add(m.from);
+    for (const c of value.contacts ?? []) add(c.wa_id);
+    for (const s of value.statuses ?? []) add(s.recipient_id);
+    for (const e of value.message_echoes ?? []) { add(e.from); add(e.to); }
+    for (const s of value.state_sync ?? []) add(s.contact?.phone_number);
+  }
+  return parties;
+}
+
+/**
+ * GFS-WA-COEX-010: staging stores nothing about people outside the test allowlist. A payload that names any
+ * other person is acknowledged and dropped before the production handler sees it. The business number itself is allowed.
+ */
+export function coexPartyRefusal(payload: unknown, allowedContacts: readonly string[], businessNumber: string): string | null {
+  const allowed = new Set(allowedContacts.map(digitsOnly).filter(Boolean));
+  const business = digitsOnly(businessNumber);
+  if (business) allowed.add(business);
+  return webhookParties(payload).some((party) => !allowed.has(party)) ? "COEX_PARTY_NOT_ALLOWLISTED" : null;
+}
+
 export type OutboundCall = { url: string; method: string; body: string };
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coexEnvironmentProblems, coexOutboundRefusal, coexWebhookRefusal, webhookPhoneNumberIds } from "../scripts/coex/isolation";
+import { coexEnvironmentProblems, coexOutboundRefusal, coexPartyRefusal, coexWebhookRefusal, webhookParties, webhookPhoneNumberIds } from "../scripts/coex/isolation";
 
 // SYNTHETIC values only. The staging identifiers below are invented, not real Meta ids.
 const SECONDARY = "900000000000001";
@@ -54,5 +54,34 @@ describe("coexistence staging isolation (synthetic)", () => {
       expect(send({}, `/v26.0/${SECONDARY}/deregister`)).toBe("COEX_OUTBOUND_PATH_FORBIDDEN");
       expect(send({}, `/v26.0/${SECONDARY}/register`)).toBe("COEX_OUTBOUND_PATH_FORBIDDEN");
     });
+  });
+});
+
+describe("coexistence staging party filter (GFS-WA-COEX-010, synthetic)", () => {
+  const BUSINESS = "920000000011";
+  const OUTSIDER = "920000000055";
+  const wh = (value: Record<string, unknown>) => ({ object: "whatsapp_business_account", entry: [{ id: "0", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: SECONDARY }, ...value } }] }] });
+  it("lets an allowlisted tester's message through", () => {
+    expect(coexPartyRefusal(wh({ contacts: [{ wa_id: CONTACT }], messages: [{ from: CONTACT }] }), [CONTACT], BUSINESS)).toBeNull();
+  });
+  it("drops a message from anyone else before it is stored", () => {
+    expect(coexPartyRefusal(wh({ contacts: [{ wa_id: OUTSIDER }], messages: [{ from: OUTSIDER }] }), [CONTACT], BUSINESS)).toBe("COEX_PARTY_NOT_ALLOWLISTED");
+  });
+  it("drops a mixed batch that names an outsider", () => {
+    expect(coexPartyRefusal(wh({ messages: [{ from: CONTACT }, { from: OUTSIDER }] }), [CONTACT], BUSINESS)).toBe("COEX_PARTY_NOT_ALLOWLISTED");
+  });
+  it("checks delivery statuses, staff echoes and synced contacts", () => {
+    expect(coexPartyRefusal(wh({ statuses: [{ recipient_id: OUTSIDER }] }), [CONTACT], BUSINESS)).toBe("COEX_PARTY_NOT_ALLOWLISTED");
+    expect(coexPartyRefusal(wh({ message_echoes: [{ from: BUSINESS, to: CONTACT }] }), [CONTACT], BUSINESS)).toBeNull();
+    expect(coexPartyRefusal(wh({ message_echoes: [{ from: BUSINESS, to: OUTSIDER }] }), [CONTACT], BUSINESS)).toBe("COEX_PARTY_NOT_ALLOWLISTED");
+    expect(coexPartyRefusal(wh({ state_sync: [{ contact: { phone_number: "+" + OUTSIDER } }] }), [CONTACT], BUSINESS)).toBe("COEX_PARTY_NOT_ALLOWLISTED");
+  });
+  it("passes payloads that name no person (account updates, empty batches)", () => {
+    expect(webhookParties(wh({ messages: [] }))).toEqual([]);
+    expect(coexPartyRefusal(wh({}), [CONTACT], BUSINESS)).toBeNull();
+    expect(coexPartyRefusal(null, [CONTACT], BUSINESS)).toBeNull();
+  });
+  it("normalises formatting before comparing", () => {
+    expect(coexPartyRefusal(wh({ messages: [{ from: "+" + CONTACT }] }), ["+" + CONTACT.slice(0, 2) + " " + CONTACT.slice(2)], BUSINESS)).toBeNull();
   });
 });

@@ -2,12 +2,12 @@
 // Fails closed: serves nothing unless the environment, database and recipients prove they are the staging setup.
 import production from "../../apps/api/src/index";
 import { loadControl, setControl } from "../../apps/api/src/coexistence-control";
-import { PRODUCTION_IDENTIFIERS, coexEnvironmentProblems, coexOutboundRefusal, coexWebhookRefusal } from "./isolation";
+import { PRODUCTION_IDENTIFIERS, coexEnvironmentProblems, coexOutboundRefusal, coexPartyRefusal, coexWebhookRefusal } from "./isolation";
 import { SIGNUP_PATH, signupResponse } from "./signup-page";
 import { SIGNUP_COMPLETE_PATH, completeOnboarding, issueState, loadOnboarding, onboardingSummary, runPostOnboarding, storedAccessToken } from "./onboarding";
 
 type CoexEnv = Parameters<typeof production.scheduled>[1] & {
-  COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string;
+  COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string; COEX_BUSINESS_NUMBER?: string;
   COEX_META_APP_ID?: string; COEX_SIGNUP_CONFIG_ID?: string; COEX_GRAPH_VERSION?: string; COEX_TOKEN_KEY?: string;
 };
 
@@ -102,6 +102,8 @@ export default {
       try { payload = await request.clone().json(); } catch { /* the production handler rejects it */ }
       const rejected = coexWebhookRefusal(payload, env.COEX_SECONDARY_PHONE_NUMBER_ID ?? "");
       if (rejected && payload !== null) return Response.json({ error: rejected }, { status: 403 });
+      const outsider = payload === null ? null : coexPartyRefusal(payload, recipients, env.COEX_BUSINESS_NUMBER ?? "");
+      if (outsider) return Response.json({ ok: true, ignored: outsider }, { status: 200 });
     }
     return production.fetch(request, await withToken(env), ctx);
   },
