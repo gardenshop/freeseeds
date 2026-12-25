@@ -1,0 +1,32 @@
+{
+  "release": "GFS-WA-COEX-010-STAGING",
+  "scope": "Independent coexistence staging only. Not a production release.",
+  "date": "2026-12-25",
+  "candidate": {
+    "branch": "codex/gfs-coex-staging",
+    "deployedCommit": "3c2b173",
+    "deployedFrom": "F:/GFS-Releases/coex-staging-3c2b173 (clean archive, autocrlf off)"
+  },
+  "worker": {
+    "name": "getfreeseeds-api-coex",
+    "version": "458d62bc-3537-4909-a423-1b43d5b65f53",
+    "previous": "f39bee58-707c-4373-bc76-f7babcd39166",
+    "COEX_ENABLED": "false"
+  },
+  "meta": {
+    "app": "1504680381861367",
+    "appReviewSubmission": "1504691331860272",
+    "appReviewStatus": "Not submitted",
+    "wabaSubscribedApps": [
+      "1504680381861367"
+    ],
+    "coexistenceSync": "error 131000/10 (not onboarded)"
+  },
+  "tests": {
+    "full": "112 files / 1494 tests PASS",
+    "typecheck": "clean",
+    "lint": "clean",
+    "remote": "10/10 isolation + 8/8 completion + 1/1 outsider drop"
+  },
+  "rollback": "Redeploy staging version f39bee58 or keep the filter; unsubscribe the app from the WABA (DELETE subscribed_apps); production untouched."
+}

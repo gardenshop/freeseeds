@@ -797,3 +797,10 @@ No production test runs during the freeze. Before any future authorized producti
 - Never take a page snapshot or screenshot while a token or secret is visible; read only booleans and lengths by script. A token that reaches any snapshot file is revoked and replaced (done once in COEX-009).
 - Publishing the app enables no messaging: `COEX_ENABLED` stays `"false"` until handset onboarding, the syncs and the isolation checks pass. App Review submission needs owner consent and truthful recordings; test API calls are read-only and never send.
 - Record: `docs/GFS_WA_COEX_009_ONBOARDING.md`.
+
+## GFS-COEX-PARTY-FILTER-001 (owner, GFS-WA-COEX-010, 2026-12-25; permanent)
+
+- While the coexistence app is subscribed to the secondary WABA, staging stores nothing about people outside `COEX_TEST_CONTACTS`: any webhook naming another person (sender, contact, status recipient, staff echo, synced contact) is acknowledged with 200 `COEX_PARTY_NOT_ALLOWLISTED` and dropped before the production handler (`coexPartyRefusal`, `scripts/coex/isolation.ts`). Never weaken this to get test traffic through.
+- App Review states are reported exactly: a saved draft is "Not submitted", never "pending review". Data-handling and allowed-usage certifications are owner declarations; descriptions describe only implemented behaviour.
+- Coexistence sync calls (`smb_app_data`) succeed only after Embedded Signup coexistence onboarding; `is_on_biz_app=true` alone is not proof of onboarding (COEX-010: error 131000/10).
+- Record: `docs/GFS_WA_COEX_010_APP_REVIEW.md`.

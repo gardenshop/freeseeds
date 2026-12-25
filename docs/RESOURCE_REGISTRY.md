@@ -3622,3 +3622,6 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - COEX-009: system user "Coexistence Bot" `61598183572891` (Employee): app 1504680381861367 partial access, WABA 2787084731522350 full access; token never-expiring, two WhatsApp scopes, staging secret `META_ACCESS_TOKEN`. Duplicate empty system user "CoexistenceStaging" `61598215401612` (no assets, no token) awaits removal.
 - COEX-009: staging secrets `META_APP_SECRET` (real), `COEX_TEST_CONTACTS` (registered tester only), `COEX_TOKEN_KEY`; values only in `.audit-local/coex006/`.
 - COEX-009: Meta onboarding blocked, session `01a2a8ca-dc33-76bd-abfc-4fc18ac110be` ("Garden Shop can't onboard customers right now"); needs Advanced Access.
+- COEX-010: App Review draft submission `1504691331860272` (Not submitted). App icon, category Business and pages, Website platform with Site URL `https://getfreeseeds-api-coex.get-free-seeds.workers.dev/coex/signup`.
+- COEX-010: WABA 2787084731522350 subscribed apps: only the coexistence app 1504680381861367 (subscribed 2026-12-25).
+- COEX-010: staging Worker version `458d62bc-3537-4909-a423-1b43d5b65f53` (code `3c2b173`, party filter).
