@@ -42,7 +42,7 @@ The ad copy itself still says "Pay only Delivery Fee" and omits the COD fee and 
 
 ## 5. Regression (candidate, synthetic and local)
 
-Vitest 106 files / 1,392 tests PASS; `tsc --noEmit` 0; ESLint (changed files) 0; `npm audit --omit=dev` 0 vulnerabilities; local runtime acceptance (see closing line); Wrangler dry-run: the production config refuses with `RELEASE_NOT_APPROVED` (the release guard is intentional and was not bypassed); the same code with the QA config dry-runs clean, bundle SHA-256 `c3eb3355...b494e`, nothing uploaded.
+Vitest 106 files / 1,392 tests PASS; `tsc --noEmit` 0; ESLint (changed files) 0; `npm audit --omit=dev` 0 vulnerabilities; local runtime acceptance 120/120 PASS (0 failures; webhook latency median 4116 ms, P95 5740 ms, 112 samples, local synthetic); Wrangler dry-run: the production config refuses with `RELEASE_NOT_APPROVED` (the release guard is intentional and was not bypassed); the same code with the QA config dry-runs clean, bundle SHA-256 `c3eb3355...b494e`, nothing uploaded.
 
 ## 6. Rules and drift
 
