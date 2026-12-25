@@ -26,3 +26,7 @@ Testing page 2026-12-25 evening: "Testing complete"; whatsapp_business_messaging
 2. Owner tries the video upload in a private window with extensions off.
 3. Owner ticks agreements and submits.
 4. After approval: Embedded Signup for the secondary number, decline history, then live C01-C20.
+
+## 5. Support report update
+
+Posted a sanitized follow-up in report 1193626810269452 (no duplicate case): test calls complete, business verification Verified, no Access Verification control found, Tech Provider onboarding panel empty, upload still refused. Asked where Access Verification starts and for a supported upload route. Status Open; waiting for Meta.
