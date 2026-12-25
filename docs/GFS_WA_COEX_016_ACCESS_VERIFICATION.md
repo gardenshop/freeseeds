@@ -41,3 +41,7 @@ Posted a sanitized follow-up in report 1193626810269452 (no duplicate case): tes
 ## 7. Direct Support (owner approved one question)
 
 Direct Support in Business Manager is a Meta AI business assistant chat, not a case form. Add file did nothing there (attach silently failed), so the question was sent as text only, without claiming attachments. Its answer: developer and app issues belong to Developer Support Home (developers.facebook.com/support); existing cases unchanged. No Direct Support case was created (list shows none), so there is no duplicate. The upload problem stays in report 1193626810269452. State: **WAITING FOR META**.
+
+## 8. Upload cause checks (read-only)
+
+Owner confirmed Add file fails in Direct Support too (only Select WABA works): every Meta file upload fails in the owner browsers. From this PC rupload/upload/graph/fbcdn hosts answer normally (HTTP 400/204 without payload is expected), no proxy, DNS is the router: not a network block. Business Support Home shows no portfolio-level restriction or messaging-account issue (older ad-account restrictions, May 2026 and Aug 2025, are pre-existing and untouched). No evident local cause: Meta-side defect remains the conclusion; state WAITING FOR META.
