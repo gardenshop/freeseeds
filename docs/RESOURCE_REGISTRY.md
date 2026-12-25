@@ -3629,3 +3629,4 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - COEX-011: owner Facebook business integrations: "Get Free Seeds Coexistence" removed 2026-12-25 (user-level grant only; the system user "Coexistence Bot" is unaffected).
 - COEX-012: Meta test number phone id `856755960854355` has approved display name "Hoja Seeds"; its WABA `1547337179939904` is labelled "Garden Shop" in the Login for Business account list. Used once (owner exception) for the sandbox demo; no user token remains (all four revoked).
 - COEX-013: owner Facebook session re-established 2026-12-25 after the exposed one was ended; Accounts Center device list verified. Support-case draft prepared (not submitted).
+- COEX-014: Meta Developer Support bug report `1193626810269452` (app 1504680381861367), status Open as of 2026-12-25 14:11 PKT.

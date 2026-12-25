@@ -49,3 +49,10 @@ Category: App Review / Tools. Title: "App Review screencast upload does nothing;
 2. Owner submits the support case (or Meta enables uploads), then videos are attached.
 3. Owner ticks the allowed-usage agreements and submits; Meta reviews.
 4. After approval: Embedded Signup onboarding (history declined, handset conversations preserved), then live C01-C20.
+
+## 6. Support case submitted (COEX-014, owner-approved)
+
+- Channel: Meta Developer Support, Bug Tool (`developers.facebook.com/support/bugs/`). The "App Review & Compliance" ticket form was not usable: its only topics are "Data Handling Questions" and "App Re-review" (the latter only for a Meta-initiated re-review; answering Yes would have been untrue, so nothing was submitted there). The Bug Tool rejects the "App Review" product for general questions, so the product chosen was Developer Tools > App Dashboard > Access Verification (Tech Providers).
+- Bug report **1193626810269452**, created 2026-12-25 14:11 PKT by the owner's account, status **Open**, type Platform Technical Integrations, business Garden Shop, affected app the coexistence app. Content: the three problems (screencast upload with `destinationcmsid` 0 and three unsuccessful attempts, messaging test call not counted, Embedded Signup restriction), requests (fix or an official alternative recording route, test-call confirmation, onboarding guidance) and the Hoja-name sandbox disclosure. No credential, cookie, token, phone number or customer data.
+- Confidentiality: the report was created **Public** (the wizard's default; there is no later switch). Meta states that app IDs, API calls and access tokens are always kept private. The public text names the owner's profile, the app name and the app ID in the title; nothing else sensitive. Recordings were deliberately **not** attached (public report).
+- Next: Meta replies appear on the report; recheck with the messaging test call after 13:00 PKT on 2026-12-26. No further upload retries until Meta's status or instructions change.
