@@ -1,0 +1,35 @@
+{
+  "release": "GFS-WA-COEX-011-STAGING",
+  "scope": "Independent coexistence staging only. Not a production release.",
+  "date": "2026-12-25",
+  "candidate": {
+    "branch": "codex/gfs-coex-staging",
+    "deployedCommit": "3ca484d",
+    "deployedFrom": "F:/GFS-Releases/coex-staging-3ca484d (clean archive, autocrlf off)"
+  },
+  "worker": {
+    "name": "getfreeseeds-api-coex",
+    "version": "a89e70a3-29df-43f5-a8ce-d4adc7c3f928",
+    "previous": "458d62bc-3537-4909-a423-1b43d5b65f53",
+    "COEX_ENABLED": "false",
+    "COEX_TESTER_FREE_TIER_ENABLED": "true",
+    "COEX_TESTER_FREE_TIER_MONTHLY_CAP": "50",
+    "WHATSAPP_REACTIVE_RESPONSE_ENABLED": "false"
+  },
+  "meta": {
+    "app": "1504680381861367",
+    "appReviewSubmission": "1504691331860272",
+    "appReviewStatus": "Not submitted",
+    "messagingTestCall": "0 of 1 at 2026-12-25 12:28 PKT (counts can take 24 h)",
+    "userIntegrationRemoved": true,
+    "wabaSubscribedApps": ["1504680381861367"],
+    "meterAtDeploy": { "month": "2026-12", "freeVolume": 0, "regularVolume": 0, "cost": 0 }
+  },
+  "tests": {
+    "full": "113 files / 1506 tests PASS",
+    "typecheck": "clean",
+    "lint": "clean",
+    "remote": "10/10 isolation + 8/8 completion + 1/1 outsider drop + meter 200 (403 without key)"
+  },
+  "rollback": "Set COEX_TESTER_FREE_TIER_ENABLED to \"false\" (config-only redeploy) or redeploy staging version 458d62bc; production untouched."
+}

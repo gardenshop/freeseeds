@@ -804,3 +804,11 @@ No production test runs during the freeze. Before any future authorized producti
 - App Review states are reported exactly: a saved draft is "Not submitted", never "pending review". Data-handling and allowed-usage certifications are owner declarations; descriptions describe only implemented behaviour.
 - Coexistence sync calls (`smb_app_data`) succeed only after Embedded Signup coexistence onboarding; `is_on_biz_app=true` alone is not proof of onboarding (COEX-010: error 131000/10).
 - Record: `docs/GFS_WA_COEX_010_APP_REVIEW.md`.
+
+## GFS-COEX-FREE-TIER-001 (owner, GFS-WA-COEX-011, 2026-12-25; permanent)
+
+- Coexistence staging may reply to the registered tester only under the secondary number's free monthly service allowance, with a hard no-paid policy. Only direct replies and payment parts; never reminders, held replies, notices, templates or any other recipient. The production Worker never configures it.
+- Every reply needs: Meta pricing analytics for the secondary number fresh (60 min) with zero paid volume and zero cost this month; metered free volume plus local reservations at most 900; an atomic local monthly cap (at most 200); an open service window; not within 14 h of a month boundary. Anything unknown denies. A billable delivery sets the `WABA_GLOBAL` pause.
+- Never press "Generate access token" on the app's API Setup page (COEX-011 incident: it granted all current and future WhatsApp accounts). A Login for Business dialog is completed only by the owner, selecting only the named account.
+- Future primary number: the secondary number, after coexistence acceptance; the production number stays for existing customers and as backup. Any traffic, ad or production change needs its own approval (`docs/GFS_WA_COEX_011_TRAFFIC_TRANSITION_PLAN.md`).
+- Record: `docs/GFS_WA_COEX_011_APP_REVIEW_AND_PRIMARY_NUMBER.md`.
