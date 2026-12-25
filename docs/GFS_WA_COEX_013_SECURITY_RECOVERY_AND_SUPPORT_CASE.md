@@ -32,6 +32,7 @@ Official requirements checked: a separate clip per permission, showing the permi
 - Page-level network trace (response body only, headers never recorded): the form's upload-destination call (`/business/async/destinationcmsid/`) answers `{"destinationcmsid":"0"}`; no upload request to any media host follows.
 - Console: only `ErrorUtils ... Run.onLeave called unexpectedly. This is not supported in Comet!` plus two generic browser issues; no upload error is shown to the user.
 - Browser: Google Chrome 159, Windows, no extensions involved in the owner's manual attempts; app role: administrator; business verified.
+- Owner-requested agent attempt in the recovered session (14:1x PKT, supported file input, one try): same result (no file, preview or progress). Three independent attempts in the recovered session are now recorded.
 - Retries stopped per instruction; none further until Meta responds.
 
 ## 4. Draft Meta Developer Support case (for the owner to submit)
