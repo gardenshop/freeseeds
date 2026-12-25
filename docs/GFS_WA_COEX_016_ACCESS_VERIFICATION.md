@@ -52,3 +52,7 @@ Owner confirmed Add file fails in Direct Support too (only Select WABA works): e
 - Done: recorded the failure (Allowed usage, choose MP4, No file chosen, Save) as `coex016-upload-failure.mp4` (private folder, never Git) and attached it to the private ticket (Add Attachment works in the bug report); posted exact error text and context. Status Open.
 - Not done: the uploader user ID. An agent-side attempt to put it into the comment was blocked by the safety classifier; it is left for the owner to post (Graph API Explorer: GET me?fields=id, or the numeric Facebook ID) in the private ticket. No token is needed or to be shown.
 - Observation: Add Attachment in the bug report works, so file upload is not broken on every Meta page; the failing paths are the App Review form and the two chat boxes.
+
+## 10. Uploader user ID
+
+Graph API Explorer could not produce the ID: the "User or Page" dropdown did not accept a selection in the owner browser, so no token was generated (GET me?fields=id answered error 2500, no active token; nothing was exposed). The numeric ID is not recorded here. Posted to the private ticket: the uploader is the app administrator who created it (profile address of the ticket creator), asking Meta to resolve the ID or name another way. Status Open; WAITING FOR META. Second control on a Meta page that does not respond for this account (after the upload box).
