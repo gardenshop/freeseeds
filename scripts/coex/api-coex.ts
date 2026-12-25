@@ -95,7 +95,7 @@ export default {
       }
       const { waId } = (request.method === "POST" ? await request.json().catch(() => ({})) : {}) as { waId?: string };
       const allowed = recipients.map((c) => c.replace(/\D/g, ""));
-      if (path !== "/__coex/health" && (!waId || !allowed.includes(waId.replace(/\D/g, "")))) return Response.json({ error: "COEX_CONTACT_NOT_ALLOWLISTED" }, { status: 400 });
+      if (path !== "/__coex/health" && path !== "/__coex/meter" && (!waId || !allowed.includes(waId.replace(/\D/g, "")))) return Response.json({ error: "COEX_CONTACT_NOT_ALLOWLISTED" }, { status: 400 });
       if (path === "/__coex/meter" && request.method === "POST") {
         if (!testerFreeTierPolicyFromEnv(env)) return Response.json({ error: "COEX_TESTER_FREE_TIER_OFF" }, { status: 409 });
         const status = await refreshTesterFreeTierMeter(env.DB, env, new Date(), onboardingFetch, true);
