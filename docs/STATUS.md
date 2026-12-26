@@ -4463,3 +4463,6 @@ Province correction released and frozen. API bdfd391b (9f8ef60, 80c1fa73..., QA 
 
 ## Task151 (2026-12-24)
 Seven-day production freeze 2026-12-24 19:41 to 2026-12-31 19:41 PKT (no automatic unfreeze); API bdfd391b, Admin c90a8ad6, schema 0076, OFFER v31 locked. Daily read-only monitor scheduled 20:00 PKT 25-31 Dec plus seven-day report; first run clean (0 alerts, NO_DRIFT). Report docs/GFS_ORDERFLOW_TASK151_SEVEN_DAY_FREEZE.md.
+
+## Task152 (2026-12-26)
+Lifecycle investigation, read-only, freeze respected. Orders left at DETAILS_COMPLETED are the designed Task123 review outcome (no choice, no COD consent; customers type instead of tapping), not a bdfd391b defect. Scheduler healthy: 44/44 stage jobs, 43/43 reminders delivered or read, 0 missed, 0 overdue. Post-release n=17: COD 23.5%, Advance selected 11.8%, open reviews 76.5%. Legacy +15/+210 is dormant for intent orders. Admin-only lifecycle candidate on codex/gfs-task152-admin-lifecycle (1406/1406), not live. Report docs/GFS_ORDERFLOW_TASK152_LIFECYCLE_INVESTIGATION.md.
