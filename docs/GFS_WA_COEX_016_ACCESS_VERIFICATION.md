@@ -56,3 +56,9 @@ Owner confirmed Add file fails in Direct Support too (only Select WABA works): e
 ## 10. Uploader user ID
 
 Graph API Explorer could not produce the ID: the "User or Page" dropdown did not accept a selection in the owner browser, so no token was generated (GET me?fields=id answered error 2500, no active token; nothing was exposed). The numeric ID is not recorded here. Posted to the private ticket: the uploader is the app administrator who created it (profile address of the ticket creator), asking Meta to resolve the ID or name another way. Status Open; WAITING FOR META. Second control on a Meta page that does not respond for this account (after the upload box).
+
+## 11. Meta reply (Dave Rodrigo) and COEX-017 plan
+
+- Meta confirmed: the recording arrived with the ticket; the user ID is not needed (they identify the admin from their records); the Explorer "User or Page" dropdown problem is noted alongside the upload issue. Their records show the file never reaches Meta from the App Review form, so the failure happens before the upload starts, not because of the file.
+- Meta asks, in order, stopping when the upload works: (A) switch to the personal Facebook profile if a Page profile is active, retry; (B) private window (Chrome Incognito or Edge InPrivate, no extensions), log in as the admin, retry; (C) a different computer or Windows user account. If all fail, a short recording of the private-window attempt. Keep the draft unchanged.
+- COEX-017 (owner approved all permitted troubleshooting) executes A, then B, then C. Status 2026-12-26: the Chrome DevTools MCP server failed to connect (timeout), so browser steps wait for it to be reconnected; owner may do each step by hand meanwhile. No result recorded yet.
