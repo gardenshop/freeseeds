@@ -1,3 +1,8 @@
+## COEX-017 Meta App Review Upload Decision (2026-12-26)
+
+- Root cause of the silent upload failure: AV1 fragmented MP4 from Chrome screencast. Transcoding to progressive H.264 fixed it in the owner's authenticated session; no tool, browser or account change was needed. Access Verification is deprecated per Meta and is not a gate.
+- The owner's standing approval covered App Review actions; the draft was submitted on 2026-12-26 (status: Review in progress). Production, ads and frozen releases were not touched. See `docs/GFS_COEX017_META_SUPPORT_UPLOAD_STEPS.md`.
+
 ## Task055 (2026-12-08)
 
 - Production is frozen as GFS-STABLE-V1; replacement only as a complete, accepted release with explicit owner approval.
