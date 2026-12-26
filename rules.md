@@ -177,6 +177,7 @@ No production test runs during the freeze. Before any future authorized producti
 - New-number WhatsApp lock: only the registered production sender and Phone Number ID in the registry. No old, Hoja, Garden Shop, temporary or test number.
 - Garden Shop Label Printer and standalone Money Order Printing are separate protected projects: change nothing there. Verify the 923-file Label Printer hash baseline for releases.
 - Never enable or use Meta Business Agent.
+- GFS-META-APP-REVIEW-MEDIA-001: App Review screen recordings must be progressive H.264 MP4 (yuv420p, `+faststart`), never raw Chrome screencast output (AV1 fragmented MP4 silently fails the upload). Preserve the draft and the existing support case; reply on the case, never open duplicates. Submitting for review is irreversible: only under the owner's explicit approval, after every section is green. Record: `docs/GFS_COEX017_META_SUPPORT_UPLOAD_STEPS.md`.
 
 ## Workspace and browser
 
