@@ -38,8 +38,16 @@ Read-only checks afterwards (WhatsApp Manager, business 568026370701542):
 ## Rule conflict (resolved by the owner decision above)
 The secondary number's WhatsApp Business app profile is named "Hoja Seeds". GFS rules: Hoja Seeds has zero runtime/backend connection; the only Hoja exceptions are the Meta-only business root and ad account and the one-time COEX-012 sandbox name. Continuing links this profile to the Garden Shop WABA and app. The brief names the number but not the Hoja name, so the owner must decide before Next is pressed again. Closing the dialog discards it; no asset was created, nothing registered or deregistered.
 
-## Next (owner action, one step)
-On the handset, in WhatsApp Business: Settings, Account, Business Platform (or the equivalent linked-platform screen). Report exactly what it shows for the Cloud API / Garden Shop connection, without sending a code or scanning anything not requested by Meta. Then the agent runs a read-only Graph check (booleans only) of the staging credential against WABA 2787084731522350.
+## Handset evidence (owner, 2026-12-27 20:11 PKT, screenshots kept private)
+WhatsApp Business > Settings > Account: the old "Business Platform" entry has moved to **Business apps and services** (notice "Business Platform moved to Business apps and services"). That screen shows three empty sections: Meta (Add Inbox), Partner app (Add partner app), Your company (Add company). **No connected Cloud API, partner or company app.** Footer: open the app at least every 14 days to keep a connection active. Conclusion: coexistence is **not established**; the direct flow left no link.
+
+## Support case reply (posted 2026-12-27 20:15 PKT)
+Sanitized public-safe reply on case 1193626810269452 (status Open): the four observed screens, "dialog closed, no QR, no code", WhatsApp Manager Connected/High with phone number ID, handset shows nothing linked, no registration or deregistration, and the questions: what should appear after the last step, what makes the QR/linked-app step appear, is a prerequisite (Tech Provider/partner relationship, app version, 14-day activity) missing. No phone number, token or screenshot posted. Earlier Meta reply (2026-12-27 03:09 PKT) also said one portfolio cannot be both app owner and onboarded business for Embedded Signup; the same ownership rule may explain the silent close here, but that is unconfirmed.
+
+## Next
+1. Wait for Meta's answer on the case (no repeated attempts, no SMS/voice code, no registration, no deregistration).
+2. Do not run the Add phone number flow again until Meta says what should appear; a second run risks changing the WABA link state.
+3. Optional read-only Graph check (booleans only) of the staging credential against WABA 2787084731522350, only if the owner asks.
 
 ## Gates
 | Gate | State |
@@ -48,10 +56,11 @@ On the handset, in WhatsApp Business: Settings, Account, Business Platform (or t
 | Dialog reached, identity verified | Done |
 | Meta recognises the number as a Business-app account | Done (account details step, no SMS) |
 | Hoja-named profile exception | Granted by the owner 2026-12-27 |
-| Add phone number flow finished | Done, but **no QR was shown**; coexistence state unproven |
+| Add phone number flow finished | Done, but **no QR was shown**; handset shows no linked app, coexistence **not established** |
+| Reported to case 1193626810269452 | Done (2026-12-27 20:15 PKT) |
 | Number listed Connected / High on the secondary WABA | Verified read-only |
 | Owner QR scan on the handset | Not reached |
 | Verify WABA and phone IDs, subscriptions, decline history, enable coexistence for the tester, live C01-C20 | Not started |
 | Integration candidate and traffic transition | Not started; separate launch approval |
 
-**FLOW COMPLETED WITHOUT A QR; COEXISTENCE STATE UNVERIFIED. WAITING FOR THE HANDSET CHECK.**
+**FLOW ENDED WITHOUT A QR AND WITHOUT A LINK (handset verified). REPORTED TO META. WAITING FOR META.**
