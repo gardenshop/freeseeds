@@ -817,3 +817,13 @@ No production test runs during the freeze. Before any future authorized producti
 - COEX-012 owner exception: the Meta test number's display name is "Hoja Seeds"; it was used once for the sandbox App Review demo with the name disclosed. Any further use needs a new owner decision. Record: `docs/GFS_WA_COEX_012_SANDBOX_DEMO.md`.
 - Future primary number: the secondary number, after coexistence acceptance; the production number stays for existing customers and as backup. Any traffic, ad or production change needs its own approval (`docs/GFS_WA_COEX_011_TRAFFIC_TRANSITION_PLAN.md`).
 - Record: `docs/GFS_WA_COEX_011_APP_REVIEW_AND_PRIMARY_NUMBER.md`.
+
+## GFS-COEX-PRODUCTION-PARITY-001 (owner, GFS-WA-COEX-021, 2026-12-28; permanent)
+
+- Both WhatsApp numbers run the same approved order-flow implementation. Never write separate coexistence order logic. Allowed differences: app and phone identity, coexistence webhook handling, echo sync, takeover and pause/resume, test allowlist and staging safety controls.
+- Staging is built on the verified live commit and carries production's published content, catalog, tariffs, COD configuration and approved payment methods. Never copy customer, order, payment, receipt, message or credential data.
+- After every production release and before any coexistence acceptance, run `node scripts/coex/parity-check.mjs <live API version>`; every DIFF must be a recorded, intended difference.
+- A coexistence database with no products or tariffs cannot pass the province step. Data parity is a release gate, not only code parity.
+- Order-intent automation is allowed in staging only with `COEX_ENABLED="true"` (human-ownership guard). No cron and no reminders while GFS-COEX-FREE-TIER-001 applies.
+- `COEX_ENABLED="true"` in staging since 2026-12-28, after the connection checks and isolation checks passed. This supersedes the "stays false" clauses of GFS-COEX-ISOLATED-BRANCH-001 and GFS-COEX-ONBOARDING-001 for staging only (Embedded Signup syncs do not apply to a direct number connection).
+- Record: `docs/GFS_WA_COEX_021_PARITY.md`.

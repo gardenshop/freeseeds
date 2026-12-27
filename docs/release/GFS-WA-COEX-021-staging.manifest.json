@@ -1,0 +1,20 @@
+{
+  "task": "GFS-WA-COEX-021",
+  "date": "2026-12-28",
+  "worker": "getfreeseeds-api-coex",
+  "version": "21041a0c-dd97-4113-8310-a4c9dfb82482",
+  "previousVersion": "a89e70a3-29df-43f5-a8ce-d4adc7c3f928",
+  "code": "91f4f5f",
+  "productionBaseline": {
+    "apiVersion": "bdfd391b-421f-4ccb-a659-36aa669cb0d2",
+    "apiCode": "9f8ef60",
+    "admin": "c90a8ad6",
+    "ledger": "0076"
+  },
+  "tests": "1521/1521",
+  "parity": {
+    "pass": "7 data sets and 9 settings",
+    "diff": 5
+  },
+  "verdict": "NO_GO"
+}

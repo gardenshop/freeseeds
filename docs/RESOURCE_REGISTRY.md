@@ -3630,3 +3630,9 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 - COEX-012: Meta test number phone id `856755960854355` has approved display name "Hoja Seeds"; its WABA `1547337179939904` is labelled "Garden Shop" in the Login for Business account list. Used once (owner exception) for the sandbox demo; no user token remains (all four revoked).
 - COEX-013: owner Facebook session re-established 2026-12-25 after the exposed one was ended; Accounts Center device list verified. Support-case draft prepared (not submitted).
 - COEX-014: Meta Developer Support bug report `1193626810269452` (app 1504680381861367), status Open as of 2026-12-25 14:11 PKT.
+
+## GFS-WA-COEX-021 staging parity (2026-12-28 PKT)
+
+- Worker `getfreeseeds-api-coex` version `21041a0c-dd97-4113-8310-a4c9dfb82482` (code `91f4f5f`); `COEX_ENABLED="true"`; previous `a89e70a3-29df-43f5-a8ce-d4adc7c3f928`.
+- Staging D1 reference data copied from production read-only; 12 R2 objects copied with hash checks. New secret name: COD_REFERENCE_HMAC_KEY (value in `.audit-local/coex006/`).
+- The `.env` Cloudflare token in the coexistence worktree is invalid; pass an empty `--env-file` to use the registered owner login.

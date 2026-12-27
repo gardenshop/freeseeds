@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-WA-COEX-021 (2026-12-28)
+Fertilizer buttons failed because staging had no products or delivery tariffs. Staging now carries production reference data and the Task149 fix (version `21041a0c`, 1,521/1,521). Meta's three checks pass. Live retest and journeys pending. NO GO. See `docs/GFS_WA_COEX_021_PARITY.md`.
+
 ## Task097 (2026-12-10)
 Task097: candidate `77a4c91` (supersedes `9309219`): Urdu currency as روپے everywhere with a shared formatter and a provider guard, direct JazzCash/Easypaisa/Bank Transfer buttons, simplified payment message. Tests 930/930, runtime 120/120. NOT deployed; awaiting one exact approval. Reminder root causes recorded (COD already confirmed; no verified free-entry evidence; one unexplained case with diagnostics added). Shipment 500 cause: local D1 emulator commit-token error. Bank Transfer stays OFF. Live unchanged: API `78656543`. Report `docs/GFS_ORDERFLOW_TASK097_URDU_CURRENCY_AND_PAYMENT_RELEASE.md`.
 
