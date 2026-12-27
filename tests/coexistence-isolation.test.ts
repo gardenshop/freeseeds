@@ -24,7 +24,7 @@ describe("coexistence staging isolation (synthetic)", () => {
     ["no contact allowlist", { COEX_TEST_CONTACTS: "" }, "TEST_CONTACT_ALLOWLIST_MISSING"],
     ["paid replies on", { WHATSAPP_REACTIVE_RESPONSE_ENABLED: "true" }, "PAID_REPLIES_MUST_BE_OFF"],
     ["paid tester allowance on", { TESTER_PAID_ALLOWANCE_ENABLED: "true" }, "PAID_TESTER_ALLOWANCE_MUST_BE_OFF"],
-    ["reminders on", { ORDER_INTENT_AUTOMATION_ENABLED: "true" }, "REMINDERS_OFF_UNTIL_HUMAN_OWNERSHIP_GUARD_EXISTS"],
+    ["reminders on without coexistence", { ORDER_INTENT_AUTOMATION_ENABLED: "true", COEX_ENABLED: "false" }, "REMINDERS_OFF_UNTIL_HUMAN_OWNERSHIP_GUARD_EXISTS"],
     ["global test mode on", { WHATSAPP_TEST_MODE: "true" }, "GLOBAL_TEST_MODE_MUST_BE_OFF"],
     ["production D1 name in a var", { SOME_VAR: "getfreeseeds-staging" }, "PRODUCTION_IDENTIFIER_IN:SOME_VAR"]
   ])("refuses: %s", (_name, change, problem) => expect(coexEnvironmentProblems({ ...good(), ...change })).toContain(problem));

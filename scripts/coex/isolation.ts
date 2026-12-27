@@ -27,7 +27,8 @@ export function coexEnvironmentProblems(env: Record<string, unknown>): string[] 
   if (contacts.some((c) => c.length < 7 || c.length > 15)) problems.push("TEST_CONTACT_MALFORMED");
   if (env.WHATSAPP_REACTIVE_RESPONSE_ENABLED !== "false") problems.push("PAID_REPLIES_MUST_BE_OFF");
   if (env.TESTER_PAID_ALLOWANCE_ENABLED === "true") problems.push("PAID_TESTER_ALLOWANCE_MUST_BE_OFF");
-  if (env.ORDER_INTENT_AUTOMATION_ENABLED === "true") problems.push("REMINDERS_OFF_UNTIL_HUMAN_OWNERSHIP_GUARD_EXISTS");
+  // The human-ownership outbound guard is active only with coexistence on (GFS-WA-COEX-006), so order-intent automation needs it.
+  if (env.ORDER_INTENT_AUTOMATION_ENABLED === "true" && env.COEX_ENABLED !== "true") problems.push("REMINDERS_OFF_UNTIL_HUMAN_OWNERSHIP_GUARD_EXISTS");
   if (env.WHATSAPP_TEST_MODE === "true") problems.push("GLOBAL_TEST_MODE_MUST_BE_OFF");
   if (env.COEX_TESTER_FREE_TIER_ENABLED === "true") {
     // GFS-WA-COEX-011: the free allowance needs its own meter target and a bounded cap; anything else refuses to serve.

@@ -93,6 +93,14 @@ export default {
         const result = await runPostOnboarding(env, row, onboardingFetch, new Date());
         return Response.json(result.body, { status: result.httpStatus });
       }
+      // Meta Support's first onboarding check (case 1193626810269452). Read-only; returns the two fields and nothing else.
+      if (path === "/__coex/number" && request.method === "GET") {
+        const current = await withToken(env);
+        const version = env.COEX_GRAPH_VERSION ?? "v27.0";
+        const response = await realFetch(`https://graph.facebook.com/${version}/${secondaryId}?fields=is_on_biz_app,platform_type`, { headers: { authorization: `Bearer ${current.META_ACCESS_TOKEN ?? ""}` } });
+        const body = await response.json().catch(() => ({})) as { is_on_biz_app?: unknown; platform_type?: unknown; error?: { code?: unknown } };
+        return Response.json({ httpStatus: response.status, isOnBizApp: body.is_on_biz_app ?? null, platformType: body.platform_type ?? null, errorCode: body.error?.code ?? null });
+      }
       const { waId } = (request.method === "POST" ? await request.json().catch(() => ({})) : {}) as { waId?: string };
       const allowed = recipients.map((c) => c.replace(/\D/g, ""));
       if (path !== "/__coex/health" && path !== "/__coex/meter" && (!waId || !allowed.includes(waId.replace(/\D/g, "")))) return Response.json({ error: "COEX_CONTACT_NOT_ALLOWLISTED" }, { status: 400 });
