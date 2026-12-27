@@ -20,21 +20,25 @@ If Meta asks for SMS or voice verification instead of a Coexistence QR: stop, do
 | API Setup > Step 5 "Add phone number" | Opens the dialog "Add your WhatsApp phone number" (session `devx_onboarding_ALwDoRQv14U4wjZNv2ewUzo`). |
 | First screen | Phone number field plus "Choose how you would like to verify your number: Text message (default) / Phone call". No Coexistence or QR option is shown before a number is entered. Next is disabled until a number is entered. |
 | Browser state | API Setup "From" list shows only the Meta test number and its test WABA (test WABA 1547337179939904). The secondary WABA is not preselected; the dialog's next stage is "Business assets". |
-| Number entry | Country Pakistan (+92) and the secondary number entered. **Next not yet pressed**: the automation permission layer blocked the click, because Next may send a verification SMS to the handset. |
+| Number entry, then Next (owner confirmed the number is active in WhatsApp Business) | Meta recognised it as a Business-app account and showed **"Verify your account details"** (no SMS or voice code; a 5-step flow). The SMS/voice stop rule was **not** triggered. |
+| Profile card shown | Business-app profile name **"Hoja Seeds"**, category Other, website gardenshop.pk. Nothing was submitted past this card. |
 
-Nothing was submitted: no code requested, no number created in the WABA, no registration, no deregistration. The dialog is open with the number typed; closing it discards it.
+## Rule conflict (stopped here)
+The secondary number's WhatsApp Business app profile is named "Hoja Seeds". GFS rules: Hoja Seeds has zero runtime/backend connection; the only Hoja exceptions are the Meta-only business root and ad account and the one-time COEX-012 sandbox name. Continuing links this profile to the Garden Shop WABA and app. The brief names the number but not the Hoja name, so the owner must decide before Next is pressed again. Closing the dialog discards it; no asset was created, nothing registered or deregistered.
 
 ## Pending decision (owner)
-Pressing Next is the point where Meta either recognises the Business-app number and shows a Coexistence QR, or sends an SMS code. Pressing it needs the owner's own confirmation in this session. If an SMS or voice code screen appears, the stop rule applies at once and nothing is entered.
+(a) Confirm this number's Hoja-named profile may be connected for coexistence, as a new explicit exception (and whether the profile name stays); or (b) stop and use a number whose profile is Garden Shop / Get Free Seeds.
 
 ## Gates
 | Gate | State |
 |---|---|
 | Owner approval of direct route | Done (2026-12-27) |
 | Dialog reached, identity verified | Done |
-| Meta recognises the number and shows a Coexistence QR | **Not yet known** (needs Next) |
+| Meta recognises the number as a Business-app account | Done (account details step, no SMS) |
+| Hoja-named profile exception | **Owner decision needed** |
+| Coexistence QR shown | Not reached |
 | Owner QR scan on the handset | Not reached |
 | Verify WABA and phone IDs, subscriptions, decline history, enable coexistence for the tester, live C01-C20 | Not started |
 | Integration candidate and traffic transition | Not started; separate launch approval |
 
-**WAITING FOR THE NEXT-BUTTON DECISION.**
+**STOPPED AT "VERIFY YOUR ACCOUNT DETAILS" FOR THE OWNER'S HOJA DECISION.**
