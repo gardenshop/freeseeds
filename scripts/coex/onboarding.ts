@@ -209,3 +209,10 @@ export async function storedAccessToken(env: OnboardingEnv, now: Date): Promise<
   if (row.token_expires_at && row.token_expires_at <= now.toISOString()) return null;
   return decryptToken(row.token_ciphertext, row.token_iv, env.COEX_TOKEN_KEY!).catch(() => null);
 }
+
+/** Meta Support's first onboarding check (case 1193626810269452). Read-only; returns the two fields and nothing else. */
+export async function numberStatus(phoneNumberId: string, token: string, version: string | undefined, fetcher: (url: string, init?: RequestInit) => Promise<Response>) {
+  const response = await fetcher(`https://graph.facebook.com/${version ?? "v27.0"}/${phoneNumberId}?fields=is_on_biz_app,platform_type`, { headers: { authorization: `Bearer ${token}` } });
+  const body = await response.json().catch(() => ({})) as { is_on_biz_app?: unknown; platform_type?: unknown; error?: { code?: unknown } };
+  return { httpStatus: response.status, isOnBizApp: body.is_on_biz_app ?? null, platformType: body.platform_type ?? null, errorCode: body.error?.code ?? null };
+}

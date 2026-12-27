@@ -6,7 +6,7 @@ import { PRODUCTION_IDENTIFIERS, coexEnvironmentProblems, coexOutboundRefusal, c
 import { SIGNUP_PATH, signupResponse } from "./signup-page";
 import { configureTesterFreeTier } from "../../packages/core/src/coex-tester-free-tier";
 import { refreshTesterFreeTierMeter, testerFreeTierPolicyFromEnv } from "./free-tier-meter";
-import { SIGNUP_COMPLETE_PATH, completeOnboarding, issueState, loadOnboarding, onboardingSummary, runPostOnboarding, storedAccessToken } from "./onboarding";
+import { SIGNUP_COMPLETE_PATH, completeOnboarding, issueState, loadOnboarding, numberStatus, onboardingSummary, runPostOnboarding, storedAccessToken } from "./onboarding";
 
 type CoexEnv = Parameters<typeof production.scheduled>[1] & {
   COEX_CONTROL_KEY?: string; COEX_SECONDARY_PHONE_NUMBER_ID?: string; COEX_TEST_CONTACTS?: string; COEX_BUSINESS_NUMBER?: string;
@@ -96,10 +96,7 @@ export default {
       // Meta Support's first onboarding check (case 1193626810269452). Read-only; returns the two fields and nothing else.
       if (path === "/__coex/number" && request.method === "GET") {
         const current = await withToken(env);
-        const version = env.COEX_GRAPH_VERSION ?? "v27.0";
-        const response = await realFetch(`https://graph.facebook.com/${version}/${secondaryId}?fields=is_on_biz_app,platform_type`, { headers: { authorization: `Bearer ${current.META_ACCESS_TOKEN ?? ""}` } });
-        const body = await response.json().catch(() => ({})) as { is_on_biz_app?: unknown; platform_type?: unknown; error?: { code?: unknown } };
-        return Response.json({ httpStatus: response.status, isOnBizApp: body.is_on_biz_app ?? null, platformType: body.platform_type ?? null, errorCode: body.error?.code ?? null });
+        return Response.json(await numberStatus(secondaryId, current.META_ACCESS_TOKEN ?? "", env.COEX_GRAPH_VERSION, onboardingFetch));
       }
       const { waId } = (request.method === "POST" ? await request.json().catch(() => ({})) : {}) as { waId?: string };
       const allowed = recipients.map((c) => c.replace(/\D/g, ""));
