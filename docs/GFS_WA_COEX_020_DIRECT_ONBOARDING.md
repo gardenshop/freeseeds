@@ -23,11 +23,23 @@ If Meta asks for SMS or voice verification instead of a Coexistence QR: stop, do
 | Number entry, then Next (owner confirmed the number is active in WhatsApp Business) | Meta recognised it as a Business-app account and showed **"Verify your account details"** (no SMS or voice code; a 5-step flow). The SMS/voice stop rule was **not** triggered. |
 | Profile card shown | Business-app profile name **"Hoja Seeds"**, category Other, website gardenshop.pk. Nothing was submitted past this card. |
 
-## Rule conflict (stopped here)
+## Owner decision and continuation (2026-12-27)
+The owner confirmed the number is their own and told the agent to press Next, a new explicit exception for connecting the Hoja-named profile for coexistence (name unchanged; GFS-COEX-ONBOARDING exceptions otherwise stand). Steps then completed in order, each read before the next click:
+- Verify account details (Business-app profile card): Next.
+- Business assets: portfolio fixed to **Garden Shop** (cannot be changed); Next.
+- WhatsApp Business account: name "Hoja Seeds" (read-only field), time zone Asia/Karachi; text said the WABA is connected to the portfolio and its profile is shared with Garden Shop; Next.
+- The dialog then closed. **No QR screen, no SMS or voice code was shown.** Meta Support's "scan a QR" step did not appear.
+
+Read-only checks afterwards (WhatsApp Manager, business 568026370701542):
+- Secondary WABA **2787084731522350**, "Owned By Garden Shop", lists the secondary number as **Connected**, quality **High**, display name Hoja Seeds; phone number ID **3765373443479152**. "Add phone number" is disabled on that WABA.
+- Production WABA 2616648355452496 lists only the production number, Connected (not touched). The API Setup "From" list still shows the two Meta test numbers, one other Hoja number and the production number; the secondary number was not in that (possibly stale) list.
+- Not yet known: whether the dialog attached anything new or only confirmed an existing link, and whether coexistence is active (needs the handset's Business Platform screen or a read-only Graph check).
+
+## Rule conflict (resolved by the owner decision above)
 The secondary number's WhatsApp Business app profile is named "Hoja Seeds". GFS rules: Hoja Seeds has zero runtime/backend connection; the only Hoja exceptions are the Meta-only business root and ad account and the one-time COEX-012 sandbox name. Continuing links this profile to the Garden Shop WABA and app. The brief names the number but not the Hoja name, so the owner must decide before Next is pressed again. Closing the dialog discards it; no asset was created, nothing registered or deregistered.
 
-## Pending decision (owner)
-(a) Confirm this number's Hoja-named profile may be connected for coexistence, as a new explicit exception (and whether the profile name stays); or (b) stop and use a number whose profile is Garden Shop / Get Free Seeds.
+## Next (owner action, one step)
+On the handset, in WhatsApp Business: Settings, Account, Business Platform (or the equivalent linked-platform screen). Report exactly what it shows for the Cloud API / Garden Shop connection, without sending a code or scanning anything not requested by Meta. Then the agent runs a read-only Graph check (booleans only) of the staging credential against WABA 2787084731522350.
 
 ## Gates
 | Gate | State |
@@ -35,10 +47,11 @@ The secondary number's WhatsApp Business app profile is named "Hoja Seeds". GFS 
 | Owner approval of direct route | Done (2026-12-27) |
 | Dialog reached, identity verified | Done |
 | Meta recognises the number as a Business-app account | Done (account details step, no SMS) |
-| Hoja-named profile exception | **Owner decision needed** |
-| Coexistence QR shown | Not reached |
+| Hoja-named profile exception | Granted by the owner 2026-12-27 |
+| Add phone number flow finished | Done, but **no QR was shown**; coexistence state unproven |
+| Number listed Connected / High on the secondary WABA | Verified read-only |
 | Owner QR scan on the handset | Not reached |
 | Verify WABA and phone IDs, subscriptions, decline history, enable coexistence for the tester, live C01-C20 | Not started |
 | Integration candidate and traffic transition | Not started; separate launch approval |
 
-**STOPPED AT "VERIFY YOUR ACCOUNT DETAILS" FOR THE OWNER'S HOJA DECISION.**
+**FLOW COMPLETED WITHOUT A QR; COEXISTENCE STATE UNVERIFIED. WAITING FOR THE HANDSET CHECK.**
