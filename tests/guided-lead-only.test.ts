@@ -3812,7 +3812,7 @@ describe("Task073 voice, video, sticker, location and contact messages", () => {
   const accounting = (id: string) => sqlite.prepare("SELECT status FROM whatsapp_events WHERE provider_event_id=?").get(`message:${id}`) as { status: string };
   const post = async (...messages: Record<string, unknown>[]) => expect((await callback(messages)).status).toBe(200);
 
-  it.each([["en", "type your answer"], ["ur", "لکھ کر"]] as const)("guides in the chat's language without moving the step (%s)", async (locale, expected) => {
+  it.each([["en", "type your answer", "Please type your message or select an available option."], ["ur", "لکھ کر", "براہ کرم اپنا پیغام لکھیں یا دستیاب آپشن منتخب کریں۔"]] as const)("guides in the chat's language without moving the step (%s)", async (locale, expected, voiceText) => {
     await inbound("START");
     await inbound(tap(locale === "ur" ? "LANG_UR" : "LANG_EN"));
     for (const type of ["audio", "video", "sticker", "location", "contacts"]) {
@@ -3821,7 +3821,7 @@ describe("Task073 voice, video, sticker, location and contact messages", () => {
       const message = other(type);
       await post(message);
       expect(sends).toHaveLength(before + 1);
-      expect(body()).toContain(expected);
+      expect(body()).toContain(type === "audio" ? voiceText : expected);
       expect(accounting(message.id).status).toBe("RESPONSE_ACCEPTED");
       expect(conversation()?.state).toBe("OFFER");
     }

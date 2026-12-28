@@ -1,0 +1,70 @@
+// GFS-WA-ZERO-PAID-MESSAGING-001. Admin view of the free allowance, chat labels and sends stopped to avoid a charge.
+// Labels are computed when the page is read, so they are never out of date. All reads are bounded.
+import { FREE_SERVICE_MAX_CAP, freeServiceUsage, type FreeServiceUsage } from "@gfs/core";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ChatRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; lastInboundAt: string | null; labels: string[] };
+export type BlockRow = { id: string; waId: string; sender: string; orderNumber: string | null; kind: string; reason: string; createdAt: string };
+export type MessagingView = { usage: FreeServiceUsage[]; blocked: BlockRow[]; blockedCount: number; chats: ChatRow[] };
+
+const pkt = (value: string | number) => new Date(value).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const left = (until: number, now: number) => `${Math.floor((until - now) / 3_600_000)}h ${Math.floor(((until - now) % 3_600_000) / 60_000)}m`;
+
+export function chatLabels(input: { lastInboundAt: string | null; stateData: string | null; blocked: boolean; human: boolean; exhausted: boolean; now: number }): string[] {
+  const labels: string[] = [];
+  let data: { voiceAt?: string; freeMessagingEvidence?: { fep?: { verifiedExpiresAt?: string } } } = {};
+  try { data = JSON.parse(input.stateData ?? "{}") as typeof data; } catch { data = {}; }
+  const serviceEnds = Date.parse(input.lastInboundAt ?? "") + DAY_MS;
+  const open = Number.isFinite(serviceEnds) && serviceEnds > input.now;
+  const adEnds = Date.parse(data.freeMessagingEvidence?.fep?.verifiedExpiresAt ?? "");
+  // An ad window is shown only with the verified expiry Meta reported; it is never assumed.
+  if (Number.isFinite(adEnds) && adEnds > input.now) labels.push(`FREE AD WINDOW until ${pkt(adEnds)}`);
+  if (open) labels.push(`FREE 24 HOURS (${left(serviceEnds, input.now)} left)`);
+  else labels.push("WINDOW EXPIRED");
+  if (input.exhausted && !(Number.isFinite(adEnds) && adEnds > input.now)) labels.push("FREE QUOTA EXHAUSTED");
+  if (input.blocked) labels.push("PAID BLOCKED");
+  if (input.human) labels.push("MANUAL REPLY");
+  if (Date.parse(data.voiceAt ?? "") > input.now - DAY_MS) labels.push("VOICE MESSAGE");
+  return labels;
+}
+
+export async function messagingView(db: D1Database, now = new Date()): Promise<MessagingView> {
+  const at = now.getTime();
+  const usage = [await freeServiceUsage(db, "PRIMARY", FREE_SERVICE_MAX_CAP, now), await freeServiceUsage(db, "COEX", FREE_SERVICE_MAX_CAP, now)];
+  const since = new Date(at - 7 * DAY_MS).toISOString();
+  const read = async <T>(statement: () => Promise<{ results?: T[] }>): Promise<T[]> => { try { return (await statement()).results ?? []; } catch { return []; } };
+  const blocked = await read<{ id: string; wa_id: string; sender: string; order_number: string | null; kind: string; reason: string; created_at: string }>(() =>
+    db.prepare(`SELECT b.id,b.wa_id,b.sender,o.order_number,b.kind,b.reason,b.created_at FROM messaging_blocks b LEFT JOIN orders o ON o.id=b.order_id
+      WHERE b.handled_at IS NULL AND b.created_at>=? ORDER BY b.created_at DESC LIMIT 100`).bind(since).all());
+  const total = await read<{ n: number }>(() => db.prepare("SELECT COUNT(*) AS n FROM messaging_blocks WHERE handled_at IS NULL AND created_at>=?").bind(since).all());
+  const rows = await read<{ wa_id: string; state: string; state_data: string | null; last_inbound_at: string | null }>(() =>
+    db.prepare("SELECT wa_id,state,state_data,last_inbound_at FROM whatsapp_conversations ORDER BY updated_at DESC LIMIT 100").all());
+  const marks = rows.map(() => "?").join(",") || "''";
+  const ids = rows.map((row) => row.wa_id);
+  const channels = new Map((await read<{ wa_id: string; channel: "PRIMARY" | "COEX" }>(() => db.prepare(`SELECT wa_id,channel FROM conversation_channels WHERE wa_id IN (${marks})`).bind(...ids).all())).map((row) => [row.wa_id, row.channel]));
+  const human = new Set((await read<{ wa_id: string }>(() => db.prepare(`SELECT wa_id FROM coex_conversation_control WHERE state IN ('HUMAN_ACTIVE','BOT_PAUSED','CONVERSATION_CLOSED') AND (human_until IS NULL OR human_until>?) AND wa_id IN (${marks})`).bind(now.toISOString(), ...ids.map((id) => id.replace(/\D/g, ""))).all())).map((row) => row.wa_id));
+  const blockedChats = new Set(blocked.map((row) => row.wa_id));
+  const chats = rows.map((row) => {
+    const sender = channels.get(row.wa_id) ?? "PRIMARY";
+    const meter = usage.find((item) => item.sender === sender)!;
+    return { waId: row.wa_id, sender, step: row.state, lastInboundAt: row.last_inbound_at,
+      labels: chatLabels({ lastInboundAt: row.last_inbound_at, stateData: row.state_data, blocked: blockedChats.has(row.wa_id), human: human.has(row.wa_id.replace(/\D/g, "")), exhausted: meter.used >= meter.cap || meter.paidSeen, now: at }) };
+  });
+  return { usage, blocked: blocked.map((row) => ({ id: row.id, waId: row.wa_id, sender: row.sender, orderNumber: row.order_number, kind: row.kind, reason: row.reason.replace("FREE_MESSAGE_BLOCKED:", ""), createdAt: row.created_at })), blockedCount: Number(total[0]?.n ?? 0), chats };
+}
+
+const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const number = (sender: string) => sender === "COEX" ? "Coexistence" : "Original";
+
+export function messagingPageHtml(view: MessagingView, csrfToken: string): string {
+  const usage = view.usage.map((u) => `<li><strong>${number(u.sender)}</strong>: ${u.used} of ${u.cap} free replies used this month${u.paidSeen ? " — <strong>paid messages seen this month: allowance blocked</strong>" : ""}${u.error ? " — <strong>meter unavailable: allowance blocked</strong>" : ""}${u.observedAt ? ` <small>(Meta figures ${esc(pkt(u.observedAt))})</small>` : ""}</li>`).join("");
+  const blocked = view.blocked.map((b) => `<tr><td>${esc(pkt(b.createdAt))}</td><td>${esc(b.waId)}</td><td>${number(b.sender)}</td><td>${esc(b.orderNumber ?? "")}</td><td>${esc(b.kind)}</td><td>${esc(b.reason)}</td><td><button data-id="${esc(b.id)}">Handled</button></td></tr>`).join("");
+  const chats = view.chats.map((c) => `<tr><td>${esc(c.waId)}</td><td>${number(c.sender)}</td><td>${esc(c.step)}</td><td>${c.lastInboundAt ? esc(pkt(c.lastInboundAt)) : ""}</td><td>${c.labels.map((label) => `<span class="label">${esc(label)}</span>`).join(" ")}</td></tr>`).join("");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Messaging | Get Free Seeds</title><style>body{font-family:system-ui,sans-serif;margin:1.5rem;color:#17271c}table{border-collapse:collapse;width:100%;margin-bottom:2rem}th,td{border:1px solid #d5ddd7;padding:.4rem;text-align:left;font-size:.9rem}.label{display:inline-block;border:1px solid #7a8f80;border-radius:1rem;padding:0 .5rem;margin:.1rem;font-size:.8rem}.count{color:#a40019}</style></head><body>
+<nav><a href="/">Admin home</a> | <a href="/orders">Orders</a></nav><h1>Messaging</h1><p>Paid messaging is off. A message that could be charged is not sent; reply to it from the WhatsApp Business app.</p>
+<ul>${usage}</ul>
+<h2>PAID BLOCKED <span class="count">(${view.blockedCount})</span></h2><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Order</th><th>Message</th><th>Reason</th><th></th></tr></thead><tbody>${blocked || '<tr><td colspan="7">Nothing waiting.</td></tr>'}</tbody></table>
+<h2>Recent chats</h2><table><thead><tr><th>Customer</th><th>Number</th><th>Step</th><th>Last message (PKT)</th><th>Labels</th></tr></thead><tbody>${chats}</tbody></table>
+<script>const csrf=${JSON.stringify(csrfToken)};for(const button of document.querySelectorAll('button[data-id]'))button.onclick=async()=>{button.disabled=true;const r=await fetch('/api/messaging/blocks/'+encodeURIComponent(button.dataset.id)+'/handled',{method:'POST',headers:{'X-CSRF-Token':csrf}});if(r.ok)button.closest('tr').remove();else button.disabled=false}</script></body></html>`;
+}

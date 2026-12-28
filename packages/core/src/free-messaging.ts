@@ -1,5 +1,6 @@
 import { WHATSAPP_SERVICE_WINDOW_MS } from "./service-window";
 import { reserveTesterFreeTier, testerFreeTierPolicy } from "./coex-tester-free-tier";
+import { freeServicePolicy, reserveFreeService } from "./free-service-allowance";
 
 export type WhatsAppOutboundForm = "FREEFORM" | "TEMPLATE";
 export type WhatsAppBillingCategory = "SERVICE" | "UTILITY" | "MARKETING" | "AUTHENTICATION";
@@ -164,7 +165,10 @@ export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: s
   const decision = evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash });
   // GFS-WA-COEX-011: only a reply to the registered tester, only where the sole gap is missing free-billing proof,
   // and only while the coexistence staging wrapper has configured the metered free monthly allowance.
-  if (!decision.eligible && options.allowTesterFreeTier === true && testerFreeTierPolicy() && !paused && TESTER_FREE_TIER_FALLBACK_REASONS.has(decision.reason))
-    return underPause(await reserveTesterFreeTier(db, { recipient: recipientWaId, lastInboundAt: conversation.last_inbound_at, locale, now }));
+  // GFS-WA-ZERO-PAID-MESSAGING-001: the same direct replies and payment parts may use the number's monthly free allowance.
+  if (!decision.eligible && options.allowTesterFreeTier === true && (freeServicePolicy() || testerFreeTierPolicy()) && !paused && TESTER_FREE_TIER_FALLBACK_REASONS.has(decision.reason)) {
+    const input = { recipient: recipientWaId, lastInboundAt: conversation.last_inbound_at, locale: locale as "en" | "ur", now };
+    return underPause(freeServicePolicy() ? await reserveFreeService(db, input) : await reserveTesterFreeTier(db, input));
+  }
   return underPause(decision);
 }

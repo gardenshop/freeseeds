@@ -828,3 +828,13 @@ No production test runs during the freeze. Before any future authorized producti
 - Order: deploy restricted to testers, verify both live numbers and Admin, genuine test orders, then ad-originated traffic, then publication. A defect means stop, repair, retest; rollback at once if existing operations are affected.
 - Critical gates are never waived or reported PASS without evidence. Classification: `docs/GFS_WA_COEX_027_RELEASE_GATES.md`.
 - Active ads stay unchanged; no budget increase, no traffic redirection. The approval is used up by this release and does not extend to any other change.
+
+## GFS-WA-ZERO-PAID-MESSAGING-001 (owner, GFS-WA-COEX-028, 2026-12-28; permanent)
+
+- Paid WhatsApp messaging is off on both numbers and is never turned on as a fallback. `WHATSAPP_REACTIVE_RESPONSE_ENABLED` stays `false`; only the owner can change this.
+- A reply may leave only under a verified free entry point window from an ad, or under the number's monthly free service allowance inside the customer's actual 24-hour window. Anything unknown blocks the send.
+- The allowance is counted per number with a local cap of 900 (Meta's free tier is 1,000), including Meta's metered usage and every reservation and retry. Any paid message or cost in the month, or a stale or failed meter, blocks that number's allowance. Ad-window messages do not use it.
+- An ad window is used and shown only with its verified expiry; never assume seven days.
+- A blocked send is recorded and shown in Admin under PAID BLOCKED for manual handling in the Business app. Order and chat state are kept; nothing is replayed automatically.
+- Never send to anyone who has not written first. A staff reply pauses the bot. Orders from both numbers stay in one database and one Admin.
+- This supersedes GFS-COEX-FREE-TIER-001 for production, and replaces the USD reactive budget as a permitted path for customer replies.

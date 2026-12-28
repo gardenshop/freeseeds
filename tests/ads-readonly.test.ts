@@ -28,6 +28,7 @@ const GRAPH_CALLERS = [
   "packages/core/src/capi-bm.ts",
   "packages/core/src/capi-provider.ts",
   "packages/core/src/capi-test.ts",
+  "packages/core/src/free-service-allowance.ts",
   "packages/core/src/meta-activation.ts",
   "packages/core/src/provider.ts",
   "packages/core/src/reply-watchdog.ts",

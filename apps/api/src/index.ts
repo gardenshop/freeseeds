@@ -8,7 +8,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { configureFreeService, recordBlockedSend, refreshFreeServiceMeters,  receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -53,6 +53,18 @@ type Env = {
     // GFS-WA-UNIFIED-ORDER-FLOW-001: the second number. All unset in production until an approved release.
     COEX_PHONE_NUMBER_ID?: string;
     COEX_ACCESS_TOKEN?: string;
+
+    COEX_WABA_ID?: string;
+
+    WHATSAPP_BUSINESS_NUMBER?: string;
+
+    WHATSAPP_FREE_SERVICE_MONTHLY_CAP?: string;
+
+    WHATSAPP_FREE_SERVICE_TESTERS?: string;
+
+    WHATSAPP_FREE_SERVICE_PUBLIC?: string;
+
+    WHATSAPP_FREE_SERVICE_ENABLED?: string;
     COEX_APP_SECRET?: string;
     COEX_VERIFY_TOKEN?: string;
     COEX_PUBLIC_LEADS?: string;
@@ -148,6 +160,7 @@ type Env = {
 };
 
 const app = new Hono<Env>();
+app.use("*", async (c, next) => { configureFreeService(c.env ?? {}); await next(); });
 
 async function matchesMetaDiagnosticToken(expected: string | undefined, supplied: string | undefined, apiToken: string | undefined, expiresAt: string | undefined): Promise<boolean> {
   const expiry = Date.parse(expiresAt ?? "");
@@ -1042,6 +1055,8 @@ const unsupportedGuidanceText = (locale: "en" | "ur", paymentExpected: boolean) 
   ? `معذرت، ہم یہاں وائس میسج، ویڈیو، اسٹیکر، لوکیشن یا کانٹیکٹ نہیں پڑھ سکتے۔ براہ کرم اپنا جواب لکھ کر بھیجیں، یا اوپر والے پیغام کا بٹن دبائیں۔${paymentExpected ? "\nادائیگی کا ثبوت تصویر (JPG یا PNG) یا PDF کی صورت میں بھیجیں۔" : ""}`
   : `Sorry, we cannot read voice messages, videos, stickers, locations or contacts here. Please type your answer, or tap a button in the message above.${paymentExpected ? "\nSend proof of payment as a photo or screenshot (JPG or PNG), or a PDF." : ""}`;
 
+const VOICE_GUIDANCE = { en: "Please type your message or select an available option.", ur: "براہ کرم اپنا پیغام لکھیں یا دستیاب آپشن منتخب کریں۔" } as const;
+
 // Answers a message the order flow cannot read. It never changes the step, the order or the payment.
 async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: InboundEvent, reactiveBudget: ReactiveResponseBudgetSettings, openChat: () => Promise<boolean>): Promise<boolean> {
   // Recorded only now, inside the chat's turn, so it cannot make an earlier message's reply look outdated.
@@ -1052,12 +1067,15 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   // A customer who has not chosen a language yet gets the same opening as with any first message.
   if (!data.language && ["NEW", "LANGUAGE"].includes(row?.state ?? "NEW")) return openChat();
   const locale = data.language === "ur" ? "ur" : "en";
+  const voice = (event.payload as { type?: unknown } | null)?.type === "audio";
+  // Counted for the Admin VOICE MESSAGE label; the step, order and payment are not touched.
+  if (voice) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.voiceAt',?,'$.voiceCount',COALESCE(json_extract(state_data,'$.voiceCount'),0)+1) WHERE wa_id=? AND json_valid(state_data)").bind(new Date().toISOString(), event.from).run();
   if (Date.now() - Date.parse(data.unsupportedGuidanceAt ?? "") < UNSUPPORTED_GUIDANCE_QUIET_MS) {
     await recordInboundLeadOutcome(db, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_GUIDANCE_RECENTLY_SENT");
     return false;
   }
   const paymentExpected = ["PAYMENT_PENDING", "PAYMENT_REFERENCE"].includes(row!.state);
-  const { sent } = await sendConversationReply(db, provider, event.from, event.id, unsupportedGuidanceText(locale, paymentExpected), {}, `conversation_reply:${event.id}`, { kind: UNSUPPORTED_GUIDANCE, locale, reactiveBudget });
+  const { sent } = await sendConversationReply(db, provider, event.from, event.id, voice ? VOICE_GUIDANCE[locale] : unsupportedGuidanceText(locale, paymentExpected), {}, `conversation_reply:${event.id}`, { kind: UNSUPPORTED_GUIDANCE, locale, reactiveBudget });
   if (sent) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.unsupportedGuidanceAt',?) WHERE wa_id=? AND json_valid(state_data)").bind(new Date().toISOString(), event.from).run();
   return sent;
 }
@@ -1245,6 +1263,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
       // for a service-window reply when free allowance evidence is unknown.
     } else {
     const reason = `FREE_MESSAGE_BLOCKED:${reactiveBlockReason ?? freeDecision.reason}`;
+    await recordBlockedSend(db, { key, waId: conversationKey, orderId: association.orderId, kind: association.kind ?? "CONVERSATION_REPLY", reason, now: new Date() });
     await db.batch([
       db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(reason, new Date().toISOString(), outboundId),
       db.prepare("UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE idempotency_key=? AND status IN ('PENDING','PROCESSING','RETRY','QUEUED')").bind(reason, new Date().toISOString(), key),
@@ -1421,6 +1440,7 @@ async function sendPaymentPart(db: D1Database, to: string, orderId: string, key:
   const freeDecision = await evaluateConversationFreeMessage(db, to, locale, new Date(), false, false, undefined, to, true);
   if (!freeDecision.eligible && !reactiveAuthorized) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
+    await recordBlockedSend(db, { key: String(row.id), waId: to, kind: "WHATSAPP_PAYMENT_PART", reason, now: new Date() });
     await db.prepare("UPDATE outbound_messages SET status='SKIPPED',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(reason, new Date().toISOString(), row.id).run();
     return "BLOCKED";
   }
@@ -1531,6 +1551,7 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
   if (!freeDecision.eligible && !reactiveReservationKey) {
     const reason = `FREE_MESSAGE_BLOCKED:${freeDecision.reason}`;
     const blockedAt = new Date().toISOString();
+    await recordBlockedSend(db, { key: textKey, waId: to, orderId, kind: "WHATSAPP_PAYMENT", reason, now: new Date() });
     await markPaymentPartSkipped(db, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", reason);
     await markPaymentPartSkipped(db, orderId, qrKey, "WHATSAPP_PAYMENT_QR", reason);
     await db.batch([textKey,qrKey].map((key) => db.prepare("UPDATE outbound_messages SET status='SKIPPED',last_error=?,updated_at=? WHERE idempotency_key=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY')").bind(reason,blockedAt,key)));
@@ -3505,6 +3526,14 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
   }
 }
 
+// Month-to-date pricing per number for the free allowance. A failure is stored and blocks that number.
+async function meterFreeService(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  if (!env.DB || isRecoveryMode(env) || env.META_PROVIDER_ENABLED !== "true") return;
+  try { await refreshFreeServiceMeters(env.DB, env, new Date(scheduledTime)); }
+  // eslint-disable-next-line no-console -- a failed read must be visible; no customer data
+  catch { console.error("FREE_SERVICE_METER_FAILED"); }
+}
+
 // Meta's month-to-date free and paid message counts. Read-only, at most once an hour.
 async function snapshotPricing(env: Env["Bindings"], scheduledTime: number): Promise<void> {
   const now = new Date(scheduledTime);
@@ -3536,10 +3565,12 @@ export default {
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx?: ExecutionContext): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     configureFlowV2(env.FLOW_V2);
+    configureFreeService(env);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") return;
     // Before the recovery-mode exit: silence during recovery is exactly what must be reported.
     await watchReplies(env, controller.scheduledTime);
     await snapshotPricing(env, controller.scheduledTime);
+    await meterFreeService(env, controller.scheduledTime);
     await reportCapi(env, controller.scheduledTime);
     if (isRecoveryMode(env)) {
       if (env.DB && env.RECEIPTS) {
@@ -3680,6 +3711,7 @@ export default {
   async queue(batch: MessageBatch<{ kind: string; idempotencyKey: string; entityId: string; schemaVersion: 1 }>, env: Env["Bindings"]): Promise<void> {
     configureCtwaAttribution(env.CTWA_ATTRIBUTION_CAPTURE);
     configureFlowV2(env.FLOW_V2);
+    configureFreeService(env);
     if (env.WHATSAPP_TEST_MODE === "true" || env.DEPLOYMENT_STATE === "ISOLATED_WHATSAPP_TEST") { for (const message of batch.messages) message.retry({ delaySeconds: 60 }); return; }
     for (const message of batch.messages) {
       if (isRecoveryMode(env)) {

@@ -1,10 +1,10 @@
 {
   "candidate": "GFS-NEXT-V2",
   "status": "NOT APPROVED - no deployment without the owner's approval of this commit and scope",
-  "commit": "46737c8a4d206e35fc505cc363bf3c593dca1ec7",
-  "tree": "d3fe0359e7292d55f59945a3ab682133f72d02b6",
+  "commit": "2d9a0d3a19ef4f57fafb73b962e910191c7ed671",
+  "tree": "fac1a5b2a4572d5b90608124ef2ccd9e48ddef0b",
   "bundles": {
-    "api": "fb7b0137eea031830d80246b5fb5e62fed0ab6c697947fa5fac5e848f6624919",
+    "api": "d17d568418f2684d25e993900731ffc4c1bf74213822fb795486ec68cfda4a1c",
     "admin": "561dddeb4e4f1e5533046cd9e7fd3afee4bb17316a92483417aababd7b6118c7"
   },
   "releaseConfigSha256": {

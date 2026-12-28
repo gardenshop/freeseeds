@@ -28,6 +28,7 @@ export * from "./province-list";
 export * from "./province-buttons";
 export * from "./service-window";
 export * from "./free-messaging";
+export * from "./free-service-allowance";
 export * from "./whatsapp-formatting";
 export * from "./payment-reference";
 export * from "./service-window";
