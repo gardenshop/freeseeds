@@ -3777,3 +3777,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - 2026-12-28 GFS-COEX-032 (owner): both ad reviews and official support escalation approved and submitted. Ad A upheld and final; ad B in review; no case ID issued; no replacement ad. Record: docs/GFS_COEX_032_META_ESCALATION.md.
 - 2026-12-28 GFS-COEX-033 (owner): all eligible rejected ads submitted for individual review (7 pending, 1 final); follow-up escalation sent, Meta reports no human review and no case ID. Added GFS-META-TRADE-EVIDENCE-001.
 - 2026-12-28 GFS-COEX-034 (owner): business-model clarification sent in the existing Meta conversation; assistant says the promotion is not a prohibited product and the problem is presentation; 7 reviews pending, 1 upheld, no human review, no case reference.
+
+- 2026-12-28 GFS-COEX-035: unpublished draft "Seasonal Seed Promotion 002" prepared (OFF, awaiting real packet photo and review outcomes); added GFS-META-TRANSPARENT-PROMOTION-001.

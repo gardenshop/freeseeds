@@ -858,3 +858,10 @@ No production test runs during the freeze. Before any future authorized producti
 - One individual review per eligible rejected ad; never resubmit a pending or final one; follow up on the same support matter, no duplicate requests. No replacement ad to get around a decision.
 - Record: `docs/GFS_COEX_033_ALL_ADS_AND_EVIDENCE.md`.
 - Every future seed ad states the amounts: packets Rs.0, delivery Rs.250-350, COD fee Rs.125 only for COD, optional fertilizer Rs.250 (verify against production tariffs). Never "pay only delivery" or "delivery charges apply" without amounts. Record: `docs/GFS_COEX_034_BUSINESS_MODEL_CLARIFICATION.md`.
+
+## GFS-META-TRANSPARENT-PROMOTION-001 (owner, GFS-COEX-035, 2026-12-28; permanent, protected)
+
+- Every seed promotion states complete pricing in the creative, primary text, welcome message and the actual order flow: packets Rs.0; delivery Rs.250 Punjab, Rs.300 Sindh/KPK/Islamabad/AJK/GB, Rs.350 Balochistan; COD fee Rs.125 only for COD, with no advance payment; optional fertilizer 25g Rs.250, not compulsory. Verify against production tariffs before use.
+- Never "completely free", "pay only delivery" or charges without amounts; no unsupported value claims or false urgency. Show the actual seed packets.
+- A change to a price updates all four places together. Do not publish a new ad before pending reviews are decided, or resubmit a substantially identical rejected ad.
+- Record: `docs/GFS_COEX_035_COMPLIANT_AD_PREPARATION.md`.
