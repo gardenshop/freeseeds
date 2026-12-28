@@ -54,6 +54,18 @@ async function refusal(env: CoexEnv): Promise<Response | null> {
   return problems.length ? Response.json({ error: "COEX_ISOLATION_REFUSED", problems }, { status: 503 }) : null;
 }
 
+/** GFS-WA-COEX-022: without these rows the unchanged production code can only answer "choose a listed option" or hide COD. */
+async function missingReferenceData(db: D1Database): Promise<string[]> {
+  const checks: Array<[string, string]> = [
+    ["PRODUCTS", "SELECT COUNT(*) AS n FROM products"],
+    ["DELIVERY_RATES", "SELECT COUNT(*) AS n FROM province_delivery_rates"],
+    ["AUDITED_COD_CONFIGURATION", "SELECT COUNT(*) AS n FROM cod_configuration c JOIN audit_log a ON a.id=c.revision AND a.action='COD_CONFIGURATION_UPDATED' AND a.actor_id=c.updated_by AND a.created_at=c.updated_at WHERE c.enabled=1"]
+  ];
+  const missing: string[] = [];
+  for (const [name, sql] of checks) if (!(await db.prepare(sql).first<{ n: number }>().catch(() => null))?.n) missing.push(name);
+  return missing;
+}
+
 function authorized(request: Request, env: CoexEnv): boolean {
   const given = request.headers.get("x-coex-key") ?? "", expected = env.COEX_CONTROL_KEY ?? "";
   if (!expected || given.length !== expected.length) return false;
@@ -107,7 +119,7 @@ export default {
         const row = await env.DB.prepare("SELECT value FROM configuration WHERE key='coex.pricing_month'").first<{ value: string }>();
         return Response.json({ status, snapshot: row ? JSON.parse(row.value) as unknown : null });
       }
-      if (path === "/__coex/health") return Response.json({ ok: true, enabled: env.COEX_ENABLED === "true", testerFreeTier: testerFreeTierPolicyFromEnv(env) !== null });
+      if (path === "/__coex/health") return Response.json({ ok: true, enabled: env.COEX_ENABLED === "true", testerFreeTier: testerFreeTierPolicyFromEnv(env) !== null, missingReferenceData: await missingReferenceData(env.DB) });
       if (path === "/__coex/state") return Response.json(await loadControl(env.DB, waId!.replace(/\D/g, "")));
       if (path === "/__coex/return-to-bot") return Response.json(await setControl(env.DB, waId!, "RETURN_TO_BOT", new Date().toISOString()));
       if (path === "/__coex/close") return Response.json(await setControl(env.DB, waId!, "CLOSE", new Date().toISOString()));

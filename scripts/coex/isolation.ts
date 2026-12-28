@@ -103,6 +103,8 @@ export type OutboundCall = { url: string; method: string; body: string };
 export function coexOutboundRefusal(call: OutboundCall, secondaryPhoneNumberId: string, allowedRecipients: readonly string[]): string | null {
   let url: URL;
   try { url = new URL(call.url); } catch { return "COEX_OUTBOUND_URL_INVALID"; }
+  // Inbound media (payment receipts) is downloaded from Meta's media host, named by the Graph media lookup: read-only.
+  if (url.protocol === "https:" && url.hostname === "lookaside.fbsbx.com" && call.method === "GET") return null;
   if (url.protocol !== "https:" || url.hostname !== "graph.facebook.com") return "COEX_OUTBOUND_HOST_FORBIDDEN";
   if (productionIdentifiersIn(call.url).length || productionIdentifiersIn(call.body).length) return "COEX_OUTBOUND_PRODUCTION_IDENTIFIER";
   const sendPath = new RegExp(`^/v\\d+\\.\\d+/${secondaryPhoneNumberId}/messages$`);

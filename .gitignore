@@ -10,3 +10,4 @@ dist/
 # Local Meta audit material (public repository)
 Meta/audit/
 meta-audit/
+.parity-baseline/

@@ -21,6 +21,8 @@ const DATA = {
   products: "SELECT code,price_pkr,fertilizer_price_pkr,enabled,pack_quantity FROM products ORDER BY code",
   delivery_tariffs: "SELECT province,delivery_fee_pkr,enabled FROM province_delivery_rates ORDER BY province",
   cod: "SELECT enabled,fee_pkr FROM cod_configuration",
+  // COD is offered only when the settings have their matching audit record (codAuditMatch in apps/api/src/index.ts).
+  cod_audited: "SELECT COUNT(*) AS audited FROM cod_configuration c JOIN audit_log a ON a.id=c.revision AND a.action='COD_CONFIGURATION_UPDATED' AND a.actor_id=c.updated_by AND a.created_at=c.updated_at",
   published_text: `SELECT x.template_key,x.version,x.content_en_json,x.content_ur_json FROM whatsapp_content_template_versions x WHERE ${published} ORDER BY x.template_key`,
   button_labels: `SELECT x.template_key,x.action_id,x.label_en,x.label_ur FROM whatsapp_content_version_action_labels x WHERE ${published} ORDER BY x.template_key,x.action_id`,
   media: `SELECT m.template_key,m.sha256 FROM whatsapp_content_version_media x JOIN whatsapp_content_media m ON m.id=x.media_id WHERE ${published} ORDER BY m.template_key,m.sha256`,

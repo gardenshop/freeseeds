@@ -44,6 +44,13 @@ describe("coexistence staging isolation (synthetic)", () => {
       expect(send({ status: "read", message_id: "wamid.x" })).toBeNull();
       expect(coexOutboundRefusal({ url: "https://graph.facebook.com/v26.0/123456", method: "GET", body: "" }, SECONDARY, [CONTACT])).toBeNull();
     });
+    it("allows downloading received media from Meta's media host, and nothing else there", () => {
+      const call = (url: string, method: string) => coexOutboundRefusal({ url, method, body: "" }, SECONDARY, [CONTACT]);
+      expect(call("https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1", "GET")).toBeNull();
+      expect(call("https://lookaside.fbsbx.com/whatsapp_business/attachments/", "POST")).toBe("COEX_OUTBOUND_HOST_FORBIDDEN");
+      expect(call("http://lookaside.fbsbx.com/x", "GET")).toBe("COEX_OUTBOUND_HOST_FORBIDDEN");
+      expect(call("https://lookaside.fbsbx.com.example.com/x", "GET")).toBe("COEX_OUTBOUND_HOST_FORBIDDEN");
+    });
     it("refuses other hosts", () => expect(coexOutboundRefusal({ url: "https://example.com/x", method: "POST", body: "{}" }, SECONDARY, [CONTACT])).toBe("COEX_OUTBOUND_HOST_FORBIDDEN"));
     it("refuses a recipient outside the allowlist", () => expect(send({ to: "920000000555", type: "text" })).toBe("COEX_OUTBOUND_RECIPIENT_NOT_ALLOWLISTED"));
     it("refuses templates (proactive, billable)", () => expect(send({ to: CONTACT, type: "template" })).toBe("COEX_OUTBOUND_TEMPLATE_FORBIDDEN"));

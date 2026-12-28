@@ -824,6 +824,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Staging is built on the verified live commit and carries production's published content, catalog, tariffs, COD configuration and approved payment methods. Never copy customer, order, payment, receipt, message or credential data.
 - After every production release and before any coexistence acceptance, run `node scripts/coex/parity-check.mjs <live API version>`; every DIFF must be a recorded, intended difference.
 - A coexistence database with no products or tariffs cannot pass the province step. Data parity is a release gate, not only code parity.
-- Order-intent automation is allowed in staging only with `COEX_ENABLED="true"` (human-ownership guard). No cron and no reminders while GFS-COEX-FREE-TIER-001 applies.
+- Order-intent automation is allowed in staging only with `COEX_ENABLED="true"` (human-ownership guard). Since GFS-WA-COEX-022 (owner brief, restore functional parity) staging runs the one-minute cron; reminders and notices are proactive, go only with verified free evidence and never use the tester free allowance.
+- One authoritative order-flow implementation. Every merge or release touching the order flow, content, prices or settings needs, before approval: `node scripts/coex/flow-parity.mjs` (byte-level and semantic), `node scripts/coex/parity-check.mjs` (configuration drift), the full regression, and no unexplained difference. A production flow update triggers both checks.
+- Keep separate sender identities and environment resources. Documented coexistence-only exceptions are listed in `docs/GFS_WA_COEX_022_PARITY.md`; any new one is recorded there first.
+- The staging Admin (`scripts/coex/admin-staging.mjs`) runs locally only; never deploy `apps/admin/wrangler.coex-staging.jsonc`.
 - `COEX_ENABLED="true"` in staging since 2026-12-28, after the connection checks and isolation checks passed. This supersedes the "stays false" clauses of GFS-COEX-ISOLATED-BRANCH-001 and GFS-COEX-ONBOARDING-001 for staging only (Embedded Signup syncs do not apply to a direct number connection).
 - Record: `docs/GFS_WA_COEX_021_PARITY.md`.

@@ -1,5 +1,5 @@
 // GFS-WA-COEX-005. Independent coexistence staging: the production API code on separate resources.
-// NEVER a production config: separate Worker name, D1, R2 and queue; no cron; no production identifiers.
+// NEVER a production config: separate Worker name, D1, R2 and queue; no production identifiers.
 // The D1/R2/queue below were created for staging only on 2026-12-24 (GFS-WA-COEX-006) after the owner-account
 // check (`wrangler whoami` lists cb5066a6d71ecdee0bd7ed8aacb4d3c2) has been recorded. The Worker refuses to serve while
 // any placeholder, production identifier or missing secret is present (scripts/coex/isolation.ts).
@@ -19,6 +19,9 @@
     "producers": [{ "binding": "EVENTS", "queue": "getfreeseeds-coex-staging-events" }],
     "consumers": [{ "queue": "getfreeseeds-coex-staging-events", "max_batch_size": 10, "max_batch_timeout": 1, "max_retries": 5, "dead_letter_queue": "getfreeseeds-coex-staging-events-dlq" }]
   },
+  // GFS-WA-COEX-022: the same one-minute job as production. Reminders are proactive: verified-free only, never the tester allowance.
+  // Article numbers allocated here are test data and are never written on a parcel.
+  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "GFS_ENVIRONMENT": "COEX_STAGING",
     "COEX_ENABLED": "true",
@@ -42,13 +45,17 @@
     "PAYMENT_AUTOMATION_V2_ENABLED": "false",
     "PAYMENT_REMINDERS_V2_ENABLED": "false",
     "PAYMENT_UTILITY_TEMPLATES_APPROVED": "false",
-    "PAYMENT_CHOICE_RECOVERY_ENABLED": "false",
+    "PAYMENT_CHOICE_RECOVERY_ENABLED": "true",
+    "PAYMENT_CHOICE_RECOVERY_START_AT": "2026-12-28T00:00:00.000Z",
     "ORDER_INTENT_AUTOMATION_ENABLED": "true",
-    "ORDER_INTENT_COD_FALLBACK_ENABLED": "false",
-    "ORDER_FULFILLMENT_AUTOMATION_ENABLED": "false",
-    "SHIPMENT_NOTIFICATIONS_ENABLED": "false",
+    "ORDER_INTENT_COD_FALLBACK_ENABLED": "true",
+    "ORDER_FULFILLMENT_AUTOMATION_ENABLED": "true",
+    "ORDER_FULFILLMENT_NOTICE_FROM": "2026-12-28T00:00:00.000Z",
+    "LABEL_SENDER": "Garden Shop, C/o City Post Office, Sahiwal",
+    "SHIPMENT_NOTIFICATIONS_ENABLED": "true",
     "SHIPMENT_TEMPLATES_ENABLED": "false",
-    "TRACKING_AUTO_ALLOCATION_ENABLED": "false",
+    "TRACKING_AUTO_ALLOCATION_ENABLED": "true",
+    "TRACKING_AUTO_ALLOCATION_FROM": "2026-12-28T00:00:00.000Z",
     "VISUAL_CHECKOUT_ENABLED": "true",
     "WHATSAPP_TEST_RELAY_ENABLED": "false",
     "WHATSAPP_TEST_MODE": "false",
