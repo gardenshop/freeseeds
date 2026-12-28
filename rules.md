@@ -830,3 +830,9 @@ No production test runs during the freeze. Before any future authorized producti
 - The staging Admin (`scripts/coex/admin-staging.mjs`) runs locally only; never deploy `apps/admin/wrangler.coex-staging.jsonc`.
 - `COEX_ENABLED="true"` in staging since 2026-12-28, after the connection checks and isolation checks passed. This supersedes the "stays false" clauses of GFS-COEX-ISOLATED-BRANCH-001 and GFS-COEX-ONBOARDING-001 for staging only (Embedded Signup syncs do not apply to a direct number connection).
 - Record: `docs/GFS_WA_COEX_021_PARITY.md`.
+
+## GFS-COEX-LIVE-TEST-001 (GFS-WA-COEX-023, 2026-12-28; permanent)
+
+- Live tests through WhatsApp Web: verify the signed-in number is the registered tester and the open chat is the coexistence number before every send; send one step at a time and read the reply before the next.
+- Hide everything except the open chat before any screenshot; prefer text reads of the open chat.
+- Count tester replies against the cap before starting a journey (about 15). Never raise the cap without the owner.

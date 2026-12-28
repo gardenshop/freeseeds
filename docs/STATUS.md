@@ -4455,3 +4455,7 @@ OFFER v30 live (content only, Admin ~11:46 PKT): approved Design 03 header offer
 ## 2026-12-28: GFS-WA-COEX-022 (coexistence parity)
 
 - Synthetic parity with live: 0 unexplained differences; staging `f8f6611c`; production unchanged. NO-GO until live acceptance and the start-gate decision. Record: `docs/GFS_WA_COEX_022_PARITY.md`.
+
+## 2026-12-28: GFS-WA-COEX-023 (interim)
+
+- Live: English and Urdu COD journeys and Admin fulfilment pass; 16 gates pending; cost 0. NO-GO. Record: `docs/GFS_WA_COEX_023_LIVE_ACCEPTANCE.md`.
