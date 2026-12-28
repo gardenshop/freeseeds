@@ -838,3 +838,12 @@ No production test runs during the freeze. Before any future authorized producti
 - A blocked send is recorded and shown in Admin under PAID BLOCKED for manual handling in the Business app. Order and chat state are kept; nothing is replayed automatically.
 - Never send to anyone who has not written first. A staff reply pauses the bot. Orders from both numbers stay in one database and one Admin.
 - This supersedes GFS-COEX-FREE-TIER-001 for production, and replaces the USD reactive budget as a permitted path for customer replies.
+
+## GFS-META-REJECTION-ESCALATION-001 (owner, GFS-COEX-031, 2026-12-28; permanent)
+
+- On an ad rejection, record the ad ID, date, exact policy and appeal state from Meta's own screens before changing anything. Keep confirmed findings separate from hypotheses.
+- One review or support case per matter; follow up on it, never open duplicates, and never re-upload a rejected creative unchanged or work around enforcement.
+- State only verified facts. Mark owner statements as such. No claim of zero complaints, delivery volume or business age without records. Evidence is aggregate or redacted and goes only to the official private support channel.
+- Ad copy states the delivery charge and the COD fee; never "pay only the delivery fee".
+- Unrelated ads stay read-only. A rejection is never a reason to change working production logic.
+- Record: `docs/GFS_COEX_031_AD_REJECTION.md`.
