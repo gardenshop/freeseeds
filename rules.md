@@ -846,4 +846,5 @@ No production test runs during the freeze. Before any future authorized producti
 - State only verified facts. Mark owner statements as such. No claim of zero complaints, delivery volume or business age without records. Evidence is aggregate or redacted and goes only to the official private support channel.
 - Ad copy states the delivery charge and the COD fee; never "pay only the delivery fee".
 - Unrelated ads stay read-only. A rejection is never a reason to change working production logic.
-- Record: `docs/GFS_COEX_031_AD_REJECTION.md`.
+- Status (COEX-032, 2026-12-28): ad 120255790574680054 is final with no further review; ad 120256998650140054 is in review; Meta states human review is unavailable. Do not resubmit or open duplicates.
+- Record: `docs/GFS_COEX_031_AD_REJECTION.md`, `docs/GFS_COEX_032_META_ESCALATION.md`.

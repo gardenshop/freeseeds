@@ -1,6 +1,6 @@
 # GFS-COEX-031: ad rejections and Meta support escalation (2026-12-28, times PKT)
 
-Status: **prepared, not submitted**. The browser automation server (Chrome DevTools MCP) failed to connect, so no Meta screen was read and no case was opened.
+Status: **superseded by `docs/GFS_COEX_032_META_ESCALATION.md`** (screens read and submissions made on 2026-12-28). The text below is the earlier draft.
 
 ## 1. The two advertisements
 
