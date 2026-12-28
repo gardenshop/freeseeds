@@ -133,7 +133,8 @@ export async function filterInboundForCoexistence<T extends CoexInboundEvent>(en
     const { decision, record } = decideInbound(before, {
       ...(event.referral?.sourceId ? { adReferralSourceId: event.referral.sourceId } : {}),
       allowedAdSourceIds: adSources.includes("*") && event.referral?.sourceId ? [event.referral.sourceId] : adSources,
-      startedByApprovedKeyword: text !== "" && keywords.includes(text),
+      // "*" (owner, 2026-12-28): any customer message starts the flow, as on the original number.
+      startedByApprovedKeyword: keywords.includes("*") || (text !== "" && keywords.includes(text)),
       hasGfsLeadOrOrder: Boolean(existing)
     }, nowIso, config);
     await persist(db, waId, before, record, nowIso).catch(() => false);

@@ -168,6 +168,13 @@ describe("inbound filter (synthetic)", () => {
     expect(r.suppressed).toEqual([{ id: "m3", outcome: "CONVERSATION_NOT_AUTHORIZED" }]);
   });
 
+  it('starts for any message with "*", but never for an unlisted contact before public leads', async () => {
+    const any = env({ COEX_START_KEYWORDS: "*" });
+    expect((await filterInboundForCoexistence(any, db, [inbound("m6", ALLOWED, { payload: { text: { body: "salam" } } })], at(0))).kept.map((e) => e.id)).toEqual(["m6"]);
+    expect((await filterInboundForCoexistence(any, db, [inbound("m7", OTHER)], at(0))).suppressed.map((e) => e.outcome)).toEqual(["COEX_CONTACT_NOT_ALLOWLISTED"]);
+    expect((await filterInboundForCoexistence(env({ COEX_START_KEYWORDS: "*", COEX_PUBLIC_LEADS: "true" }), db, [inbound("m8", OTHER)], at(0))).kept.map((e) => e.id)).toEqual(["m8"]);
+  });
+
   it("answers an approved start keyword and an existing GFS conversation", async () => {
     expect((await filterInboundForCoexistence(env(), db, [inbound("m4")], at(0))).kept.map((e) => e.id)).toEqual(["m4"]);
     sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id) VALUES(?,?)").run("c1", ALLOWED);

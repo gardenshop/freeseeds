@@ -109,7 +109,7 @@ export async function admitCoexistencePayload(db: D1Database, payload: unknown, 
         if (!permitted(waId)) continue;
         const text = message.text?.body?.trim().toLowerCase() ?? "";
         const fromAd = message.referral?.source_type === "ad" && (admission.adSourceIds.includes("*") || admission.adSourceIds.includes(message.referral.source_id ?? ""));
-        if (fromAd || (text && admission.keywords.includes(text)) || await hasChat(waId)) { messages.push(message); people.add(waId); }
+        if (fromAd || admission.keywords.includes("*") || (text && admission.keywords.includes(text)) || await hasChat(waId)) { messages.push(message); people.add(waId); }
       }
       const statuses: unknown[] = [];
       for (const status of (value.statuses ?? []) as Array<{ recipient_id?: unknown }>) {

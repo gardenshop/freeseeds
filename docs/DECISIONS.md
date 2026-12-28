@@ -3771,3 +3771,4 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - GFS-WA-COEX-027 (owner, 2026-12-28): conditional launch approval recorded; vault permissions repaired and recovery rehearsal passed with migrations to 0078; C01-C20 classified in docs/GFS_WA_COEX_027_RELEASE_GATES.md; candidate 5aef449 on staging 3e6ed8d3; production unchanged.
 
 - 2026-12-28 GFS-DELIVERY-BUTTONS-002 (owner): after a shared-fee province button there is no second province list; this replaces the Task149 rule. The province is read from the city, then the address; a list is shown only when neither names one. Applies to both numbers when released.
+- 2026-12-28 GFS-COEX-ANY-MESSAGE-001 (owner): after launch the bot on the second number answers real customers and starts the flow on any message (COEX_PUBLIC_LEADS=true with COEX_START_KEYWORDS=*). A staff reply still pauses the bot; no message is sent to anyone who has not written after launch.
