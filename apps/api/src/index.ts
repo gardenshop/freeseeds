@@ -2216,15 +2216,16 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "NEARBY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a nearby famous place.")).text; else { data.nearbyPlace = text; nextState = "CITY"; reply = (await sessionContent("FIELD_CITY", "Please reply with your city.")).text; } }
   else if (state === "CITY") { if (!guidedFieldIsValid(state, text)) reply = (await sessionContent("VALIDATION", "Please enter a valid city.")).text; else {
       data.city = text;
-      // Task149: the province is never asked again after the city; the flow goes on to the contact number.
+      // A recognized city settles the province; the list is shown only when nothing names one.
       const enabled = ((await db.prepare("SELECT province FROM province_delivery_rates WHERE enabled=1 ORDER BY province").all<{ province: string }>()).results ?? []).map((item) => item.province);
       if (data.provinceGroup && !data.province) {
-        // Only a session started before Task149 still holds a fee group: resolve from city and address; if unclear
-        // it keeps the old one-time clarification. New sessions settle the province at the province step.
+        // A shared-fee button was tapped: resolve from city and address. A province outside that fee is applied and
+        // flagged so the Order Summary says it came from the city.
         const resolved = resolveProvinceFromDetails(enabled, { city: text, address: data.deliveryAddress, nearby: data.nearbyPlace });
-        const inGroup = resolved !== undefined && data.provinceGroup.provinces.some((item) => item.toLowerCase() === resolved.toLowerCase());
-        if (inGroup) { data.province = resolved; delete data.provinceGroup; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text; }
-        else { data.provinceClarify = resolved ? enabled : [...data.provinceGroup.provinces]; nextState = "PROVINCE"; reply = PROVINCE_CLARIFY_TEXT[data.language === "ur" ? "ur" : "en"]; }
+        if (resolved) {
+          if (!data.provinceGroup.provinces.some((item) => item.toLowerCase() === resolved.toLowerCase())) data.provinceCorrectedFrom = data.provinceGroup.provinces.join("/");
+          data.province = resolved; delete data.provinceGroup; nextState = "CONTACT"; reply = (await sessionContent("FIELD_CONTACT_NUMBER", "Please reply with your contact number.")).text;
+        } else { data.provinceClarify = [...data.provinceGroup.provinces]; nextState = "PROVINCE"; reply = PROVINCE_CLARIFY_TEXT[data.language === "ur" ? "ur" : "en"]; }
       } else {
         // A recognized city in another enabled province corrects the earlier choice; the Order Summary shows it.
         const fromCity = data.province ? resolveProvinceFromDetails(enabled, { city: text }) : undefined;
@@ -2263,9 +2264,10 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       else {
         if (members.length === 1) { data.province = members[0]; delete data.provinceGroup; nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text; }
         else {
-          // Task149: the exact province is chosen now, at the province stage, never after the address or city.
-          delete data.province; delete data.provinceGroup; data.provinceClarify = members;
-          nextState = "PROVINCE"; reply = PROVINCE_CLARIFY_TEXT[data.language === "ur" ? "ur" : "en"];
+          // GFS-DELIVERY-BUTTONS-002 (owner, 2026-12-28): the three buttons are enough; no second province list.
+          // The exact province is read from the city (then the address) at the city step.
+          delete data.province; data.provinceGroup = { feePkr: Number(groupFee), provinces: members };
+          nextState = "FULL_NAME"; reply = (await sessionContent("FIELD_FULL_NAME", "Please reply with your full name.")).text;
         }
       }
     } else {

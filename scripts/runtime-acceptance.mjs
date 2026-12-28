@@ -25,6 +25,11 @@ for (let attempt = 0; ; attempt += 1) {
 }
 process.on("exit", () => { try { if (Number(readFileSync(lockFile, "utf8")) === process.pid) rmSync(lockFile, { force: true }); } catch { /* already gone */ } });
 const SECRET = "synthetic-runtime-secret", PHONE = "synthetic-phone-id", OWNER = "admin@example.test";
+// GFS-WA-COEX-026A: the second (coexistence) number, synthetic. A contact listed in routes writes to that number.
+const COEX = { path: "/webhooks/whatsapp-coex", phone: "synthetic-coex-phone-id", secret: "synthetic-runtime-coex-secret" };
+const PRIMARY = { path: "/webhooks/whatsapp", phone: PHONE, secret: SECRET };
+const routes = new Map();
+const COEX_CONTACTS = "923000000301,923000000303,923000000304";
 const persist = mkdtempSync(join(tmpdir(), "gfs-runtime-"));
 const local = ["--local", "--persist-to", persist, "--config", "apps/api/wrangler.v2-local.jsonc"];
 const bin = (await import("node:module")).createRequire(import.meta.url).resolve("wrangler/package.json").replace(/package\.json$/, "bin/wrangler.js");
@@ -74,16 +79,18 @@ const start = (app, port, vars) => {
 };
 const workers = [];
 const startApi = (extra = []) => start("api", 8792, [...extra, ["META_APP_SECRET", SECRET], ["META_ACCESS_TOKEN", "synthetic-runtime-token"], ["META_PHONE_NUMBER_ID", PHONE], ["WHATSAPP_CHECKOUT_MODE", "guided"], ["COD_V1_ENABLED", "true"], ["COD_ROLLOUT_MODE", "PUBLIC"], ["COD_REFERENCE_HMAC_KEY", "synthetic-runtime-hmac-key-0123456789abcdef"],
-    ["WHATSAPP_REACTIVE_RESPONSE_ENABLED", "true"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID", "runtime"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS", "500"], ["WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS", "1"]]);
+    ["WHATSAPP_REACTIVE_RESPONSE_ENABLED", "true"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_ID", "runtime"], ["WHATSAPP_REACTIVE_RESPONSE_BUDGET_CENTS", "500"], ["WHATSAPP_REACTIVE_RESPONSE_MAX_COST_CENTS", "1"],
+    ["COEX_PHONE_NUMBER_ID", COEX.phone], ["COEX_ACCESS_TOKEN", "synthetic-runtime-coex-token"], ["COEX_APP_SECRET", COEX.secret], ["COEX_VERIFY_TOKEN", "synthetic-runtime-verify"], ["COEX_TEST_CONTACTS", COEX_CONTACTS], ["COEX_START_KEYWORDS", "start"]]);
 const stop = () => { for (const child of workers) { try { execSync(process.platform === "win32" ? `taskkill /pid ${child.pid} /T /F` : `kill ${child.pid}`, { stdio: "ignore" }); } catch { /* already stopped */ } } };
 const waitFor = async (url) => { for (let i = 0; i < 180; i += 1) { try { return await fetch(url); } catch { await new Promise((resolve) => setTimeout(resolve, 1000)); } } throw new Error(`NOT_STARTED ${url}`); };
 
 const latencies = [];
 let sequence = 0;
-async function webhook(messages, phone = PHONE, secret = SECRET) {
+async function webhook(messages, phone, secret, route = routes.get(messages[0]?.from) ?? PRIMARY) {
+  phone ??= route.phone; secret ??= route.secret;
   const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: phone }, messages } }] }] });
   const started = performance.now();
-  const response = await fetch(`${API}/webhooks/whatsapp`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}` }, body });
+  const response = await fetch(`${API}${route.path}`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}` }, body });
   await response.arrayBuffer();
   if (response.ok) latencies.push(performance.now() - started);
   return response;
@@ -448,6 +455,85 @@ try {
     const templates = db.prepare("SELECT provider_message_id AS id FROM outbound_messages WHERE provider_message_id LIKE 'wamid.synthetic.template.%'").all().map((row) => row.id.split(".").slice(3, 5).join(" "));
     check("shipment: outside the 24-hour window the approved template is used", templates.join() === "gfs_shipment_delivered en", `found=${templates.join()}`);
     check("shipment: a parcel without verified free delivery gets no notice", count("outbound_messages WHERE kind='SHIPMENT_NOTICE'") === 3);
+  }
+
+  if (!serve) {
+    // GFS-WA-COEX-026A: both numbers against one database and one Admin, in the real Workers.
+    const [coexA, primaryB, both, coexAdvance, primaryAdvance] = ["923000000301", "923000000302", "923000000303", "923000000304", "923000000305"];
+    for (const from of [coexA, both, coexAdvance]) routes.set(from, COEX);
+    const channelOf = (from) => get("SELECT channel FROM order_channels WHERE order_id=?", orderOf(from).id)?.channel ?? "PRIMARY";
+    const ordersBefore = count("orders");
+    await Promise.all([reachReview(coexA, "en"), reachReview(primaryB, "ur")]);
+    await Promise.all([say(coexA, button("CONFIRM_ORDER")), say(primaryB, button("CONFIRM_ORDER"))]);
+    await Promise.all([say(coexA, button("PAY_COD")), say(primaryB, button("PAY_COD"))]);
+    check("unified: concurrent orders from both numbers create exactly two", count("orders") === ordersBefore + 2 && orderOf(coexA).state === "COD_PENDING" && orderOf(primaryB).state === "COD_PENDING", `${count("orders") - ordersBefore} ${orderOf(coexA)?.state} ${orderOf(primaryB)?.state}`);
+    check("unified: each order records the number it came from", channelOf(coexA) === "COEX" && channelOf(primaryB) === "PRIMARY", `${channelOf(coexA)} ${channelOf(primaryB)}`);
+
+    // The same customer on both numbers: two independent chats, no lost state, no second order by replay.
+    await reachReview(both, "en");
+    await say(both, button("CONFIRM_ORDER"));
+    const tap = await say(both, button("PAY_COD"));
+    const settled = { orders: count("orders"), sent: sent() };
+    await webhook([tap]);
+    check("unified: a redelivered tap on the coexistence number changes nothing", count("orders") === settled.orders && sent() === settled.sent);
+    routes.set(both, PRIMARY);
+    await say(both, "START");
+    check("unified: the same customer gets an independent chat on the original number", conversation(both)?.state === "LANGUAGE", conversation(both)?.state);
+    routes.set(both, COEX);
+    await say(both, "START");
+    check("unified: returning to the coexistence number restores that chat", conversation(both)?.state === "COD_PENDING" && count("orders") === settled.orders, conversation(both)?.state);
+
+    const stranger = "923000000399";
+    routes.set(stranger, COEX);
+    const stored = count("whatsapp_events");
+    await webhook([{ from: stranger, id: "rt-stranger", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "START" } }]);
+    check("unified: nothing is stored or answered for a person outside the allowlist", count("whatsapp_events") === stored && !conversation(stranger));
+
+    // Advance payments with receipts on each number, confirmed in the one Admin.
+    const advanceOrder = async (from) => {
+      await reachReview(from, "en");
+      await say(from, button("CONFIRM_ORDER"));
+      await say(from, { type: "list_reply", list_reply: { id: "PAY_ADVANCE", title: "advance" } });
+      await say(from, { type: "list_reply", list_reply: { id: "PAY_JAZZCASH", title: "JazzCash" } });
+      await say(from, "x", { type: "image", text: undefined, image: { id: `synthetic-distinct-${from}`, mime_type: "image/png" } });
+      return orderOf(from);
+    };
+    const paidCoex = await advanceOrder(coexAdvance), paidPrimary = await advanceOrder(primaryAdvance);
+    check("unified: receipts from both numbers await review, not paid", [paidCoex, paidPrimary].every((o) => o.state === "PAYMENT_REVIEW" && o.payment_status !== "PAID"), `${paidCoex.state} ${paidPrimary.state}`);
+    const queue = (await (await adminGet("/api/payments/verify-queue")).json()).payments ?? [];
+    check("unified: both appear in one verification queue", [paidCoex, paidPrimary].every((o) => queue.some((p) => p.orderId === o.id)), JSON.stringify(queue.map((p) => p.orderNumber)));
+    const confirmPayment = async (order, tid) => { const payment = get("SELECT id FROM payments WHERE order_id=?", order.id); return (await adminPost(`/api/payments/${payment.id}/confirm`, { orderId: order.id, reference: tid })).json(); };
+    const first = await confirmPayment(paidCoex, "RT026000111");
+    check("unified: the coexistence payment is confirmed once", first.ok === true && get("SELECT payment_status FROM orders WHERE id=?", paidCoex.id).payment_status === "PAID", JSON.stringify(first));
+    const reused = await confirmPayment(paidPrimary, "RT026000111");
+    check("unified: a Transaction ID cannot be reused across numbers", reused.error === "TRANSACTION_REFERENCE_DUPLICATE" && get("SELECT payment_status FROM orders WHERE id=?", paidPrimary.id).payment_status !== "PAID", JSON.stringify(reused));
+
+    // Full lifecycle: article numbers, tracking, labels, dispatch, money order.
+    const a = orderOf(coexA), b = orderOf(primaryB);
+    const allocated = await (await adminPost("/api/tracking-references", { orderIds: [a.id, b.id], confirmation: "ALLOCATE 2" })).json();
+    const references = (allocated.results ?? []).map((item) => item.reference);
+    check("unified: article numbers from both numbers never collide", references.length === 2 && new Set(references).size === 2, JSON.stringify(allocated));
+    const moveOrder = (o, from, to) => adminPost(`/api/orders/${o.id}/transition`, { from, to, confirmation: o.order_number });
+    const track = (o, number) => adminPost(`/api/orders/${o.id}/tracking`, { trackingNumber: number, confirmation: o.order_number });
+    for (const o of [a, b]) await moveOrder(o, "COD_PENDING", "PACKING");
+    const tracked = (await track(a, "VPL00000031")).status, clash = (await track(b, "VPL00000031")).status, other = (await track(b, "VPL00000032")).status;
+    check("unified: one tracking number cannot serve two orders", tracked === 200 && clash !== 200 && other === 200, `${tracked} ${clash} ${other}`);
+    for (const o of [a, b]) {
+      const image = await adminGet(`/api/orders/${o.id}/customer-label`);
+      const svg = await image.text();
+      check(`unified: customer label for the ${channelOf(o === a ? coexA : primaryB)} order`, image.status === 200 && svg.includes(o === a ? "VPL00000031" : "VPL00000032"), String(image.status));
+      await moveOrder(o, "PACKING", "DISPATCHED");
+      await moveOrder(o, "DISPATCHED", "DELIVERED");
+      await moveOrder(o, "DELIVERED", "COLLECTION_PENDING");
+    }
+    const gross = get("SELECT quoted_total_pkr AS gross FROM cod_order_details WHERE order_id=?", a.id).gross;
+    const settlement = await (await adminPost(`/api/orders/${a.id}/mark-payment-received`, { confirmation: a.order_number, confirmed: true, moNumber: "SYNTHETIC-MO-COEX", amountPkr: gross - 75, collectedAmountPkr: gross, commissionPkr: 75, trackingNumber: "VPL00000031", evidenceReference: "SYNTHETIC-SLIP-COEX" })).json();
+    check("unified: the coexistence COD order settles", settlement.ok === true && get("SELECT state FROM orders WHERE id=?", a.id).state === "PAID", JSON.stringify(settlement));
+    const list = async (source) => (await (await adminGet(`/api/orders?tab=all&pageSize=100${source ? `&source=${source}` : ""}`)).json());
+    const [all, onlyCoex, onlyPrimary] = [await list(""), await list("COEX"), await list("PRIMARY")];
+    const numbers = (data) => data.orders.map((o) => o.orderNumber);
+    check("unified: one Admin lists both and filters by source", [a, b].every((o) => numbers(all).includes(o.order_number)) && numbers(onlyCoex).includes(a.order_number) && !numbers(onlyCoex).includes(b.order_number) && numbers(onlyPrimary).includes(b.order_number) && !numbers(onlyPrimary).includes(a.order_number) && onlyCoex.total + onlyPrimary.total === all.total, `${all.total}=${onlyCoex.total}+${onlyPrimary.total}`);
+    check("unified: analytics loads with both sources", (await adminGet("/api/analytics")).status === 200);
   }
 
   const sorted = [...latencies].sort((a, b) => a - b);

@@ -204,6 +204,19 @@ describe("orders from both numbers in one Admin (synthetic)", () => {
     expect(events.slice(1)).toEqual([{ waba: "waba-coex", name: "LeadSubmitted", auth: "Bearer coex-capi" }]);
   });
 
+  it("goes inert when the coexistence setting is emptied, keeping the original number and Admin working", async () => {
+    await codOrder("/webhooks/whatsapp-coex", TESTER);
+    codExtra = { ...codExtra, COEX_PHONE_NUMBER_ID: "" };
+    const before = count("whatsapp_events");
+    sends = [];
+    expect((await post("/webhooks/whatsapp-coex", TESTER, "start")).status).toBeGreaterThanOrEqual(400);
+    expect(sends).toEqual([]);
+    expect(count("whatsapp_events")).toBe(before);
+    await codOrder("/webhooks/whatsapp", "920000000077");
+    expect(repliesFrom().every((from) => from === "PRIMARY")).toBe(true);
+    expect((await adminOrders("")).orders.map((order) => order.source).sort()).toEqual(["Coexistence", "Original WhatsApp"]);
+  });
+
   it("lets a customer order again once the COD money is recorded", async () => {
     await codOrder("/webhooks/whatsapp-coex", TESTER);
     expect(chat()?.state).toBe("COD_PENDING");

@@ -811,3 +811,20 @@ No production test runs during the freeze. Before any future authorized producti
 - Synthetic or staging orders are never copied into production, and the staging Worker is never bound to the production database.
 - Before every release that touches the order flow, content, prices or settings: full regression and `node scripts/coex/flow-parity.mjs <live commit> --side candidate` and `--side unified`, with every difference explained.
 - Active ads stay read-only (GFS-ADS-READONLY-001).
+
+## GFS-COEX-FREEZE-RELEASE-GATE-001 (owner, GFS-WA-COEX-026A, 2026-12-28; permanent)
+
+- The Task151 production freeze stays in force until every mandatory pre-release gate in `docs/GFS_WA_COEX_026A_RELEASE_GATES.md` is PASS and the owner approves the exact commit and bundle hashes. No agent lifts it, and no freeze exception is requested while a gate is PENDING, PARTIAL, BLOCKED or FAILED.
+- Before approval there is no production deployment, migration, traffic switch, webhook change or campaign publication. QA, the runtime harness and coexistence staging stay isolated; their orders are never copied into production.
+- Synthetic, runtime, QA or mock evidence is never reported as real handset acceptance.
+- Unified Admin: both numbers save into one database and one Admin, proven for concurrent orders, the same customer on both numbers, payment review, tracking, labels, dispatch and settlement.
+- Release order after approval: additive migrations, API and Admin restricted to authorized testers, verification of both numbers, takeover, payments, tracking and messaging charges; any critical failure stops traffic and rolls back (never reverse D1).
+- Public coexistence ad traffic and campaign publication need a second approval after production verification. Existing active campaigns stay unchanged.
+- Rollback must be proven before approval: live code passes on the upgraded schema, and the coexistence settings can be emptied without a deploy of new code.
+
+## GFS-COEX-027-LAUNCH-APPROVAL-001 (owner, GFS-WA-COEX-027, 2026-12-28; this release only)
+
+- The owner approved: backup vault permission repair, project authentication, staging tests, and, only after every launch-critical gate passes, the Task151 freeze exception, production integration and publication of "GFS WhatsApp Coexistence Seasonal Leads 001" (Leads, WhatsApp +923124093162, maximize leads through messaging, broad, highest volume, no cost goal, PKR 1,000 daily, dataset 1618774386685895 only if verified eligible).
+- Order: deploy restricted to testers, verify both live numbers and Admin, genuine test orders, then ad-originated traffic, then publication. A defect means stop, repair, retest; rollback at once if existing operations are affected.
+- Critical gates are never waived or reported PASS without evidence. Classification: `docs/GFS_WA_COEX_027_RELEASE_GATES.md`.
+- Active ads stay unchanged; no budget increase, no traffic redirection. The approval is used up by this release and does not extend to any other change.
