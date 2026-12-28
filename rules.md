@@ -848,3 +848,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Unrelated ads stay read-only. A rejection is never a reason to change working production logic.
 - Status (COEX-032, 2026-12-28): ad 120255790574680054 is final with no further review; ad 120256998650140054 is in review; Meta states human review is unavailable. Do not resubmit or open duplicates.
 - Record: `docs/GFS_COEX_031_AD_REJECTION.md`, `docs/GFS_COEX_032_META_ESCALATION.md`.
+
+## GFS-META-TRADE-EVIDENCE-001 (owner, GFS-COEX-033, 2026-12-28; permanent, protected)
+
+- Trade evidence shown to Meta states its basis: verified production record, seller ledger, or owner statement. Leads, order records, confirmed orders, prepared labels, booked, delivered and returned are never merged or relabelled.
+- "Dispatched" needs Post Office acceptance or booking proof; a prepared label or ledger row is not proof. Delivery confirmation is not required to show dispatch.
+- Original dispatch files, parcel codes, names, addresses, phone numbers and financial records never enter Git. Keep them in owner-ACL storage; share only aggregates or redacted samples, through official private channels.
+- No invented certification, endorsement or complaint-free claim. A wrong figure already sent is corrected on the same request.
+- One individual review per eligible rejected ad; never resubmit a pending or final one; follow up on the same support matter, no duplicate requests. No replacement ad to get around a decision.
+- Record: `docs/GFS_COEX_033_ALL_ADS_AND_EVIDENCE.md`.
