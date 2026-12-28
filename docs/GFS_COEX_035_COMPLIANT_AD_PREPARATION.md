@@ -71,3 +71,13 @@ Tariffs in production match: seeds 0; delivery 250/300/350; COD 125; fertilizer 
 4. With the leads goal Meta attaches a form (default asks name and email), separate from the order flow. Owner decision pending.
 
 Changing any production message or image needs separate authorization under the freeze. Handset and end-to-end tests of the new draft's entry are **not run**.
+
+## Update: owner direction (28 Dec, supersedes the draft-ad and primary-text rows above)
+
+- Owner decision: use the creative of the previous campaign (the four videos) with owner-supplied Urdu and English primary text; the separate picture preview is dropped.
+- Draft ad: GFS_SP002_AD_VIDEO `120257004686360054`, OFF, In draft, not published. The empty placeholder ad `120257004431260054` was deleted.
+- Primary text: owner's Urdu then English, one field. It states packets PKR 0, delivery 250/300/350, COD fee 125, optional fertilizer 250, total shown before order confirmation, WhatsApp number.
+- Headline: "Seasonal Vegetable Seed Promotion" (replaced "Free Seeds, Delivery Charges Apply"). Description "Order Now" unchanged.
+- Welcome message: owner's saved "GFS Seasonal Welcome" (delivery Rs.250-350; COD fee not stated). Pre-filled message unchanged.
+- Known difference from GFS-META-TRANSPARENT-PROMOTION-001: the videos headline five free packets without amounts, and the welcome message omits the COD fee. Owner's choice; rejection risk stated.
+- The rejected ad and its campaign were not changed (copied only).
