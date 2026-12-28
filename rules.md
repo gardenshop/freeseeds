@@ -865,3 +865,9 @@ No production test runs during the freeze. Before any future authorized producti
 - Never "completely free", "pay only delivery" or charges without amounts; no unsupported value claims or false urgency. Show the actual seed packets.
 - A change to a price updates all four places together. Do not publish a new ad before pending reviews are decided, or resubmit a substantially identical rejected ad.
 - Record: `docs/GFS_COEX_035_COMPLIANT_AD_PREPARATION.md`.
+
+## GFS-META-SINGLE-VARIABLE-AD-TEST-001 (owner, GFS-COEX-036, 2026-12-28; permanent)
+
+- To compare ads, duplicate the whole source campaign; only the primary text is the intentional variable. Do not accept Meta's pre-ticked duplication recommendations.
+- The source stays read-only. Verify by export after reload and record every remaining difference.
+- Record: `docs/GFS_COEX_036_DUPLICATE_PARITY.md`.

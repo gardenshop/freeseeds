@@ -3779,3 +3779,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - 2026-12-28 GFS-COEX-034 (owner): business-model clarification sent in the existing Meta conversation; assistant says the promotion is not a prohibited product and the problem is presentation; 7 reviews pending, 1 upheld, no human review, no case reference.
 
 - 2026-12-28 GFS-COEX-035: unpublished draft "Seasonal Seed Promotion 002" prepared (OFF, awaiting real packet photo and review outcomes); added GFS-META-TRANSPARENT-PROMOTION-001.
+
+- 2026-12-28 GFS-COEX-036: compare ads by duplicating the whole campaign and changing only the primary text; the copy stays unpublished.
