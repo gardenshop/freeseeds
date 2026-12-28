@@ -1,6 +1,6 @@
 # GFS-WA-COEX-027: launch gates and acceptance register (2026-12-28)
 
-Status: **NO-GO**. Production unchanged (API `bdfd391b`, Admin `c90a8ad6`, schema 0076). Candidate `5aef449`. Campaign unpublished.
+Status: **NO-GO**. Production unchanged (API `bdfd391b`, Admin `c90a8ad6`, schema 0076). Candidate `46737c8` (adds GFS-DELIVERY-BUTTONS-002); coexistence staging version `8f64d08d`. Campaign unpublished.
 
 This register also serves as the register named by GFS-COEX-FREEZE-RELEASE-GATE-001.
 
@@ -8,16 +8,16 @@ This register also serves as the register named by GFS-COEX-FREEZE-RELEASE-GATE-
 
 | Gate | State | Evidence |
 |---|---|---|
-| Full regression | PASS | 1,534/1,534 (synthetic) |
+| Full regression | PASS | 1,534/1,534 on `46737c8` (synthetic) |
 | Parity with live, original number | PASS | 232/232 steps identical (synthetic) |
 | Parity with live, coexistence route | PASS | only the start rule differs (synthetic) |
 | Live code on the upgraded schema | PASS | 1,400 pass unedited; the migration-list file passes 50/50 with only 0077 and 0078 added to its list in a temporary copy |
 | Recovery rehearsal, migrations 0054-0078 | PASS | verified 0053 backup: integrity ok, 0 foreign-key violations, objects and totals unchanged |
 | Backup vault access | PASS | owner, SYSTEM and Administrators only; 22/22 file hashes unchanged. The vault is a junction to F:, which GFS-STORAGE-ALLOCATION-001 does not allow; open |
-| Unified Admin, both numbers, real Workers | RUNNING | runtime harness with two-number journeys |
-| Isolated QA for the new API bundle | RUNNING | |
-| Live handset acceptance (critical rows below) | BLOCKED | tester reply cap has 12 of 50 left; handset actions needed |
-| Rollback | PARTIAL | schema compatibility proven; the settings-off step is not rehearsed |
+| Unified Admin, both numbers, real Workers | PASS | runtime harness 147/147 on `46737c8` (mocked Meta) |
+| Isolated QA for the new API bundle | RUNNING | version `b64dd18b` |
+| Live handset acceptance (critical rows below) | PARTIAL | journeys below; Business App checks still open |
+| Rollback | PASS (synthetic) | schema compatibility proven; emptying the coexistence setting leaves the original number and Admin working (unit test) |
 | Production settings and webhook for the second number | PENDING | after the gates above |
 
 ## C01-C20
@@ -47,4 +47,18 @@ Critical means a failure would lose orders, message the wrong person, charge mon
 | C19 No history import | Critical | PENDING (mock pass; disabled in code) | privacy |
 | C20 | as recorded in COEX-022 | PASS | |
 
-Also critical and not yet run live on the candidate: English and Urdu COD and Advance journeys, each enabled payment method, returning customer and repeat order.
+## Live journeys on coexistence staging (registered tester, 2026-12-28)
+
+| Journey | Result |
+|---|---|
+| English fertilizer COD | PASS on `5aef449` |
+| Urdu seeds COD, shared-fee button, city gives the province | PASS on `46737c8` |
+| English Advance, JazzCash, receipt, Admin approval to PAID | PASS on `46737c8` |
+| Urdu Advance, Easypaisa, receipt, Admin approval to PAID | PASS on `46737c8` |
+
+Receipts were labelled synthetic images; no money moved. Meta pricing observed: 0 paid messages, cost 0 (last reading 15:06 PKT).
+
+## Findings, both pre-existing shared behaviour
+
+- A repeat customer's record carries no WhatsApp ID, so the "payment received" confirmation is skipped with `PAYMENT_CONFIRMATION_RECIPIENT_UNVERIFIED`. First-order confirmation on the coexistence number is therefore not yet proven live. Follow-up.
+- With two advance orders open, a receipt is kept for manual matching; typing the order number does not attach it. Sending the receipt again after one order is paid attaches it. Follow-up.
