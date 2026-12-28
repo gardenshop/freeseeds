@@ -26,12 +26,12 @@ Critical means a failure would lose orders, message the wrong person, charge mon
 
 | Gate | Class | State | Why |
 |---|---|---|---|
-| C01 Business App stays connected | Critical | PARTIAL | the number must stay usable by staff |
+| C01 Business App stays connected | Critical | PASS | staff sent from the Business App on 2026-12-28 while the API stayed connected |
 | C02 Chat history accessible | Noncritical | PENDING | the bot neither reads nor writes history |
 | C03 Incoming on both | Critical | PARTIAL | staff must see what customers send |
 | C04 API replies appear in app | Critical | PENDING | needed to supervise and take over |
-| C05 Manual replies reach customer | Critical | PENDING | human support |
-| C06 Manual replies produce echoes | Critical | PENDING (mock pass) | takeover depends on the echo |
+| C05 Manual replies reach customer | Critical | PASS | manual reply reached the tester handset, 15:32 PKT |
+| C06 Manual replies produce echoes | Critical | PASS | staging received and applied the echo, 15:32 PKT |
 | C07 Manual reply after 24 h | Noncritical | PENDING | Business App behaviour; needs elapsed time; the bot sends nothing here |
 | C08 After free window | Noncritical | PENDING | same; automated sends outside the window are blocked in code and tested synthetically |
 | C09 No API charge for manual messages | Critical | PENDING | unexpected charges |
@@ -40,9 +40,9 @@ Critical means a failure would lose orders, message the wrong person, charge mon
 | C12 Calls stay in app | Noncritical | PENDING | the bot handles no calls |
 | C13 Web and companions | Noncritical | PENDING | staff convenience |
 | C14 Catalogue, status, labels, quick replies | Noncritical | PENDING | Business App features the bot does not use |
-| C15 Takeover stops the bot | Critical | PENDING (mock pass) | bot must not talk over staff |
+| C15 Takeover stops the bot | Critical | PASS | the tester's next message was recorded as SUPPRESSED_COEX and nothing was sent |
 | C16 Existing chats trigger no automation | Critical | PENDING (mock pass) | unrelated chats |
-| C17 Receipts and media | Critical | PENDING (mock pass) | payments |
+| C17 Receipts and media | Critical | PASS | tester receipts were stored and approved for both methods; payment QR delivered and read |
 | C18 Production number unchanged | Critical | PASS (documentary, re-verify after release) | |
 | C19 No history import | Critical | PENDING (mock pass; disabled in code) | privacy |
 | C20 | as recorded in COEX-022 | PASS | |
