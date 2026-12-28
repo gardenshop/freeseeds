@@ -4,10 +4,11 @@
 import { evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type WhatsAppProvider } from "@gfs/core";
 import { dispatchShipmentNotifications, NoticeNotSent, readLabelMedia, SHIPMENT_TEMPLATE_APPROVAL, type LabelMedia, type ShipmentTemplate } from "./postal-sync";
 
-export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendText" | "sendImage" | "sendTemplate">, now = new Date(), options: { templatesEnabled?: boolean } = {}) {
+export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendText" | "sendImage" | "sendTemplate">, now = new Date(), options: { templatesEnabled?: boolean; useChat?: (orderId: string) => Promise<void> } = {}) {
   const recipients = new Map<string, { waId: string; customerId: string }>();
   return dispatchShipmentNotifications(db, {
     async recipient(orderId) {
+      await options.useChat?.(orderId);
       // Test-held, cancelled, archived and owner-attested historical orders are never messaged.
       const order = await db.prepare(`SELECT o.order_number,o.customer_id,${orderChatWaIdSql("c")} AS wa_id,cod.quoted_total_pkr AS cod_total FROM orders o
         JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id

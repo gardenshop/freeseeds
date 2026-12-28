@@ -1,11 +1,21 @@
 // GFS-WA-UNIFIED-ORDER-FLOW-001. One order engine and database serve two WhatsApp numbers. Each number keeps its own
 // chat (state, free-window evidence, service window) for the same customer; replies leave from the number the customer
 // last wrote to; every order records the number it was placed on. Inert unless COEX_PHONE_NUMBER_ID is configured.
+import { orderChatWaIdSql } from "@gfs/core";
+
 export type Channel = "PRIMARY" | "COEX";
 
 export async function activeChannel(db: D1Database, waId: string): Promise<Channel> {
   const row = await db.prepare("SELECT channel FROM conversation_channels WHERE wa_id=?").bind(waId).first<{ channel: Channel }>();
   return row?.channel ?? "PRIMARY";
+}
+
+/** Records which number each ad click arrived on. The first record wins. */
+export async function recordClickChannels(db: D1Database, events: ReadonlyArray<{ payload: unknown }>, channel: Channel): Promise<void> {
+  for (const event of events) {
+    const clid = (event.payload as { referral?: { ctwa_clid?: unknown } } | null)?.referral?.ctwa_clid;
+    if (typeof clid === "string" && clid) await db.prepare("INSERT OR IGNORE INTO ctwa_click_channels(ctwa_clid,channel,created_at) VALUES(?,?,?)").bind(clid, channel, new Date().toISOString()).run();
+  }
 }
 
 /** Records the number of the order the chat is on. The first record wins. */
@@ -14,6 +24,20 @@ export async function tagOrderChannel(db: D1Database, waId: string, phoneNumberI
   await db.prepare(`INSERT OR IGNORE INTO order_channels(order_id,channel,phone_number_id,created_at)
     SELECT o.id,?,?,? FROM whatsapp_conversations c JOIN orders o ON o.id=json_extract(c.state_data,'$.orderId') WHERE c.wa_id=?`)
     .bind(channel, phoneNumberIds[channel], new Date().toISOString(), waId).run();
+}
+
+/**
+ * Loads the chat of the number an order was placed on before anything about that order is sent, so the message leaves
+ * from that number and is judged by that number's free window. Takes an order or order-intent id. An order with no
+ * record predates the second number, unless the current chat is still on it (recorded just after its first replies).
+ */
+export async function useOrderChat(db: D1Database, id: string, phoneNumberIds: Record<Channel, string>): Promise<void> {
+  const order = await db.prepare(`SELECT o.id,${orderChatWaIdSql("c")} AS wa_id,(SELECT oc.channel FROM order_channels oc WHERE oc.order_id=o.id) AS channel
+    FROM orders o JOIN customers c ON c.id=o.customer_id
+    WHERE o.id=? OR o.id=(SELECT order_id FROM order_confirmation_intents WHERE intent_id=?) LIMIT 1`).bind(id, id).first<{ id: string; wa_id: string | null; channel: Channel | null }>();
+  if (!order?.wa_id) return;
+  if (!order.channel && await db.prepare("SELECT 1 AS yes FROM whatsapp_conversations WHERE wa_id=? AND json_extract(state_data,'$.orderId')=?").bind(order.wa_id, order.id).first()) return;
+  await switchChannel(db, order.wa_id, order.channel ?? "PRIMARY", phoneNumberIds);
 }
 
 /**

@@ -20,7 +20,7 @@ import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderB
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
-import { activeChannel, admitCoexistencePayload, routeByChannel, switchChannel, tagOrderChannel, type Channel } from "./whatsapp-channels";
+import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -64,6 +64,8 @@ type Env = {
     COEX_BUSINESS_NUMBER?: string;
     COEX_AUTO_RESUME?: string;
     META_WABA_ID?: string;
+    META_COEX_WABA_ID?: string;
+    META_COEX_CAPI_TOKEN?: string;
     META_FLOW_ID?: string;
     WEBHOOK_VERIFY_TOKEN?: string;
     META_APP_SECRET?: string;
@@ -179,6 +181,9 @@ function coexEnvironment(env: Env["Bindings"]): Env["Bindings"] {
 }
 
 /** A human owns the chat: applies only to a chat that is on the coexistence number. */
+/** Set only when a second number is configured. */
+const orderChat = (env: Env["Bindings"]) => env.COEX_PHONE_NUMBER_ID ? (orderId: string) => useOrderChat(env.DB, orderId, channelIds(env)) : undefined;
+
 async function humanOwned(env: Env["Bindings"], waId: string, nowIso: string): Promise<boolean> {
   const coexistence = coexEnabled(env) || Boolean(env.COEX_PHONE_NUMBER_ID && await activeChannel(env.DB, waId) === "COEX");
   return coexistence && chatOwnedByHuman(env, env.DB, waId, nowIso);
@@ -2970,7 +2975,8 @@ app.post("/webhooks/whatsapp", async (c) => {
   });
   if (c.env.COEX_PHONE_NUMBER_ID && !testMode) {
     const channel: Channel = c.env.COEX_INBOUND === "true" ? "COEX" : "PRIMARY";
-    for (const from of new Set(activeInbound.map((event) => event.from))) await switchChannel(c.env.DB, from, channel, channelIds(c.env));
+    // Delivery and pricing receipts belong to the chat of the number they arrived on.
+    for (const from of new Set([...activeInbound.map((event) => event.from), ...statusRecipientIds(payload)])) await switchChannel(c.env.DB, from, channel, channelIds(c.env));
   }
   // GFS-WA-COEX-005: default-deny automation gate and human takeover. Every refused message gets a named terminal outcome.
   if (coexEnabled(c.env) && !testMode && activeInbound.length > 0) {
@@ -2991,6 +2997,7 @@ app.post("/webhooks/whatsapp", async (c) => {
   }
   await persistInboundConversationActivity(c.env.DB, testMode ? activeInbound : activeInbound.filter((event) => event.kind !== "unsupported"));
   if (c.env.DB && !testMode) await recordCtwaTouches(c.env.DB, activeInbound);
+  if (c.env.DB && !testMode && c.env.COEX_PHONE_NUMBER_ID) await recordClickChannels(c.env.DB, activeInbound, c.env.COEX_INBOUND === "true" ? "COEX" : "PRIMARY");
   if (c.env.DB) {
     for (const receipt of parseWhatsAppDeliveryReceipts(payload)) {
       const intents = await c.env.DB.prepare(`SELECT intent_id FROM order_confirmation_intents
@@ -3486,7 +3493,7 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
     const phoneMatchPageId = env.META_PAGE_ID;
     if (dryRun) await runCapiDryRun(env.DB, env.META_WABA_ID ?? "", now);
     if (live) {
-      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, maxPerRun: Number(env.META_CAPI_MAX_PER_RUN), maxPerHour: Number(env.META_CAPI_MAX_PER_HOUR), phoneMatchPageId }, now);
+      const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, coexWabaId: env.META_COEX_WABA_ID, coexToken: env.META_COEX_CAPI_TOKEN, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, maxPerRun: Number(env.META_CAPI_MAX_PER_RUN), maxPerHour: Number(env.META_CAPI_MAX_PER_HOUR), phoneMatchPageId }, now);
       // eslint-disable-next-line no-console
       if (outcome.sent || outcome.failed || outcome.unknown) console.log(JSON.stringify({ capi: outcome }));
     }
@@ -3563,7 +3570,7 @@ export default {
          // A label or notice failure never touches payment, COD or the article number.
          try{
            await prepareLabelRenderer((await import("@resvg/resvg-wasm/index_bg.wasm")).default as unknown as WebAssembly.Module);
-           const fulfilled=await runOrderFulfillment(env.DB,env.RECEIPTS,whatsappProvider(env),{from:env.TRACKING_AUTO_ALLOCATION_FROM,sender:env.LABEL_SENDER,noticeFrom:env.ORDER_FULFILLMENT_NOTICE_FROM,now:intentNow});
+           const fulfilled=await runOrderFulfillment(env.DB,env.RECEIPTS,whatsappProvider(env),{useChat:orderChat(env),from:env.TRACKING_AUTO_ALLOCATION_FROM,sender:env.LABEL_SENDER,noticeFrom:env.ORDER_FULFILLMENT_NOTICE_FROM,now:intentNow});
            // eslint-disable-next-line no-console -- counts only
            if(fulfilled.failed||fulfilled.retry)console.error("ORDER_FULFILLMENT_ATTENTION",fulfilled.failed,fulfilled.retry);
            await purgeDeliveredLabels(env.DB,env.RECEIPTS,{now:intentNow});
@@ -3581,7 +3588,7 @@ export default {
        catch{console.error("POSTAL_SCHEDULER_FAILED");}
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
          try{
-           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true"});
+           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{useChat:orderChat(env),templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true"});
            // eslint-disable-next-line no-console -- an unsent or uncertain notice must be visible; counts only
            if(notices.unknown||notices.failedBeforeSend)console.error("SHIPMENT_NOTICE_NOT_CONFIRMED",notices.unknown,notices.failedBeforeSend);
          }
@@ -3682,6 +3689,7 @@ export default {
       try {
         if (!env.DB) { message.retry({ delaySeconds: 60 }); continue; }
         if(!(await recoveryAccountingAvailable(env.DB))){message.retry({delaySeconds:300});continue;}
+        if (env.COEX_PHONE_NUMBER_ID && message.body.kind.startsWith("WHATSAPP_")) await useOrderChat(env.DB, message.body.entityId, channelIds(env));
         const job = await env.DB.prepare("SELECT status,attempts,created_at,updated_at,last_error,payload_json FROM outbox_jobs WHERE idempotency_key=?").bind(message.body.idempotencyKey).first<{ status:string;attempts:number;created_at:string;updated_at:string;last_error:string|null;payload_json:string }>();
         if (!job) {
           const orphanedAt = new Date().toISOString();

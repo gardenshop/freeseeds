@@ -57,7 +57,7 @@ async function labelInput(db: D1Database, orderId: string, article: string, send
     city: text(row.city), province: text(row.province), contact: text(row.contact_number), collectPkr, tracking: article, sender, assignedArticle: true };
 }
 
-async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendImage">, job: Job, sender: string, nowDate: Date, summary: FulfillmentSummary, evaluate: Evaluate, noticeFrom: string | undefined) {
+async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendImage">, job: Job, sender: string, nowDate: Date, summary: FulfillmentSummary, evaluate: Evaluate, noticeFrom: string | undefined, useChat?: (orderId: string) => Promise<void>) {
   const now = nowDate.toISOString(), orderId = job.entity_id;
   let payload: { article?: string; allocatedAt?: string; sha256?: string; r2Key?: string } = {};
   try { payload = JSON.parse(job.payload_json); } catch { /* handled below */ }
@@ -92,6 +92,7 @@ async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsApp
     return;
   }
   // Messaging is separate from generation: the label exists whether or not a message may go.
+  await useChat?.(orderId);
   const order = await db.prepare(`SELECT o.order_number,o.customer_id,${orderChatWaIdSql("c")} AS wa_id FROM orders o JOIN customers c ON c.id=o.customer_id
     WHERE o.id=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.state NOT IN ('CANCELLED','EXPIRED')`).bind(orderId).first<{ order_number: string; customer_id: string; wa_id: string | null }>();
   const suppress = async (reason: string) => { await finish("SUPPRESSED", reason); await audit(db, "ORDER_FULFILLMENT_NOTICE_SUPPRESSED", orderId, { reason, article: current.article }, now); summary.suppressed += 1; };
@@ -124,7 +125,7 @@ async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsApp
   }
 }
 
-export async function runOrderFulfillment(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendImage">, options: { from: string; sender: string; now?: Date; limit?: number; evaluate?: Evaluate; noticeFrom?: string }): Promise<FulfillmentSummary> {
+export async function runOrderFulfillment(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendImage">, options: { from: string; sender: string; now?: Date; limit?: number; evaluate?: Evaluate; noticeFrom?: string; useChat?: (orderId: string) => Promise<void> }): Promise<FulfillmentSummary> {
   const nowDate = options.now ?? new Date(), now = nowDate.toISOString(), limit = Math.min(Math.max(options.limit ?? 5, 1), 20);
   const summary: FulfillmentSummary = { queued: 0, generated: 0, sent: 0, suppressed: 0, failed: 0, retry: 0 };
   if (!Number.isFinite(Date.parse(options.from)) || !options.sender.trim()) return summary;
@@ -136,7 +137,7 @@ export async function runOrderFulfillment(db: D1Database, bucket: R2Bucket, prov
   for (const job of jobs.results ?? []) {
     const claimed = await db.prepare("UPDATE outbox_jobs SET status='PROCESSING',updated_at=? WHERE id=? AND status IN ('PENDING','RETRY')").bind(now, job.id).run();
     if (!Number(claimed.meta?.changes ?? 0)) continue;
-    await process(db, bucket, provider, job, options.sender, nowDate, summary, options.evaluate ?? ((d, wa, locale, at) => evaluateStoredFreeWhatsAppOutbound(d, wa, locale, at)), options.noticeFrom);
+    await process(db, bucket, provider, job, options.sender, nowDate, summary, options.evaluate ?? ((d, wa, locale, at) => evaluateStoredFreeWhatsAppOutbound(d, wa, locale, at)), options.noticeFrom, options.useChat);
   }
   return summary;
 }

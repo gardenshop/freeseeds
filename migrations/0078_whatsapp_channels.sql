@@ -24,3 +24,10 @@ CREATE TABLE IF NOT EXISTS order_channels (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS order_channels_channel_idx ON order_channels(channel, order_id);
+
+-- The number an ad click arrived on. A click is reported only for an order placed on that same number.
+CREATE TABLE IF NOT EXISTS ctwa_click_channels (
+  ctwa_clid TEXT PRIMARY KEY,
+  channel TEXT NOT NULL CHECK (channel IN ('PRIMARY','COEX')),
+  created_at TEXT NOT NULL
+);

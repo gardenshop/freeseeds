@@ -21,6 +21,8 @@ export type CapiOrderRow = {
   ad_referral: number;
   submitted_at: string | null;
   ctwa_clid: string | null;
+  /** The number the order was placed on; absent means the original number. */
+  order_channel?: string | null;
   review_state: string | null;
   approved_amount: number | null;
   approved_at: string | null;
@@ -49,6 +51,8 @@ export type CapiSettings = {
   token?: string;
   datasetId?: string;
   wabaId?: string;
+  /** The second number's WhatsApp account and token. Without the account its orders are not reported. */
+  coexWabaId?: string; coexToken?: string;
   startAt?: string;
   testEventCode?: string;
   /** Most events one run may attempt. */
@@ -146,7 +150,10 @@ const OPTED_OUT = `(EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.
 // Orders without that record: the customer row's own wa_id and an ad click no older than seven days at order time.
 const ROW_CLICK = `(SELECT t.ctwa_clid FROM ctwa_attribution_touches t WHERE t.wa_id=ltrim(c.wa_id,'+') AND t.ctwa_clid IS NOT NULL AND t.source_type='ad'
         AND t.received_at<=o.created_at AND julianday(o.created_at)-julianday(t.received_at)<=7 ORDER BY t.received_at DESC LIMIT 1)`;
-const ORDER_CLICK = `CASE WHEN i.id IS NULL THEN ${ROW_CLICK} ELSE json_extract(i.metadata_json,'$.ctwaClid') END`;
+const ORDER_CHANNEL = "COALESCE((SELECT oc.channel FROM order_channels oc WHERE oc.order_id=o.id),'PRIMARY')";
+// A click belongs to the number it arrived on, so it is never reported under the other number's WhatsApp account.
+const ORDER_CLICK = `(SELECT picked.clid FROM (SELECT CASE WHEN i.id IS NULL THEN ${ROW_CLICK} ELSE json_extract(i.metadata_json,'$.ctwaClid') END AS clid) picked
+  WHERE COALESCE((SELECT k.channel FROM ctwa_click_channels k WHERE k.ctwa_clid=picked.clid),'PRIMARY')=${ORDER_CHANNEL})`;
 // A customer row that names a different WhatsApp user than the record is never attributed.
 const SAME_SENDER = `(i.id IS NULL OR c.wa_id IS NULL OR ltrim(c.wa_id,'+')=${IDENTITY_WA})`;
 
@@ -166,7 +173,7 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
       p.review_state,p.approved_amount,p.approved_at,
       h.received_amount_pkr AS historical_amount,h.received_at AS historical_received_at,
       rcv.gross_pkr AS rcv_gross,COALESCE(actual.receipt_date,rcv.payment_date) AS rcv_date,CASE WHEN actual.order_id IS NOT NULL THEN 'ACTUAL' ELSE rcv.payment_date_basis END AS rcv_basis,
-      ${CAPI_EVIDENCE_SQL},${ORDER_CLICK} AS ctwa_clid
+      ${CAPI_EVIDENCE_SQL},${ORDER_CLICK} AS ctwa_clid,${ORDER_CHANNEL} AS order_channel
     FROM orders o
     JOIN customers c ON c.id=o.customer_id
     ${IDENTITY_JOIN}
@@ -175,7 +182,6 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
     LEFT JOIN historical_rcv_settlements rcv ON rcv.order_id=o.id
     LEFT JOIN historical_rcv_receipt_dates actual ON actual.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
-      AND NOT EXISTS(SELECT 1 FROM order_channels oc WHERE oc.order_id=o.id AND oc.channel='COEX')
       AND (o.payment_status IN ('PAID','COD_PENDING'))
       AND ${SAME_SENDER}
       AND ${identified}
@@ -316,11 +322,13 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   const options = { phoneMatchPageId: phoneMatchPageId && await phoneMatchOn(db) ? phoneMatchPageId : undefined };
   const orders = await loadCapiOrders(db, new Date(floor).toISOString(), 500, options);
   // Earliest event first, so the event closest to Meta's seven-day limit goes first, whenever its order last changed.
-  const queue = orders.flatMap((row) => planCapiEvents(row, options).map((event) => ({ event, orderNumber: row.order_number })))
+  const queue = orders.flatMap((row) => planCapiEvents(row, options).map((event) => ({ event, orderNumber: row.order_number, coex: row.order_channel === "COEX" })))
     .filter(({ event }) => Date.parse(event.occurredAt) >= floor && Date.parse(event.occurredAt) <= now.getTime())
     .sort((a, b) => Date.parse(a.event.occurredAt) - Date.parse(b.event.occurredAt));
-  for (const { event, orderNumber } of queue) {
+  for (const { event, orderNumber, coex } of queue) {
       if (result.sent >= limit) return result;
+      const account = coex ? settings.coexWabaId : wabaId;
+      if (!account) continue;
       // An order the old pipeline already tried to report as a Purchase is never reported again.
       if (event.stage === "Purchase" && await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${orderNumber}`).first()) continue;
       // Checked again here: the opt-out or a kill switch may have arrived after the orders were loaded.
@@ -338,8 +346,8 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
       try {
         const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${datasetId}/events`, {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ data: [await buildCapiPayload(event, wabaId)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) })
+          headers: { Authorization: `Bearer ${(coex && settings.coexToken) || token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ data: [await buildCapiPayload(event, account)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) })
         });
         const body = await response.json().catch(() => ({})) as { events_received?: number; fbtrace_id?: string; error?: { code?: number; error_subcode?: number; is_transient?: boolean; fbtrace_id?: string } };
         trace = body.fbtrace_id ?? body.error?.fbtrace_id ?? null;

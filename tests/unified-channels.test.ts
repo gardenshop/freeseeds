@@ -4,7 +4,8 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../apps/admin/src/index";
 import api from "../apps/api/src/index";
-import { switchChannel } from "../apps/api/src/whatsapp-channels";
+import { switchChannel, useOrderChat } from "../apps/api/src/whatsapp-channels";
+import { CAPI_APPROVED_DATASET_ID, sendCapiEvents } from "../packages/core/src/capi-bm";
 import { localizeUrduCurrency } from "../packages/core/src/currency";
 import { d1Changes } from "./helpers/d1-changes";
 
@@ -43,6 +44,12 @@ function currentPrompt(waId: string) {
 async function post(path: keyof typeof SECRETS, from: string, body: string, secret: string = SECRETS[path], button?: "button_reply" | "list_reply") {
   const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: path === "/webhooks/whatsapp" ? PRIMARY : COEX }, messages: [{ from, id: `synthetic-${++seq}`, timestamp: String(Math.floor(Date.now() / 1000)), ...(button ? { type: "interactive", context: { id: currentPrompt(from) }, interactive: { type: button, [button]: { id: body, title: body } } } : { type: "text", text: { body } }), referral: { source_type: "ad", source_id: "synthetic-ad", ctwa_clid: `synthetic-click-${seq}` } }] } }] }] });
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return api.fetch(new Request(`https://api.example.test${path}`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${signature}` }, body: payload }), env(), { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
+}
+async function receipt(path: keyof typeof SECRETS, to: string) {
+  const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: path === "/webhooks/whatsapp" ? PRIMARY : COEX }, statuses: [{ id: "synthetic-out-1", recipient_id: to, status: "delivered", timestamp: String(Math.floor(Date.now() / 1000)) }] } }] }] });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SECRETS[path]), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return api.fetch(new Request(`https://api.example.test${path}`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${signature}` }, body: payload }), env(), { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
 }
@@ -143,7 +150,7 @@ describe("orders from both numbers in one Admin (synthetic)", () => {
     const revision = "synthetic-revision", at = new Date().toISOString();
     sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'COD_CONFIGURATION_UPDATED','ADMIN','admin@example.test','COD_CONFIGURATION','default','x',?,?)").run(revision, JSON.stringify({ enabled: true, feePkr: 125, collectionPolicyHash: null, remittancePolicyHash: null }), at);
     sqlite.prepare("UPDATE cod_configuration SET enabled=1,fee_pkr=125,revision=?,updated_by='admin@example.test',updated_at=? WHERE id='default'").run(revision, at);
-    codExtra = { COD_V1_ENABLED: "true", COD_ROLLOUT_MODE: "PUBLIC", COD_REFERENCE_HMAC_KEY: "synthetic-key-000000000000000000000000", PROVINCE_BUTTONS_ENABLED: "false", ORDER_INTENT_AUTOMATION_ENABLED: "true", ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_COD_FALLBACK_ENABLED: "true" };
+    codExtra = { CTWA_ATTRIBUTION_CAPTURE: "true", COD_V1_ENABLED: "true", COD_ROLLOUT_MODE: "PUBLIC", COD_REFERENCE_HMAC_KEY: "synthetic-key-000000000000000000000000", PROVINCE_BUTTONS_ENABLED: "false", ORDER_INTENT_AUTOMATION_ENABLED: "true", ORDER_INTENT_ROLLOUT_MODE: "PUBLIC", ORDER_INTENT_COD_FALLBACK_ENABLED: "true" };
   });
   afterEach(() => { codExtra = {}; });
 
@@ -156,6 +163,45 @@ describe("orders from both numbers in one Admin (synthetic)", () => {
     expect((await adminOrders("&source=COEX")).orders.map((order) => order.source)).toEqual(["Coexistence"]);
     expect((await adminOrders("&source=PRIMARY")).orders.map((order) => order.source)).toEqual(["Original WhatsApp"]);
     expect(new Set(all.orders.map((order) => order.orderNumber)).size).toBe(2);
+  });
+
+  it("sends an order's notices from the number it was placed on, judged by that number's chat", async () => {
+    await codOrder("/webhooks/whatsapp", TESTER);
+    const order = sqlite.prepare("SELECT id FROM orders").get() as { id: string };
+    const primaryChat = chat()!.state_data;
+    freeEvidence();
+    await post("/webhooks/whatsapp-coex", TESTER, "start");
+    expect(chat()?.state).toBe("LANGUAGE");
+    await useOrderChat(db, order.id, { PRIMARY, COEX });
+    expect(sqlite.prepare("SELECT channel FROM conversation_channels WHERE wa_id=?").get(TESTER)).toEqual({ channel: "PRIMARY" });
+    expect(chat()?.state).toBe("COD_PENDING");
+    expect(JSON.parse(chat()!.state_data).orderId).toBe(JSON.parse(primaryChat).orderId);
+  });
+
+  it("files a delivery receipt under the number it arrived on", async () => {
+    await codOrder("/webhooks/whatsapp", TESTER);
+    await post("/webhooks/whatsapp-coex", TESTER, "start");
+    await receipt("/webhooks/whatsapp", TESTER);
+    expect(sqlite.prepare("SELECT channel FROM conversation_channels WHERE wa_id=?").get(TESTER)).toEqual({ channel: "PRIMARY" });
+  });
+
+  it("reports each number's COD lead under its own WhatsApp account, once", async () => {
+    await codOrder("/webhooks/whatsapp-coex", TESTER);
+    await codOrder("/webhooks/whatsapp", "920000000077");
+    sqlite.prepare("INSERT OR REPLACE INTO configuration(environment,key,value,updated_at) VALUES('production','capi.delivery','ON',?)").run(new Date(Date.now() - 3_600_000).toISOString());
+    const events: Array<{ waba: string; name: string; auth: string }> = [];
+    const transport = (async (_url: unknown, init?: RequestInit) => {
+      const [event] = (JSON.parse(String(init!.body)) as { data: Array<{ event_name: string; user_data: { whatsapp_business_account_id: string } }> }).data;
+      events.push({ waba: event!.user_data.whatsapp_business_account_id, name: event!.event_name, auth: (init!.headers as Record<string, string>).Authorization! });
+      return Response.json({ events_received: 1 });
+    }) as typeof fetch;
+    const settings = { enabled: true, dryRun: false, token: "primary-capi", datasetId: CAPI_APPROVED_DATASET_ID, wabaId: "waba-primary", startAt: "2026-01-01T00:00:00.000Z", maxPerRun: 5 };
+    await sendCapiEvents(db, settings, new Date(), transport);
+    expect(events).toEqual([{ waba: "waba-primary", name: "LeadSubmitted", auth: "Bearer primary-capi" }]);
+    const both = { ...settings, coexWabaId: "waba-coex", coexToken: "coex-capi" };
+    await sendCapiEvents(db, both, new Date(), transport);
+    await sendCapiEvents(db, both, new Date(), transport);
+    expect(events.slice(1)).toEqual([{ waba: "waba-coex", name: "LeadSubmitted", auth: "Bearer coex-capi" }]);
   });
 
   it("lets a customer order again once the COD money is recorded", async () => {
