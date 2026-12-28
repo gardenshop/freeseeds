@@ -44,7 +44,7 @@ The last line must be rechecked against the flow before use (see parity point 1)
 
 ## Welcome message (same layout as the previous campaign, full amounts)
 
-The owner is entering it in Ads Manager; the saved text is not yet verified.
+Entered by the owner and saved in template "GFS Seasonal Welcome" (read 28 Dec): Urdu states delivery Rs.250-350 by province; the Rs.125 COD fee is not stated; the English half shown begins "Get 5 free vegetable seed packs"; pre-filled message unchanged ("I want free seeds"). Not yet compliant with GFS-META-TRANSPARENT-PROMOTION-001.
 
 ## Creative specification
 
