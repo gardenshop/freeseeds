@@ -9,19 +9,23 @@ import { it, vi } from "vitest";
 import { d1Changes } from "../../../tests/helpers/d1-changes";
 import { JOURNEYS, type Step } from "./scenarios";
 
-const SIDE = process.env.PARITY_SIDE as "production" | "coex";
+// "candidate": the current source on the original number. "unified": the same source through the coexistence webhook.
+const SIDE = process.env.PARITY_SIDE as "production" | "coex" | "candidate" | "unified";
 const OUT = process.env.PARITY_OUT!;
 const REFERENCE = process.env.PARITY_REFERENCE;
 const SENDER = "923000000099", BUSINESS = "920000000001";
-const PHONE = SIDE === "coex" ? "3765373443479152" : "1323932417479627";
+const PRIMARY_PHONE = "1323932417479627", COEX_PHONE = "3765373443479152";
+const PHONE = SIDE === "coex" || SIDE === "unified" ? COEX_PHONE : PRIMARY_PHONE;
+const WEBHOOK = SIDE === "unified" ? "/webhooks/whatsapp-coex" : "/webhooks/whatsapp";
 const SECRET = "synthetic-webhook-secret-0123456789";
 const START = Date.parse("2027-01-04T05:00:00.000Z");
 
 const config = SIDE === "coex" ? "apps/api/wrangler.coex-staging.jsonc" : "apps/api/wrangler.production.jsonc";
 // The live production Worker carries settings that are not in the committed file (keep_vars), so they are passed in.
-const live = SIDE === "production" && process.env.PARITY_LIVE_VARS ? JSON.parse(readFileSync(process.env.PARITY_LIVE_VARS, "utf8")) as Record<string, string> : {};
+const live = SIDE !== "coex" && process.env.PARITY_LIVE_VARS ? JSON.parse(readFileSync(process.env.PARITY_LIVE_VARS, "utf8")) as Record<string, string> : {};
 const committed = (JSON.parse(readFileSync(config, "utf8").split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")) as { vars: Record<string, string> }).vars;
 const vars = { ...committed, ...live };
+const committedCoex = (JSON.parse(readFileSync("apps/api/wrangler.coex-staging.jsonc", "utf8").split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")) as { vars: Record<string, string> }).vars;
 
 let calls: Array<{ method: string; url: string; body: string }> = [];
 let outbound = 0;
@@ -102,6 +106,7 @@ it(`records the ${SIDE} side`, async () => {
       EVENTS: { send: async (body: unknown) => { queue.push(body); }, sendBatch: async (batch: Array<{ body: unknown }>) => { queue.push(...batch.map((item) => item.body)); } },
       META_ACCESS_TOKEN: "synthetic-token", META_APP_SECRET: SECRET, META_PHONE_NUMBER_ID: PHONE,
       COD_REFERENCE_HMAC_KEY: "synthetic-parity-cod-reference-key-0000000",
+      ...(SIDE === "unified" ? { META_PHONE_NUMBER_ID: PRIMARY_PHONE, META_APP_SECRET: "synthetic-primary-secret-0123456789", COEX_PHONE_NUMBER_ID: COEX_PHONE, COEX_ACCESS_TOKEN: "synthetic-token", COEX_APP_SECRET: SECRET, COEX_VERIFY_TOKEN: "synthetic-verify", COEX_TEST_CONTACTS: SENDER, COEX_BUSINESS_NUMBER: BUSINESS, COEX_START_KEYWORDS: committedCoex.COEX_START_KEYWORDS ?? "start" } : {}),
       ...(SIDE === "coex" ? { COEX_CONTROL_KEY: "k".repeat(40), COEX_SECONDARY_PHONE_NUMBER_ID: PHONE, COEX_TEST_CONTACTS: SENDER, COEX_BUSINESS_NUMBER: BUSINESS } : {})
     } as never;
     const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); }, passThroughOnException: () => undefined } as unknown as ExecutionContext;
@@ -115,7 +120,7 @@ it(`records the ${SIDE} side`, async () => {
     };
     const post = async (value: Record<string, unknown>) => {
       const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "0", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: PHONE }, ...value } }] }] });
-      const response = await api.fetch(new Request("https://parity.example.test/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": sign(payload) }, body: payload }), env, ctx);
+      const response = await api.fetch(new Request(`https://parity.example.test${WEBHOOK}`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": sign(payload) }, body: payload }), env, ctx);
       await settle();
       return response.status;
     };

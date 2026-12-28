@@ -18,6 +18,7 @@ export function localizeUrduCurrency(text: string, force = false): string {
   if (!text || (!force && !URDU_SCRIPT.test(text))) return text;
   // Case-sensitive and anchored away from letters, digits and hyphens so order numbers and identifiers are never rewritten.
   return text
+    .replace(new RegExp(String.raw`(?<![A-Za-z0-9-])[\u2066-\u2068]?(?:Rs\.|PKR)\u2069?[ \t]*[\u2066-\u2068]?(${AMOUNT})\u2069?`, "g"), (match: string, amount: string) => /[\u2066-\u2069]/.test(match) ? `\u2066${amount}\u2069 روپے` : match)
     .replace(new RegExp(String.raw`(?<![A-Za-z0-9-])(?:Rs\.|PKR)\s*(${AMOUNT})`, "g"), "$1 روپے")
     .replace(new RegExp(String.raw`(?<![A-Za-z0-9-])(${AMOUNT})\s*(?:Rs\.|PKR)(?![A-Za-z0-9-])`, "g"), "$1 روپے")
     .replace(/(?<![A-Za-z0-9-])(?:Rs\.|PKR)(?![A-Za-z0-9-])/g, "روپے");

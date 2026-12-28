@@ -1,7 +1,7 @@
 // GFS-COEX-PRODUCTION-PARITY-001. Byte-level flow parity: the live production commit and the coexistence staging
 // entry point run the same synthetic journeys, each with its own committed Worker settings, and every outbound call
 // is compared. Local only. Usage (coexistence worktree):
-//   node scripts/coex/flow-parity.mjs <live production commit> [--live <API version id>] [--reference <sql> --r2 <dir>] [--out <dir>]
+//   node scripts/coex/flow-parity.mjs <live production commit> [--side coex|candidate|unified] [--live <API version id>] [--reference <sql> --r2 <dir>] [--out <dir>]
 // --reference/--r2 load real published content; keep those files and the output outside Git.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -28,7 +28,9 @@ if (version) {
   liveVars = join(out, "live-vars.json");
   writeFileSync(liveVars, JSON.stringify(Object.fromEntries(view.resources.bindings.filter((binding) => binding.type === "plain_text").map((binding) => [binding.name, binding.text]))));
 }
-const sides = { production: baseline, coex: resolve(".") };
+const other = rest.includes("--side") ? rest[rest.indexOf("--side") + 1] : "coex";
+if (!["coex", "candidate", "unified"].includes(other)) throw new Error("PARITY_SIDE_UNKNOWN");
+const sides = { production: baseline, [other]: resolve(".") };
 for (const [side, root] of Object.entries(sides)) {
   execFileSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "--config", "scripts/coex/flow-parity/vitest.config.mjs"], {
     stdio: ["ignore", "ignore", "inherit"],
@@ -37,7 +39,7 @@ for (const [side, root] of Object.entries(sides)) {
 }
 
 const read = (side) => JSON.parse(readFileSync(join(out, `${side}.json`), "utf8"));
-const production = read("production"), coex = read("coex");
+const production = read("production"), coex = read(other);
 // The only documented dynamic value: the sender's own phone number id in the request path.
 const canonical = (value) => JSON.stringify(value).replaceAll("3765373443479152", "PHONE").replaceAll("1323932417479627", "PHONE");
 const register = [];
@@ -54,7 +56,7 @@ for (let i = 0; i < Math.max(production.length, coex.length); i += 1) {
 }
 writeFileSync(join(out, "differences.json"), JSON.stringify(register, null, 1));
 const journeys = [...new Set(production.map((step) => step.journey))];
-console.log(JSON.stringify({ commit, journeys: journeys.length, steps: production.length, productionCalls: calls, productionBytes: bytes, comparisons, rawEqual, canonicalEqual, differences: register.length }));
+console.log(JSON.stringify({ commit, side: other, journeys: journeys.length, steps: production.length, productionCalls: calls, productionBytes: bytes, comparisons, rawEqual, canonicalEqual, differences: register.length }));
 for (const journey of journeys) {
   const own = register.filter((item) => item.journey === journey);
   console.log(`${own.length ? "DIFF" : "PASS"} ${journey}${own.length ? ` (${own.length}; first at step ${own[0].step}, ${own[0].field})` : ""}`);

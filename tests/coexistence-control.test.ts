@@ -38,7 +38,7 @@ const ingest = (payload: unknown, nowMin = 0, e: CoexEnv = env()) => ingestCoexi
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0077_coex_conversation_control.sql", "utf8"));
-  sqlite.exec("CREATE TABLE whatsapp_conversations (id TEXT PRIMARY KEY, wa_id TEXT UNIQUE NOT NULL)");
+  sqlite.exec("CREATE TABLE whatsapp_conversations (id TEXT PRIMARY KEY, wa_id TEXT UNIQUE NOT NULL, state TEXT NOT NULL DEFAULT 'OFFER')");
   db = { prepare: statement } as unknown as D1Database;
 });
 afterEach(() => sqlite.close());

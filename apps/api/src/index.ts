@@ -20,6 +20,7 @@ import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderB
 import { withChatTurn } from "./chat-turn";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
+import { activeChannel, admitCoexistencePayload, routeByChannel, switchChannel, tagOrderChannel, type Channel } from "./whatsapp-channels";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -49,6 +50,14 @@ type Env = {
     META_APP_ID?: string;
     META_PHONE_NUMBER_ID?: string;
     COEX_ENABLED?: string;
+    // GFS-WA-UNIFIED-ORDER-FLOW-001: the second number. All unset in production until an approved release.
+    COEX_PHONE_NUMBER_ID?: string;
+    COEX_ACCESS_TOKEN?: string;
+    COEX_APP_SECRET?: string;
+    COEX_VERIFY_TOKEN?: string;
+    COEX_PUBLIC_LEADS?: string;
+    COEX_INBOUND?: string;
+    PRIMARY_PHONE_NUMBER_ID?: string;
     COEX_TEST_CONTACTS?: string;
     COEX_ALLOWED_AD_SOURCE_IDS?: string;
     COEX_START_KEYWORDS?: string;
@@ -160,7 +169,28 @@ async function matchesMetaDiagnosticToken(expected: string | undefined, supplied
   return difference === 0 && reuseDifference !== 0;
 }
 
-function whatsappProvider(env: Env["Bindings"], kind = env.WHATSAPP_PROVIDER, enabled = env.META_PROVIDER_ENABLED === "true") {
+function channelIds(env: Env["Bindings"]): Record<Channel, string> {
+  return { PRIMARY: env.PRIMARY_PHONE_NUMBER_ID ?? env.META_PHONE_NUMBER_ID ?? "", COEX: env.COEX_PHONE_NUMBER_ID ?? "" };
+}
+
+/** The environment as the coexistence number sees it: its own sender and secrets, with takeover protection on. */
+function coexEnvironment(env: Env["Bindings"]): Env["Bindings"] {
+  return { ...env, META_PHONE_NUMBER_ID: env.COEX_PHONE_NUMBER_ID, META_ACCESS_TOKEN: env.COEX_ACCESS_TOKEN, META_APP_SECRET: env.COEX_APP_SECRET, WEBHOOK_VERIFY_TOKEN: env.COEX_VERIFY_TOKEN, PRIMARY_PHONE_NUMBER_ID: env.META_PHONE_NUMBER_ID, COEX_ENABLED: "true", COEX_INBOUND: "true" };
+}
+
+/** A human owns the chat: applies only to a chat that is on the coexistence number. */
+async function humanOwned(env: Env["Bindings"], waId: string, nowIso: string): Promise<boolean> {
+  const coexistence = coexEnabled(env) || Boolean(env.COEX_PHONE_NUMBER_ID && await activeChannel(env.DB, waId) === "COEX");
+  return coexistence && chatOwnedByHuman(env, env.DB, waId, nowIso);
+}
+
+function whatsappProvider(env: Env["Bindings"], kind = env.WHATSAPP_PROVIDER, enabled = env.META_PROVIDER_ENABLED === "true"): ReturnType<typeof createWhatsAppProvider> {
+  const own = numberProvider(env, kind, enabled);
+  if (!env.COEX_PHONE_NUMBER_ID || env.COEX_INBOUND === "true") return own;
+  return routeByChannel(own, numberProvider(coexEnvironment(env), kind, enabled), (to) => activeChannel(env.DB, to));
+}
+
+function numberProvider(env: Env["Bindings"], kind: string | undefined, enabled: boolean) {
   const testOutboundGuard = createWhatsAppTestOutboundGuard(env.DB, {
     enabled: env.WHATSAPP_TEST_MODE,
     deploymentState: env.DEPLOYMENT_STATE,
@@ -1672,6 +1702,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   // Typed cancel in Urdu is the same command as CANCEL (GFS-LANGUAGE-PARITY-001).
   if (!interactionId && /^(منسوخ|منسوخ_کریں|کینسل|کینسل_کریں|آرڈر_منسوخ_کریں)[۔.!]?$/.test(normalized)) normalized = "CANCEL";
   let state = row?.state ?? "NEW";
+  // GFS-WA-COEX-024: a COD chat whose money is recorded is finished, like a paid advance order.
+  if (state === "COD_PENDING") {
+    const settled = await db.prepare("UPDATE whatsapp_conversations SET state='COMPLETE' WHERE wa_id=? AND state='COD_PENDING' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=json_extract(whatsapp_conversations.state_data,'$.orderId') AND o.payment_status='PAID')").bind(event.from).run();
+    if (Number(settled.meta?.changes ?? 0) > 0) state = "COMPLETE";
+  }
   // A due intent expires before the input is read, so the tap is answered against the expired state.
   let expiredIntentChat = false;
   const intentRef = /"intentId":"([^"]+)"/.exec(row?.state_data ?? "")?.[1];
@@ -2933,6 +2968,10 @@ app.post("/webhooks/whatsapp", async (c) => {
     const leftTime = left.providerTimestamp ? Date.parse(left.providerTimestamp) : Number.NaN, rightTime = right.providerTimestamp ? Date.parse(right.providerTimestamp) : Number.NaN;
     return (Number.isFinite(leftTime) ? leftTime : Number.MAX_SAFE_INTEGER) - (Number.isFinite(rightTime) ? rightTime : Number.MAX_SAFE_INTEGER);
   });
+  if (c.env.COEX_PHONE_NUMBER_ID && !testMode) {
+    const channel: Channel = c.env.COEX_INBOUND === "true" ? "COEX" : "PRIMARY";
+    for (const from of new Set(activeInbound.map((event) => event.from))) await switchChannel(c.env.DB, from, channel, channelIds(c.env));
+  }
   // GFS-WA-COEX-005: default-deny automation gate and human takeover. Every refused message gets a named terminal outcome.
   if (coexEnabled(c.env) && !testMode && activeInbound.length > 0) {
     const coex = await filterInboundForCoexistence(c.env, c.env.DB, activeInbound, new Date().toISOString());
@@ -2996,7 +3035,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
     visualCheckoutMode = c.env.VISUAL_CHECKOUT_ENABLED === "true" ? "PUBLIC" : c.env.VISUAL_CHECKOUT_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     provinceButtonsMode = c.env.PROVINCE_BUTTONS_ENABLED === "true" ? "PUBLIC" : c.env.PROVINCE_BUTTONS_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
-    const guided = (input: InboundEvent = event) => processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true");
+    const guided = async (input: InboundEvent = event) => { const handled = await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true"); if (c.env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(c.env.DB, input.from, channelIds(c.env)); return handled; };
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
       if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type)) {
@@ -3292,7 +3331,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
     const detail=!current?"ROW_MISSING":current.stage_status!=="QUEUED"?"STAGE_NOT_QUEUED":!current.wa_id?"NO_WA_ID":!/^\d{7,20}$/.test(current.wa_id)?"WA_ID_FORMAT":"NO_INBOUND_REFERENCE";
     await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,`ORDER_INTENT_RECIPIENT_UNAVAILABLE:${detail}`);return;}
   if(current.opted_out){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"WHATSAPP_OPTED_OUT");return;}
-  if(coexEnabled(env)&&await chatOwnedByHuman(env,env.DB,current.wa_id,nowIso)){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"COEX_HUMAN_OWNED_NO_BOT_REPLY");return;}
+  if(await humanOwned(env,current.wa_id,nowIso)){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"COEX_HUMAN_OWNED_NO_BOT_REPLY");return;}
    if(!isInsideWhatsAppServiceWindow(current.last_inbound_at,now.getTime())){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"WHATSAPP_SERVICE_WINDOW_CLOSED");return;}
    const presentedAt=Date.parse(current.presented_at??"");
    const deadlineAt=Date.parse(current.deadline_at??"");
@@ -3404,6 +3443,34 @@ async function handlePaymentConfirmedMessage(message: Message<{kind:string;idemp
     message.retry({delaySeconds:retryDelaySeconds(attempt)});
   }
 }
+
+// GFS-WA-UNIFIED-ORDER-FLOW-001: the coexistence app's own webhook. Its secret is verified, only automation leads are
+// passed on, and the same handler then runs with that number as the sender.
+app.get("/webhooks/whatsapp-coex", (c) => {
+  if (!c.env.COEX_PHONE_NUMBER_ID || !c.env.COEX_VERIFY_TOKEN) return c.json({ error: "NOT_FOUND" }, 404);
+  const challenge = whatsappProvider(coexEnvironment(c.env)).verifyWebhook(c.req.query("hub.challenge") ?? "", c.req.query("hub.verify_token") ?? "", c.env.COEX_VERIFY_TOKEN);
+  return challenge === null ? c.text("Forbidden", 403) : c.text(challenge);
+});
+
+app.post("/webhooks/whatsapp-coex", async (c) => {
+  const phoneNumberId = c.env.COEX_PHONE_NUMBER_ID, secret = c.env.COEX_APP_SECRET;
+  if (!phoneNumberId || !secret || !c.env.COEX_ACCESS_TOKEN || !c.env.DB || isRecoveryMode(c.env)) return c.json({ error: "COEX_UNAVAILABLE" }, 503);
+  const env = coexEnvironment(c.env), raw = await c.req.arrayBuffer();
+  if (!(await whatsappProvider(env, "meta", true).validateSignature(raw, c.req.header("x-hub-signature-256") ?? null, secret))) return c.text("Forbidden", 403);
+  let payload: unknown;
+  try { payload = JSON.parse(new TextDecoder().decode(raw)); } catch { return c.json({ error: "INVALID_WEBHOOK_JSON" }, 400); }
+  const ids = ((payload as { entry?: Array<{ changes?: Array<{ value?: { metadata?: { phone_number_id?: unknown } } }> }> }).entry ?? []).flatMap((entry) => (entry.changes ?? []).map((change) => change.value?.metadata?.phone_number_id));
+  if (ids.some((id) => id !== undefined && String(id) !== phoneNumberId)) return c.json({ error: "WHATSAPP_PHONE_NUMBER_MISMATCH" }, 403);
+  const list = (value: string | undefined) => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+  const admitted = await admitCoexistencePayload(c.env.DB, payload, {
+    allowed: new Set(list(c.env.COEX_TEST_CONTACTS).map((value) => value.replace(/\D/g, ""))), publicLeads: c.env.COEX_PUBLIC_LEADS === "true",
+    keywords: list(c.env.COEX_START_KEYWORDS).map((word) => word.toLowerCase()), adSourceIds: list(c.env.COEX_ALLOWED_AD_SOURCE_IDS)
+  }) as { entry: unknown[] };
+  if (!admitted.entry.length) return c.json({ accepted: true, ignored: "COEX_NOT_AN_AUTOMATION_LEAD" });
+  const body = JSON.stringify(admitted);
+  const headers = new Headers({ "content-type": "application/json", "x-hub-signature-256": await signRecoveryWebhook(new TextEncoder().encode(body).buffer as ArrayBuffer, secret) });
+  return app.fetch(new Request(new URL("/webhooks/whatsapp", c.req.url), { method: "POST", headers, body }), env, c.executionCtx);
+});
 
 app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 

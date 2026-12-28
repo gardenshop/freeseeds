@@ -25,6 +25,7 @@ export type CoexEnv = {
   /** The secondary business number's digits, to reject echoes that are not from it. */
   COEX_BUSINESS_NUMBER?: string;
   COEX_AUTO_RESUME?: string;
+  COEX_PUBLIC_LEADS?: string;
 };
 
 export const coexEnabled = (env: CoexEnv): boolean => env.COEX_ENABLED === "true";
@@ -96,7 +97,7 @@ export async function ingestCoexistenceChanges(env: CoexEnv, db: D1Database, pay
     const ref = echo.toRef ?? "";
     if (!/^\+?\d{7,15}$/.test(ref)) { summary.unmapped += 1; await finish("ECHO_UNMAPPED_USER_ID"); continue; }
     const waId = digits(ref);
-    if (!allow.has(waId)) { summary.notAllowlisted += 1; await finish("ECHO_CONTACT_NOT_ALLOWLISTED"); continue; }
+    if (env.COEX_PUBLIC_LEADS !== "true" && !allow.has(waId)) { summary.notAllowlisted += 1; await finish("ECHO_CONTACT_NOT_ALLOWLISTED"); continue; }
     const result = await applyAndStore(db, waId, { kind: "STAFF_ECHO", id: echo.id, at: echo.at }, nowIso, configFor(env));
     if (result.outcome === "STALE_ECHO") summary.stale += 1;
     else if (result.outcome === "DUPLICATE_ECHO") summary.duplicate += 1;
@@ -123,15 +124,15 @@ export async function filterInboundForCoexistence<T extends CoexInboundEvent>(en
   const suppressed: CoexSuppression[] = [];
   for (const event of events) {
     const waId = digits(event.from);
-    if (allow.size === 0) { suppressed.push({ id: event.id, outcome: "COEX_NO_ALLOWLIST_CONFIGURED" }); continue; }
-    if (!allow.has(waId)) { suppressed.push({ id: event.id, outcome: "COEX_CONTACT_NOT_ALLOWLISTED" }); continue; }
+    if (env.COEX_PUBLIC_LEADS !== "true" && allow.size === 0) { suppressed.push({ id: event.id, outcome: "COEX_NO_ALLOWLIST_CONFIGURED" }); continue; }
+    if (env.COEX_PUBLIC_LEADS !== "true" && !allow.has(waId)) { suppressed.push({ id: event.id, outcome: "COEX_CONTACT_NOT_ALLOWLISTED" }); continue; }
     const body = (event.payload as { text?: { body?: unknown } } | undefined)?.text?.body;
     const text = typeof body === "string" ? body.trim().toLowerCase() : "";
-    const existing = await db.prepare("SELECT 1 AS present FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ present: number }>();
+    const existing = await db.prepare("SELECT 1 AS present FROM whatsapp_conversations WHERE wa_id=? AND state<>'NEW'").bind(event.from).first<{ present: number }>();
     const before = await loadControl(db, waId);
     const { decision, record } = decideInbound(before, {
       ...(event.referral?.sourceId ? { adReferralSourceId: event.referral.sourceId } : {}),
-      allowedAdSourceIds: adSources,
+      allowedAdSourceIds: adSources.includes("*") && event.referral?.sourceId ? [event.referral.sourceId] : adSources,
       startedByApprovedKeyword: text !== "" && keywords.includes(text),
       hasGfsLeadOrOrder: Boolean(existing)
     }, nowIso, config);

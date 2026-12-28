@@ -175,6 +175,7 @@ export async function loadCapiOrders(db: CapiDb, updatedSince: string, limit = 5
     LEFT JOIN historical_rcv_settlements rcv ON rcv.order_id=o.id
     LEFT JOIN historical_rcv_receipt_dates actual ON actual.order_id=o.id
     WHERE o.updated_at>=? AND o.test_order=0 AND o.financial_fulfillment_hold=0
+      AND NOT EXISTS(SELECT 1 FROM order_channels oc WHERE oc.order_id=o.id AND oc.channel='COEX')
       AND (o.payment_status IN ('PAID','COD_PENDING'))
       AND ${SAME_SENDER}
       AND ${identified}

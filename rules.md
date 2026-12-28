@@ -801,3 +801,13 @@ No production test runs during the freeze. Before any future authorized producti
 - Deferred items live in `docs/BACKLOG.md`; they ship only inside the next necessary API release (new hash, full QA, exact approval), never as a reason to deploy.
 - Open order counts are exclusive groups (review, rejected, stale unpaid, recent unpaid); intent reviews are an overlay on those orders, never added to the total.
 - Local one-time tasks may compare private captures and delete completed scheduled tasks; they make no network call and change no production resource.
+
+## GFS-WA-UNIFIED-ORDER-FLOW-001 (owner, GFS-WA-COEX-024, 2026-12-28; permanent; candidate, live only after exact approval)
+
+- One order engine, one operational Admin and one authoritative production order database serve both numbers. Never write a second order implementation or keep a second production order store.
+- Each number keeps its own webhook path, app secret, sender credentials and conversation state (`conversation_channel_state`); a reply or notice never leaves through the wrong app.
+- Every order records its number (`order_channels`); Admin shows it and filters by it. Order, tracking, payment, label and settlement rules do not differ by number.
+- On the shared coexistence number only automation leads are stored or answered (start keyword, approved ad referral, or an existing coexistence order chat). A manual reply from the Business app pauses the bot.
+- Synthetic or staging orders are never copied into production, and the staging Worker is never bound to the production database.
+- Before every release that touches the order flow, content, prices or settings: full regression and `node scripts/coex/flow-parity.mjs <live commit> --side candidate` and `--side unified`, with every difference explained.
+- Active ads stay read-only (GFS-ADS-READONLY-001).
