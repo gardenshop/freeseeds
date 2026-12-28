@@ -36,7 +36,7 @@ The assistant once listed two wrong ad IDs (ending 405760054 and 405370054); its
 
 ## C. and D. Dispatch evidence and reconciliation
 
-Source: seller's workbook "Dispatch list OCT26-Dec27.xlsx" (copy dated 24 Dec, SHA-256 prefix 345830a5caf3). A file named "(1)" was not found; an older copy (15 Dec) differs.
+Source: seller's workbook "Dispatch list OCT26-Dec27.xlsx" (copy dated 24 Dec, SHA-256 prefix 345830a5caf3). A file named "(1)" was not found. The 15 Dec copy matches the owner's preliminary counts (see GFS-COEX-034); the table below is the larger 24 Dec copy.
 
 | Check | Owner's preliminary | Verified from this file |
 |---|---|---|

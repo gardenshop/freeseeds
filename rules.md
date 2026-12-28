@@ -857,3 +857,4 @@ No production test runs during the freeze. Before any future authorized producti
 - No invented certification, endorsement or complaint-free claim. A wrong figure already sent is corrected on the same request.
 - One individual review per eligible rejected ad; never resubmit a pending or final one; follow up on the same support matter, no duplicate requests. No replacement ad to get around a decision.
 - Record: `docs/GFS_COEX_033_ALL_ADS_AND_EVIDENCE.md`.
+- Every future seed ad states the amounts: packets Rs.0, delivery Rs.250-350, COD fee Rs.125 only for COD, optional fertilizer Rs.250 (verify against production tariffs). Never "pay only delivery" or "delivery charges apply" without amounts. Record: `docs/GFS_COEX_034_BUSINESS_MODEL_CLARIFICATION.md`.
