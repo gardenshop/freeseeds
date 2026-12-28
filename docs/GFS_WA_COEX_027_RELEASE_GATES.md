@@ -28,13 +28,13 @@ Critical means a failure would lose orders, message the wrong person, charge mon
 |---|---|---|---|
 | C01 Business App stays connected | Critical | PASS | staff sent from the Business App on 2026-12-28 while the API stayed connected |
 | C02 Chat history accessible | Noncritical | PENDING | the bot neither reads nor writes history |
-| C03 Incoming on both | Critical | PARTIAL | staff must see what customers send |
-| C04 API replies appear in app | Critical | PENDING | needed to supervise and take over |
+| C03 Incoming on both | Critical | PASS | owner screenshot: the customer's messages and receipt are visible in the Business App, 15:35 PKT |
+| C04 API replies appear in app | Critical | PASS | owner screenshot: the bot's API replies are visible in the Business App, 15:35 PKT |
 | C05 Manual replies reach customer | Critical | PASS | manual reply reached the tester handset, 15:32 PKT |
 | C06 Manual replies produce echoes | Critical | PASS | staging received and applied the echo, 15:32 PKT |
 | C07 Manual reply after 24 h | Noncritical | PENDING | Business App behaviour; needs elapsed time; the bot sends nothing here |
 | C08 After free window | Noncritical | PENDING | same; automated sends outside the window are blocked in code and tested synthetically |
-| C09 No API charge for manual messages | Critical | PENDING | unexpected charges |
+| C09 No API charge for manual messages | Critical | PASS (re-check after release) | Meta pricing at 15:38 PKT, after the 15:32 manual message: regular volume 0, cost 0; Meta analytics can lag |
 | C10 Manual replies do not extend API window | Noncritical | PENDING | the free guard reads only customer messages and Meta pricing evidence |
 | C11 Contacts accessible | Noncritical | PENDING | no import or sync into GFS |
 | C12 Calls stay in app | Noncritical | PENDING | the bot handles no calls |
@@ -44,7 +44,7 @@ Critical means a failure would lose orders, message the wrong person, charge mon
 | C16 Existing chats trigger no automation | Critical | PENDING (mock pass) | unrelated chats |
 | C17 Receipts and media | Critical | PASS | tester receipts were stored and approved for both methods; payment QR delivered and read |
 | C18 Production number unchanged | Critical | PASS (documentary, re-verify after release) | |
-| C19 No history import | Critical | PENDING (mock pass; disabled in code) | privacy |
+| C19 No history import | Critical | PASS | no history import: code disabled, and only the message-echo field has been received |
 | C20 | as recorded in COEX-022 | PASS | |
 
 ## Live journeys on coexistence staging (registered tester, 2026-12-28)
@@ -56,7 +56,7 @@ Critical means a failure would lose orders, message the wrong person, charge mon
 | English Advance, JazzCash, receipt, Admin approval to PAID | PASS on `46737c8` |
 | Urdu Advance, Easypaisa, receipt, Admin approval to PAID | PASS on `46737c8` |
 
-Receipts were labelled synthetic images; no money moved. Meta pricing observed: 0 paid messages, cost 0 (last reading 15:06 PKT).
+Receipts were labelled synthetic images; no money moved. Meta pricing observed: 0 paid messages, cost 0 (last reading 15:38 PKT).
 
 ## Findings, both pre-existing shared behaviour
 
