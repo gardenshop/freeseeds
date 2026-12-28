@@ -1,0 +1,25 @@
+// GFS-WA-COEX-022. Acceptance Admin for coexistence staging: the production Admin code, run ONLY on this computer
+// (`node scripts/coex/admin-staging.mjs`) against the staging D1, R2 and queue. Never deploy this config: the Admin
+// has no sign-in of its own, so a public URL would need an Access policy first.
+{
+  "name": "getfreeseeds-admin-coex-local",
+  "account_id": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-coex-staging", "database_id": "3bbbaaca-f4c8-4769-9f6e-a85237d5bf60", "remote": true }],
+  "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "getfreeseeds-coex-staging-receipts", "remote": true }],
+  "queues": { "producers": [{ "binding": "EVENTS", "queue": "getfreeseeds-coex-staging-events", "remote": true }] },
+  "vars": {
+    "POSTAL_TARIFF": "{\"version\":\"pakpost-vpmo-2023-09-17\",\"source\":\"https://www.pakpost.gov.pk/2023-09-17-ordinery-money-order-rate.pdf and https://www.pakpost.gov.pk/moneyorder.php\",\"effectiveFrom\":null,\"ownerVerifiedOn\":\"2026-12-08\",\"basis\":\"UNCONFIRMED\",\"bands\":[{\"from\":1,\"to\":10000,\"commission\":75},{\"from\":10001,\"to\":20000,\"commission\":100}]}",
+    "DEPLOYMENT_STATE": "PRODUCTION_INTEGRATION_READY",
+    "ADMIN_EMAIL": "coex-operator@example.test",
+    "LABEL_SENDER": "Garden Shop, C/o City Post Office, Sahiwal",
+    "RECOVERY_MODE": "false",
+    "META_PROVIDER_ENABLED": "false",
+    "META_CAPI_ENABLED": "false",
+    "REFERENCE_REQUESTS_ENABLED": "false",
+    "WHATSAPP_TEST_RELAY_ENABLED": "false"
+  }
+}

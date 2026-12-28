@@ -1,4 +1,5 @@
 import { WHATSAPP_SERVICE_WINDOW_MS } from "./service-window";
+import { reserveTesterFreeTier, testerFreeTierPolicy } from "./coex-tester-free-tier";
 
 export type WhatsAppOutboundForm = "FREEFORM" | "TEMPLATE";
 export type WhatsAppBillingCategory = "SERVICE" | "UTILITY" | "MARKETING" | "AUTHENTICATION";
@@ -129,7 +130,9 @@ export function evaluateFreeWhatsAppOutbound(input: {
   return { eligible: true, reason: "VERIFIED_FREE", basis: "FEP", expiresAt: new Date(Math.min(windowEndsAt, pricingExpiresAt, input.form === "FREEFORM" ? serviceWindowExpiresAt : Number.POSITIVE_INFINITY)).toISOString(), evidenceRef: `${fep.expiryEvidenceRef}:${pricing.evidenceRef}`, locale: input.locale };
 }
 
-export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string;template?:{id:string;verifiedAt:string;validUntil:string}} = {}, recipientWaId = waId): Promise<FreeMessagingDecision> {
+const TESTER_FREE_TIER_FALLBACK_REASONS = new Set(["FREE_BILLING_UNKNOWN_OR_MISMATCHED", "FREE_BILLING_EVIDENCE_STALE", "FREE_SERVICE_ALLOWANCE_DISABLED", "QUALIFYING_CTWA_EVIDENCE_UNKNOWN", "FEP_EXPIRED_OR_UNVERIFIED"]);
+
+export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: string, localeHint?: "en" | "ur", now = new Date(), options: {allowFepOpeningResponse?:boolean;allowFepOpeningResponseRetry?:boolean;fepOpeningResponseKeyHash?:string;template?:{id:string;verifiedAt:string;validUntil:string};allowTesterFreeTier?:boolean} = {}, recipientWaId = waId): Promise<FreeMessagingDecision> {
   let recipientHash: string;
   try {
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(recipientWaId.replace(/^\+/, ""))));
@@ -158,5 +161,10 @@ export async function evaluateStoredFreeWhatsAppOutbound(db: D1Database, waId: s
   // An approved Utility template is billed unless a verified free entry point covers it.
   const template = options.template;
   if (template) return underPause(evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "TEMPLATE", category: "UTILITY", locale, templateId: template.id, evidence: { ...(state.freeMessagingEvidence && typeof state.freeMessagingEvidence === "object" ? state.freeMessagingEvidence : {}), template: { approved: true, id: template.id, locale, category: "UTILITY", verifiedAt: template.verifiedAt, validUntil: template.validUntil } } }));
-  return underPause(evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash }));
+  const decision = evaluateFreeWhatsAppOutbound({ now, lastInboundAt: conversation.last_inbound_at, optedOut, blocked: state.blocked === true, billingIncidentActive: state.leadAccounting?.billingIncidentActive === true, form: "FREEFORM", category: "SERVICE", locale, evidence: state.freeMessagingEvidence, allowFepOpeningResponse:options.allowFepOpeningResponse, allowFepOpeningResponseRetry:options.allowFepOpeningResponseRetry, fepOpeningResponseKeyHash:options.fepOpeningResponseKeyHash });
+  // GFS-WA-COEX-011: only a reply to the registered tester, only where the sole gap is missing free-billing proof,
+  // and only while the coexistence staging wrapper has configured the metered free monthly allowance.
+  if (!decision.eligible && options.allowTesterFreeTier === true && testerFreeTierPolicy() && !paused && TESTER_FREE_TIER_FALLBACK_REASONS.has(decision.reason))
+    return underPause(await reserveTesterFreeTier(db, { recipient: recipientWaId, lastInboundAt: conversation.last_inbound_at, locale, now }));
+  return underPause(decision);
 }
