@@ -3787,3 +3787,7 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - GFS-WA-COEX-016 (2026-12-25 19:34 PKT): Meta confirmed Access Verification is deprecated; ticket 1193626810269452 is private. Failure recording attached to the ticket; uploader user ID left for the owner to post. Record: `docs/GFS_WA_COEX_016_ACCESS_VERIFICATION.md`.
 
 - GFS-WA-COEX-021 (owner brief, 2026-12-28): staging runs the approved production order flow with coexistence on; GFS-COEX-PRODUCTION-PARITY-001 added. Approved payment methods copied to staging as exact verified assets (no synthetic QR; testers never pay).
+
+## 2026-12-28: GFS-WA-COEX-022
+
+- Staging restores the production automation settings and runs the one-minute cron; sends stay under the free-only and human-ownership guards. CAPI stays off. The acceptance Admin runs locally only.

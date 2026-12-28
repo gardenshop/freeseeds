@@ -75,3 +75,28 @@ Meta's pricing page: 1,000 free delivered service messages per business phone nu
 ## Rollback
 
 Staging only: roll back to Worker version `21041a0c-dd97-4113-8310-a4c9dfb82482`, or set `COEX_ENABLED="false"`. Production is unaffected.
+
+## Results
+
+- Tests 1,522/1,522, typecheck, lint and dry-run pass on the staging branch; the same suite, typecheck and lint pass on the integration candidate.
+- Configuration drift against live: 0 (`parity-check.mjs`: data sets including the COD audit record, and settings).
+- Staging `f8f6611c-099e-48ef-9ecb-6e4895f38003` (code `c7c6a97`): isolation checks pass, `missingReferenceData` empty, `is_on_biz_app=true`, `CLOUD_API`, scheduled run observed.
+- Integration candidate `codex/gfs-coex-integration-022` at `fdcdf96` (on `9f8ef60`): not merged, not released. Runtime acceptance and the isolated QA suite have not been run on it; both are required before any release.
+
+## Corrections to GFS-WA-COEX-021
+
+Its staging data lacked the COD audit record, so COD was not offered there, and tester receipts could not have been downloaded (D3). Both are repaired.
+
+## Journey acceptance
+
+| Journey | Synthetic EN | Synthetic UR | Live |
+|---|---|---|---|
+| Welcome, language, offer | Pass | Pass | Pass in UR |
+| Fertilizer yes | Pass | Pass | Pass in UR |
+| Seeds only | Pass | Pass | Not tested |
+| Province | Pass | Pass | Pass in UR (Punjab) |
+| Details, summary, confirm | Pass | Pass | In progress (at name step) |
+| COD | Pass | Pass | Not tested |
+| Advance, receipt, review | Pass | Pass | Not tested |
+| Reminders, conversion to COD | Pass | Pass | Not testable without a free-window referral |
+| Tracking, dispatch, Admin actions | Partly (no dispatch journey) | Partly | Not tested |

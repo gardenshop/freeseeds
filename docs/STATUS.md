@@ -4451,3 +4451,7 @@ GFS-QA-SCOPE-001 added. Live API config version f1dc359d (code 8ea5893, bundle 9
 
 ## Task135-140 (2026-12-24)
 OFFER v30 live (content only, Admin ~11:46 PKT): approved Design 03 header offer-header.jpg (5d4029d0..., read back), native buttons, no stock claim, duplicate Lettuce removed; replaced v28/v29, which showed the Design 03 reference frame with a painted button for about 16 minutes. WELCOME v18, delivery v2, API and Admin unchanged. Design 3 API flag (9620064, QA 139/139) is redundant and not released. Task135 API 3098d52 (7d18bb84...) approved; supervised deployment after the 18:10 read-only D1 capture (one-time Windows task). Candidate 8c28eb4: Admin 171ddad3... + migration 0076 (stored conversation count, customer-history index): vitest 1330/1330, runtime 97/97, browser PASS; awaits exact approval. Orders counts remain the main expensive read. Acceptance 39/44. Report: docs/GFS_ORDERFLOW_TASK140_OFFER_V30_AND_RELEASE_CLOSURE.md.
+
+## 2026-12-28: GFS-WA-COEX-022 (coexistence parity)
+
+- Synthetic parity with live: 0 unexplained differences; staging `f8f6611c`; production unchanged. NO-GO until live acceptance and the start-gate decision. Record: `docs/GFS_WA_COEX_022_PARITY.md`.

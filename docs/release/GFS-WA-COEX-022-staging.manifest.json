@@ -1,0 +1,8 @@
+{
+  "task": "GFS-WA-COEX-022",
+  "recordedAt": "2026-12-28",
+  "staging": { "worker": "getfreeseeds-api-coex", "version": "f8f6611c-099e-48ef-9ecb-6e4895f38003", "code": "c7c6a97", "cron": "* * * * *", "rollbackVersion": "21041a0c-dd97-4113-8310-a4c9dfb82482" },
+  "productionUnchanged": { "code": "9f8ef60", "api": "bdfd391b-421f-4ccb-a659-36aa669cb0d2", "admin": "c90a8ad6-e92d-4ef7-89e5-8ac656b594f0" },
+  "integrationCandidate": { "branch": "codex/gfs-coex-integration-022", "commit": "fdcdf96", "base": "9f8ef60", "released": false },
+  "checks": { "tests": "1522/1522", "typecheck": "pass", "lint": "pass", "flowParityDifferences": 14, "unexplained": 0, "configurationDrift": 0 }
+}
