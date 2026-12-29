@@ -92,7 +92,7 @@ describe("classification button", () => {
     const { db } = database();
     const env = { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never;
     const get = async (path: string) => app.fetch(new Request(`${origin}${path}`, { headers: auth }), env);
-    expect(await (await get("/orders")).text()).toContain('order.classifiedTest||!["FS-261019-000001","FS-K140-XEXQ-CDBD","FS-48JS-C4EH-2Y6W","FS-1A8E-ZHCD-TF17","FS-WA28-WADD-RRQK","FS-QGBN-GZS0-HK89","FS-PKT2-9XZK-QDEF"].includes(order.orderNumber)');
+    expect(await (await get("/orders")).text()).toContain('order.classifiedTest||!["FS-261019-000001","FS-K140-XEXQ-CDBD","FS-48JS-C4EH-2Y6W","FS-1A8E-ZHCD-TF17","FS-WA28-WADD-RRQK","FS-QGBN-GZS0-HK89","FS-PKT2-9XZK-QDEF","FS-FQFJ-EJ1W-WVTH","FS-NA5M-GG10-8V1R","FS-ASEW-39BJ-P38F","FS-4YT1-0GG4-BM1R"].includes(order.orderNumber)');
     const flag = async () => ((await (await get("/api/orders/test")).json()) as { order: { classifiedTest: boolean } }).order.classifiedTest;
     expect(await flag()).toBe(false);
     await classify(db, "test", "CLASSIFY FS-261019-000001 AS TEST");
