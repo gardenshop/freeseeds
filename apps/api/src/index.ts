@@ -18,6 +18,7 @@ import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
+import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
@@ -43,6 +44,11 @@ type Env = {
     WHATSAPP_PROVIDER: string;
     META_PROVIDER_ENABLED: string;
     WHATSAPP_CHECKOUT_MODE?: string;
+    NATIVE_FLOW_ENABLED?: string;
+    NATIVE_FLOW_ID_EN?: string;
+    NATIVE_FLOW_ID_UR?: string;
+    NATIVE_FLOW_COEX_ID_EN?: string;
+    NATIVE_FLOW_COEX_ID_UR?: string;
     META_GRAPH_VERSION?: string;
     META_ACCESS_TOKEN?: string;
     META_DIAGNOSTIC_TOKEN?: string;
@@ -837,7 +843,7 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
   return undefined;
 }
 
-type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
+type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string; cta?: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
 type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean };
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
@@ -970,6 +976,8 @@ async function paymentCopyForOrder(db: D1Database, orderId: string | undefined, 
 let visualCheckoutMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 // GFS-DELIVERY-BUTTONS-001 (Task143): set per webhook event from PROVINCE_BUTTONS_ENABLED; off keeps the existing province list.
 let provinceButtonsMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
+// GFS-FLOW-002: set per request from the environment; off unless switched on.
+let nativeFlow: NativeFlowSettings = nativeFlowSettings({});
 const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
   try {
@@ -1278,7 +1286,8 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     return { sent: false };
     }
   }
-  if(options.flow){
+  // Only the native Flow of the customer's own language carries a button label; any other Flow stays suppressed.
+  if(options.flow && !options.flow.cta){
     const reason="WHATSAPP_FLOW_LOCALE_VARIANT_UNVERIFIED";
     await db.batch([
       db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(reason,new Date().toISOString(),outboundId),
@@ -1309,7 +1318,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
   const formattedBody=association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
-  const dispatch = (image: OutboundImage | undefined, text: string) => options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
+  const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
     try {
       sent = await dispatch(options.image, formattedBody);
@@ -1660,6 +1669,8 @@ async function codPolicy(db: D1Database): Promise<CodPolicyRow | null> {
 
 function checkoutItemLabel(item: { type: string; code: string; name: string }, locale: "en" | "ur"): string {
   if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_VEGETABLE_SEEDS") return locale === "ur" ? "مفت سبزیوں کے بیج (5 پیکٹ)" : "Free Vegetables Seeds (5 Packs)";
+  if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_FLOWER_SEEDS") return locale === "ur" ? "مفت پھولوں کے بیج (5 پیکٹ)" : "Free Flower Seeds (5 Packs)";
+  if (item.type === "PRODUCT" && item.code === "MIXED_10_PACK_SEEDS") return locale === "ur" ? "ملے جلے بیج (10 پیکٹ)" : "Mixed Seeds (10 Packs)";
   if (item.type === "FERTILIZER" && item.code === "MICRO_NUTRIENTS_FERTILIZER") return locale === "ur" ? "مائیکرو نیوٹرینٹس (25 گرام)" : "Micro Nutrients (25g)";
   return item.name;
 }
@@ -1675,6 +1686,71 @@ function checkoutReviewLinesFromItems(itemLines: string[], deliveryPkr: number, 
 
 function checkoutReviewLines(summary: { items: Array<{ type: string; code: string; name: string; lineTotalPkr: number }>; deliveryPkr: number; totalPayablePkr: number }, locale: "en" | "ur"): string[] {
   return checkoutReviewLinesFromItems(checkoutItemLines(summary.items, locale), summary.deliveryPkr, summary.totalPayablePkr, locale);
+}
+
+/**
+ * GFS-FLOW-002: what follows a Flow order, once. COD: confirm through the same guarded path as the chat button and send
+ * the confirmation. Advance: record the method, then send the account details and QR; the order waits for verified
+ * evidence. Safe to call again (the Flow endpoint, the completion webhook and the next chat message all do).
+ */
+async function completeNativeFlowOrder(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, tokenHash: string, inboundId: string | undefined, reactiveBudget: ReactiveResponseBudgetSettings | undefined, codRolloutMode: string | undefined): Promise<boolean> {
+  const row = await readNativeFlowDraft(db, tokenHash);
+  if (!row?.order_id || row.completed_at) return false;
+  const chat = await db.prepare("SELECT state_data,last_inbound_message_id FROM whatsapp_conversations WHERE wa_id=?").bind(row.wa_id).first<{ state_data: string; last_inbound_message_id: string | null }>();
+  const eventId = inboundId ?? chat?.last_inbound_message_id ?? undefined;
+  const order = await db.prepare("SELECT order_number,state,payment_status,total_payable FROM orders WHERE id=? AND archived_at IS NULL AND cancelled_at IS NULL").bind(row.order_id).first<{ order_number: string; state: string; payment_status: string; total_payable: number }>();
+  const finish = () => db.prepare("UPDATE whatsapp_flow_drafts SET completed_at=?,updated_at=? WHERE token_hash=?").bind(new Date().toISOString(), new Date().toISOString(), tokenHash).run();
+  if (!chat || !eventId || !order) return false;
+  const draft = JSON.parse(row.state) as NativeFlowDraft;
+  const locale = row.locale;
+  let previous: ConversationData = {};
+  try { previous = JSON.parse(chat.state_data) as ConversationData; } catch { /* a new chat */ }
+  const data = { language: locale, freeMessagingEvidence: previous.freeMessagingEvidence, orderId: row.order_id, orderNumber: order.order_number, intentId: draft.intentId, checkoutId: draft.intentId, amountPkr: order.total_payable, codQuote: draft.codQuote, codFallbackDisclosure: draft.disclosure } as ConversationData;
+  const stateData = JSON.stringify(data);
+  const enter = (state: string) => db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=?").bind(state, stateData, new Date().toISOString(), row.wa_id).run();
+  const say = (text: string, key: string) => sendConversationReply(db, provider, row.wa_id, eventId, text, {}, key, { orderId: row.order_id!, kind: "CONVERSATION_REPLY", locale, reactiveBudget });
+
+  if (draft.payment === "COD") {
+    if (order.payment_status !== "COD_PENDING") {
+      if (!draft.intentId || !draft.codQuote) return false;
+      await enter("REVIEW");
+      const finalized = await setOrderIntentChoiceState(db, draft.intentId, "COD_CONFIRM_PENDING")
+        ? await finalizeCodOrder(db, row.order_id, draft.codQuote, `flow:${tokenHash}`, row.wa_id, stateData, codTestHoldForAdmission(codRolloutMode), draft.intentId, { conversationState: "REVIEW", evidence: { consentSource: "WHATSAPP_FLOW", orderNumber: order.order_number, promptHash: tokenHash } })
+        : "NOT_ELIGIBLE";
+      if (finalized !== "CREATED") {
+        const sent = await say(locale === "ur" ? "COD کی تصدیق محفوظ نہیں ہوئی؛ آرڈر تبدیل نہیں ہوا۔ آرڈر چیک کرنے کے لیے START بھیجیں۔" : "COD confirmation was not recorded and the order is unchanged. Send START to check your order.", `native_flow_cod_failed:${tokenHash}`);
+        if (sent.sent) await finish();
+        return true;
+      }
+    }
+    await enter("COD_PENDING");
+    const sent = await say(orderIntentCodConfirmationText(order.order_number, draft.codQuote!.totalPkr, locale), `native_flow_cod:${tokenHash}`);
+    if (sent.sent) await finish();
+    return true;
+  }
+
+  if (!draft.method || !["DETAILS_COMPLETED", "PAYMENT_PENDING"].includes(order.state) || order.payment_status !== "PENDING") { await finish(); return false; }
+  if (order.state === "DETAILS_COMPLETED") {
+    await enter("PAYMENT_METHOD");
+    if (draft.intentId) {
+      await setOrderIntentChoiceState(db, draft.intentId, "ADVANCE_PENDING");
+      if (draft.disclosure) await recordCodFallbackAuthorization(db, { intentId: draft.intentId, orderId: row.order_id, disclosure: draft.disclosure, consentAction: "PAY_ADVANCE", providerEventId: `flow:${tokenHash}` });
+    }
+  }
+  let selected: Awaited<ReturnType<typeof selectPaymentMethod>>;
+  try {
+    selected = await selectPaymentMethod(db, row.order_id, draft.method, locale, row.wa_id, `flow:${tokenHash}`, draft.intentId);
+  } catch {
+    const sent = await say(locale === "ur" ? "یہ ادائیگی کا طریقہ فی الحال دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔ آرڈر چیک کرنے کے لیے START بھیجیں۔" : "That payment method is not currently available; no payment request was sent. Send START to check your order.", `native_flow_method_failed:${tokenHash}`);
+    if (sent.sent) await finish();
+    return true;
+  }
+  await enter("PAYMENT_PENDING");
+  const delivery = await deliverPaymentInstructions(db, bucket, provider, row.wa_id, row.order_id, selected.orderNumber, selected.amount, draft.method, locale, selected.message, selected.idempotencyKey, selected.config, reactiveBudget);
+  const sent = await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(`${selected.idempotencyKey}:text`).first<{ provider_message_id: string | null }>();
+  if (sent?.provider_message_id && draft.intentId) await linkOrderIntentPresentation(db, draft.intentId, sent.provider_message_id);
+  if (delivery.textSent) await finish();
+  return true;
 }
 
 export async function finalizeCodOrder(db: D1Database, orderId: string, quote: CodQuoteSnapshot | undefined, correlationId: string, waId: string, stateData: string, testHold: 0 | 1 | undefined, intentId?: string, consent: { conversationState?: "COD_CONFIRM" | "REVIEW" | "PAYMENT_METHOD" | "PAYMENT_PENDING"; evidence?: Record<string, string> } = {}): Promise<"CREATED" | "NOT_ELIGIBLE"> {
@@ -1726,6 +1802,16 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     isCodAdmitted(event.from, codEnabled, codRolloutMode, codTesterWaId) ? codPolicy(db) : null
   ]);
   if (prior?.provider_message_id) return true;
+  if (nativeFlow.mode !== "OFF") {
+    // A Flow order whose follow-up did not finish is completed first (interrupted-Flow recovery).
+    const flowOrder = await db.prepare("SELECT token_hash,completed_at FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ token_hash: string; completed_at: string | null }>();
+    const submitted = Boolean((event.payload as { interactive?: { nfm_reply?: unknown } } | null)?.interactive?.nfm_reply);
+    if (flowOrder && submitted) {
+      if (flowOrder.completed_at || !await completeNativeFlowOrder(db, bucket, provider, flowOrder.token_hash, event.id, reactiveBudget, codRolloutMode)) await recordSilentInbound(db, event.id, "NATIVE_FLOW_ALREADY_CONFIRMED");
+      return true;
+    }
+    if (flowOrder && !flowOrder.completed_at) await completeNativeFlowOrder(db, bucket, provider, flowOrder.token_hash, undefined, reactiveBudget, codRolloutMode);
+  }
   if (prior?.status === "PERMANENT_FAILURE" && (prior.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") || prior.last_error === "WHATSAPP_SERVICE_WINDOW_CLOSED")) return true;
   if (recordedCancellationInput) return true;
   let normalized = (interactionId ?? text).toUpperCase().replace(/\s+/g, "_");
@@ -2647,11 +2733,28 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     ? { orderId: data.orderId, intentId: showOrderIntentOptions ? data.intentId : undefined, kind: showOrderIntentOptions ? "ORDER_INTENT_OPTIONS" : nextState === "PAYMENT_METHOD" ? "PAYMENT_CHOICE" : "CONVERSATION_REPLY", locale: data.language, reactiveBudget }
     : { kind: nextState === "LANGUAGE" ? "LANGUAGE_SELECTION" : nextState === "OFFER" ? "CONVERSATION_OFFER" : nextState === "REVIEW" ? "CONVERSATION_REVIEW" : nextState === "CANCELLED" ? "CANCELLATION_FEEDBACK" : "CONVERSATION_REPLY", locale: data.language ?? (nextState === "LANGUAGE" ? "en" : undefined), ...(nextState === "LANGUAGE"&&events?{events}:{ }), reactiveBudget };
   const sendIdempotencyKey = showOrderIntentOptions ? `order_intent_options:${data.intentId}` : `conversation_reply:${event.id}`;
-  const sent = await sendConversationReply(db, provider, event.from, event.id, reply, options, sendIdempotencyKey, association);
-  const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{status:string;last_error:string|null}>();
+  // GFS-FLOW-002: where the native Flow is on, the offer step is the Flow. The classic button stays as the fallback.
+  let sent: Awaited<ReturnType<typeof sendConversationReply>> | undefined;
+  let usedKey = sendIdempotencyKey;
+  if (nextState === "OFFER" && data.language && !data.flowV2 && !data.orderId && orderIntentAutomationEnabled && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+    const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
+    const nativeId = nativeFlow.ids[channel][data.language];
+    if (nativeId) {
+      const entry = nativeFlowEntryMessage(data.language);
+      const flow = { id: nativeId, token: await createNativeFlowDraft(db, event.from, data.language, channel), cta: entry.cta };
+      sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, { flow }, sendIdempotencyKey, association);
+      if (sent.sent) options = { flow };
+      else {
+        const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
+        if (refused?.status !== "UNKNOWN_ACCEPTANCE" && !refused?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) { sent = undefined; usedKey = `${sendIdempotencyKey}:classic`; }
+      }
+    }
+  }
+  sent ??= await sendConversationReply(db, provider, event.from, event.id, reply, options, usedKey, association);
+  const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(usedKey).first<{status:string;last_error:string|null}>();
   const freePolicyBlocked = failedReply?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") ?? false;
   if (freePolicyBlocked && !data.orderId && !options.flow && !options.image && association.kind && HELD_REPLY_MESSAGE_KINDS.has(association.kind) && data.language) {
-    await holdBlockedReply(db, { waId: event.from, inboundId: event.id, state: nextState, reply, options, kind: association.kind, locale: data.language }, sendIdempotencyKey);
+    await holdBlockedReply(db, { waId: event.from, inboundId: event.id, state: nextState, reply, options, kind: association.kind, locale: data.language }, usedKey);
   }
   if (freePolicyBlocked && nextState in TYPED_STEP_PROMPTS) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.unseenPromptState',?) WHERE wa_id=? AND last_inbound_message_id=? AND state=?").bind(nextState, event.from, event.id, nextState).run();
   if (!sent.sent && failedReply?.status!=="UNKNOWN_ACCEPTANCE" && !freePolicyBlocked && !structuredAction && nextState !== "COD_PENDING" && !pendingCancellationEvent && !pendingCancellationFeedback) await db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=? AND last_inbound_message_id=? AND state=? AND state_data=? AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.payment_status IN ('COD_PENDING','PAID')))").bind(storedState, originalStateData, new Date().toISOString(), event.from, event.id, nextState, JSON.stringify(data), data.orderId ?? null, data.orderId ?? null).run();
@@ -3069,6 +3172,7 @@ app.post("/webhooks/whatsapp", async (c) => {
     const intentAdmitted = isCodAdmitted(event.from, orderIntentAutomationEnabled, c.env.ORDER_INTENT_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID);
     visualCheckoutMode = c.env.VISUAL_CHECKOUT_ENABLED === "true" ? "PUBLIC" : c.env.VISUAL_CHECKOUT_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     provinceButtonsMode = c.env.PROVINCE_BUTTONS_ENABLED === "true" ? "PUBLIC" : c.env.PROVINCE_BUTTONS_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
+    nativeFlow = nativeFlowSettings(c.env);
     const guided = async (input: InboundEvent = event) => { const handled = await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true"); if (c.env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(c.env.DB, input.from, channelIds(c.env)); return handled; };
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
@@ -3120,6 +3224,54 @@ app.post("/webhooks/whatsapp", async (c) => {
     }
   }
   return c.json({ accepted: true, eventCount, autoReplies });
+});
+
+// GFS-FLOW-002: data endpoint of the native order Flow. Meta signs and encrypts every request.
+app.post("/webhooks/whatsapp/flows/order", async (c) => {
+  const settings = nativeFlowSettings(c.env);
+  if (settings.mode === "OFF") return c.json({ error: "NATIVE_FLOW_DISABLED" }, 404);
+  if (!c.env.DB || !c.env.FLOW_PRIVATE_KEY) return c.json({ error: "NATIVE_FLOW_NOT_CONFIGURED" }, 503);
+  const raw = await c.req.arrayBuffer();
+  if (c.env.META_PROVIDER_ENABLED === "true") {
+    const signature = c.req.header("x-hub-signature-256") ?? null;
+    const provider = whatsappProvider(c.env, "meta", true);
+    let valid = false;
+    for (const secret of [c.env.META_APP_SECRET, c.env.COEX_APP_SECRET]) if (secret && await provider.validateSignature(raw, signature, secret)) valid = true;
+    if (!valid) return new Response("INVALID_SIGNATURE", { status: 432 });
+  }
+  let decrypted: Awaited<ReturnType<typeof decryptMetaFlowRequest>>;
+  try {
+    decrypted = await decryptMetaFlowRequest(JSON.parse(new TextDecoder().decode(raw)) as MetaFlowEnvelope, c.env.FLOW_PRIVATE_KEY);
+  } catch {
+    return new Response("FLOW_DECRYPTION_FAILED", { status: 421 });
+  }
+  const env = c.env;
+  const admitted = (waId: string) => nativeFlowAdmits(settings, waId) && isCodAdmitted(waId, env.ORDER_INTENT_AUTOMATION_ENABLED === "true", env.ORDER_INTENT_ROLLOUT_MODE, env.COD_TESTER_WA_ID)
+    && !(env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(waId, env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID));
+  const waId = typeof decrypted.payload.flow_token === "string" ? (await env.DB.prepare("SELECT wa_id FROM whatsapp_flow_drafts WHERE token_hash=?").bind(await nativeFlowTokenHash(decrypted.payload.flow_token)).first<{ wa_id: string }>())?.wa_id : undefined;
+  const result = await handleNativeFlowRequest(env.DB, decrypted.payload, async (locale) => {
+    const cod = waId && isCodAdmitted(waId, env.COD_V1_ENABLED === "true", env.COD_ROLLOUT_MODE, env.COD_TESTER_WA_ID) ? await codPolicy(env.DB) : null;
+    return {
+      cod: cod ? { feePkr: Number(cod.fee_pkr), revision: cod.revision, collectionPolicyHash: cod.collection_policy_hash, remittancePolicyHash: cod.remittance_policy_hash } : undefined,
+      methods: (await completeEnabledPaymentMethods(env.DB, locale)).map((item) => item.method),
+      codFallbackActive: env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true" && await orderIntentSchema0061(env.DB)
+    };
+  }, {
+    admitted,
+    ...(env.COEX_PHONE_NUMBER_ID ? { beforeOrder: (to: string, channel: Channel) => switchChannel(env.DB, to, channel, channelIds(env)) } : {})
+  });
+  const encrypted = await encryptMetaFlowResponse(result.response, decrypted.aesKey, decrypted.initialVector);
+  if (result.orderCreated && result.tokenHash && waId) {
+    const tokenHash = result.tokenHash;
+    const follow = async () => {
+      if (env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(env.DB, waId, channelIds(env));
+      await completeNativeFlowOrder(env.DB, env.RECEIPTS, whatsappProvider(env), tokenHash, undefined, parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>), env.COD_ROLLOUT_MODE);
+    };
+    // The completion webhook and the next chat message repeat this if it does not finish.
+    const task = follow().catch(async (error) => { await env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'NATIVE_FLOW_FOLLOW_UP_FAILED','SYSTEM','NATIVE_FLOW',?,?,?,?)").bind(crypto.randomUUID(), tokenHash, crypto.randomUUID(), JSON.stringify({ reason: error instanceof Error ? error.message : String(error) }), new Date().toISOString()).run(); });
+    try { c.executionCtx.waitUntil(task); } catch { await task; }
+  }
+  return c.text(encrypted, (result.response as { data?: { error?: string } }).data?.error === "FLOW_TOKEN_INVALID" ? 427 as 200 : 200, { "content-type": "text/plain; charset=UTF-8" });
 });
 
 app.get("/webhooks/whatsapp/flows", (c) => c.json({ data: { status: "active" } }));

@@ -1,0 +1,62 @@
+# GFS-FLOW-002: native WhatsApp Flow and versioned prices
+
+Status: **implemented on branch `codex/gfs-flow-002`, not deployed.** Production is unchanged and the freeze stands.
+All evidence below is synthetic (real code, migrations and SQL; Meta mocked). Nothing here is handset acceptance.
+
+## 1. What was built
+
+| Part | Where |
+|---|---|
+| Versioned prices V1 (125 / 250) and V2 (100 / 350) | `migrations/0080`, `0081`, `packages/core/src/pricing.ts` |
+| Admin activation and rollback (`ACTIVATE V1` / `ACTIVATE V2`, audited) | `apps/admin/src/price-schedule.ts`, COD settings page |
+| Flow screens, server prices, drafts, one order per token | `apps/api/src/native-flow.ts` |
+| Data endpoint `POST /webhooks/whatsapp/flows/order` (signed and encrypted) | `apps/api/src/index.ts` |
+| Follow-up: account details and QR (advance), or COD confirmation | `completeNativeFlowOrder` |
+| Offer pictures (illustrations) and two new products | `native-flow-assets.ts`; products appear at first V2 activation |
+
+Orders go through the same engine as chat orders, so Admin, the 30-minute reminders, receipts, TID verification, labels
+and settlement behave as before.
+
+## 2. Customer steps
+
+Offer → fertilizer → province → delivery details → payment → wallet (advance only) → check → result.
+One tap moves on at offer, fertilizer, province, payment and wallet. Only the address form and the final confirmation
+have a button; Back is WhatsApp's own arrow. Urdu lines carry the right-to-left mark and English lines the left-to-right
+mark; Flow JSON has no alignment setting, and option rows were not mirrored in Meta's preview.
+
+The offer screen no longer states delivery, COD or fertilizer amounts (owner, 2026-12-29). Each amount is shown where
+the choice is made. The message that opens the Flow says "Delivery charges apply by province" without amounts, which
+GFS-META-TRANSPARENT-PROMOTION-001 does not allow for a seed promotion: **owner wording decision needed**.
+
+## 3. Price rules
+
+- A migration changes no price. Only the Admin activation does.
+- Existing orders and quoted prices keep their amounts. Tested: a chat quote made at COD 125 confirms at 125 after V2.
+- Rs.100 quotes are kept in additive side tables. A rolled-back Worker shows such an order without a COD option.
+- **Rollback order:** `ACTIVATE V1`, then deploy the previous versions. Migrations are never reversed.
+
+## 4. Settings (all absent in production today)
+
+`NATIVE_FLOW_ENABLED` (`TESTER_ONLY` or `true`), `NATIVE_FLOW_ID_EN`, `NATIVE_FLOW_ID_UR`, `NATIVE_FLOW_COEX_ID_EN`,
+`NATIVE_FLOW_COEX_ID_UR`, and the existing `FLOW_PRIVATE_KEY`. The Flow also needs the 30-minute workflow admitted for
+the sender and V2 active; otherwise the classic chat runs. If Meta refuses the Flow message, the classic button is sent.
+
+## 5. Conflicting texts to change on the activation date (none changed)
+
+| Where | Says today |
+|---|---|
+| Active ads and their welcome messages (read-only) | COD fee Rs.125, fertilizer Rs.250 |
+| Published chat content (FERTILIZER) | Rs.250 (the code shows the live product price instead) |
+| WhatsApp Business greeting and quick replies | to be checked on each number |
+| Trade and price documents given to Meta | Rs.125 / Rs.250 |
+
+## 6. Release gates (in order)
+
+1. Owner: decide the opening-message wording (section 2).
+2. Publish the English and Urdu Flows on each WhatsApp account and register the endpoint public key (irreversible publish; needs approval).
+3. Owner: resolve Meta's "Missing valid payment method" if Meta blocks Flow publishing or sending. No billing is added by us.
+4. Owner approves the exact commit and bundle hashes; fresh D1 Time Travel point; apply 0080 and 0081; deploy with the Flow off.
+5. `TESTER_ONLY`, then activate V2 together with the ad and text changes; real handset tests in both languages and both payment types.
+6. `NATIVE_FLOW_ENABLED=true` only after handset acceptance.
+
+Note: V2 is global. Activating it for a tester also changes prices for every customer, so step 5 is the public price date.

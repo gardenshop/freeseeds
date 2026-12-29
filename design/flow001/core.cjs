@@ -19,7 +19,7 @@
   // Owner-supplied flower master list (2026-12-29). Names are preserved exactly; review flags never change a name.
   var FLOWER_MASTER = ["Morning Glory 10 clr","Cypress Vine","Portulaca grandiflora","Delphinium","Celosia Yellow","Kochia Red","Bell Flower","Pholex","Cone Flower","Black Heart Chrysanthemum","Nigella","Lespediaza Bicolor","Sunflower","Strawberry Corn","Wild Pensy","Zinnia","Hollyhock","Hibiscus","Sisal","White Hydrangea","Jasmine Flower Rose","Cosmos","Impatiens","Heliotrope Chrysanthemum","Gerbera","South African Marigold","Gaillardia","Garland Daisy","Mimosa","Lupine","Coneflower Yellow","Columbine","Shallots","Safflower Camellia","Peony","Red Magnolia","White Peony","Red Thorn Rose","Paeonia lactiflora","Jasmine","Golden Flower","Forsythia","Lalic Tree","Flame Wood","Hollandaise","Gazania","Jacaranda","Phlox","Vinca"];
   // The 14 promotional varieties: [shown in English, shown in Urdu, master-list name]. Urdu spellings need owner review.
-  var FLOWERS = [["Sunflower","سورج مکھی","Sunflower"],["Zinnia","زینیا","Zinnia"],["Cosmos","کاسموس","Cosmos"],["Morning Glory","مارننگ گلوری","Morning Glory 10 clr"],["Portulaca","پورٹولاکا","Portulaca grandiflora"],["Vinca","ونکا","Vinca"],["Yellow Celosia","پیلا سیلوشیا","Celosia Yellow"],["Phlox","فلاکس","Phlox"],["Hollyhock","ہولی ہاک","Hollyhock"],["Gaillardia","گیلارڈیا","Gaillardia"],["Gazania","گزانیا","Gazania"],["Wild Pansy","وائلڈ پینزی","Wild Pensy"],["Nigella","نائجیلا","Nigella"],["Marigold","گیندا","South African Marigold"]];
+  var FLOWERS = [["Zinnia","زینیا","Zinnia"],["Cosmos","کاسموس","Cosmos"],["Morning Glory","مارننگ گلوری","Morning Glory 10 clr"],["Portulaca","پورٹولاکا","Portulaca grandiflora"],["Vinca","ونکا","Vinca"],["Yellow Celosia","پیلا سیلوشیا","Celosia Yellow"],["Phlox","فلاکس","Phlox"],["Hollyhock","ہولی ہاک","Hollyhock"],["Gaillardia","گیلارڈیا","Gaillardia"],["Gazania","گزانیا","Gazania"],["Wild Pansy","وائلڈ پینزی","Wild Pensy"],["Nigella","نائجیلا","Nigella"],["Marigold","گیندا","South African Marigold"],["Sunflower","سورج مکھی","Sunflower"]];
   // Approved vegetable list, copied unchanged from the published OFFER v31 text.
   var VEGETABLES = { en: "Lettuce, Spinach, Carrot, Radish, Cherry Radish, Turnip, Cauliflower, Cabbage, Broccoli, Peas, Fenugreek, Coriander, Onion, Tomato, Chili, and Shimla Chili", ur: "سلاد پتا، پالک، گاجر، مولی، سلاد مولی، شلجم، پھول گوبھی، بند گوبھی، بروکلی، مٹر، میتھی، دھنیا، پیاز، ٹماٹر، ہری مرچ اور شملہ مرچ" };
   var flowerList = function (lang) { return FLOWERS.map(function (f) { return f[lang === "ur" ? 1 : 0]; }).join(lang === "ur" ? "، " : ", "); };
@@ -53,6 +53,32 @@
     ur: { fullName: "اپنا پورا نام لکھیں۔", deliveryAddress: "مکمل پتہ لکھیں۔", nearbyPlace: "قریبی مشہور جگہ لکھیں۔", city: "اپنا شہر لکھیں۔", contactNumber: "موبائل نمبر 03XXXXXXXXX کی طرح لکھیں۔" }
   };
 
+  /* Owner (2026-12-29): Urdu reads right to left and is right aligned, English left to right. Flow JSON has no alignment
+     property, so every displayed line starts with the Unicode direction mark of its language. Ids, pictures, numbers
+     sent back to the server and ${...} bindings are left alone. */
+  function directed(lang, value, key) {
+    if (typeof value === "string") {
+      if (/^(id|image|name|order_number|payload|offer|fertilizer|province|payment|method)$/.test(key || "") || value === "" || value === "-" || /^[A-Z_]+$/.test(value) || /^\$\{.*\}$/.test(value)) return value;
+      var mark = lang === "ur" ? "\u200F" : "\u200E";
+      return value.split("\n").map(function (line) { return mark + line; }).join("\n");
+    }
+    if (Array.isArray(value)) return value.map(function (item) { return directed(lang, item, key); });
+    if (value && typeof value === "object") { var out = {}; Object.keys(value).forEach(function (k) { out[k] = directed(lang, value[k], k); }); return out; }
+    return value;
+  }
+
+  /* Owner (2026-12-29): one tap on an option moves to the next step. NavigationList is the Flow component that does this;
+     it cannot share a screen with anything else, so its label and description carry the screen text. */
+  function navItem(field, id, title, description, metadata, image) {
+    var main = { title: title };
+    if (description) main.description = description;
+    if (metadata) main.metadata = metadata;
+    var payload = {}; payload[field] = id;
+    var out = { id: id, "main-content": main, "on-click-action": { name: "data_exchange", payload: payload } };
+    if (image) out.start = { image: image };
+    return out;
+  }
+
   var OFFER_TEXT = {
     en: { VEG5: ["5 Vegetable Seed Packs", "Seasonal. See list below."], FLOWER5: ["5 Flower Seed Packs", "Seasonal. See list below."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable + 5 flower."] },
     ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["ملے جلے 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
@@ -68,8 +94,6 @@
     var orders = {};
     var sequence = 0;
     var prov = function (p) { return T(p, PROVINCE_UR[p]); };
-    var fees = Object.keys(cfg.delivery).map(function (k) { return cfg.delivery[k]; });
-    var feeRange = Math.min.apply(null, fees) + "–" + Math.max.apply(null, fees);
     function soFar(s) {
       var o = cfg.offers[s.offer];
       var items = o.seedPkr + (s.fertilizer ? cfg.fertilizerPkr : 0);
@@ -78,47 +102,52 @@
     }
     function screen(name, data, error) {
       if (error) data.error_message = error;
-      return { screen: name, data: data };
+      return { screen: name, data: directed(lang, data) };
     }
     var build = {
       OFFER: function () {
-        return { vegetable_list: T("Vegetables (subject to availability): " + VEGETABLES.en + ".", "سبزیاں (دستیابی کے مطابق): " + VEGETABLES.ur + "۔"),
-          flower_list: T("Flowers (subject to availability): " + flowerList("en") + ".", "پھول (دستیابی کے مطابق): " + flowerList("ur") + "۔"),
-          offers: Object.keys(cfg.offers).map(function (id) {
-            var price = cfg.offers[id].seedPkr;
-            return { id: id, title: OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], metadata: price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("Seeds FREE", "بیج مفت"), image: (images && images[id]) || "" };
-          }),
-          disclosure: T("Delivery Rs." + feeRange + " by province. Cash on Delivery adds " + m(cfg.codFeePkr) + ". Fertilizer is optional: " + m(cfg.fertilizerPkr) + ".",
-            "ڈلیوری " + feeRange + " روپے (صوبے کے مطابق)۔ ڈلیوری پر ادائیگی میں " + m(cfg.codFeePkr) + " اضافی۔ کھاد اختیاری ہے: " + m(cfg.fertilizerPkr) + "۔") };
+        var offer = function (id) {
+          var price = cfg.offers[id].seedPkr;
+          return navItem("offer", id, OFFER_TEXT[lang][id][0], price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("Seeds FREE", "بیج مفت"), OFFER_TEXT[lang][id][1], (images && images[id]) || "");
+        };
+        return {
+          veg_label: T("Vegetable seeds", "سبزی کے بیج"),
+          veg_description: T("Subject to availability: " + VEGETABLES.en + ".", "دستیابی کے مطابق: " + VEGETABLES.ur + "۔"),
+          veg_items: [offer("VEG5")],
+          flower_label: T("Flower and mixed seeds", "پھول اور ملے جلے بیج"),
+          flower_description: T("Flowers, subject to availability: " + flowerList("en") + ".", "پھول، دستیابی کے مطابق: " + flowerList("ur") + "۔"),
+          flower_items: [offer("FLOWER5"), offer("MIXED10")]
+        };
       },
       FERTILIZER: function () {
-        return { options: [
-          { id: "no", title: T("No fertilizer", "کھاد نہیں چاہیے"), description: T("Seeds only.", "صرف بیج۔") },
-          { id: "yes", title: T("Add fertilizer " + m(cfg.fertilizerPkr), "کھاد شامل کریں"), description: T("Optional micronutrients pack.", "اختیاری مائیکرو نیوٹرینٹس پیک: " + m(cfg.fertilizerPkr)) }
+        return { label: T("Fertilizer (optional)", "کھاد (اختیاری)"), items: [
+          navItem("fertilizer", "no", T("No fertilizer", "کھاد نہیں چاہیے"), "", T("Seeds only.", "صرف بیج۔")),
+          navItem("fertilizer", "yes", T("Add fertilizer " + m(cfg.fertilizerPkr), "کھاد شامل کریں"), "", T("Optional micronutrients pack.", "اختیاری مائیکرو نیوٹرینٹس پیک: " + m(cfg.fertilizerPkr)))
         ] };
       },
       PROVINCE: function (s) {
-        return { running: soFar({ offer: s.offer, fertilizer: s.fertilizer }), provinces: Object.keys(cfg.delivery).map(function (p) {
-          return { id: p, title: prov(p), description: T("Delivery ", "ڈلیوری ") + m(cfg.delivery[p]) };
+        return { label: soFar({ offer: s.offer, fertilizer: s.fertilizer }), items: Object.keys(cfg.delivery).map(function (p) {
+          return navItem("province", p, prov(p), "", T("Delivery ", "ڈلیوری ") + m(cfg.delivery[p]));
         }) };
       },
       DETAILS: function (s) { return { running: soFar(s) }; },
       PAYMENT: function (s) {
         var a = quote({ offer: s.offer, fertilizer: s.fertilizer, province: s.province, payment: "ADVANCE" }, cfg);
         var c = quote({ offer: s.offer, fertilizer: s.fertilizer, province: s.province, payment: "COD" }, cfg);
-        return { options: [
-          { id: "ADVANCE", title: T("Advance: ", "پیشگی: ") + m(a.totalPkr), description: T("Pay by wallet before dispatch. You save " + m(cfg.codFeePkr) + ".", "بھیجنے سے پہلے والٹ سے ادا کریں۔ " + m(cfg.codFeePkr) + " کی بچت۔") },
-          { id: "COD", title: T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(c.totalPkr), description: T("Includes " + m(cfg.codFeePkr) + " cash collection fee. Pay when the parcel arrives.", "ڈلیوری پر ادائیگی۔ " + m(cfg.codFeePkr) + " کیش کلیکشن فیس شامل ہے۔") }
+        return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), items: [
+          navItem("payment", "ADVANCE", T("Advance: ", "پیشگی: ") + m(a.totalPkr), "", T("Pay by wallet before dispatch. You save " + m(cfg.codFeePkr) + ".", "بھیجنے سے پہلے والٹ سے ادا کریں۔ " + m(cfg.codFeePkr) + " کی بچت۔")),
+          navItem("payment", "COD", T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(c.totalPkr), "", T("Includes " + m(cfg.codFeePkr) + " cash collection fee. Pay when the parcel arrives.", "ڈلیوری پر ادائیگی۔ " + m(cfg.codFeePkr) + " کیش کلیکشن فیس شامل ہے۔"))
         ] };
       },
       METHOD: function (s) {
         var a = quote({ offer: s.offer, fertilizer: s.fertilizer, province: s.province, payment: "ADVANCE" }, cfg);
         var codTotal = a.totalPkr + cfg.codFeePkr;
-        return { amount: T("Advance amount: ", "پیشگی رقم: ") + m(a.totalPkr),
-          methods: Object.keys(cfg.methods).filter(function (k) { return cfg.methods[k]; }).map(function (k) { return { id: k, title: METHOD_NAME[lang][k] }; }),
-          has_note: !!cfg.codFallbackActive,
-          note: T("⚠️ If payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional " + m(cfg.codFeePkr) + " cash collection fee. Total COD amount: " + m(codTotal) + ".",
-            "⚠️ اگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں " + m(cfg.codFeePkr) + " اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: " + m(codTotal) + "۔") };
+        return { label: T("Advance amount: ", "پیشگی رقم: ") + m(a.totalPkr),
+          description: cfg.codFallbackActive
+            ? T("⚠️ If payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional " + m(cfg.codFeePkr) + " cash collection fee. Total COD amount: " + m(codTotal) + ".",
+              "⚠️ اگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں " + m(cfg.codFeePkr) + " اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: " + m(codTotal) + "۔")
+            : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔"),
+          items: Object.keys(cfg.methods).filter(function (k) { return cfg.methods[k]; }).map(function (k) { return navItem("method", k, METHOD_NAME[lang][k]); }) };
       },
       SUMMARY: function (s) {
         var q = quote(s, cfg);
@@ -226,8 +255,13 @@
 
     var exchange = function (payload) { return { name: "data_exchange", payload: payload }; };
     var footer = function (label, payload) { return { type: "Footer", label: label, "on-click-action": exchange(payload) }; };
-    var next = T("Continue", "آگے بڑھیں");
-    var radio = function (name, label, source) { return { type: "RadioButtonsGroup", name: name, label: label, required: true, "data-source": source }; };
+    var next = T("Continue", "آگے بڑھیں"); // only the delivery-details form needs a button
+    var nav = function (name, label, description, source, large) {
+      var c = { type: "NavigationList", name: name, label: label, "list-items": source };
+      if (description) c.description = description;
+      if (large) c["media-size"] = "large";
+      return c;
+    };
     var input = function (name, label, type, max, helper) {
       var c = { type: "TextInput", name: name, label: label, "input-type": type, "max-chars": max, required: true };
       if (helper) c["helper-text"] = helper;
@@ -240,16 +274,23 @@
         var v = data[k];
         schema[k] = Array.isArray(v) ? list(v) : typeof v === "boolean" ? { type: "boolean", __example__: v } : str(v);
       });
-      var out = { id: id, title: title };
+      var out = { id: id, title: directed(lang, title) };
       if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
       out.data = schema;
-      out.layout = { type: "SingleColumnLayout", children: children };
+      out.layout = { type: "SingleColumnLayout", children: children.map(function (child) {
+        var copy = {};
+        Object.keys(child).forEach(function (k) { copy[k] = /^(label|text|helper-text)$/.test(k) ? directed(lang, child[k]) : child[k]; });
+        return copy;
+      }) };
       return out;
     }
     var screens = [
-      screenDef("OFFER", T("Choose your seeds", "بیج منتخب کریں"), [caption("${data.disclosure}"), Object.assign(radio("offer", T("Seed offer", "بیج کی پیشکش"), "${data.offers}"), { "media-size": "large" }), caption("${data.vegetable_list}"), caption("${data.flower_list}"), footer(next, { offer: "${form.offer}" })], sample.OFFER),
-      screenDef("FERTILIZER", T("Fertilizer (optional)", "کھاد (اختیاری)"), [radio("fertilizer", T("Fertilizer", "کھاد"), "${data.options}"), footer(next, { fertilizer: "${form.fertilizer}" })], sample.FERTILIZER),
-      screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [caption("${data.running}"), radio("province", T("Province", "صوبہ"), "${data.provinces}"), footer(next, { province: "${form.province}" })], sample.PROVINCE),
+      screenDef("OFFER", T("Choose your seeds", "بیج منتخب کریں"), [
+        nav("vegetables", "${data.veg_label}", "${data.veg_description}", "${data.veg_items}", true),
+        nav("flowers", "${data.flower_label}", "${data.flower_description}", "${data.flower_items}", true)
+      ], sample.OFFER),
+      screenDef("FERTILIZER", T("Fertilizer (optional)", "کھاد (اختیاری)"), [nav("fertilizer", "${data.label}", "", "${data.items}")], sample.FERTILIZER),
+      screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [nav("province", "${data.label}", "", "${data.items}")], sample.PROVINCE),
       screenDef("DETAILS", T("Delivery details", "ڈلیوری کی تفصیل"), [
         caption("${data.running}"),
         input("fullName", T("Full name", "پورا نام"), "text", 80),
@@ -259,13 +300,8 @@
         input("city", T("City", "شہر"), "text", 80),
         footer(next, { fullName: "${form.fullName}", contactNumber: "${form.contactNumber}", deliveryAddress: "${form.deliveryAddress}", nearbyPlace: "${form.nearbyPlace}", city: "${form.city}" })
       ], sample.DETAILS),
-      screenDef("PAYMENT", T("Payment", "ادائیگی"), [radio("payment", T("How will you pay?", "ادائیگی کیسے کریں گے؟"), "${data.options}"), footer(next, { payment: "${form.payment}" })], sample.PAYMENT),
-      screenDef("METHOD", T("Advance payment", "پیشگی ادائیگی"), [
-        { type: "TextSubheading", text: "${data.amount}" },
-        radio("method", T("Payment method", "ادائیگی کا طریقہ"), "${data.methods}"),
-        { type: "TextCaption", text: "${data.note}", visible: "${data.has_note}" },
-        footer(next, { method: "${form.method}" })
-      ], sample.METHOD),
+      screenDef("PAYMENT", T("Payment", "ادائیگی"), [nav("payment", "${data.label}", "", "${data.items}")], sample.PAYMENT),
+      screenDef("METHOD", T("Advance payment", "پیشگی ادائیگی"), [nav("method", "${data.label}", "${data.description}", "${data.items}")], sample.METHOD),
       screenDef("SUMMARY", T("Check your order", "آرڈر چیک کریں"), [
         { type: "TextBody", text: "${data.lines}" },
         { type: "TextHeading", text: "${data.total}" },
@@ -298,6 +334,12 @@
       if (c.visible !== undefined && !bind(c.visible)) return "";
       if (c.type === "Footer") { footer = '<button type="button" class="cta">' + esc(bind(c.label)) + "</button>"; return ""; }
       if (/^Text(Heading|Subheading|Body|Caption)$/.test(c.type)) return '<p class="' + c.type + '" dir="auto">' + esc(bind(c.text)) + "</p>";
+      if (c.type === "NavigationList") {
+        return '<div class="nav"><p class="TextSubheading" dir="auto">' + esc(bind(c.label)) + "</p>" + (c.description ? '<p class="TextCaption" dir="auto">' + esc(bind(c.description)) + "</p>" : "") + bind(c["list-items"]).map(function (o) {
+          var main = o["main-content"], payload = o["on-click-action"].payload, field = Object.keys(payload)[0];
+          return '<button type="button" class="opt" data-field="' + field + '" data-id="' + esc(payload[field]) + '">' + (o.start ? '<img alt="" src="data:image/jpeg;base64,' + o.start.image + '">' : "") + "<span><b dir=auto>" + esc(main.title) + "</b>" + (main.description ? "<small dir=auto>" + esc(main.description) + "</small>" : "") + (main.metadata ? "<em dir=auto>" + esc(main.metadata) + "</em>" : "") + "</span></button>";
+        }).join("") + "</div>";
+      }
       if (c.type === "RadioButtonsGroup") {
         return "<fieldset><legend>" + esc(c.label) + "</legend>" + bind(c["data-source"]).map(function (o) {
           return '<label class="opt">' + (o.image ? '<img alt="" src="data:image/jpeg;base64,' + o.image + '">' : "") + "<span><b dir=auto>" + esc(o.title) + "</b>" + (o.description ? "<small dir=auto>" + esc(o.description) + "</small>" : "") + (o.metadata ? "<em dir=auto>" + esc(o.metadata) + "</em>" : "") + '</span><input type="radio" name="' + c.name + '" value="' + esc(o.id) + '"' + (values[c.name] === o.id ? " checked" : "") + "></label>";

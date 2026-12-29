@@ -19,7 +19,7 @@ export interface WhatsAppProvider {
   sendInteractive(to: string, body: string, buttons: InteractiveButton[], image?: OutboundImage): Promise<{ providerMessageId: string }>;
   sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage): Promise<{ providerMessageId: string }>;
   sendTemplate(to: string, template: string, parameters: string[], languageCode?: TemplateLanguageCode, quickReplyPayloads?: string[], headerImage?: OutboundImage): Promise<{ providerMessageId: string }>;
-  sendFlow(to: string, flowId: string, flowToken: string): Promise<{ providerMessageId: string }>;
+  sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string }): Promise<{ providerMessageId: string }>;
   sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }): Promise<{ providerMessageId: string }>;
   sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string; caption?: string }): Promise<{ providerMessageId: string }>;
   sendConfirmation(to: string, body: string): Promise<{ providerMessageId: string }>;
@@ -127,7 +127,7 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     const identity = message([header({ sha256: await this.imageFingerprint(headerImage) }), ...components]);
     return this.sendWithGuard(to, identity, async () => this.performSend(message([header({ id: await this.uploadMedia(headerImage) }), ...components])));
   }
-  async sendFlow(to: string, flowId: string, flowToken: string) {
+  async sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string }) {
     this.assertRecipient(to);
     return this.send({
       messaging_product: "whatsapp",
@@ -135,14 +135,14 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
       type: "interactive",
       interactive: {
         type: "flow",
-        body: { text: "Get Free Seeds" },
+        body: { text: message?.body ?? "Get Free Seeds" },
         action: {
           name: "flow",
           parameters: {
             flow_message_version: "3",
             flow_id: flowId,
             flow_token: flowToken,
-            flow_cta: "Get Free Seeds",
+            flow_cta: message?.cta ?? "Get Free Seeds",
             flow_action: "data_exchange",
             mode: "published"
           }

@@ -28,3 +28,4 @@ Read `rules.md` before doing anything.
 - **GFS-WA-RELIABILITY-001:** a saved step is not a delivered reply; declare recovery only from customer outcomes; re-ask a blocked question before taking an answer; roll back only to a tagged free-only version. Full rule in `rules.md`.
 - **GFS-WA-QA-001:** test WhatsApp checkout only on the isolated `getfreeseeds-api-qa` environment (mocked Meta, synthetic numbers, fail-closed); a QA pass is never proof of free production delivery. Full rule in `rules.md`.
 - **GFS-FLOW-001:** revised Flow (001A) is design only until owner approval; new prices are not live and its Meta drafts are never published (`docs/GFS_FLOW_001_DESIGN.md`). Full rule in `rules.md`.
+- **GFS-FLOW-002 / GFS-PRICING-VERSIONS-001:** native Flow implemented but off; V2 prices apply only after the Admin activation in a coordinated release; old quotes keep their amounts; activate V1 before any rollback. Full rule in `rules.md`.

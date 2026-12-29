@@ -880,3 +880,14 @@ No production test runs during the freeze. Before any future authorized producti
 - Pictures show exactly the pack count and are labelled illustrations until real photographs exist. Bank Transfer stays hidden until re-verified and approved.
 - Draft Flows `4846425032247873` (EN) and `1123988537364436` (UR) in WhatsApp account `2787084731522350` are validation drafts: never publish them without approval.
 - Any change regenerates with `build.cjs` and passes `node --test design/flow001/test.cjs`, English and Urdu together.
+
+## GFS-FLOW-002 and GFS-PRICING-VERSIONS-001 (owner, 2026-12-29; permanent, protected)
+
+- Approved for implementation, not release: fertilizer Rs.350 and COD fee Rs.100 in every ordering path; delivery unchanged; native Flow offers 5 vegetable packs free, 5 flower packs free, 10 mixed packs Rs.250. Sunflower is shown last.
+- Prices are versioned: V1 (COD 125, fertilizer 250) and V2 (COD 100, fertilizer 350). Only the Admin action `ACTIVATE V1` or `ACTIVATE V2` changes them (`POST /api/price-schedule`); never edit the settings or `price_schedules` by hand. Migrations 0080 and 0081 change no price.
+- An existing order or a price already quoted keeps its amounts, before and after any activation. Never rewrite a historical amount.
+- A fee other than 125 is stored in the 0080/0081 side tables; read intents and fallback records through their views (`order_intents_priced`, `..._all`). Code must accept both fees.
+- Rollback: activate V1 first, then deploy the previous Workers; a rolled-back Worker requires fee 125. Never reverse D1.
+- One release, one date: V2 is activated only when the published chat wording, ad creatives and texts, the greeting and the Flow state the same amounts. Active ads are not edited without separate authorization (GFS-ADS-READONLY-001).
+- The native Flow is off unless `NATIVE_FLOW_ENABLED` is `TESTER_ONLY` or `true`; it needs the four Flow IDs (per number and language), `FLOW_PRIVATE_KEY` and active V2. One tap on an option moves on; only the address form and the final confirmation have a button. Every Urdu line carries the right-to-left mark, every English line the left-to-right mark.
+- One Flow token creates at most one order. An advance order is never marked paid by the Flow. Paid messaging stays off. Record: `docs/GFS_FLOW_002_IMPLEMENTATION.md`.

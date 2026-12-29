@@ -69,7 +69,11 @@ for (const lang of ["en", "ur"]) {
     for (const screen of flow.screens) {
       const children = screen.layout.children;
       assert.ok(children.length <= 50);
-      assert.equal(children.filter((c) => c.type === "Footer").length, 1);
+      const lists = children.filter((c) => c.type === "NavigationList");
+      // One tap moves on: option screens hold only the list; the form and the final confirmation keep their button.
+      assert.equal(lists.length > 0, ["OFFER", "FERTILIZER", "PROVINCE", "PAYMENT", "METHOD"].includes(screen.id), screen.id);
+      assert.equal(children.filter((c) => c.type === "Footer").length, lists.length ? 0 : 1);
+      if (lists.length) { assert.equal(lists.length, children.length); assert.ok(lists.length <= 2); }
       assert.ok(screen.title.length <= 30, screen.title);
       const bind = (v) => { const m = /^\$\{data\.(\w+)\}$/.exec(v); if (!m) return v; assert.ok(screen.data[m[1]], `${screen.id} missing data ${m[1]}`); return screen.data[m[1]].__example__; };
       for (const c of children) {
@@ -77,6 +81,20 @@ for (const lang of ["en", "ur"]) {
         if (c.type === "TextHeading" || c.type === "TextSubheading") assert.ok(bind(c.text).length <= 80);
         if (c.type === "TextCaption") assert.ok(bind(c.text).length <= 409, "caption limit as printed by Meta");
         if (c.type === "TextInput" || c.type === "TextArea") assert.ok(c.label.length <= 20, c.label);
+        if (c.type === "NavigationList") {
+          assert.ok(bind(c.label).length <= 80, bind(c.label));
+          if (c.description) assert.ok(bind(c.description).length <= 300, `${bind(c.description).length} ${bind(c.description)}`);
+          const items = bind(c["list-items"]);
+          assert.ok(items.length >= 1 && items.length <= 20);
+          for (const o of items) {
+            const main = o["main-content"];
+            assert.ok(main.title.length <= 30, main.title);
+            assert.ok((main.description || "").length <= 20, main.description);
+            assert.ok((main.metadata || "").length <= 80, main.metadata);
+            assert.equal(o["on-click-action"].name, "data_exchange");
+            assert.equal(Object.values(o["on-click-action"].payload)[0], o.id);
+          }
+        }
         if (c.type === "RadioButtonsGroup") {
           assert.ok(c.label.length <= 30, c.label);
           const options = bind(c["data-source"]);
