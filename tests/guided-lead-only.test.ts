@@ -1639,11 +1639,29 @@ describe("frozen V1 receipt hotfix", () => {
     sqlite.prepare("UPDATE payments SET review_state='PENDING' WHERE id=?").run(secondPayment.id);
     const unassociatedImage={from:waId,id:`synthetic-ambiguous-image-event-${language}`,timestamp:String(Math.floor(Date.now()/1000)),type:"image",image:{id:`synthetic-unassociated-media-id-${language}`,mime_type:"image/png"}};
     expect((await callback([unassociatedImage])).status).toBe(200);
-    // Task106: an ambiguous file is retained privately and the customer is asked for the order number; nothing is attached or approved.
+    // Owner (2026-12-30): with several unpaid orders the file goes to the order this chat is paying; no order number is asked.
     expect(sends).toHaveLength(outboundCount + 1);
+    expect(body()).not.toMatch(/order number it is for|کا نمبر لکھ کر/);
     expect(receiptPuts).toBe(2);
-    expect(sqlite.prepare("SELECT status,conflict,candidate_order_id FROM unmatched_payment_receipts").all()).toEqual([{ status: "OPEN", conflict: "AMBIGUOUS_ORDERS", candidate_order_id: null }]);
-    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(ambiguousOrder.orderId)).toEqual({count:0});
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM unmatched_payment_receipts").get()).toEqual({ count: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(order.orderId)).toEqual({ count: 2 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(ambiguousOrder.orderId)).toEqual({ count: 0 });
+
+    // With no order on the chat, the newest payable order receives it.
+    sqlite.prepare("UPDATE orders SET created_at='2099-01-01T00:00:00.000Z' WHERE id=?").run(ambiguousOrder.orderId);
+    sqlite.prepare("UPDATE payments SET method='JAZZCASH' WHERE id=?").run(secondPayment.id);
+    sqlite.prepare("DELETE FROM whatsapp_conversations WHERE wa_id=?").run(waId);
+    const later = { ...unassociatedImage, id: `synthetic-newest-image-event-${language}`, image: { id: `synthetic-unassociated-media-id-newest-${language}`, mime_type: "image/png" } };
+    const beforeNewest = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes("media-id-newest")) return Response.json({ url: "https://synthetic-media.test/newest.png", mime_type: "image/png", file_size: 5 });
+      if (url === "https://synthetic-media.test/newest.png") return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]), { headers: { "content-type": "image/png" } });
+      return beforeNewest(input, init);
+    }));
+    expect((await callback([later])).status).toBe(200);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(ambiguousOrder.orderId)).toEqual({ count: 1 });
+    expect(sqlite.prepare("SELECT payment_status FROM orders WHERE id=?").get(ambiguousOrder.orderId)).toEqual({ payment_status: "PENDING" });
   });
 });
 
@@ -2219,6 +2237,10 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).toContain("Payment Method: COD");
     expect(body()).toContain("Order Status: COD Confirmed/Pending Dispatch");
     expect(body()).toContain("Total Payable: Rs.325");
+
+    await callback([{ from: sender, id: "synthetic-start-after-cod", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "START" } }]);
+    expect(body()).toContain("Payment Method: COD");
+    expect(body()).not.toContain("no payment request was sent");
 
     const image = { from: sender, id: "synthetic-cod-receipt-image", timestamp: String(Math.floor(Date.now()/1000)), type: "image", image: { id: "synthetic-cod-media-id", mime_type: "image/png" } };
     const sentBeforeImage = sends.length;

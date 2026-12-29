@@ -373,7 +373,8 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(message.body.text).toContain("خوش آمدید");
       // Text only, stating the charges from the live settings.
       expect((message as unknown as { header?: unknown }).header).toBeUndefined();
-      expect(visibleWhatsAppText(message.body.text)).toMatch(/10 mixed packs: Rs\.250[\s\S]*Delivery: Rs\.\d+[\s\S]*Cash on Delivery fee: Rs\.100\. Fertilizer \(optional\): Rs\.350/);
+      expect(visibleWhatsAppText(message.body.text)).toMatch(/10 mixed packs: Rs\.250[\s\S]*Delivery: Rs\.\d+[\s\S]*Fertilizer \(optional\): Rs\.350/);
+      expect(message.body.text).not.toMatch(/Cash on Delivery fee|ادائیگی کی فیس/);
       // Repeated and unclear messages add nothing; START sends the invitation again.
       await inbound("hello", undefined, sender, env);
       await inbound("??", undefined, sender, env);
@@ -465,6 +466,10 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(sends.some((sent) => sent.type === "image")).toBe(true);
       expect(sqlite.prepare("SELECT cod_fee_pkr,cod_total_pkr FROM order_intent_cod_fallback_authorizations_v2").all()).toEqual([{ cod_fee_pkr: 100, cod_total_pkr: 825 }]);
       expect(sqlite.prepare("SELECT completed_at IS NOT NULL AS done, state NOT LIKE '%Synthetic Street%' AS cleared FROM whatsapp_flow_drafts").get()).toEqual({ done: 1, cleared: 1 });
+      // A Transaction ID typed before the receipt is answered with a request for the receipt photo.
+      await inbound("TEST00000000001", undefined, sender, flowEnv());
+      expect(textSends().at(-1)).toContain(locale === "ur" ? "رسید کی تصویر" : "photo or screenshot of your payment receipt");
+      expect(sqlite.prepare("SELECT customer_transaction_reference AS tid, review_state FROM payments").get()).toEqual({ tid: null, review_state: "PENDING" });
     });
   }
 

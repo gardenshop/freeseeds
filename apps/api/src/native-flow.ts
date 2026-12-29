@@ -88,8 +88,8 @@ export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: str
 export function nativeFlowWelcomeMessage(a: { deliveryLow: number; deliveryHigh: number; codFee: number; mixed: number; fertilizer: number }): { body: string; cta: string } {
   const range = a.deliveryLow === a.deliveryHigh ? String(a.deliveryLow) : `${a.deliveryLow}–${a.deliveryHigh}`;
   const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
-  const en = lines("\u200E", ["Welcome to Get Free Seeds!", `5 vegetable or 5 flower seed packs: free. 10 mixed packs: Rs.${a.mixed}.`, `Delivery: Rs.${range} by province. Cash on Delivery fee: Rs.${a.codFee}. Fertilizer (optional): Rs.${a.fertilizer}.`]);
-  const ur = lines("\u200F", ["فری سیڈز میں خوش آمدید!", `سبزی یا پھول کے 5 پیکٹ فری۔ مکس 10 پیکٹ ${a.mixed} روپے۔`, `ڈلیوری: صوبے کے مطابق ${range} روپے۔ ڈلیوری پر ادائیگی کی فیس: ${a.codFee} روپے۔ فرٹیلائزر (اختیاری): ${a.fertilizer} روپے۔`]);
+  const en = lines("\u200E", ["Welcome to Get Free Seeds!", `5 vegetable or 5 flower seed packs: free. 10 mixed packs: Rs.${a.mixed}.`, `Delivery: Rs.${range} by province. Fertilizer (optional): Rs.${a.fertilizer}.`]);
+  const ur = lines("\u200F", ["فری سیڈز میں خوش آمدید!", `سبزی یا پھول کے 5 پیکٹ فری۔ مکس 10 پیکٹ ${a.mixed} روپے۔`, `ڈلیوری: صوبے کے مطابق ${range} روپے۔ فرٹیلائزر (اختیاری): ${a.fertilizer} روپے۔`]);
   return { body: `${en}\n\n${ur}`, cta: "Order Now | آرڈر کریں" };
 }
 
@@ -250,8 +250,8 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
         reference: T("Order: ", "آرڈر: ") + draft.orderNumber,
         instructions: cod
           ? T(`Keep ${m(amount)} in cash. Pay Cash on Delivery.`, `${m(amount)} نقد تیار رکھیں۔ ڈلیوری پر ادائیگی کریں۔`)
-          : T(`Pay ${m(amount)} by ${methodTitle(draft.method!)}. Account details and QR arrive in this chat. Then send your receipt or transaction ID here. Your order is not marked paid until we verify it.`,
-            `${methodTitle(draft.method!)} سے ${m(amount)} ادا کریں۔ اکاؤنٹ کی تفصیل اور QR اسی چیٹ میں آئیں گے۔ پھر رسید یا ٹرانزیکشن آئی ڈی یہاں بھیجیں۔ تصدیق تک آرڈر ادا شدہ نہیں ہوگا۔`),
+          : T(`Pay ${m(amount)} by ${methodTitle(draft.method!)}. Account details and QR arrive in this chat. Then send a photo of your payment receipt here. Your order is not marked paid until we verify it.`,
+            `${methodTitle(draft.method!)} سے ${m(amount)} ادا کریں۔ اکاؤنٹ کی تفصیل اور QR اسی چیٹ میں آئیں گے۔ پھر ادائیگی کی رسید کی تصویر یہاں بھیجیں۔ تصدیق تک آرڈر ادا شدہ نہیں ہوگا۔`),
         order_number: draft.orderNumber
       };
     }

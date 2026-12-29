@@ -2533,6 +2533,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   else if (["PAYMENT_METHOD", "PAYMENT_PENDING"].includes(state) && paymentMethodFromAction(normalized) && data.orderId) { const selectedMethod = paymentMethodFromAction(normalized)!; try { if (structuredAction && structuredContextValid && data.intentId && data.codFallbackDisclosure) await recordCodFallbackAuthorization(db, { intentId: data.intentId, orderId: data.orderId, disclosure: data.codFallbackDisclosure, consentAction: "PAY_ADVANCE", providerEventId: event.id }); const selected = await selectPaymentMethod(db, data.orderId, selectedMethod, data.language ?? "en", event.from, event.id, orderIntentAutomationEnabled ? data.intentId : undefined); if (paymentRemindersV2Enabled && paymentAutomationV2Enabled && !data.intentId) { const payment = await db.prepare("SELECT id FROM payments WHERE order_id=?").bind(data.orderId).first<{ id: string }>(); if (payment) await createPaymentV2Schedule(db, data.orderId, payment.id, new Date()); } nextState = "PAYMENT_PENDING"; reply = selected.message; paymentSelection = { orderId: data.orderId, orderNumber: selected.orderNumber, amount: selected.amount, method: selectedMethod, locale: data.language ?? "en", message: selected.message, idempotencyKey: selected.idempotencyKey, config: selected.config }; } catch { reply = data.language === "ur" ? "یہ ادائیگی کا طریقہ فی الحال دستیاب نہیں؛ کوئی ادائیگی کی درخواست نہیں بھیجی گئی۔" : "That payment method is not currently available; no payment request was sent."; } }
   else if (state === "PAYMENT_PENDING" && /^(HELP|PAYMENT_HELP)$/i.test(normalized)) { reply = (await sessionContent("ORDER_STATUS", "Upload your payment receipt here after payment. Garden Shop will review it manually.", { orderNumber: data.orderNumber ?? "" })).text; }
+  // A Transaction ID typed before the receipt cannot be checked, so the receipt is asked for.
+  else if (state === "PAYMENT_PENDING" && data.orderId && /^(?=.*\d)[A-Z0-9-]{6,40}$/i.test(text.trim())) { reply = data.language === "ur" ? "براہ کرم ادائیگی کی رسید کی تصویر یا اسکرین شاٹ یہاں بھیجیں۔ اس کے بغیر ٹرانزیکشن آئی ڈی چیک نہیں ہو سکتی۔" : "Please send a photo or screenshot of your payment receipt here. We cannot check a Transaction ID without it."; }
   else if (state === "PAYMENT_PENDING" && normalized === "START") { const order = await getLatestOrderForWaId(db, event.from, data.orderId); const locale = data.language ?? "en"; reply = order ? formatCustomerOrderStatus(order, locale) : (await sessionContent("ORDER_STATUS", "Your order is still in progress. Upload the receipt or use Check Order.")).text; }
   else if (state === "PAYMENT_REFERENCE" || state === "PAYMENT_REVIEW") {
     const saved = await saveCustomerTransactionReference(db, event.from, data.orderId ?? "", text, event.id);
@@ -2551,7 +2553,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   else if (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "NEW_ORDER") { nextState = "LANGUAGE"; data = { freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = LANGUAGE_SELECTION_PROMPT; }
-  else if (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "START") { feedbackOptions = { buttons: [{ id: "CHECK_ORDER", title: data.language === "ur" ? "آرڈر چیک کریں" : "Check Order" }, { ...orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en"), id: "NEW_ORDER" }] }; const order = await getLatestOrderForWaId(db, event.from, data.orderId); reply = order ? `${formatCustomerOrderStatus(order, data.language ?? "en")}\n${noPaymentRequest()}` : noPaymentRequest(); }
+  else if (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "START") { feedbackOptions = { buttons: [{ id: "CHECK_ORDER", title: data.language === "ur" ? "آرڈر چیک کریں" : "Check Order" }, { ...orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en"), id: "NEW_ORDER" }] }; const order = await getLatestOrderForWaId(db, event.from, data.orderId); const status = order ? formatCustomerOrderStatus(order, data.language ?? "en") : undefined; reply = !status ? noPaymentRequest() : order!.codQuotedTotalPkr != null ? status : `${status}\n${noPaymentRequest()}`; }
   else if (state === "CANCELLED") { reply = cancellationFeedbackComplete(data.language ?? "en"); feedbackOptions = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] }; }
   if (!reply && state === "LANGUAGE") reply = LANGUAGE_SELECTION_PROMPT;
   // Text sent while the Advance/COD choice is still open repeats that choice.
@@ -2874,9 +2876,7 @@ async function retainUnmatchedReceipt(db: D1Database, bucket: R2Bucket, provider
   if (suppressReply) return true;
   const conversation = await db.prepare("SELECT state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state_data: string }>();
   const ur = /"language":"ur"/.test(conversation?.state_data ?? "");
-  const text = candidate
-    ? (ur ? "آپ کی رسید موصول ہو گئی ہے اور جائزے میں ہے۔ براہ کرم دوبارہ ادائیگی نہ کریں۔ تصدیق کے بعد ہم آپ کو بتائیں گے۔" : "We received your file and it is under review. Please do not pay again. We will update you after checking.")
-    : (ur ? "آپ کی فائل موصول ہو گئی ہے۔ براہ کرم اس آرڈر کا نمبر لکھ کر بھیجیں جس کی یہ ادائیگی ہے۔" : "We received your file. Please reply with the order number it is for.");
+  const text = (ur ? "آپ کی رسید موصول ہو گئی ہے اور جائزے میں ہے۔ براہ کرم دوبارہ ادائیگی نہ کریں۔ تصدیق کے بعد ہم آپ کو بتائیں گے۔" : "We received your file and it is under review. Please do not pay again. We will update you after checking.");
   await sendConversationReply(db, provider, event.from, event.id, text, {}, `conversation_reply:${event.id}`, { orderId: candidate?.id, kind: "PAYMENT_RECEIPT_ACKNOWLEDGEMENT", locale: ur ? "ur" : "en", reactiveBudget });
   return true;
 }
@@ -2912,17 +2912,20 @@ async function processReceiptMedia(db: D1Database, bucket: R2Bucket, provider: R
     AND p.review_state IN ('PENDING','REJECTED','REVIEW') LIMIT 1`).bind(...senderNumbers,message.context.id)
     .first<{id:string;order_number:string;state:string;payment_id:string;method:string|null;review_state:string;customer_transaction_reference:string|null}>():null;
   const paymentReplyMatched = Boolean(record);
+  let newestOfSeveral=false;
   if(!record){
-    const candidates=await db.prepare(`${select} WHERE ${senderMatch} AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND p.review_state IN ('PENDING','REJECTED','REVIEW') AND ${notHistoricallyConfirmedSql("o")} ORDER BY o.created_at DESC,o.id DESC LIMIT 2`).bind(...senderNumbers).all<{id:string}>();
-    if(candidates.results?.length!==1){await recordReceiptMediaDiagnostic(db,event.id,mediaId,candidates.results?.length?"MULTIPLE_ELIGIBLE_PAYMENT_ORDERS":"NO_ELIGIBLE_PAYMENT_ORDER","ORDER_ASSOCIATION",candidates.results?.length??0);return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,candidates.results?.length?"MULTIPLE_ELIGIBLE_PAYMENT_ORDERS":"NO_ELIGIBLE_PAYMENT_ORDER",suppressReply,reactiveBudget)}
+    const candidates=await db.prepare(`${select} WHERE ${senderMatch} AND o.state IN ('PAYMENT_PENDING','PAYMENT_REVIEW') AND p.review_state IN ('PENDING','REJECTED','REVIEW') AND ${notHistoricallyConfirmedSql("o")} ORDER BY (o.id=?) DESC,COALESCE(p.method IN ('JAZZCASH','EASYPAISA','BANK_TRANSFER'),0) DESC,o.created_at DESC,o.id DESC LIMIT 2`).bind(...senderNumbers,data.orderId??"").all<{id:string}>();
+    // Owner (2026-12-30): the customer is never asked for an order number. The chat's own order wins, else the newest payable one.
+    if(!candidates.results?.length){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"NO_ELIGIBLE_PAYMENT_ORDER","ORDER_ASSOCIATION",0);return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,"NO_ELIGIBLE_PAYMENT_ORDER",suppressReply,reactiveBudget)}
     if(data.orderId&&candidates.results[0].id!==data.orderId){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ACTIVE_CONVERSATION_ORDER_MISMATCH","ORDER_ASSOCIATION",1);return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,"ACTIVE_CONVERSATION_ORDER_MISMATCH",suppressReply,reactiveBudget)}
+    newestOfSeveral=candidates.results.length>1;
     record=await db.prepare(`${select} WHERE o.id=? AND ${senderMatch}`).bind(data.orderId??candidates.results[0].id,...senderNumbers)
       .first<{id:string;order_number:string;state:string;payment_id:string;method:string|null;review_state:string;customer_transaction_reference:string|null}>();
   }
   if(!record)return false;
   if(record.state!=="PAYMENT_PENDING"&&record.state!=="PAYMENT_REVIEW"){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"ORDER_STATE_NOT_RECEIVABLE","ORDER_ASSOCIATION");return await retainUnmatchedReceipt(db,bucket,provider,event,mediaId,"ORDER_STATE_NOT_RECEIVABLE",suppressReply,reactiveBudget)}
   if(!record.method || !["JAZZCASH","EASYPAISA","BANK_TRANSFER"].includes(record.method)){await recordReceiptMediaDiagnostic(db,event.id,mediaId,record.method === "COD" ? "COD_RECEIPT_REJECTED" : "NON_ADVANCE_RECEIPT_REJECTED","ORDER_ASSOCIATION");return false}
-  const associationEvidence=paymentReplyMatched?"PAYMENT_REPLY_WAMID":message.context?.id?"UNMATCHED_REPLY_UNIQUE_SENDER_PAYMENT":data.orderId?"ACTIVE_CONVERSATION_ORDER":"UNIQUE_SENDER_PAYMENT";
+  const associationEvidence=paymentReplyMatched?"PAYMENT_REPLY_WAMID":message.context?.id?"UNMATCHED_REPLY_UNIQUE_SENDER_PAYMENT":data.orderId?"ACTIVE_CONVERSATION_ORDER":newestOfSeveral?"NEWEST_SENDER_PAYMENT":"UNIQUE_SENDER_PAYMENT";
   const existing=await db.prepare("SELECT id,order_id FROM payment_receipts WHERE provider_media_id=? LIMIT 1").bind(mediaId).first<{id:string;order_id:string}>();
   if(existing && existing.order_id!==record.id){await recordReceiptMediaDiagnostic(db,event.id,mediaId,"MEDIA_ALREADY_ASSOCIATED","ORDER_ASSOCIATION");return true}
    if(!existing){

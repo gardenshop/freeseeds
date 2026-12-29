@@ -931,3 +931,9 @@ No production test runs during the freeze. Before any future authorized producti
 - English customer messages write amounts as "Rs.250", never "PKR 250". Source wording and the outbound guard both follow this, so a hashed disclosure equals the text sent.
 - Test orders are classified only when the project records prove they were tests; an order is never marked as a test just because it came from the tester number.
 - The original number's welcome artwork (forbidden wording) is a separate pending task in `docs/BACKLOG.md`.
+
+## GFS-RECEIPT-NO-ORDER-NUMBER-001 (owner, 2026-12-30; permanent; newer than the order-number question of GFS-RECEIPT-INGESTION-001)
+
+- A customer is never asked to send an order number for a receipt. With several unpaid advance orders the file goes to the order the chat is paying, else the newest one awaiting advance. A file that cannot be attached is kept privately and answered "under review"; the operator attaches it in Admin. Attaching never marks an order paid.
+- A status reply for a confirmed Cash on Delivery order carries no payment-method notice.
+- Owner (2026-12-30): the welcome message no longer states the Cash on Delivery fee, in either language (newer than the welcome-message clauses of GFS-FLOW-CLOSE-001 and GFS-META-TRANSPARENT-PROMOTION-001). The customer sees the fee on choosing the payment.
