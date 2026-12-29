@@ -861,10 +861,10 @@ const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: st
     en: "🛒 *Order Summary*\n\n______________________________\n\n{orderSummaryItems}\n\nDelivery Fee: PKR {deliveryFee}\n\n______________________________\n\n*Order Total: PKR {orderTotal}*\n\n=====================\n\nPlease select your payment method below to continue.",
     ur: "🛒 *آرڈر کا خلاصہ*\n\n______________________________\n\n{orderSummaryItems}\n\nڈیلیوری فیس: {deliveryFee} روپے\n\n______________________________\n\n*کل آرڈر: {orderTotal} روپے*\n\n=====================\n\nجاری رکھنے کے لیے نیچے ادائیگی کا طریقہ منتخب کریں۔"
   },
-  CONFIRMATION: { en: "✅ *Your Order Has Been Received!*\n\n____________________________\n\nOrder: {orderNumber}\n*Total Payable: PKR {totalPkr}*\n\n____________________________\n\nPlease choose your payment method:\nAdvance Payment or Cash on Delivery (COD).\n\n*Note:* *COD orders include an additional PKR {codFee} Cash Collection Fee.*", ur: "✅ *آپ کا آرڈر موصول ہو گیا ہے!*\n\n____________________________\n\nآرڈر نمبر: {orderNumber}\n*کل قابلِ ادائیگی رقم: PKR {totalPkr}*\n\n____________________________\n\nبراہِ کرم ادائیگی کا طریقہ منتخب کریں:\nپیشگی ادائیگی یا کیش آن ڈیلیوری (COD)۔\n\n*نوٹ:* *کیش آن ڈیلیوری پر اضافی PKR {codFee} کیش کلیکشن فیس لاگو ہوگی۔*" },
+  CONFIRMATION: { en: "✅ *Your Order Has Been Received!*\n\n____________________________\n\nOrder: {orderNumber}\n*Total Payable: PKR {totalPkr}*\n\n____________________________\n\nPlease choose your payment method:\nAdvance Payment or Cash on Delivery (COD).\n\n*Note:* *COD orders include an additional PKR {codFee} Cash Collection Fee.*", ur: "✅ *آپ کا آرڈر موصول ہو گیا ہے!*\n\n____________________________\n\nآرڈر نمبر: {orderNumber}\n*کل قابلِ ادائیگی رقم: PKR {totalPkr}*\n\n____________________________\n\nبراہِ کرم ادائیگی کا طریقہ منتخب کریں:\nایڈوانس ادائیگی یا کیش آن ڈیلیوری (COD)۔\n\n*نوٹ:* *کیش آن ڈیلیوری پر اضافی PKR {codFee} کیش کلیکشن فیس لاگو ہوگی۔*" },
   ORDER_STATUS: { en: "Use Check Order to see the current order and payment status.", ur: "موجودہ آرڈر اور ادائیگی کی حالت دیکھنے کے لیے آرڈر چیک کریں۔" },
   SUPPORT: { en: "Reply START to begin, STATUS to check an order, or CANCEL to stop the current order entry.", ur: "شروع کرنے کے لیے START، آرڈر دیکھنے کے لیے STATUS، یا روکنے کے لیے CANCEL لکھیں۔" },
-  PAYMENT: { en: "Your order details have been saved. To process order {orderNumber} for PKR {amount}, please choose Advance Payment or Cash on Delivery below.{codFee}", ur: "آپ کے آرڈر کی تفصیل محفوظ کر لی گئی ہے۔ آرڈر {orderNumber} کے لیے {amount} روپے ادا کرنے کے لیے پیشگی ادائیگی یا کیش آن ڈیلیوری منتخب کریں۔{codFee}" },
+  PAYMENT: { en: "Your order details have been saved. To process order {orderNumber} for PKR {amount}, please choose Advance Payment or Cash on Delivery below.{codFee}", ur: "آپ کے آرڈر کی تفصیل محفوظ کر لی گئی ہے۔ آرڈر {orderNumber} کے لیے {amount} روپے ادا کرنے کے لیے ایڈوانس ادائیگی یا کیش آن ڈیلیوری منتخب کریں۔{codFee}" },
   RECEIPT: { en: "Receipt received for order {orderNumber}. Reply with the transaction/reference ID shown in your payment app. This is not payment confirmation; Garden Shop will verify actual account credit. Payment remains under Admin review.", ur: "آرڈر {orderNumber} کی رسید موصول ہوئی۔ اپنی ادائیگی کی ایپ میں دکھایا گیا ٹرانزیکشن/حوالہ نمبر جواب میں بھیجیں۔ یہ ادائیگی کی تصدیق نہیں؛ گارڈن شاپ اکاؤنٹ میں اصل رقم کی تصدیق کرے گا۔ ادائیگی ایڈمن کے جائزے میں رہے گی۔" }
 };
 
@@ -879,7 +879,7 @@ async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: st
   const codSafeTemplate = key === "CONFIRMATION" && !codAvailable
     ? confirmationTemplate.split(/\r?\n/).map((line) => {
       if (line.includes("Advance Payment or Cash on Delivery (COD).")) return line.replace("Advance Payment or Cash on Delivery (COD).", "Advance Payment.");
-      if (line.includes("پیشگی ادائیگی یا کیش آن ڈیلیوری (COD)۔")) return line.replace("پیشگی ادائیگی یا کیش آن ڈیلیوری (COD)۔", "صرف پیشگی ادائیگی۔");
+      if (line.includes("پیشگی ادائیگی یا کیش آن ڈیلیوری (COD)۔")) return line.replace("پیشگی ادائیگی یا کیش آن ڈیلیوری (COD)۔", "صرف ایڈوانس ادائیگی۔");
       if (line.includes("{codFee}") || line.includes("COD orders include") || line.includes("کیش آن ڈیلیوری پر اضافی")) return null;
       return line;
     }).filter((line): line is string => line !== null).join("\n")
@@ -990,7 +990,7 @@ async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen:
     } else if (screen === "SUMMARY") {
       const quote = await quoteOrder(db, { productCode: "FREE_5_PACK_VEGETABLE_SEEDS", province: input.province ?? "", fertilizerSelected: input.fertilizerSelected ?? false });
       const product = quote.items.find((item) => item.type === "PRODUCT");
-      card = { screen, locale, freePacks: Number(product?.quantity ?? 5), extras: quote.items.filter((item) => item.type === "FERTILIZER").map((item) => ({ name: locale === "ur" ? "مائیکرو نیوٹرینٹس کھاد" : item.name, amountPkr: item.lineTotalPkr })), deliveryFeePkr: quote.deliveryFeePkr, totalPkr: quote.totalPayablePkr };
+      card = { screen, locale, freePacks: Number(product?.quantity ?? 5), extras: quote.items.filter((item) => item.type === "FERTILIZER").map((item) => ({ name: locale === "ur" ? "مائیکرو نیوٹرینٹس فرٹیلائزر" : "Micronutrients Fertilizer", amountPkr: item.lineTotalPkr })), deliveryFeePkr: quote.deliveryFeePkr, totalPkr: quote.totalPayablePkr };
     } else {
       if (!Number.isInteger(input.advancePkr) || !Number.isInteger(input.codPkr) || !Number.isInteger(input.codFeePkr)) return undefined;
       card = { screen, locale, advancePkr: input.advancePkr!, codPkr: input.codPkr!, codFeePkr: input.codFeePkr! };
@@ -1670,8 +1670,8 @@ async function codPolicy(db: D1Database): Promise<CodPolicyRow | null> {
 function checkoutItemLabel(item: { type: string; code: string; name: string }, locale: "en" | "ur"): string {
   if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_VEGETABLE_SEEDS") return locale === "ur" ? "مفت سبزیوں کے بیج (5 پیکٹ)" : "Free Vegetables Seeds (5 Packs)";
   if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_FLOWER_SEEDS") return locale === "ur" ? "مفت پھولوں کے بیج (5 پیکٹ)" : "Free Flower Seeds (5 Packs)";
-  if (item.type === "PRODUCT" && item.code === "MIXED_10_PACK_SEEDS") return locale === "ur" ? "ملے جلے بیج (10 پیکٹ)" : "Mixed Seeds (10 Packs)";
-  if (item.type === "FERTILIZER" && item.code === "MICRO_NUTRIENTS_FERTILIZER") return locale === "ur" ? "مائیکرو نیوٹرینٹس (25 گرام)" : "Micro Nutrients (25g)";
+  if (item.type === "PRODUCT" && item.code === "MIXED_10_PACK_SEEDS") return locale === "ur" ? "مکس بیج (10 پیکٹ)" : "Mixed Seeds (10 Packs)";
+  if (item.type === "FERTILIZER" && item.code === "MICRO_NUTRIENTS_FERTILIZER") return locale === "ur" ? "مائیکرو نیوٹرینٹس فرٹیلائزر (25 گرام)" : "Micronutrients Fertilizer (25g)";
   return item.name;
 }
 
@@ -2009,7 +2009,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   const advanceMethodBase = () => {
     const amount = Number(intentRow?.advance_total_pkr ?? data.amountPkr);
     if (!Number.isFinite(amount) || amount <= 0) return data.language === "ur" ? "اپنا ادائیگی کا طریقہ منتخب کریں۔" : "Choose your payment method.";
-    return data.language === "ur" ? `💳 *پیشگی ادائیگی*\n*رقم: ${amount} روپے*\nادائیگی کا طریقہ منتخب کریں۔` : `💳 *Advance Payment*\n*Amount: Rs.${amount}*\nSelect your payment method.`;
+    return data.language === "ur" ? `💳 *ایڈوانس ادائیگی*\n*رقم: ${amount} روپے*\nادائیگی کا طریقہ منتخب کریں۔` : `💳 *Advance Payment*\n*Amount: Rs.${amount}*\nSelect your payment method.`;
   };
   // Task120: a separate concise consent line, shown before the payment-method tap that authorizes COD fallback; its exact text is hashed.
   const advanceMethodPrompt = async (): Promise<string> => {
@@ -2020,7 +2020,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const amount = Number(intentRow?.advance_total_pkr ?? data.amountPkr);
     const cod = data.codQuote.totalPkr; const fee = data.codQuote.feePkr;
     const text = locale === "ur"
-      ? `💳 *پیشگی ادائیگی*\n\n*رقم: ${formatPkr("ur", amount)}*\n\nادائیگی کا طریقہ منتخب کریں۔\n\n*⚠️ خصوصی نوٹ:*\n\nاگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر کیش آن ڈیلیوری پر بھیج دیا جائے گا، جس میں ${formatPkr("ur", fee)} اضافی کیش کلیکشن فیس شامل ہوگی۔\n\n*ڈلیوری پر کل ادائیگی: ${formatPkr("ur", cod)}*`
+      ? `💳 *ایڈوانس ادائیگی*\n\n*رقم: ${formatPkr("ur", amount)}*\n\nادائیگی کا طریقہ منتخب کریں۔\n\n*⚠️ خصوصی نوٹ:*\n\nاگر 30 منٹ کے اندر ایڈوانس ادائیگی نہ کی گئی تو آپ کا آرڈر کیش آن ڈیلیوری پر بھیج دیا جائے گا، جس میں ${formatPkr("ur", fee)} اضافی کیش کلیکشن فیس شامل ہوگی۔\n\n*ڈلیوری پر کل ادائیگی: ${formatPkr("ur", cod)}*`
       : `💳 *Advance Payment*\n\n*Amount: Rs.${amount}*\n\nSelect your payment method.\n\n*⚠️ Special Note:*\n\nIf payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional Rs.${fee} cash collection fee.\n\n*Total COD amount: Rs.${cod}*`;
     data.codFallbackDisclosure = await codFallbackDisclosure(text, locale, amount, data.codQuote.totalPkr, data.codQuote.feePkr);
     return text;
@@ -4156,7 +4156,7 @@ export default {
               ? await env.DB.prepare("UPDATE payment_choice_recovery_stages SET status='SENDING',updated_at=? WHERE order_id=? AND stage_minutes=? AND status='QUEUED'").bind(new Date().toISOString(), current.order_id, recoveryStageMinutes).run()
               : await env.DB.prepare("UPDATE payment_choice_recoveries SET status='SENDING',updated_at=? WHERE order_id=? AND status='PENDING'").bind(new Date().toISOString(), current.order_id).run();
             if (Number(status.meta?.changes ?? 0) < 1) { message.ack(); continue; }
-            const buttons: InteractiveButton[] = [{ id: "ADVANCE_PAYMENT", title: locale === "ur" ? "پیشگی ادائیگی" : "Advance Payment" }];
+            const buttons: InteractiveButton[] = [{ id: "ADVANCE_PAYMENT", title: locale === "ur" ? "ایڈوانس ادائیگی" : "Advance Payment" }];
             if (codSettings) buttons.push({ id: "COD", title: locale === "ur" ? "ڈلیوری پر ادائیگی" : "Cash on Delivery" });
             const sent = await sendConversationReply(env.DB, provider, recipient, current.last_inbound_message_id, payment.text, { buttons }, message.body.idempotencyKey, { orderId: current.order_id, customerId: current.customer_id, kind: "PAYMENT_CHOICE_RECOVERY", proactive: true });
             if (sent.sent) {

@@ -365,7 +365,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       // Task120: the Advance prompt carries the separate concise consent; nothing is authorized until a method is tapped.
       // Task120 final payment content (exact), shown only on the Advance method screen.
       expect(body()).toBe(locale === "ur"
-        ? "💳 *پیشگی ادائیگی*\n\n*رقم: 125 روپے*\n\nادائیگی کا طریقہ منتخب کریں۔\n\n*⚠️ خصوصی نوٹ:*\n\nاگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر کیش آن ڈیلیوری پر بھیج دیا جائے گا، جس میں 125 روپے اضافی کیش کلیکشن فیس شامل ہوگی۔\n\n*ڈلیوری پر کل ادائیگی: 250 روپے*"
+        ? "💳 *ایڈوانس ادائیگی*\n\n*رقم: 125 روپے*\n\nادائیگی کا طریقہ منتخب کریں۔\n\n*⚠️ خصوصی نوٹ:*\n\nاگر 30 منٹ کے اندر ایڈوانس ادائیگی نہ کی گئی تو آپ کا آرڈر کیش آن ڈیلیوری پر بھیج دیا جائے گا، جس میں 125 روپے اضافی کیش کلیکشن فیس شامل ہوگی۔\n\n*ڈلیوری پر کل ادائیگی: 250 روپے*"
         : "💳 *Advance Payment*\n\n*Amount: Rs.125*\n\nSelect your payment method.\n\n*⚠️ Special Note:*\n\nIf payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional Rs.125 cash collection fee.\n\n*Total COD amount: Rs.250*");
       expect(buttons().sort()).toEqual(expect.arrayContaining([expect.stringMatching(/^PAY_/)]));
       expect(count("order_intent_cod_fallback_authorizations")).toBe(0);
@@ -774,7 +774,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
     const deadline = intent().deadline_at;
     await inbound(tap("PAY_ADVANCE"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
-    expect(body()).toBe(locale === "ur" ? "💳 *پیشگی ادائیگی*\n*رقم: 125 روپے*\nادائیگی کا طریقہ منتخب کریں۔" : "💳 *Advance Payment*\n*Amount: Rs.125*\nSelect your payment method.");
+    expect(body()).toBe(locale === "ur" ? "💳 *ایڈوانس ادائیگی*\n*رقم: 125 روپے*\nادائیگی کا طریقہ منتخب کریں۔" : "💳 *Advance Payment*\n*Amount: Rs.125*\nSelect your payment method.");
     expect(buttons()).toEqual(["PAY_JAZZCASH", "PAY_EASYPAISA", "PAY_BANK_TRANSFER"]);
     expect(buttonTitles()).toEqual(locale === "ur" ? ["جاز کیش", "ایزی پیسہ", "بینک ٹرانسفر"] : ["JazzCash", "Easypaisa", "Bank Transfer"]);
     for (const title of buttonTitles()) expect([...title].length).toBeLessThanOrEqual(20);
@@ -1822,7 +1822,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("ur");
     await inbound(tap("CONFIRM_ORDER"));
     expect(conversation()?.state).toBe("PAYMENT_METHOD");
-    expect(body()).toContain("🟢 *پیشگی ادائیگی*\n*125 روپے*");
+    expect(body()).toContain("🟢 *ایڈوانس ادائیگی*\n*125 روپے*");
     expect(body()).not.toContain("بچائیں");
     expect(body()).toContain("🚚 *ڈلیوری پر ادائیگی*\n*250 روپے*");
     expect(buttons()).toEqual(["ADVANCE_PAYMENT", "COD"]);
@@ -1846,7 +1846,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toEqual(["CONFIRM_ORDER"]);
     expect(body()).toContain("🛒 *Order Summary*");
     expect(body()).toContain("Free Vegetables Seeds (5 Packs): FREE");
-    expect(body()).toContain("Micro Nutrients (25g): PKR 75");
+    expect(body()).toContain("Micronutrients Fertilizer (25g): PKR 75");
     expect(body()).toContain("Delivery Fee: PKR 125");
     expect(body()).toContain("*Order Total: PKR 200*");
     // The summary wording comes only from the published REVIEW content (here the seeded version).
@@ -2158,7 +2158,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("en", true);
     expect(body()).toContain("🛒 *Order Summary*");
     expect(body()).toContain("Free Vegetables Seeds (5 Packs): FREE");
-    expect(body()).toContain("Micro Nutrients (25g): PKR 75");
+    expect(body()).toContain("Micronutrients Fertilizer (25g): PKR 75");
     expect(body()).toContain("Delivery Fee: PKR 125");
     expect(body()).toContain("*Order Total: PKR 200*");
     // The summary wording comes only from the published REVIEW content (here the seeded version).

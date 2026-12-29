@@ -21,7 +21,7 @@ describe("WhatsApp directional text formatting", () => {
   });
 
   it("wraps Urdu paragraphs RTL and isolates amounts, TIDs, tracking IDs, phones and URLs LTR", () => {
-    const input = "ادائیگی موصول ہو گئی\n\nآپ کی 1,250 روپے کی پیشگی ادائیگی موصول ہو گئی ہے اور اس کی تصدیق کر دی گئی ہے۔\n\nآرڈر نمبر: FS-TID-001\nٹریکنگ: https://example.test/track?id=0012\nفون: +923001234567";
+    const input = "ادائیگی موصول ہو گئی\n\nآپ کی 1,250 روپے کی ایڈوانس ادائیگی موصول ہو گئی ہے اور اس کی تصدیق کر دی گئی ہے۔\n\nآرڈر نمبر: FS-TID-001\nٹریکنگ: https://example.test/track?id=0012\nفون: +923001234567";
     const formatted = formatWhatsAppText(input, "ur");
     expect(visible(formatted)).toBe(input);
     expect(formatted).toContain(`\u200f${RLI}ادائیگی موصول ہو گئی${PDI}\n\n`);

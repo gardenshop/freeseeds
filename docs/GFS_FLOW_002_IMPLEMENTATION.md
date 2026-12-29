@@ -60,3 +60,13 @@ the sender and V2 active; otherwise the classic chat runs. If Meta refuses the F
 6. `NATIVE_FLOW_ENABLED=true` only after handset acceptance.
 
 Note: V2 is global. Activating it for a tester also changes prices for every customer, so step 5 is the public price date.
+
+## Owner wording revision (2026-12-29)
+
+- Shop line "Garden Shop · WhatsApp 03124093162" on every screen. WhatsApp does not allow other components beside a tap list, so on list screens it sits in the list's description, not pinned to the bottom.
+- Fertilizer screen: record picture (old price banner replaced by "25 gram Pack"), record text with the V2 price, usage "spray on your plants", two one-tap links. No dilution amount is recorded anywhere; the owner must supply it before it can be shown.
+- "Micronutrients Fertilizer" in the Flow, order summary and confirmation.
+- Removed "Items … + delivery" and "Total before payment choice".
+- Payment rows: "Pay by JazzCash, Easypaisa or Bank Transfer in Advance" with the saving; COD says "Pay Cash on Delivery". Bank Transfer is still disabled: the method screen offers only enabled methods.
+- "پیشگی" → "ایڈوانس" and "ملے جلے" → "مکس", including code-held chat messages. Text published in the content registry (D1) is unchanged until edited in Admin.
+- Checks: 1558 unit tests, 13 design tests, typecheck, lint, V1-on-V2 schema check PASS. Runtime acceptance is rerun after this revision.

@@ -276,7 +276,7 @@ beforeEach(() => {
 afterEach(() => { sqlite.close(); vi.unstubAllGlobals(); });
 
 // GFS-FLOW-002: the native Flow against the real Workers, migrations and SQL. Meta is mocked; this is not handset evidence.
-type FlowScreenData = { status?: string; total?: string; order_number?: string };
+type FlowScreenData = { status?: string; total?: string; order_number?: string; image?: string; text?: string; usage?: string; add_label?: string; skip_label?: string };
 const flowPath = "https://api.example.test/webhooks/whatsapp/flows/order";
 const b64 = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64");
 let keys: CryptoKeyPair;
@@ -320,8 +320,18 @@ async function openFlow(locale: "en" | "ur", waId = sender) {
 async function walk(token: string, choice: { offer?: string; fertilizer?: boolean; payment: "ADVANCE" | "COD"; confirm?: boolean }) {
   const step = async (screen: string, data: Record<string, unknown>) => flowCall({ action: "data_exchange", screen, data, flow_token: token });
   expect((await flowCall({ action: "INIT", flow_token: token })).screen).toBe("OFFER");
-  expect((await step("OFFER", { offer: choice.offer ?? "MIXED10" })).screen).toBe("FERTILIZER");
-  expect((await step("FERTILIZER", { fertilizer: choice.fertilizer === false ? "no" : "yes" })).screen).toBe("PROVINCE");
+  const fertilizerScreen = await step("OFFER", { offer: choice.offer ?? "MIXED10" });
+  expect(fertilizerScreen.screen).toBe("FERTILIZER");
+  // The record's picture and text, the usage method, and two one-tap links.
+  expect(fertilizerScreen.data.image?.length).toBeGreaterThan(1000);
+  expect(fertilizerScreen.data.text).toMatch(/Micronutrients Fertilizer|مائیکرو نیوٹرینٹس فرٹیلائزر/);
+  expect(fertilizerScreen.data.usage).toMatch(/spray|اسپرے/);
+  for (const label of [fertilizerScreen.data.add_label, fertilizerScreen.data.skip_label]) expect(label?.length).toBeLessThanOrEqual(25);
+  const provinces = await step("FERTILIZER", { fertilizer: choice.fertilizer === false ? "no" : "yes" });
+  expect(provinces.screen).toBe("PROVINCE");
+  // No running total, and the shop line is on the screen.
+  expect(JSON.stringify(provinces.data)).toContain("03124093162");
+  expect(JSON.stringify(provinces.data)).not.toMatch(/Items:|Total before|اشیاء|پیشگی/);
   expect((await step("PROVINCE", { province: "Synthetic Province" })).screen).toBe("DETAILS");
   expect((await step("DETAILS", details)).screen).toBe("PAYMENT");
   let next = await step("PAYMENT", { payment: choice.payment });

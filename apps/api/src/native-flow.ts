@@ -2,7 +2,7 @@
 // The client never sends a price, and one Flow token creates at most one order. Screen ids and payload names are those of
 // design/flow001 (GFS-FLOW-001A). Payment instructions and the COD confirmation are sent by the caller.
 import { formatPkr, FlowSubmission, isScheduledCodFee, OrderCooldownError, persistFlowSubmission, quoteOrder, type MetaFlowPayload, type OrderIntentPersistence, type PaymentMethod } from "@gfs/core";
-import { OFFER_IMAGES } from "./native-flow-assets.js";
+import { FERTILIZER_IMAGE, OFFER_IMAGES } from "./native-flow-assets.js";
 import { codFallbackDisclosure, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { ORDER_INTENT_VERSION } from "./order-intent.js";
 
@@ -43,9 +43,11 @@ export type NativeFlowDraftRow = { token_hash: string; wa_id: string; locale: Lo
 const VEGETABLES = { en: "Lettuce, Spinach, Carrot, Radish, Cherry Radish, Turnip, Cauliflower, Cabbage, Broccoli, Peas, Fenugreek, Coriander, Onion, Tomato, Chili, and Shimla Chili", ur: "سلاد پتا، پالک، گاجر، مولی، سلاد مولی، شلجم، پھول گوبھی، بند گوبھی، بروکلی، مٹر، میتھی، دھنیا، پیاز، ٹماٹر، ہری مرچ اور شملہ مرچ" };
 export const FLOWERS: ReadonlyArray<readonly [string, string]> = [["Zinnia", "زینیا"], ["Cosmos", "کاسموس"], ["Morning Glory", "مارننگ گلوری"], ["Portulaca", "پورٹولاکا"], ["Vinca", "ونکا"], ["Yellow Celosia", "پیلا سیلوشیا"], ["Phlox", "فلاکس"], ["Hollyhock", "ہولی ہاک"], ["Gaillardia", "گیلارڈیا"], ["Gazania", "گزانیا"], ["Wild Pansy", "وائلڈ پینزی"], ["Nigella", "نائجیلا"], ["Marigold", "گیندا"], ["Sunflower", "سورج مکھی"]];
 const PROVINCE_UR: Record<string, string> = { "Punjab": "پنجاب", "Sindh": "سندھ", "KPK": "خیبر پختونخوا", "Islamabad": "اسلام آباد", "AJK": "آزاد کشمیر", "Gilgit Baltistan": "گلگت بلتستان", "Balochistan": "بلوچستان" };
+// Shown at the foot of every screen (owner, 2026-12-29).
+const SHOP: Record<Locale, string> = { en: "Garden Shop · WhatsApp 03124093162", ur: "Garden Shop · واٹس ایپ 03124093162" };
 const OFFER_TEXT: Record<Locale, Record<Offer, readonly [string, string]>> = {
   en: { VEG5: ["5 Vegetable Seed Packs", "Seasonal. See list below."], FLOWER5: ["5 Flower Seed Packs", "Seasonal. See list below."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable + 5 flower."] },
-  ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["ملے جلے 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
+  ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["مکس 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
 };
 const METHOD_TITLE: Record<Locale, Partial<Record<PaymentMethod, string>>> = { en: { JAZZCASH: "JazzCash", EASYPAISA: "Easypaisa", BANK_TRANSFER: "Bank Transfer" }, ur: { JAZZCASH: "جاز کیش", EASYPAISA: "ایزی پیسہ", BANK_TRANSFER: "بینک ٹرانسفر" } };
 const FIELD_ERROR: Record<Locale, Record<string, string>> = {
@@ -73,7 +75,7 @@ function navItem(field: string, id: string, title: string, description = "", met
 
 export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: string } {
   return directed(locale, locale === "ur"
-    ? { body: "اپنے بیج منتخب کریں اور یہیں آرڈر کریں۔ سبزی یا پھول کے 5 پیکٹ مفت، ملے جلے 10 پیکٹ 250 روپے۔ ڈلیوری چارجز صوبے کے مطابق ہیں۔", cta: "آرڈر کریں" }
+    ? { body: "اپنے بیج منتخب کریں اور یہیں آرڈر کریں۔ سبزی یا پھول کے 5 پیکٹ مفت، مکس 10 پیکٹ 250 روپے۔ ڈلیوری چارجز صوبے کے مطابق ہیں۔", cta: "آرڈر کریں" }
     : { body: "Choose your seeds and order here. 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250. Delivery charges apply by province.", cta: "Order now" }) as { body: string; cta: string };
 }
 
@@ -140,13 +142,8 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
   const quote = async () => quoteOrder(db, { productCode: NATIVE_FLOW_OFFERS[draft.offer!], province: draft.province!, fertilizerSelected: draft.fertilizer === true });
   const codAllowed = Boolean(cfg.cod && isScheduledCodFee(cfg.cod.feePkr));
   const fee = codAllowed ? cfg.cod!.feePkr : 0;
-  const soFar = async () => {
-    if (draft.province) return T("Total before payment choice: ", "ادائیگی کے انتخاب سے پہلے کل: ") + m((await quote()).totalPayablePkr);
-    const items = ((await seedPrices()).get(NATIVE_FLOW_OFFERS[draft.offer!]) ?? 0) + (draft.fertilizer ? await fertilizerPrice() : 0);
-    return T(`Items: ${m(items)} + delivery`, `اشیاء: ${m(items)} + ڈلیوری`);
-  };
   const note = (codTotal: number) => T(`⚠️ If payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional ${m(fee)} cash collection fee. Total COD amount: ${m(codTotal)}.`,
-    `⚠️ اگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں ${m(fee)} اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: ${m(codTotal)}۔`);
+    `⚠️ اگر 30 منٹ کے اندر ایڈوانس ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں ${m(fee)} اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: ${m(codTotal)}۔`);
   const fallbackActive = () => cfg.codFallbackActive && codAllowed;
   const methodTitle = (method: PaymentMethod) => METHOD_TITLE[locale][method] ?? method;
 
@@ -162,37 +159,36 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
         veg_label: T("Vegetable seeds", "سبزی کے بیج"),
         veg_description: T(`Subject to availability: ${VEGETABLES.en}.`, `دستیابی کے مطابق: ${VEGETABLES.ur}۔`),
         veg_items: [offer("VEG5")],
-        flower_label: T("Flower and mixed seeds", "پھول اور ملے جلے بیج"),
-        flower_description: T(`Flowers, subject to availability: ${flowers}.`, `پھول، دستیابی کے مطابق: ${flowers}۔`),
+        flower_label: T("Flower and mixed seeds", "پھول اور مکس بیج"),
+        flower_description: `${T(`Flowers, subject to availability: ${flowers}.`, `پھول، دستیابی کے مطابق: ${flowers}۔`)}\n${SHOP[locale]}`,
         flower_items: [offer("FLOWER5"), offer("MIXED10")]
       };
     },
     FERTILIZER: async () => {
       const price = await fertilizerPrice();
-      return { label: T("Fertilizer (optional)", "کھاد (اختیاری)"), items: [
-        navItem("fertilizer", "no", T("No fertilizer", "کھاد نہیں چاہیے"), "", T("Seeds only.", "صرف بیج۔")),
-        navItem("fertilizer", "yes", T(`Add fertilizer ${m(price)}`, "کھاد شامل کریں"), "", T("Optional micronutrients pack.", `اختیاری مائیکرو نیوٹرینٹس پیک: ${m(price)}`))
-      ] };
+      const free = !(await seedPrices()).get(NATIVE_FLOW_OFFERS[draft.offer ?? "VEG5"]);
+      return {
+        image: FERTILIZER_IMAGE,
+        text: T(`For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ ${m(price)}\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.`,
+          `بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف ${m(price)}\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔`),
+        usage: T("How to use: spray it on your plants.", "استعمال کا طریقہ: پودوں پر اسپرے کریں۔"),
+        add_label: T(`Add it — ${m(price)}`, `شامل کریں — ${m(price)}`),
+        skip_label: free ? T("Free Seeds Only", "صرف مفت بیج") : T("Seeds Only", "صرف بیج")
+      };
     },
-    PROVINCE: async () => {
-      // The running total of this step never includes a delivery fee, also when the customer came back to it.
-      const chosen = draft.province;
-      draft.province = undefined;
-      const label = await soFar();
-      draft.province = chosen;
-      return { label, items: (await rates()).map((item) => navItem("province", item.province, prov(item.province), "", T("Delivery ", "ڈلیوری ") + m(Number(item.delivery_fee_pkr)))) };
-    },
-    DETAILS: async () => ({ running: await soFar() }),
+    PROVINCE: async () => ({ label: T("Select your province", "اپنا صوبہ منتخب کریں"), description: SHOP[locale], items: (await rates()).map((item) => navItem("province", item.province, prov(item.province), "", T("Delivery ", "ڈلیوری ") + m(Number(item.delivery_fee_pkr)))) }),
+    DETAILS: async () => ({}),
     PAYMENT: async () => {
       const total = (await quote()).totalPayablePkr;
       const items = [];
-      if (cfg.methods.length) items.push(navItem("payment", "ADVANCE", T("Advance: ", "پیشگی: ") + m(total), "", codAllowed ? T(`Pay by wallet before dispatch. You save ${m(fee)}.`, `بھیجنے سے پہلے والٹ سے ادا کریں۔ ${m(fee)} کی بچت۔`) : T("Pay by wallet before dispatch.", "بھیجنے سے پہلے والٹ سے ادا کریں۔")));
-      if (codAllowed) items.push(navItem("payment", "COD", T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(total + fee), "", T(`Includes ${m(fee)} cash collection fee. Pay when the parcel arrives.`, `ڈلیوری پر ادائیگی۔ ${m(fee)} کیش کلیکشن فیس شامل ہے۔`)));
-      return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), items };
+      const saving = codAllowed ? T(` Save ${m(fee)}.`, ` ${m(fee)} بچائیں۔`) : "";
+      if (cfg.methods.length) items.push(navItem("payment", "ADVANCE", T("Advance: ", "ایڈوانس ادائیگی: ") + m(total), "", T("Pay by JazzCash, Easypaisa or Bank Transfer in Advance.", "جاز کیش، ایزی پیسہ یا بینک ٹرانسفر سے ایڈوانس ادا کریں۔") + saving));
+      if (codAllowed) items.push(navItem("payment", "COD", T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(total + fee), "", T(`Includes ${m(fee)} cash collection fee. Pay Cash on Delivery.`, `${m(fee)} کیش کلیکشن فیس شامل ہے۔ ڈلیوری پر ادائیگی کریں۔`)));
+      return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), description: SHOP[locale], items };
     },
     METHOD: async () => {
       const total = (await quote()).totalPayablePkr;
-      return { label: T("Advance amount: ", "پیشگی رقم: ") + m(total), description: fallbackActive() ? note(total + fee) : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔"), items: cfg.methods.map((method) => navItem("method", method, methodTitle(method))) };
+      return { label: T("Advance amount: ", "ایڈوانس ادائیگی: ") + m(total), description: `${fallbackActive() ? note(total + fee) : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔")}\n${SHOP[locale]}`, items: cfg.methods.map((method) => navItem("method", method, methodTitle(method))) };
     },
     SUMMARY: async () => {
       const current = await quote();
@@ -202,13 +198,13 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
       await save();
       const seed = current.items.find((item) => item.type === "PRODUCT")?.lineTotalPkr ?? 0;
       const fertilizer = current.items.find((item) => item.type === "FERTILIZER")?.lineTotalPkr ?? 0;
-      const lines = [`${OFFER_TEXT[locale][draft.offer!][0]} — ${seed ? m(seed) : T("FREE", "مفت")}`, `${T("Fertilizer", "کھاد")} — ${fertilizer ? m(fertilizer) : T("not added", "شامل نہیں")}`, `${T("Delivery", "ڈلیوری")} (${prov(current.province)}) — ${m(current.deliveryFeePkr)}`];
+      const lines = [`${OFFER_TEXT[locale][draft.offer!][0]} — ${seed ? m(seed) : T("FREE", "مفت")}`, `${T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس فرٹیلائزر")} — ${fertilizer ? m(fertilizer) : T("not added", "شامل نہیں")}`, `${T("Delivery", "ڈلیوری")} (${prov(current.province)}) — ${m(current.deliveryFeePkr)}`];
       if (cod) lines.push(`${T("COD collection fee", "کیش کلیکشن فیس")} — ${m(fee)}`);
       const details = draft.details!;
       return {
         lines: lines.join("\n"),
         total: T("Total: ", "کل رقم: ") + m(total),
-        pay: cod ? T("Cash on Delivery — pay the courier or postman.", "ڈلیوری پر ادائیگی — پارسل ملنے پر۔") : T("Advance by ", "پیشگی ادائیگی: ") + methodTitle(draft.method!),
+        pay: cod ? T("Cash on Delivery — pay the courier or postman.", "ڈلیوری پر ادائیگی — پارسل ملنے پر۔") : T("Advance by ", "ایڈوانس ادائیگی: ") + methodTitle(draft.method!),
         deliver_to: [details.fullName, details.contactNumber, details.deliveryAddress, details.nearbyPlace, `${details.city}, ${prov(current.province)}`].join("\n"),
         cta: cod ? T(`Confirm COD ${m(total)}`, `تصدیق ڈلیوری پر ادائیگی ${m(total)}`) : T(`Confirm order ${m(total)}`, `آرڈر تصدیق ${m(total)}`)
       };
@@ -219,7 +215,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
         heading: cod ? T("Order confirmed", "آرڈر کنفرم ہو گیا") : T("Order placed — payment due", "آرڈر درج — ادائیگی باقی"),
         reference: T("Order: ", "آرڈر: ") + draft.orderNumber,
         instructions: cod
-          ? T(`Keep ${m(amount)} in cash. Pay when your parcel arrives.`, `${m(amount)} نقد تیار رکھیں۔ پارسل ملنے پر ادا کریں۔`)
+          ? T(`Keep ${m(amount)} in cash. Pay Cash on Delivery.`, `${m(amount)} نقد تیار رکھیں۔ ڈلیوری پر ادائیگی کریں۔`)
           : T(`Pay ${m(amount)} by ${methodTitle(draft.method!)}. Account details and QR arrive in this chat. Then send your receipt or transaction ID here. Your order is not marked paid until we verify it.`,
             `${methodTitle(draft.method!)} سے ${m(amount)} ادا کریں۔ اکاؤنٹ کی تفصیل اور QR اسی چیٹ میں آئیں گے۔ پھر رسید یا ٹرانزیکشن آئی ڈی یہاں بھیجیں۔ تصدیق تک آرڈر ادا شدہ نہیں ہوگا۔`),
         order_number: draft.orderNumber

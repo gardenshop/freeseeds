@@ -79,9 +79,12 @@
     return out;
   }
 
+  // Shown at the foot of every screen (owner, 2026-12-29).
+  var SHOP = { en: "Garden Shop · WhatsApp 03124093162", ur: "Garden Shop · واٹس ایپ 03124093162" };
+
   var OFFER_TEXT = {
     en: { VEG5: ["5 Vegetable Seed Packs", "Seasonal. See list below."], FLOWER5: ["5 Flower Seed Packs", "Seasonal. See list below."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable + 5 flower."] },
-    ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["ملے جلے 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
+    ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["مکس 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
   };
 
   /* Mock of the Flow data endpoint. Request and response shapes follow Meta's data_exchange contract.
@@ -94,12 +97,6 @@
     var orders = {};
     var sequence = 0;
     var prov = function (p) { return T(p, PROVINCE_UR[p]); };
-    function soFar(s) {
-      var o = cfg.offers[s.offer];
-      var items = o.seedPkr + (s.fertilizer ? cfg.fertilizerPkr : 0);
-      return s.province ? T("Total before payment choice: ", "ادائیگی کے انتخاب سے پہلے کل: ") + m(items + cfg.delivery[s.province])
-        : T("Items: " + m(items) + " + delivery", "اشیاء: " + m(items) + " + ڈلیوری");
-    }
     function screen(name, data, error) {
       if (error) data.error_message = error;
       return { screen: name, data: directed(lang, data) };
@@ -114,39 +111,44 @@
           veg_label: T("Vegetable seeds", "سبزی کے بیج"),
           veg_description: T("Subject to availability: " + VEGETABLES.en + ".", "دستیابی کے مطابق: " + VEGETABLES.ur + "۔"),
           veg_items: [offer("VEG5")],
-          flower_label: T("Flower and mixed seeds", "پھول اور ملے جلے بیج"),
-          flower_description: T("Flowers, subject to availability: " + flowerList("en") + ".", "پھول، دستیابی کے مطابق: " + flowerList("ur") + "۔"),
+          flower_label: T("Flower and mixed seeds", "پھول اور مکس بیج"),
+          flower_description: T("Flowers, subject to availability: " + flowerList("en") + ".", "پھول، دستیابی کے مطابق: " + flowerList("ur") + "۔") + "\n" + SHOP[lang],
           flower_items: [offer("FLOWER5"), offer("MIXED10")]
         };
       },
-      FERTILIZER: function () {
-        return { label: T("Fertilizer (optional)", "کھاد (اختیاری)"), items: [
-          navItem("fertilizer", "no", T("No fertilizer", "کھاد نہیں چاہیے"), "", T("Seeds only.", "صرف بیج۔")),
-          navItem("fertilizer", "yes", T("Add fertilizer " + m(cfg.fertilizerPkr), "کھاد شامل کریں"), "", T("Optional micronutrients pack.", "اختیاری مائیکرو نیوٹرینٹس پیک: " + m(cfg.fertilizerPkr)))
-        ] };
+      FERTILIZER: function (s) {
+        var price = cfg.fertilizerPkr, free = !cfg.offers[s.offer || "VEG5"].seedPkr;
+        return {
+          image: (images && images.FERTILIZER) || "",
+          text: T("For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ " + m(price) + "\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.",
+            "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"),
+          usage: T("How to use: spray it on your plants.", "استعمال کا طریقہ: پودوں پر اسپرے کریں۔"),
+          add_label: T("Add it — " + m(price), "شامل کریں — " + m(price)),
+          skip_label: free ? T("Free Seeds Only", "صرف مفت بیج") : T("Seeds Only", "صرف بیج")
+        };
       },
-      PROVINCE: function (s) {
-        return { label: soFar({ offer: s.offer, fertilizer: s.fertilizer }), items: Object.keys(cfg.delivery).map(function (p) {
+      PROVINCE: function () {
+        return { label: T("Select your province", "اپنا صوبہ منتخب کریں"), description: SHOP[lang], items: Object.keys(cfg.delivery).map(function (p) {
           return navItem("province", p, prov(p), "", T("Delivery ", "ڈلیوری ") + m(cfg.delivery[p]));
         }) };
       },
-      DETAILS: function (s) { return { running: soFar(s) }; },
+      DETAILS: function () { return {}; },
       PAYMENT: function (s) {
         var a = quote({ offer: s.offer, fertilizer: s.fertilizer, province: s.province, payment: "ADVANCE" }, cfg);
         var c = quote({ offer: s.offer, fertilizer: s.fertilizer, province: s.province, payment: "COD" }, cfg);
-        return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), items: [
-          navItem("payment", "ADVANCE", T("Advance: ", "پیشگی: ") + m(a.totalPkr), "", T("Pay by wallet before dispatch. You save " + m(cfg.codFeePkr) + ".", "بھیجنے سے پہلے والٹ سے ادا کریں۔ " + m(cfg.codFeePkr) + " کی بچت۔")),
-          navItem("payment", "COD", T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(c.totalPkr), "", T("Includes " + m(cfg.codFeePkr) + " cash collection fee. Pay when the parcel arrives.", "ڈلیوری پر ادائیگی۔ " + m(cfg.codFeePkr) + " کیش کلیکشن فیس شامل ہے۔"))
+        return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), description: SHOP[lang], items: [
+          navItem("payment", "ADVANCE", T("Advance: ", "ایڈوانس ادائیگی: ") + m(a.totalPkr), "", T("Pay by JazzCash, Easypaisa or Bank Transfer in Advance. Save " + m(cfg.codFeePkr) + ".", "جاز کیش، ایزی پیسہ یا بینک ٹرانسفر سے ایڈوانس ادا کریں۔ " + m(cfg.codFeePkr) + " بچائیں۔")),
+          navItem("payment", "COD", T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(c.totalPkr), "", T("Includes " + m(cfg.codFeePkr) + " cash collection fee. Pay Cash on Delivery.", m(cfg.codFeePkr) + " کیش کلیکشن فیس شامل ہے۔ ڈلیوری پر ادائیگی کریں۔"))
         ] };
       },
       METHOD: function (s) {
         var a = quote({ offer: s.offer, fertilizer: s.fertilizer, province: s.province, payment: "ADVANCE" }, cfg);
         var codTotal = a.totalPkr + cfg.codFeePkr;
-        return { label: T("Advance amount: ", "پیشگی رقم: ") + m(a.totalPkr),
-          description: cfg.codFallbackActive
+        return { label: T("Advance amount: ", "ایڈوانس ادائیگی: ") + m(a.totalPkr),
+          description: (cfg.codFallbackActive
             ? T("⚠️ If payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional " + m(cfg.codFeePkr) + " cash collection fee. Total COD amount: " + m(codTotal) + ".",
-              "⚠️ اگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں " + m(cfg.codFeePkr) + " اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: " + m(codTotal) + "۔")
-            : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔"),
+              "⚠️ اگر 30 منٹ کے اندر ایڈوانس ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں " + m(cfg.codFeePkr) + " اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: " + m(codTotal) + "۔")
+            : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔")) + "\n" + SHOP[lang],
           items: Object.keys(cfg.methods).filter(function (k) { return cfg.methods[k]; }).map(function (k) { return navItem("method", k, METHOD_NAME[lang][k]); }) };
       },
       SUMMARY: function (s) {
@@ -154,7 +156,7 @@
         s.quoted = q.totalPkr;
         var lines = [
           OFFER_TEXT[lang][s.offer][0] + " — " + (q.seedPkr ? m(q.seedPkr) : T("FREE", "مفت")),
-          T("Fertilizer", "کھاد") + " — " + (q.fertilizerPkr ? m(q.fertilizerPkr) : T("not added", "شامل نہیں")),
+          T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس فرٹیلائزر") + " — " + (q.fertilizerPkr ? m(q.fertilizerPkr) : T("not added", "شامل نہیں")),
           T("Delivery", "ڈلیوری") + " (" + prov(s.province) + ") — " + m(q.deliveryPkr)
         ];
         if (q.codFeePkr) lines.push(T("COD collection fee", "کیش کلیکشن فیس") + " — " + m(q.codFeePkr));
@@ -162,7 +164,7 @@
         return {
           lines: lines.join("\n"),
           total: T("Total: ", "کل رقم: ") + m(q.totalPkr),
-          pay: cod ? T("Cash on Delivery — pay the courier or postman.", "ڈلیوری پر ادائیگی — پارسل ملنے پر۔") : T("Advance by ", "پیشگی ادائیگی: ") + METHOD_NAME[lang][s.method],
+          pay: cod ? T("Cash on Delivery — pay the courier or postman.", "ڈلیوری پر ادائیگی — پارسل ملنے پر۔") : T("Advance by ", "ایڈوانس ادائیگی: ") + METHOD_NAME[lang][s.method],
           deliver_to: [s.details.fullName, s.details.contactNumber, s.details.deliveryAddress, s.details.nearbyPlace, s.details.city + ", " + prov(s.province)].join("\n"),
           cta: cod ? T("Confirm COD " + m(q.totalPkr), "تصدیق ڈلیوری پر ادائیگی " + m(q.totalPkr)) : T("Confirm order " + m(q.totalPkr), "آرڈر تصدیق " + m(q.totalPkr))
         };
@@ -173,7 +175,7 @@
           heading: cod ? T("Order confirmed", "آرڈر کنفرم ہو گیا") : T("Order placed — payment due", "آرڈر درج — ادائیگی باقی"),
           reference: T("Order: ", "آرڈر: ") + s.orderNumber,
           instructions: cod
-            ? T("Keep " + m(s.quoted) + " in cash. Pay when your parcel arrives.", m(s.quoted) + " نقد تیار رکھیں۔ پارسل ملنے پر ادا کریں۔")
+            ? T("Keep " + m(s.quoted) + " in cash. Pay Cash on Delivery.", m(s.quoted) + " نقد تیار رکھیں۔ ڈلیوری پر ادائیگی کریں۔")
             : T("Pay " + m(s.quoted) + " by " + METHOD_NAME[lang][s.method] + ". Account details and QR arrive in this chat. Then send your receipt or transaction ID here. Your order is not marked paid until we verify it.",
               METHOD_NAME[lang][s.method] + " سے " + m(s.quoted) + " ادا کریں۔ اکاؤنٹ کی تفصیل اور QR اسی چیٹ میں آئیں گے۔ پھر رسید یا ٹرانزیکشن آئی ڈی یہاں بھیجیں۔ تصدیق تک آرڈر ادا شدہ نہیں ہوگا۔"),
           order_number: s.orderNumber
@@ -277,6 +279,11 @@
       var out = { id: id, title: directed(lang, title) };
       if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
       out.data = schema;
+      // Screens with other components carry the shop line at the foot; list screens carry it in the list's text.
+      if (!children.some(function (c) { return c.type === "NavigationList"; })) {
+        var at = children.length && children[children.length - 1].type === "Footer" ? children.length - 1 : children.length;
+        children = children.slice(0, at).concat([caption(SHOP[lang])], children.slice(at));
+      }
       out.layout = { type: "SingleColumnLayout", children: children.map(function (child) {
         var copy = {};
         Object.keys(child).forEach(function (k) { copy[k] = /^(label|text|helper-text)$/.test(k) ? directed(lang, child[k]) : child[k]; });
@@ -289,10 +296,15 @@
         nav("vegetables", "${data.veg_label}", "${data.veg_description}", "${data.veg_items}", true),
         nav("flowers", "${data.flower_label}", "${data.flower_description}", "${data.flower_items}", true)
       ], sample.OFFER),
-      screenDef("FERTILIZER", T("Fertilizer (optional)", "کھاد (اختیاری)"), [nav("fertilizer", "${data.label}", "", "${data.items}")], sample.FERTILIZER),
-      screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [nav("province", "${data.label}", "", "${data.items}")], sample.PROVINCE),
+      screenDef("FERTILIZER", T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس"), [
+        { type: "Image", src: "${data.image}", height: 300, "scale-type": "contain" },
+        { type: "TextBody", text: "${data.text}" },
+        { type: "TextSubheading", text: "${data.usage}" },
+        { type: "EmbeddedLink", text: "${data.add_label}", "on-click-action": exchange({ fertilizer: "yes" }) },
+        { type: "EmbeddedLink", text: "${data.skip_label}", "on-click-action": exchange({ fertilizer: "no" }) }
+      ], sample.FERTILIZER),
+      screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [nav("province", "${data.label}", "${data.description}", "${data.items}")], sample.PROVINCE),
       screenDef("DETAILS", T("Delivery details", "ڈلیوری کی تفصیل"), [
-        caption("${data.running}"),
         input("fullName", T("Full name", "پورا نام"), "text", 80),
         input("contactNumber", T("Mobile number", "موبائل نمبر"), "phone", 12, "03XXXXXXXXX"),
         { type: "TextArea", name: "deliveryAddress", label: T("Complete address", "مکمل پتہ"), "max-length": 500, required: true },
@@ -300,8 +312,8 @@
         input("city", T("City", "شہر"), "text", 80),
         footer(next, { fullName: "${form.fullName}", contactNumber: "${form.contactNumber}", deliveryAddress: "${form.deliveryAddress}", nearbyPlace: "${form.nearbyPlace}", city: "${form.city}" })
       ], sample.DETAILS),
-      screenDef("PAYMENT", T("Payment", "ادائیگی"), [nav("payment", "${data.label}", "", "${data.items}")], sample.PAYMENT),
-      screenDef("METHOD", T("Advance payment", "پیشگی ادائیگی"), [nav("method", "${data.label}", "${data.description}", "${data.items}")], sample.METHOD),
+      screenDef("PAYMENT", T("Payment", "ادائیگی"), [nav("payment", "${data.label}", "${data.description}", "${data.items}")], sample.PAYMENT),
+      screenDef("METHOD", T("Advance payment", "ایڈوانس ادائیگی"), [nav("method", "${data.label}", "${data.description}", "${data.items}")], sample.METHOD),
       screenDef("SUMMARY", T("Check your order", "آرڈر چیک کریں"), [
         { type: "TextBody", text: "${data.lines}" },
         { type: "TextHeading", text: "${data.total}" },
@@ -334,6 +346,11 @@
       if (c.visible !== undefined && !bind(c.visible)) return "";
       if (c.type === "Footer") { footer = '<button type="button" class="cta">' + esc(bind(c.label)) + "</button>"; return ""; }
       if (/^Text(Heading|Subheading|Body|Caption)$/.test(c.type)) return '<p class="' + c.type + '" dir="auto">' + esc(bind(c.text)) + "</p>";
+      if (c.type === "Image") return '<img class="pic" alt="" src="data:image/jpeg;base64,' + bind(c.src) + '">';
+      if (c.type === "EmbeddedLink") {
+        var payload = c["on-click-action"].payload, field = Object.keys(payload)[0];
+        return '<button type="button" class="opt" data-field="' + field + '" data-id="' + esc(payload[field]) + '"><b dir=auto>' + esc(bind(c.text)) + "</b></button>";
+      }
       if (c.type === "NavigationList") {
         return '<div class="nav"><p class="TextSubheading" dir="auto">' + esc(bind(c.label)) + "</p>" + (c.description ? '<p class="TextCaption" dir="auto">' + esc(bind(c.description)) + "</p>" : "") + bind(c["list-items"]).map(function (o) {
           var main = o["main-content"], payload = o["on-click-action"].payload, field = Object.keys(payload)[0];

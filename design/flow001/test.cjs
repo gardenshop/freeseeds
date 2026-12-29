@@ -71,11 +71,16 @@ for (const lang of ["en", "ur"]) {
       assert.ok(children.length <= 50);
       const lists = children.filter((c) => c.type === "NavigationList");
       // One tap moves on: option screens hold only the list; the form and the final confirmation keep their button.
-      assert.equal(lists.length > 0, ["OFFER", "FERTILIZER", "PROVINCE", "PAYMENT", "METHOD"].includes(screen.id), screen.id);
-      assert.equal(children.filter((c) => c.type === "Footer").length, lists.length ? 0 : 1);
+      assert.equal(lists.length > 0, ["OFFER", "PROVINCE", "PAYMENT", "METHOD"].includes(screen.id), screen.id);
+      assert.equal(children.filter((c) => c.type === "Footer").length, lists.length || screen.id === "FERTILIZER" ? 0 : 1);
+      const bind = (v) => { const m = /^\$\{data\.(\w+)\}$/.exec(v); if (!m) return v; assert.ok(screen.data[m[1]], `${screen.id} missing data ${m[1]}`); return screen.data[m[1]].__example__; };
+      const links = children.filter((c) => c.type === "EmbeddedLink");
+      assert.equal(links.length, screen.id === "FERTILIZER" ? 2 : 0);
+      for (const link of links) assert.ok(bind(link.text).length <= 25, bind(link.text));
+      // The shop line is on every screen.
+      assert.match(JSON.stringify(children.map((c) => [bind(c.text || ""), c.description ? bind(c.description) : ""])), /03124093162/, screen.id);
       if (lists.length) { assert.equal(lists.length, children.length); assert.ok(lists.length <= 2); }
       assert.ok(screen.title.length <= 30, screen.title);
-      const bind = (v) => { const m = /^\$\{data\.(\w+)\}$/.exec(v); if (!m) return v; assert.ok(screen.data[m[1]], `${screen.id} missing data ${m[1]}`); return screen.data[m[1]].__example__; };
       for (const c of children) {
         if (c.type === "Footer") assert.ok(bind(c.label).length <= 35, bind(c.label));
         if (c.type === "TextHeading" || c.type === "TextSubheading") assert.ok(bind(c.text).length <= 80);
@@ -179,12 +184,12 @@ test("catalogue: master list preserved, only the 14 approved varieties shown, ve
 test("generated files are current, images are small and no price is fixed in the Flow JSON", () => {
   for (const lang of ["en", "ur"]) {
     const file = JSON.parse(fs.readFileSync(path.join(__dirname, `flow.${lang}.draft.json`), "utf8"));
-    const img = Object.fromEntries(["veg5", "flower5", "mixed10"].map((f) => [f.toUpperCase(), fs.readFileSync(path.join(__dirname, "assets", f + ".jpg")).toString("base64")]));
+    const img = Object.fromEntries(["veg5", "flower5", "mixed10", "fertilizer"].map((f) => [f.toUpperCase(), fs.readFileSync(path.join(__dirname, "assets", f + ".jpg")).toString("base64")]));
     assert.deepEqual(file, JSON.parse(JSON.stringify(G.flowJson(lang, img))));
     const fixed = file.screens.flatMap((s) => s.layout.children.map(({ "data-source": _d, ...c }) => JSON.stringify(c)));
     assert.doesNotMatch(fixed.join(""), /Rs\.\d|\d+ روپے/);
   }
-  for (const f of ["veg5.jpg", "flower5.jpg", "mixed10.jpg"]) assert.ok(fs.statSync(path.join(__dirname, "assets", f)).size <= 100 * 1024, f);
+  for (const f of ["veg5.jpg", "flower5.jpg", "mixed10.jpg", "fertilizer.jpg"]) assert.ok(fs.statSync(path.join(__dirname, "assets", f)).size <= 100 * 1024, f);
   const html = fs.readFileSync(path.join(__dirname, "preview.html"), "utf8");
   for (const script of html.match(/<script>[\s\S]*?<\/script>/g)) new Function(script.slice(8, -9));
 });

@@ -164,7 +164,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
   it("uses bilingual customer copy and buttons for every intent stage", () => {
     // GFS-PAYMENT-MESSAGE-DESIGN-001 (Task092): exact approved layout, bold headings, icons, separate bold Cash Collection Fee.
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.");
-    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *پیشگی ادائیگی*\n*250 روپے*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*375 روپے*\n*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔");
+    expect(orderIntentPaymentMessage("ur", "FS-TEST-0001", 250, 375, 125)).toBe("*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: FS-TEST-0001\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n🟢 *ایڈوانس ادائیگی*\n*250 روپے*\nابھی ادائیگی کریں۔\n\n━━━━━━━━━━━━━━━\n\n🚚 *ڈلیوری پر ادائیگی*\n*375 روپے*\n*اس میں 125 روپے کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔");
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, undefined, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.");
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).not.toMatch(/Order Summary|PKR|=====|save Rs|بچائیں/);
     expect(orderIntentOptionRows("en", 250, 375)).toEqual([{ id: "PAY_ADVANCE", title: "Pay Advance Rs.250" }, { id: "PAY_COD", title: "Pay COD Rs.375" }]);
@@ -917,7 +917,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const request=JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {interactive:{body:{text:string};action:{buttons:Array<{reply:{title:string}}>}}};
     expect(request.interactive.body.text).toContain("ادائیگی موصول ہو گئی");
-    expect(visibleWhatsAppText(request.interactive.body.text)).toContain("آپ کی 250 روپے کی پیشگی ادائیگی موصول ہو گئی ہے اور اس کی تصدیق کر دی گئی ہے۔");
+    expect(visibleWhatsAppText(request.interactive.body.text)).toContain("آپ کی 250 روپے کی ایڈوانس ادائیگی موصول ہو گئی ہے اور اس کی تصدیق کر دی گئی ہے۔");
     expect(request.interactive.body.text).toContain("SYNTHETIC-ORDER");
     expect(request.interactive.action.buttons.map((button)=>button.reply.title)).toEqual(["آرڈر دیکھیں"]);
     expect(sqlite.prepare("SELECT status FROM outbox_jobs WHERE idempotency_key='payment-confirmed:payment-synthetic:v1'").get()).toEqual({status:"SENT"});

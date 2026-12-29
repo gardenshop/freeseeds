@@ -112,7 +112,7 @@ export function orderIntentPaymentMessage(locale: OrderIntentLocale, orderNumber
   const rule = "━━━━━━━━━━━━━━━";
   if (locale === "ur") {
     const head = `*آرڈر کی تفصیلات کی تصدیق ہو گئی!* ✅\nآرڈر: ${orderNumber}\n\n*اپنی ادائیگی کا طریقہ منتخب کریں۔*\n\n`;
-    const advance = `🟢 *پیشگی ادائیگی*\n*${formatPkr("ur", advanceTotalPkr)}*\nابھی ادائیگی کریں۔`;
+    const advance = `🟢 *ایڈوانس ادائیگی*\n*${formatPkr("ur", advanceTotalPkr)}*\nابھی ادائیگی کریں۔`;
     if (codTotalPkr === undefined) return `${head}${advance}`;
     return `${head}${advance}\n\n${rule}\n\n🚚 *ڈلیوری پر ادائیگی*\n*${formatPkr("ur", codTotalPkr)}*\n*اس میں ${formatPkr("ur", codFeePkr)} کیش کلیکشن فیس شامل ہے۔*\nپارسل ملنے پر ادائیگی کریں۔`;
   }
@@ -133,7 +133,7 @@ export function orderIntentPaymentCardBody(locale: OrderIntentLocale, orderNumbe
 
 /** One compact status line for a reminder: time left and both amounts. */
 export function orderIntentStatusLine(locale: OrderIntentLocale, remainingTime: string, advanceTotalPkr: number, codTotalPkr?: number): string {
-  if (locale === "ur") return `⏳ ${remainingTime} باقی · پیشگی ${formatPkr("ur", advanceTotalPkr)}${codTotalPkr === undefined ? "" : ` · COD ${formatPkr("ur", codTotalPkr)}`}`;
+  if (locale === "ur") return `⏳ ${remainingTime} باقی · ایڈوانس ${formatPkr("ur", advanceTotalPkr)}${codTotalPkr === undefined ? "" : ` · COD ${formatPkr("ur", codTotalPkr)}`}`;
   return `⏳ ${remainingTime} left · Advance PKR ${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD PKR ${codTotalPkr}`}`;
 }
 
@@ -168,7 +168,7 @@ export function orderIntentFiveMinuteNotice(locale: OrderIntentLocale, codTotalP
 /** T+30 message after an authorized fallback conversion: the exact amount to pay on delivery. */
 export function orderIntentCodFallbackConfirmedText(orderNumber: string, codTotalPkr: number, locale: OrderIntentLocale): string {
   return locale === "ur"
-    ? `✅ *آرڈر ڈلیوری پر ادائیگی (COD) کے طور پر کنفرم*\nآرڈر: ${orderNumber}\nپیشگی ادائیگی موصول نہیں ہوئی، اس لیے آپ کی منظوری کے مطابق آرڈر COD پر کنفرم ہو گیا ہے۔\nپارسل پہنچنے پر صرف ${formatPkr("ur", codTotalPkr)} ادا کریں۔`
+    ? `✅ *آرڈر ڈلیوری پر ادائیگی (COD) کے طور پر کنفرم*\nآرڈر: ${orderNumber}\nایڈوانس ادائیگی موصول نہیں ہوئی، اس لیے آپ کی منظوری کے مطابق آرڈر COD پر کنفرم ہو گیا ہے۔\nپارسل پہنچنے پر صرف ${formatPkr("ur", codTotalPkr)} ادا کریں۔`
     : `✅ *Order confirmed as Cash on Delivery*\nOrder: ${orderNumber}\nAdvance payment was not received, so as you agreed your order is confirmed as COD.\nPay only Rs.${codTotalPkr} when the parcel arrives.`;
 }
 
