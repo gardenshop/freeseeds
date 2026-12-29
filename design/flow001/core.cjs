@@ -82,6 +82,9 @@
   // Shown at the foot of every screen (owner, 2026-12-29).
   var SHOP = { en: "Garden Shop · WhatsApp 03124093162", ur: "Garden Shop · واٹس ایپ 03124093162" };
 
+  // Heading of a free offer in the list; the order summary keeps OFFER_TEXT, which already states the price.
+  var FREE_TITLE = { en: { VEG5: "5 Free Vegetable Packs", FLOWER5: "5 Free Flower Packs" }, ur: { VEG5: "5 فری سبزی پیکٹ", FLOWER5: "5 فری پھول پیکٹ" } };
+
   var OFFER_TEXT = {
     en: { VEG5: ["5 Vegetable Seed Packs", "Seasonal. See list below."], FLOWER5: ["5 Flower Seed Packs", "Seasonal. See list below."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable + 5 flower."] },
     ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["مکس 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
@@ -107,7 +110,9 @@
         return {
           offers: Object.keys(cfg.offers).map(function (id) {
             var price = cfg.offers[id].seedPkr;
-            return { id: id, title: OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], metadata: price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("5 Packs Free", "5 پیکٹ فری"), image: (images && images[id]) || "" };
+            var item = { id: id, title: (!price && FREE_TITLE[lang][id]) || OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], image: (images && images[id]) || "" };
+            if (price) item.metadata = T("Seeds Rs." + price, "بیج " + price + " روپے");
+            return item;
           }),
           vegetable_list: T("Subject to availability: " + VEGETABLES.en + ".", "دستیابی کے مطابق: " + VEGETABLES.ur + "۔"),
           flower_list: T("Subject to availability: " + flowerList("en") + ".", "دستیابی کے مطابق: " + flowerList("ur") + "۔")

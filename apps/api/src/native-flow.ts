@@ -45,6 +45,8 @@ export const FLOWERS: ReadonlyArray<readonly [string, string]> = [["Zinnia", "ز
 const PROVINCE_UR: Record<string, string> = { "Punjab": "پنجاب", "Sindh": "سندھ", "KPK": "خیبر پختونخوا", "Islamabad": "اسلام آباد", "AJK": "آزاد کشمیر", "Gilgit Baltistan": "گلگت بلتستان", "Balochistan": "بلوچستان" };
 // Shown at the foot of every screen (owner, 2026-12-29).
 const SHOP: Record<Locale, string> = { en: "Garden Shop · WhatsApp 03124093162", ur: "Garden Shop · واٹس ایپ 03124093162" };
+// Heading of a free offer in the list; the order summary keeps OFFER_TEXT, which already states the price.
+const FREE_TITLE: Record<Locale, Partial<Record<Offer, string>>> = { en: { VEG5: "5 Free Vegetable Packs", FLOWER5: "5 Free Flower Packs" }, ur: { VEG5: "5 فری سبزی پیکٹ", FLOWER5: "5 فری پھول پیکٹ" } };
 const OFFER_TEXT: Record<Locale, Record<Offer, readonly [string, string]>> = {
   en: { VEG5: ["5 Vegetable Seed Packs", "Seasonal. See list below."], FLOWER5: ["5 Flower Seed Packs", "Seasonal. See list below."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable + 5 flower."] },
   ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["مکس 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
@@ -158,7 +160,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
       return {
         offers: (Object.keys(NATIVE_FLOW_OFFERS) as Offer[]).map((id) => {
           const price = prices.get(NATIVE_FLOW_OFFERS[id]) ?? 0;
-          return { id, title: OFFER_TEXT[locale][id][0], description: OFFER_TEXT[locale][id][1], metadata: price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("5 Packs Free", "5 پیکٹ فری"), image: OFFER_IMAGES[locale][id] };
+          return { id, title: (!price && FREE_TITLE[locale][id]) || OFFER_TEXT[locale][id][0], description: OFFER_TEXT[locale][id][1], ...(price ? { metadata: T(`Seeds Rs.${price}`, `بیج ${price} روپے`) } : {}), image: OFFER_IMAGES[locale][id] };
         }),
         vegetable_list: T(`Subject to availability: ${VEGETABLES.en}.`, `دستیابی کے مطابق: ${VEGETABLES.ur}۔`),
         flower_list: T(`Subject to availability: ${flowers}.`, `دستیابی کے مطابق: ${flowers}۔`)
