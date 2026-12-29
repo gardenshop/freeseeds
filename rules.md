@@ -917,3 +917,9 @@ No production test runs during the freeze. Before any future authorized producti
 - One recovery reply per chat per 5 minutes for repeated or unrecognised text, voice notes and stickers, and for a repeat of the Flow invitation; `START` restarts. Valid input, Flow submissions, payment instructions and confirmations are never delayed. Silent cases record a reason.
 - Human takeover after a staff reply is unchanged.
 - Approval: the owner approved candidate 821539f with these corrections and production release once the critical gates pass, with no further approval unless a business rule changes or a critical gate fails.
+
+## GFS-FLOW-CLOSE-001 (owner, GFS-FLOW-FINAL-CLOSE, 2026-12-29; permanent)
+
+- The one welcome is text only (no picture until the owner supplies approved vegetable-and-flower artwork without forbidden wording). It states mixed-pack price, the delivery range, the COD fee and this customer's fertilizer price, all read from the live settings.
+- A cancellation message matches the order: nothing created; unpaid order named as cancelled with no payment recorded; or recorded for review. Never claim an existing order was not created, or a payment refunded.
+- Production activation is approved once the critical tests pass.

@@ -35,3 +35,5 @@ Read `rules.md` before doing anything.
 - **GFS-FLOW-ENTRY-001:** one bilingual Flow invitation replaces the language buttons and the separate form invitation; candidate until the owner approves its commit. Full rule in `rules.md`.
 
 - **GFS-NO-WAIT-TIMERS-001:** no automatic COD and no payment reminders; one recovery reply per 5 minutes. Full rule in `rules.md`.
+
+- **GFS-FLOW-CLOSE-001:** text-only welcome with accurate charges; truthful cancellation messages. Full rule in `rules.md`.

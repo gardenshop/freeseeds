@@ -803,8 +803,9 @@ async function flowV2Prompt(db: D1Database): Promise<string> {
 type PendingCancellationEvent = { id: string; conversationId: string; maskedRef: string; stage: CancellationStage; language: "en" | "ur" | "UNKNOWN"; providerEventId: string; occurredAt: string };
 type PendingCancellationFeedback = { cancellationEventId: string; eventType: "REASON" | "SUGGESTION" | "SKIPPED" | "OUTCOME" | "RESTARTED"; reasonCode?: CancellationReasonCode; suggestion?: string; recoveryCode?: string; responseOutcome: "REASON_SELECTED" | "FEEDBACK_SKIPPED" | "SUGGESTION_REQUESTED" | "SUGGESTION_PROVIDED" | "SUGGESTION_SKIPPED" | "RESTARTED"; providerEventId: string; occurredAt: string; suggestionExpiresAt?: string };
 
-function cancellationConfirmation(locale: "en" | "ur", stage: CancellationStage): string {
-  if (String(locale) === "ur") return stage === "OFFER" ? "آفر منسوخ کر دی گئی ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔" : "غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔";
+function cancellationConfirmation(locale: "en" | "ur", stage: CancellationStage, cancelledOrder?: string): string {
+  // An order that already exists is named as cancelled; it is never described as not created.
+  if (cancelledOrder !== undefined) return locale === "ur" ? `آپ کا غیر ادا شدہ آرڈر ${cancelledOrder} منسوخ کر دیا گیا ہے۔ کوئی ادائیگی درج نہیں ہوئی۔` : `Your unpaid order ${cancelledOrder} has been cancelled. No payment was recorded.`;
   if (locale === "ur") return stage === "OFFER" ? "آفر منسوخ کر دی گئی ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔" : "غیر جمع شدہ آرڈر منسوخ کر دیا گیا ہے۔ کوئی آرڈر یا ادائیگی نہیں بنائی گئی۔";
   return stage === "OFFER" ? "The offer is cancelled. No order or payment was created." : "The unsubmitted order is cancelled. No order or payment was created.";
 }
@@ -2215,8 +2216,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if(cancelled){
       const locale=data.language??"en",occurredAt=new Date().toISOString(),cancellationEventId=crypto.randomUUID(),originalStage:CancellationStage="REVIEW",conversationId=row?.id??crypto.randomUUID();
       pendingCancellationEvent={id:cancellationEventId,conversationId,maskedRef:maskCancellationReference(event.from),stage:originalStage,language:data.language??"UNKNOWN",providerEventId:`message:${event.id}`,occurredAt};
+      const intentOrderNumber=data.orderNumber;
       data={language:data.language,cancellationFeedback:{eventId:cancellationEventId,originalStage,phase:"REASON",fertilizerSelected:Boolean(data.fertilizerSelected)}};
-      nextState="CANCELLED";reply=`${cancellationConfirmation(locale,originalStage)}\n\n${cancellationReasonPrompt(locale)}`;
+      nextState="CANCELLED";reply=`${cancellationConfirmation(locale,originalStage,intentOrderNumber)}\n\n${cancellationReasonPrompt(locale)}`;
       feedbackOptions={list:{buttonText:locale==="ur"?"وجہ منتخب کریں":"Choose a reason",rows:[...cancellationReasonRows(locale,Boolean(data.cancellationFeedback?.fertilizerSelected),codSettings?.fee_pkr),{id:"SKIP_FEEDBACK",title:locale==="ur"?"چھوڑیں":"Skip",description:locale==="ur"?"وجہ بتانا اختیاری ہے۔":"Sharing a reason is optional."}]}};
     }else{
       const outcome=await expireOrderIntent(db,data.intentId,new Date());
@@ -2302,7 +2304,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   else if (state === "COD_PENDING" && normalized === "ADVANCE_PAYMENT") { reply = data.language === "ur" ? "یہ آرڈر پہلے ہی COD کے لیے تصدیق ہو چکا ہے۔ حالت دیکھنے کے لیے Check Order استعمال کریں۔" : "This order is already confirmed for Cash on Delivery. Use Check Order to view its status."; }
   else if (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized)) { reply = cancellationFeedbackComplete(data.language ?? "en"); feedbackOptions = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] }; }
-  else if (normalized === "CANCEL" && data.orderId && ["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"].includes(state)) {
+  else if (normalized === "CANCEL" && data.orderId) {
     // Task092: typed cancel for an open order outside the 30-minute workflow.
     const locale = data.language === "ur" ? "ur" : "en";
     const orderNumber = data.orderNumber ?? "";
@@ -2783,10 +2785,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       }
       const known = (await db.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ locale: "en" | "ur" }>())?.locale;
       // The language screen always opens, so a customer can change language; the earlier choice is listed first.
-      const entry = nativeFlowWelcomeMessage();
+      // Text only (owner, GFS-FLOW-FINAL-CLOSE): the amounts are this customer's current ones.
+      const amounts = await db.prepare("SELECT MIN(delivery_fee_pkr) AS low, MAX(delivery_fee_pkr) AS high, (SELECT fee_pkr FROM cod_configuration WHERE id='default') AS cod, (SELECT price_pkr FROM products WHERE code='MICRO_NUTRIENTS_FERTILIZER') AS fertilizer, (SELECT price_pkr FROM products WHERE code='MIXED_10_PACK_SEEDS') AS mixed FROM province_delivery_rates WHERE enabled=1").first<{ low: number; high: number; cod: number; fertilizer: number; mixed: number }>();
+      const entry = nativeFlowWelcomeMessage({ deliveryLow: Number(amounts?.low), deliveryHigh: Number(amounts?.high), codFee: Number(amounts?.cod), mixed: Number(amounts?.mixed), fertilizer: await honouredFertilizerPrice(db, event.from, Number(amounts?.fertilizer)) });
       const flow = { id: ids.both, token: await createNativeFlowDraft(db, event.from, known ?? "ur", channel, new Date(), true), cta: entry.cta };
-      const image = await contentImageFor(db, bucket, "WELCOME", `CHAT:${event.from}`);
-      const invite = { flow, ...(image ? { image, imageFallbackBody: entry.body } : {}) };
+      const invite = { flow };
       sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);
       if (sent.sent) {
         options = invite;

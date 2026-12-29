@@ -85,11 +85,12 @@ export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: str
 }
 
 /** The single invitation to a customer whose language is not yet known. */
-export function nativeFlowWelcomeMessage(): { body: string; cta: string } {
-  return {
-    body: "\u200EWelcome to Get Free Seeds! 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250.\n\n\u200Fفری سیڈز میں خوش آمدید! سبزی یا پھول کے 5 پیکٹ فری، مکس 10 پیکٹ 250 روپے۔",
-    cta: "Order Now | آرڈر کریں"
-  };
+export function nativeFlowWelcomeMessage(a: { deliveryLow: number; deliveryHigh: number; codFee: number; mixed: number; fertilizer: number }): { body: string; cta: string } {
+  const range = a.deliveryLow === a.deliveryHigh ? String(a.deliveryLow) : `${a.deliveryLow}–${a.deliveryHigh}`;
+  const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
+  const en = lines("\u200E", ["Welcome to Get Free Seeds!", `5 vegetable or 5 flower seed packs: free. 10 mixed packs: Rs.${a.mixed}.`, `Delivery: Rs.${range} by province. Cash on Delivery fee: Rs.${a.codFee}. Fertilizer (optional): Rs.${a.fertilizer}.`]);
+  const ur = lines("\u200F", ["فری سیڈز میں خوش آمدید!", `سبزی یا پھول کے 5 پیکٹ فری۔ مکس 10 پیکٹ ${a.mixed} روپے۔`, `ڈلیوری: صوبے کے مطابق ${range} روپے۔ ڈلیوری پر ادائیگی کی فیس: ${a.codFee} روپے۔ فرٹیلائزر (اختیاری): ${a.fertilizer} روپے۔`]);
+  return { body: `${en}\n\n${ur}`, cta: "Order Now | آرڈر کریں" };
 }
 
 export async function nativeFlowTokenHash(token: string): Promise<string> {

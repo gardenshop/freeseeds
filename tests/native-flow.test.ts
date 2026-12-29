@@ -371,6 +371,9 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(message.action.parameters.flow_cta.length).toBeLessThanOrEqual(30);
       expect(message.body.text).toContain("Welcome to Get Free Seeds");
       expect(message.body.text).toContain("خوش آمدید");
+      // Text only, stating the charges from the live settings.
+      expect((message as unknown as { header?: unknown }).header).toBeUndefined();
+      expect(visibleWhatsAppText(message.body.text)).toMatch(/10 mixed packs: Rs\.250[\s\S]*Delivery: Rs\.\d+[\s\S]*Cash on Delivery fee: Rs\.100\. Fertilizer \(optional\): Rs\.350/);
       // Repeated and unclear messages add nothing; START sends the invitation again.
       await inbound("hello", undefined, sender, env);
       await inbound("??", undefined, sender, env);
@@ -415,6 +418,19 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect((screen.data as unknown as { items: Array<{ id: string }> }).items[0]!.id).toBe(locale);
       expect(orderCount()).toBe(1);
       expect((sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE order_id IS NOT NULL").get() as { locale: string }).locale).toBe(locale);
+    });
+  }
+
+  for (const locale of ["en", "ur"] as const) {
+    it("says an unpaid Flow order was cancelled, never that none was created (" + locale + ")", async () => {
+      await activate("V2");
+      const token = await openFlow(locale);
+      expect((await walk(token, { payment: "ADVANCE" })).screen).toBe("RESULT");
+      await inbound("CANCEL", undefined, sender, flowEnv());
+      const said = textSends().at(-1)!;
+      expect(said).toMatch(locale === "ur" ? /منسوخ کر دیا گیا ہے۔ کوئی ادائیگی درج نہیں ہوئی/ : /Your unpaid order FS-[A-Z0-9-]+ has been cancelled\. No payment was recorded/);
+      expect(said).not.toMatch(/No order or payment was created|کوئی آرڈر یا ادائیگی نہیں بنائی/);
+      expect((sqlite.prepare("SELECT state FROM orders").get() as { state: string }).state).toBe("CANCELLED");
     });
   }
 
