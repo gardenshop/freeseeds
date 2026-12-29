@@ -297,22 +297,17 @@ async function remindersAndExpiry() {
   const urdu = await present("ur");
   const decided = await present("en");
   await say(decided.wa, button("PAY_COD"));
-  const stage = (person, minutes) => get("SELECT status,last_error FROM order_confirmation_intent_stages WHERE intent_id=? AND stage_minutes=?", person.intent.intent_id, minutes);
-  const settled = async (person, minutes) => { await waitFor(async () => !["PENDING", "QUEUED", "SENDING"].includes((await stage(person, minutes))?.status), 120); return stage(person, minutes); };
-  await control("tick", { time: Date.now() + 11 * 60_000 });
-  const first = await settled(silent, 10);
-  check("reminder EN: the first payment reminder is delivered inside the free window", first?.status === "SENT", JSON.stringify(first));
-  const firstUr = await settled(urdu, 10);
-  check("reminder UR: the first payment reminder is delivered inside the free window", firstUr?.status === "SENT", JSON.stringify(firstUr));
-  if (firstUr?.status === "SENT") check("reminder UR: it is written in Urdu", /[؀-ۿ]/.test(await lastBody(urdu.wa)));
-  const sentSoFar = await delivered(silent.wa);
-  await control("tick", { time: Date.now() + 11 * 60_000 });
+  // Owner (GFS-FLOW-FINAL-LAUNCH): no reminders and no automatic COD.
+  const sentSoFar = await delivered(silent.wa), sentUrdu = await delivered(urdu.wa);
+  for (const minutes of [11, 21, 26]) await control("tick", { time: Date.now() + minutes * 60_000 });
   await sleep(8000);
-  check("reminder: a repeated scheduler run sends no second copy", (await delivered(silent.wa)) === sentSoFar);
+  check("reminder: none is sent while reminders are off", (await delivered(silent.wa)) === sentSoFar && (await delivered(urdu.wa)) === sentUrdu);
   await control("tick", { time: Date.now() + 31 * 60_000 });
+  await sleep(8000);
+  check("expiry: nothing is sent at or after 30 minutes", (await delivered(silent.wa)) === sentSoFar);
   const end = await orderOf(silent.wa);
   check("expiry: silence past 30 minutes never becomes a paid order", end.payment_status !== "PAID", end.state);
-  check("expiry: silence past 30 minutes never expires a genuine order (held for review) or converts it only with recorded consent, once (Task123)", ["DETAILS_COMPLETED", "PAYMENT_PENDING", "COD_PENDING"].includes(end.state) && (await ordersOf(silent.wa)) === 1, `${end.state} ${(await intentOf(silent.wa))?.state}`);
+  check("expiry: silence past 30 minutes never expires a genuine order (held for review) or converts it only with recorded consent, once (Task123)", ["DETAILS_COMPLETED", "PAYMENT_PENDING"].includes(end.state) && (await ordersOf(silent.wa)) === 1, `${end.state} ${(await intentOf(silent.wa))?.state}`);
   console.log(`INFO expiry outcome with production COD-fallback setting: order=${end.state} intent=${(await intentOf(silent.wa))?.state}`);
   check("expiry: the customer who had already chosen COD is untouched", (await orderOf(decided.wa)).state === "COD_PENDING");
 }

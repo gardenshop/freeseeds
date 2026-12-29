@@ -33,3 +33,5 @@ Read `rules.md` before doing anything.
 - **GFS-HONOURED-AD-PRICE-001:** fertilizer Rs.350; customers from the listed older ads keep Rs.250; set the list before activating V2. Full rule in `rules.md`.
 
 - **GFS-FLOW-ENTRY-001:** one bilingual Flow invitation replaces the language buttons and the separate form invitation; candidate until the owner approves its commit. Full rule in `rules.md`.
+
+- **GFS-NO-WAIT-TIMERS-001:** no automatic COD and no payment reminders; one recovery reply per 5 minutes. Full rule in `rules.md`.

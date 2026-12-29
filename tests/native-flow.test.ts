@@ -375,8 +375,16 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await inbound("hello", undefined, sender, env);
       await inbound("??", undefined, sender, env);
       expect(sends.length).toBe(before + 1);
-      await inbound("START", undefined, sender, env);
+      // Five-minute boundary: still quiet just inside it, invited again just after it.
+      const invitedAgo = (ms: number) => sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.flowInvitedAt',?) WHERE wa_id=?").run(new Date(Date.now() - ms).toISOString(), sender);
+      invitedAgo(5 * 60_000 - 5_000);
+      await inbound("hello", undefined, sender, env);
+      expect(sends.length).toBe(before + 1);
+      invitedAgo(5 * 60_000 + 1_000);
+      await inbound("hello", undefined, sender, env);
       expect(sends.length).toBe(before + 2);
+      await inbound("START", undefined, sender, env);
+      expect(sends.length).toBe(before + 3);
       const token = (sends.at(-1)?.interactive as typeof message).action.parameters.flow_token;
       const call = (action: string, screen?: string, data?: Record<string, unknown>) => flowCall({ action, screen, data, flow_token: token }, { runtime: env });
       expect((await call("INIT")).screen).toBe("LANGUAGE");
@@ -390,6 +398,9 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect((await call("data_exchange", "PAYMENT", { payment: "COD" })).screen).toBe("SUMMARY");
       const result = await call("data_exchange", "SUMMARY", {});
       expect(result.screen).toBe("RESULT");
+      expect(orderCount()).toBe(1);
+      // A repeated confirmation of the same form creates nothing new.
+      await call("data_exchange", "SUMMARY", {});
       expect(orderCount()).toBe(1);
       expect((sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE order_id IS NOT NULL").get() as { locale: string }).locale).toBe(locale);
     });

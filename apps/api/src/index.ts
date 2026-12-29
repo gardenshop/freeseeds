@@ -142,6 +142,7 @@ type Env = {
     ORDER_INTENT_ROLLOUT_MODE?: string;
     /** GFS-COD-FALLBACK-001 (Task087): needs migration 0061 and separate activation approval. */
     ORDER_INTENT_COD_FALLBACK_ENABLED?: string;
+    ORDER_INTENT_REMINDERS_ENABLED?: string;
     SHIPMENT_NOTIFICATIONS_ENABLED?: string;
     /** GFS-ARTICLE-NUMBER-001 (Task087): automatic internal VPL/RGL allocation; off until approved. */
     TRACKING_AUTO_ALLOCATION_ENABLED?: string;
@@ -776,7 +777,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { flowInvitedAt?: string; flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; provinceCorrectedFrom?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { flowInvitedAt?: string; recoveryRepliedAt?: string; flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; provinceCorrectedFrom?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 // GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
 async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
@@ -980,7 +981,9 @@ let visualCheckoutMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 // GFS-DELIVERY-BUTTONS-001 (Task143): set per webhook event from PROVINCE_BUTTONS_ENABLED; off keeps the existing province list.
 let provinceButtonsMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 // GFS-FLOW-002: set per request from the environment; off unless switched on.
-const NATIVE_FLOW_INVITE_QUIET_MS = 10 * 60 * 1000;
+const NATIVE_FLOW_INVITE_QUIET_MS = 5 * 60 * 1000;
+// At most one "we did not understand that" reply per chat in this period; valid input is never delayed.
+const RECOVERY_REPLY_QUIET_MS = 5 * 60 * 1000;
 let nativeFlow: NativeFlowSettings = nativeFlowSettings({});
 const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
@@ -1066,7 +1069,7 @@ async function hashSourceEvidence(value:string):Promise<string>{
 
 const UNSUPPORTED_GUIDANCE = "UNSUPPORTED_INPUT_GUIDANCE";
 // Several stickers or clips in a row get one answer.
-const UNSUPPORTED_GUIDANCE_QUIET_MS = 10 * 60 * 1000;
+const UNSUPPORTED_GUIDANCE_QUIET_MS = 5 * 60 * 1000;
 const unsupportedGuidanceText = (locale: "en" | "ur", paymentExpected: boolean) => locale === "ur"
   ? `معذرت، ہم یہاں وائس میسج، ویڈیو، اسٹیکر، لوکیشن یا کانٹیکٹ نہیں پڑھ سکتے۔ براہ کرم اپنا جواب لکھ کر بھیجیں، یا اوپر والے پیغام کا بٹن دبائیں۔${paymentExpected ? "\nادائیگی کا ثبوت تصویر (JPG یا PNG) یا PDF کی صورت میں بھیجیں۔" : ""}`
   : `Sorry, we cannot read voice messages, videos, stickers, locations or contacts here. Please type your answer, or tap a button in the message above.${paymentExpected ? "\nSend proof of payment as a photo or screenshot (JPG or PNG), or a PDF." : ""}`;
@@ -1081,7 +1084,14 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   let data: ConversationData & { unsupportedGuidanceAt?: string } = {};
   try { data = JSON.parse(row?.state_data ?? "{}") as typeof data; } catch { data = {}; }
   // A customer who has not chosen a language yet gets the same opening as with any first message.
-  if (!data.language && ["NEW", "LANGUAGE"].includes(row?.state ?? "NEW")) return openChat();
+  if (!data.language && ["NEW", "LANGUAGE"].includes(row?.state ?? "NEW")) {
+    // A voice note or sticker is not a restart: a fresh invitation is not repeated for it.
+    if (Date.now() - Date.parse(data.flowInvitedAt ?? "") < RECOVERY_REPLY_QUIET_MS) {
+      await recordInboundLeadOutcome(db, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "NATIVE_FLOW_INVITE_OUTSTANDING");
+      return false;
+    }
+    return openChat();
+  }
   const locale = data.language === "ur" ? "ur" : "en";
   const voice = (event.payload as { type?: unknown } | null)?.type === "audio";
   // Counted for the Admin VOICE MESSAGE label; the step, order and payment are not touched.
@@ -2544,7 +2554,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   // Text sent while the Advance/COD choice is still open repeats that choice.
   if (!reply && state === "PAYMENT_METHOD" && data.orderId && data.orderNumber && data.codQuote && !data.intentId && codAvailable) reply = presentPaymentChoice(data.orderNumber, Number(data.codQuote.baseAmountPkr));
   if (!reply && state === "PAYMENT_METHOD") reply = await advanceMethodPrompt();
+  let recoveryReply = false;
   if (!reply) {
+    recoveryReply = !interactionId;
+    if (recoveryReply && Date.now() - Date.parse(data.recoveryRepliedAt ?? "") < RECOVERY_REPLY_QUIET_MS) {
+      await recordSilentInbound(db, event.id, "RECOVERY_REPLY_RECENTLY_SENT");
+      return true;
+    }
     const invalidKey: WhatsAppTemplateKey = state === "PAYMENT_PENDING" ? "ORDER_STATUS" : state === "LANGUAGE" ? "WELCOME" : "VALIDATION";
     reply = (await sessionContent(invalidKey, "Please choose one of the listed options.", { orderNumber: data.orderNumber ?? "", amount: data.amountPkr })).text;
   }
@@ -2781,6 +2797,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   sent ??= await sendConversationReply(db, provider, event.from, event.id, reply, options, usedKey, association);
+  if (recoveryReply && sent.sent) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.recoveryRepliedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
   const failedReply=sent.sent?null:await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(usedKey).first<{status:string;last_error:string|null}>();
   const freePolicyBlocked = failedReply?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:") ?? false;
   if (freePolicyBlocked && !data.orderId && !options.flow && !options.image && association.kind && HELD_REPLY_MESSAGE_KINDS.has(association.kind) && data.language) {
@@ -3569,6 +3586,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
     if(stale||!unresolved){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,stale?"ORDER_INTENT_STAGE_STALE":"ORDER_INTENT_NO_LONGER_UNRESOLVED");return;}
   }
    if((current.locale!=="en"&&current.locale!=="ur")||payload.locale!==current.locale){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_LOCALE_UNVERIFIED");return;}
+   if(env.ORDER_INTENT_REMINDERS_ENABLED==="false"){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_REMINDERS_DISABLED");return;}
    const locale=current.locale;
    const remaining=stageMinutes===30?undefined:formatIntentRemainingTime(current.deadline_at??"",now,locale);
    if(stageMinutes!==30&&!remaining){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_STALE");return;}
@@ -3821,7 +3839,8 @@ export default {
         }
        await dispatchPendingPaymentInstructions(env.DB,env.EVENTS,now,stale);
       if(orderIntentAutomationEnabled){
-      await queueDueOrderIntentReminders(env.DB,intentNow);
+      // Owner (GFS-FLOW-FINAL-LAUNCH): no unsolicited reminders when switched off; expiry review is unchanged.
+      if(env.ORDER_INTENT_REMINDERS_ENABLED!=="false")await queueDueOrderIntentReminders(env.DB,intentNow);
       const intentJobs=await env.DB.prepare(`SELECT idempotency_key,entity_id FROM outbox_jobs WHERE kind='WHATSAPP_ORDER_INTENT_STAGE'
         AND ((status IN ('PENDING','RETRY') AND available_at<=?) OR (status='QUEUED' AND updated_at<=?)) ORDER BY available_at,id LIMIT 100`).bind(now,stale).all<{idempotency_key:string;entity_id:string}>();
      for(const job of intentJobs.results??[]){
