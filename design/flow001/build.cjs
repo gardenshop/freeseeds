@@ -1,4 +1,4 @@
-// Generates the draft Flow JSON, the preview, the journey matrix, the flower catalogue and the packet illustrations.
+// Generates the draft Flow JSON, the preview, the journey matrix, the flower catalogue and the offer pictures.
 // Usage: node design/flow001/build.cjs [node_modules dir containing sharp]
 "use strict";
 const fs = require("fs");
@@ -10,43 +10,30 @@ const [modules] = process.argv.slice(2);
 const sharp = require(modules ? path.join(path.resolve(modules), "sharp") : "sharp");
 const assets = path.join(dir, "assets");
 
-// Illustrative packet artwork (no verified photograph exists). Exactly 5, 5 and 10 packets.
-const PLANTS = {
-  Spinach: ["#2f7d32", "leaf"], Carrot: ["#ef6c00", "root"], Radish: ["#c62828", "round"], Tomato: ["#d84315", "round"], Chili: ["#2e7d32", "pod"],
-  Sunflower: ["#f9a825", "flower"], Zinnia: ["#d81b60", "flower"], Cosmos: ["#ab47bc", "flower"], Marigold: ["#fb8c00", "flower"], Portulaca: ["#e53935", "flower"]
+// Offer pictures supplied by the owner (assets/photos, 2026-12-29). English uses them as they are; for Urdu the title
+// and the price band are written in Urdu over the same artwork (owner wording: "فری", amounts in روپے).
+const PICTURES = {
+  veg5: { title: "سبزی کے 5 پیکٹ", band: "فری" },
+  flower5: { title: "پھولوں کے 5 پیکٹ", band: "فری" },
+  mixed10: { title: "مکس 10 پیکٹ", band: "\u200F250 روپے" }
 };
-function icon(color, kind) {
-  if (kind === "flower") return Array.from({ length: 10 }, (_, i) => `<ellipse cx="0" cy="-17" rx="7" ry="14" fill="${color}" transform="rotate(${i * 36})"/>`).join("") + '<circle r="9" fill="#5d4037"/>';
-  if (kind === "leaf") return [-35, 0, 35].map((a) => `<ellipse cx="0" cy="-10" rx="11" ry="25" fill="${color}" transform="rotate(${a} 0 12)"/>`).join("");
-  const stalk = '<path d="M-10 -18 Q0 -34 10 -18" fill="none" stroke="#2e7d32" stroke-width="6"/>';
-  if (kind === "root") return `<path d="M-15 -14 L15 -14 L0 30 Z" fill="${color}"/>` + stalk;
-  if (kind === "pod") return `<path d="M-4 -16 Q24 0 -10 30 Q6 4 -16 -10 Z" fill="${color}"/>` + stalk;
-  return `<circle cy="4" r="21" fill="${color}"/>` + stalk;
-}
-function packet(name, x, y, w) {
-  const [color, kind] = PLANTS[name];
-  return `<g transform="translate(${x},${y}) scale(${w / 100})"><rect width="100" height="142" rx="6" fill="#fffdf5" stroke="#8d8a7a" stroke-width="2"/><rect width="100" height="14" rx="6" fill="${color}"/><text x="50" y="36" font-family="Arial" font-size="${name.length > 8 ? 15 : 17}" font-weight="bold" text-anchor="middle" fill="#1b3a26">${name}</text><g transform="translate(50,90)">${icon(color, kind)}</g><text x="50" y="135" font-family="Arial" font-size="10" text-anchor="middle" fill="#5c6b62">SEEDS</text></g>`;
-}
-const VEG = ["Spinach", "Carrot", "Radish", "Tomato", "Chili"], FLOWER = ["Zinnia", "Cosmos", "Marigold", "Portulaca", "Sunflower"];
-// The price is written large on each picture, in the customer's language (owner, 2026-12-29): the list shows it small.
-const BADGE = { FREE: { en: "Free", ur: "فری", fill: "#0b7a4b", ink: "#ffffff" }, PAID: { en: "Rs. 250", ur: "\u200F250 روپے", fill: "#ffd600", ink: "#14271c" } };
-function artwork(names, badge, lang) {
-  const w = names.length === 5 ? 112 : 84;
-  const spots = names.length === 5
-    ? [[48, 12], [184, 12], [320, 12], [116, 180], [252, 180]]
-    : names.map((_, i) => [14 + (i % 5) * 92, 54 + Math.floor(i / 5) * 146]);
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><rect width="480" height="480" fill="#e4efe2"/>${names.map((n, i) => packet(n, spots[i][0], spots[i][1], w)).join("")}<text x="240" y="358" font-family="Segoe UI, Arial" font-size="17" text-anchor="middle" fill="#3d4f45">${lang === "ur" ? "تصویری خاکہ" : "Illustration"}</text><rect y="368" width="480" height="112" fill="${badge.fill}"/><text x="240" y="${lang === "ur" ? 444 : 450}" font-family="Segoe UI, Arial" font-size="${lang === "ur" ? 68 : 76}" font-weight="bold" text-anchor="middle" fill="${badge.ink}">${badge[lang]}</text></svg>`);
+function urduOverlay({ title, band }) {
+  const text = (y, size, fill, value) => `<text x="240" y="${y}" font-family="Segoe UI, Arial" font-size="${size}" font-weight="bold" text-anchor="middle" fill="${fill}">${value}</text>`;
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><rect width="480" height="58" fill="#ffffff"/>${text(42, 36, "#14421f", title)}<rect y="434" width="480" height="36" fill="#0f5c25"/>${text(462, 28, "#ffffff", band)}</svg>`);
 }
 
 async function images() {
   fs.mkdirSync(assets, { recursive: true });
-  const sets = { veg5: [VEG, BADGE.FREE], flower5: [FLOWER, BADGE.FREE], mixed10: [[...VEG, ...FLOWER], BADGE.PAID] };
-  for (const lang of ["en", "ur"]) for (const [file, [names, badge]] of Object.entries(sets)) await sharp(artwork(names, badge, lang)).jpeg({ quality: 82 }).toFile(path.join(assets, `${file}.${lang}.jpg`));
+  for (const [file, words] of Object.entries(PICTURES)) {
+    const photo = await sharp(path.join(assets, "photos", `${file}.png`)).resize(480, 480).png().toBuffer();
+    await sharp(photo).jpeg({ quality: 82 }).toFile(path.join(assets, `${file}.en.jpg`));
+    await sharp(photo).composite([{ input: urduOverlay(words) }]).jpeg({ quality: 82 }).toFile(path.join(assets, `${file}.ur.jpg`));
+  }
   const read = (f) => fs.readFileSync(path.join(assets, f)).toString("base64");
   const offers = (lang) => ({ VEG5: read(`veg5.${lang}.jpg`), FLOWER5: read(`flower5.${lang}.jpg`), MIXED10: read(`mixed10.${lang}.jpg`) });
   const fertilizer = read("fertilizer.jpg");
   const out = { en: { ...offers("en"), FERTILIZER: fertilizer }, ur: { ...offers("ur"), FERTILIZER: fertilizer } };
-  fs.writeFileSync(path.join(dir, "../../apps/api/src/native-flow-assets.ts"), "// Generated by design/flow001/build.cjs: the illustrative offer pictures of the native Flow (no photograph exists yet).\nexport const OFFER_IMAGES = " + JSON.stringify({ en: offers("en"), ur: offers("ur") }) + " as const;\nexport const FERTILIZER_IMAGE = " + JSON.stringify(fertilizer) + ";\n");
+  fs.writeFileSync(path.join(dir, "../../apps/api/src/native-flow-assets.ts"), "// Generated by design/flow001/build.cjs: the owner-supplied offer pictures of the native Flow.\nexport const OFFER_IMAGES = " + JSON.stringify({ en: offers("en"), ur: offers("ur") }) + " as const;\nexport const FERTILIZER_IMAGE = " + JSON.stringify(fertilizer) + ";\n");
   return out;
 }
 
