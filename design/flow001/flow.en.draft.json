@@ -48,13 +48,42 @@
                 "type": "string"
               },
               "main-content": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "string"
+                  }
+                }
               },
               "on-click-action": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "offer": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
               },
               "start": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string"
+                  }
+                }
               }
             }
           },
@@ -95,13 +124,42 @@
                 "type": "string"
               },
               "main-content": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "string"
+                  }
+                }
               },
               "on-click-action": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "offer": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
               },
               "start": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string"
+                  }
+                }
               }
             }
           },
@@ -255,10 +313,31 @@
                 "type": "string"
               },
               "main-content": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "string"
+                  }
+                }
               },
               "on-click-action": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "province": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
               }
             }
           },
@@ -459,10 +538,31 @@
                 "type": "string"
               },
               "main-content": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "string"
+                  }
+                }
               },
               "on-click-action": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "payment": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
               }
             }
           },
@@ -530,10 +630,28 @@
                 "type": "string"
               },
               "main-content": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  }
+                }
               },
               "on-click-action": {
-                "type": "string"
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
               }
             }
           },

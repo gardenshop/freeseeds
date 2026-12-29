@@ -70,3 +70,11 @@ Note: V2 is global. Activating it for a tester also changes prices for every cus
 - Payment rows: "Pay by JazzCash, Easypaisa or Bank Transfer in Advance" with the saving; COD says "Pay Cash on Delivery". Bank Transfer is still disabled: the method screen offers only enabled methods.
 - "پیشگی" → "ایڈوانس" and "ملے جلے" → "مکس", including code-held chat messages. Text published in the content registry (D1) is unchanged until edited in Admin.
 - Checks: 1558 unit tests, 13 design tests, typecheck, lint, V1-on-V2 schema check PASS. Runtime acceptance is rerun after this revision.
+
+### Meta Flow Builder validation (2026-12-29)
+
+- First load of the tap-list screens was rejected (6+ JSON errors): every nested list field was declared as text. The declaration now follows the data's shape.
+- English draft `4846425032247873` and Urdu draft `1123988537364436` then saved with no JSON errors. Neither is published. Meta shows the Endpoint tab as unconfigured, which is expected.
+- Seen in Meta's preview: the offer screen in both languages. The line break before the shop line is not shown there: it runs on after the flower list. Other screens were checked in the local preview only.
+- Meta's banner "Missing valid payment method" says free-tier conversations can only be started by customers. No payment method was added; paid messaging stays off.
+- Still open: sending the Flow from the coexistence number to a handset needs the endpoint deployed and an approved tester window.

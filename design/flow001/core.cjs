@@ -243,10 +243,17 @@
   function flowJson(lang, images) {
     var T = function (en, ur) { return lang === "ur" ? ur : en; };
     var str = function (example) { return { type: "string", __example__: example }; };
-    var list = function (example) {
+    // Meta checks the declared type of every nested list field, so the schema follows the example's shape.
+    var shape = function (value) {
+      if (value === null || typeof value !== "object") return { type: typeof value === "boolean" ? "boolean" : "string" };
       var props = {};
-      Object.keys(example[0]).forEach(function (k) { props[k] = { type: "string" }; });
-      return { type: "array", items: { type: "object", properties: props }, __example__: example };
+      Object.keys(value).forEach(function (key) { props[key] = shape(value[key]); });
+      return { type: "object", properties: props };
+    };
+    var list = function (example) {
+      var all = {};
+      example.forEach(function (item) { Object.keys(item).forEach(function (key) { all[key] = item[key]; }); });
+      return { type: "array", items: shape(all), __example__: example };
     };
     var endpoint = createEndpoint(lang, images || { VEG5: "iVBORw0KGgo=", FLOWER5: "iVBORw0KGgo=", MIXED10: "iVBORw0KGgo=" });
     var sample = {}, t = "example", step = function (screen, data) { var r = endpoint.handle({ action: "data_exchange", screen: screen, data: data, flow_token: t }); sample[r.screen] = r.data; };
