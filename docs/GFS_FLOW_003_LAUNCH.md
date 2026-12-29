@@ -79,3 +79,21 @@ Setting, written at release together with `ACTIVATE V2` (D1 `configuration`, key
 The IDs are the ads with click-to-WhatsApp customers in the newest 3,000 touch records (read 2026-12-29). When an ad's text states Rs.350, set `until` to that time: clicks before it keep Rs.250. A new ad ID pays Rs.350 without any change.
 
 Limits: a customer whose click Meta did not report (for example one who typed the number after seeing an ad) cannot be verified and pays Rs.350, shown before confirming. Only the first and latest clicks are kept.
+
+## GFS-FLOW-FINAL-CLOSE: order form public on the second number (2026-12-30 00:29 PKT)
+
+Live: API `55c8ba2e-ec39-4c34-9da4-4cc51c29224f` (commit `86e0403`, bundle SHA-256 starts `a27b91907d372a12741c`), Admin `e9d206d2-3f1c-4374-b494-81557b1e990a`, `NATIVE_FLOW_ENABLED=true`. Only the second number has Flow IDs: bilingual `1866200621184596`, EN `4846425032247873`, UR `1123988537364436`. The original number is unchanged. No migration.
+
+Rollback: form to the tester only by `NATIVE_FLOW_ENABLED="TESTER_ONLY"` and a config-only deploy; previous versions `284e3faf` (same code, restricted), then `1ed2bcf2`. Never reverse D1. Time Travel point before the public switch: `000004a1-0000001e-00005150-630032270214a8cc88fa68d7bb37ab75`.
+
+Fixed: START after a cancellation showed the old language buttons instead of the invitation (`66bd402`, with a regression test that fails without the fix).
+
+Simulated on `66bd402` (same bundle as live): unit 1569/1569, runtime 147/147, isolated QA 137/137 (QA Worker `284c40f9`); unit 1569/1569 again on `86e0403`.
+
+WhatsApp Web, approved tester, real messages: `66bd402` restricted build: invitation on START, English form, 10 mixed packs, fertilizer declined, Balochistan, Rs.600 advance by Easypaisa with instructions and QR, truthful CANCEL, START after cancel, flower offer with fertilizer to a Rs.700 COD summary then abandoned, repeat greeting inside 5 minutes not answered. Earlier build `c901bd4f`: Urdu form, all province rates, invalid phone, COD/advance totals, one recovery reply in 5 minutes, CANCEL. The owner's own Urdu COD order was on an earlier build.
+
+Not tested on a handset: voice notes, receipt or transaction-ID upload, the Rs.250 honoured older-ad price (the tester has no ad click), English COD confirmation, Urdu on the final build. No payment or dispatch was made.
+
+Test orders: `FS-FQFJ-EJ1W-WVTH` and `FS-NA5M-GG10-8V1R` cancelled through the customer path (audit kept, not classified as test); `FS-PKT2-9XZK-QDEF` (owner) is COD_PENDING, classified test with a hold: do not dispatch.
+
+Monitoring: 00:30 to 00:38 PKT had no inbound message, so public customer traffic is not yet verified. Free-message meter at 00:36 PKT, second number: 135 service messages, 0 paid, cost 0 (local cap 900). Original number: 1001 free, 54 paid, cost 0.81 earlier in the month, so its monthly allowance stays blocked.

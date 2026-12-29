@@ -923,3 +923,4 @@ No production test runs during the freeze. Before any future authorized producti
 - The one welcome is text only (no picture until the owner supplies approved vegetable-and-flower artwork without forbidden wording). It states mixed-pack price, the delivery range, the COD fee and this customer's fertilizer price, all read from the live settings.
 - A cancellation message matches the order: nothing created; unpaid order named as cancelled with no payment recorded; or recorded for review. Never claim an existing order was not created, or a payment refunded.
 - Production activation is approved once the critical tests pass.
+- Public since 2026-12-30 on the second number only (`NATIVE_FLOW_ENABLED=true`); record and rollback in `docs/STATUS.md`. Any further change needs its own tested release.
