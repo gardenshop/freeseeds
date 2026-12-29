@@ -57,3 +57,11 @@ Owner options:
 - API `65d4c7bb-b2a3-42ce-a23a-503310b28ff7`, Admin `353dac70-9ced-429d-8a21-db65c99568f2`, schema 0079.
 - Flow off: `NATIVE_FLOW_ENABLED="false"`. Prices: `ACTIVATE V1` before deploying older Workers. Never reverse D1.
 - Draft Flow IDs: EN `4846425032247873`, UR `1123988537364436`.
+
+## Owner decision (2026-12-29): launch with the new prices
+
+The ad will be updated; the launch uses fertilizer Rs.350 and COD fee Rs.100. V2 is not activated until the running ad states Rs.350. No agent edits the ad without an instruction naming it and the change.
+
+Text to change in `GFS_NC001_VIDEO` (primary text): the fertilizer line from 250 to 350 روپے, and add the COD fee line `کیش آن ڈیلیوری فیس: 100 روپے (صرف کیش آن ڈیلیوری پر)`. Check the welcome message and video for the same amounts.
+
+Isolated QA: database upgraded with 0080 and 0081, QA Worker version `d3a307da-5ef2-4840-b100-22e1310d7933`, code `c7a607c`. It covers the chat checkout on price schedule V1, not the native Flow. A first run was stopped and not counted: it reused synthetic numbers from an earlier run.
