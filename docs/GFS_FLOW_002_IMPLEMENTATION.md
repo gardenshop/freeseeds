@@ -78,3 +78,7 @@ Note: V2 is global. Activating it for a tester also changes prices for every cus
 - Seen in Meta's preview: the offer screen in both languages. The line break before the shop line is not shown there: it runs on after the flower list. Other screens were checked in the local preview only.
 - Meta's banner "Missing valid payment method" says free-tier conversations can only be started by customers. No payment method was added; paid messaging stays off.
 - Still open: sending the Flow from the coexistence number to a handset needs the endpoint deployed and an approved tester window.
+
+### Offer page layout (owner, 2026-12-29)
+
+The offer page is back to the earlier layout: the three offers first, then the vegetable and flower details, then the shop line, with a Continue button. A tap list cannot carry text under its options, so this one page is choose-then-Continue; the other option pages stay one tap. This supersedes the offer-page mentions of the tap list above.

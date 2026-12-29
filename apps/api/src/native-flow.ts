@@ -156,12 +156,12 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
         return navItem("offer", id, OFFER_TEXT[locale][id][0], price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), OFFER_TEXT[locale][id][1], OFFER_IMAGES[id]);
       };
       return {
-        veg_label: T("Vegetable seeds", "سبزی کے بیج"),
-        veg_description: T(`Subject to availability: ${VEGETABLES.en}.`, `دستیابی کے مطابق: ${VEGETABLES.ur}۔`),
-        veg_items: [offer("VEG5")],
-        flower_label: T("Flower and mixed seeds", "پھول اور مکس بیج"),
-        flower_description: `${T(`Flowers, subject to availability: ${flowers}.`, `پھول، دستیابی کے مطابق: ${flowers}۔`)}\n${SHOP[locale]}`,
-        flower_items: [offer("FLOWER5"), offer("MIXED10")]
+        offers: (Object.keys(NATIVE_FLOW_OFFERS) as Offer[]).map((id) => {
+          const price = prices.get(NATIVE_FLOW_OFFERS[id]) ?? 0;
+          return { id, title: OFFER_TEXT[locale][id][0], description: OFFER_TEXT[locale][id][1], metadata: price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), image: OFFER_IMAGES[id] };
+        }),
+        vegetable_list: T(`Vegetables (subject to availability): ${VEGETABLES.en}.`, `سبزیاں (دستیابی کے مطابق): ${VEGETABLES.ur}۔`),
+        flower_list: T(`Flowers (subject to availability): ${flowers}.`, `پھول (دستیابی کے مطابق): ${flowers}۔`)
       };
     },
     FERTILIZER: async () => {

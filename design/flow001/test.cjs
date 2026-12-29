@@ -71,7 +71,7 @@ for (const lang of ["en", "ur"]) {
       assert.ok(children.length <= 50);
       const lists = children.filter((c) => c.type === "NavigationList");
       // One tap moves on: option screens hold only the list; the form and the final confirmation keep their button.
-      assert.equal(lists.length > 0, ["OFFER", "PROVINCE", "PAYMENT", "METHOD"].includes(screen.id), screen.id);
+      assert.equal(lists.length > 0, ["PROVINCE", "PAYMENT", "METHOD"].includes(screen.id), screen.id);
       assert.equal(children.filter((c) => c.type === "Footer").length, lists.length || screen.id === "FERTILIZER" ? 0 : 1);
       const bind = (v) => { const m = /^\$\{data\.(\w+)\}$/.exec(v); if (!m) return v; assert.ok(screen.data[m[1]], `${screen.id} missing data ${m[1]}`); return screen.data[m[1]].__example__; };
       const links = children.filter((c) => c.type === "EmbeddedLink");
