@@ -358,6 +358,44 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
   });
 
   for (const locale of ["en", "ur"] as const) {
+    it("sends one bilingual invitation and takes the language inside the Flow (" + locale + ")", async () => {
+      await activate("V2");
+      const env = { ...(flowEnv() as Record<string, unknown>), NATIVE_FLOW_ID_BI: "synthetic-flow-both" };
+      const before = sends.length;
+      await inbound("hello", undefined, sender, env);
+      expect(sends.length).toBe(before + 1);
+      const message = sends.at(-1)?.interactive as { type: string; body: { text: string }; action: { parameters: { flow_id: string; flow_token: string; flow_cta: string } } };
+      expect(message.type).toBe("flow");
+      expect(message.action.parameters.flow_id).toBe("synthetic-flow-both");
+      expect(message.action.parameters.flow_cta).toContain("Order Now");
+      expect(message.action.parameters.flow_cta.length).toBeLessThanOrEqual(30);
+      expect(message.body.text).toContain("Welcome to Get Free Seeds");
+      expect(message.body.text).toContain("خوش آمدید");
+      // Repeated and unclear messages add nothing; START sends the invitation again.
+      await inbound("hello", undefined, sender, env);
+      await inbound("??", undefined, sender, env);
+      expect(sends.length).toBe(before + 1);
+      await inbound("START", undefined, sender, env);
+      expect(sends.length).toBe(before + 2);
+      const token = (sends.at(-1)?.interactive as typeof message).action.parameters.flow_token;
+      const call = (action: string, screen?: string, data?: Record<string, unknown>) => flowCall({ action, screen, data, flow_token: token }, { runtime: env });
+      expect((await call("INIT")).screen).toBe("LANGUAGE");
+      const offer = await call("data_exchange", "LANGUAGE", { language: locale });
+      expect(offer.screen).toBe("OFFER");
+      expect(Object.keys(offer.data).filter((key) => /^t\d+$/.test(key)).length).toBeGreaterThan(3);
+      expect((await call("data_exchange", "OFFER", { offer: "VEG5" })).screen).toBe("FERTILIZER");
+      await call("data_exchange", "FERTILIZER", { fertilizer: "no" });
+      await call("data_exchange", "PROVINCE", { province: "Synthetic Province" });
+      await call("data_exchange", "DETAILS", details);
+      expect((await call("data_exchange", "PAYMENT", { payment: "COD" })).screen).toBe("SUMMARY");
+      const result = await call("data_exchange", "SUMMARY", {});
+      expect(result.screen).toBe("RESULT");
+      expect(orderCount()).toBe(1);
+      expect((sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE order_id IS NOT NULL").get() as { locale: string }).locale).toBe(locale);
+    });
+  }
+
+  for (const locale of ["en", "ur"] as const) {
     it("confirms a COD order once at the V2 prices (" + locale + ")", async () => {
       await activate("V2");
       const token = await openFlow(locale);

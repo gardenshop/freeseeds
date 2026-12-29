@@ -18,7 +18,7 @@ import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
-import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
+import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
@@ -49,6 +49,8 @@ type Env = {
     NATIVE_FLOW_ID_UR?: string;
     NATIVE_FLOW_COEX_ID_EN?: string;
     NATIVE_FLOW_COEX_ID_UR?: string;
+    NATIVE_FLOW_ID_BI?: string;
+    NATIVE_FLOW_COEX_ID_BI?: string;
     META_GRAPH_VERSION?: string;
     META_ACCESS_TOKEN?: string;
     META_DIAGNOSTIC_TOKEN?: string;
@@ -774,7 +776,7 @@ async function createFlowToken(waId: string, inboundId: string, secret: string):
 async function verifyFlowToken(token: string, secret: string): Promise<string | null> { const [payload, signature] = token.split("."); if (!payload || !signature) return null; try { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); if (!(await crypto.subtle.verify("HMAC", key, decodeBase64Url(signature), new TextEncoder().encode(payload)))) return null; const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as { waId?: string; exp?: number }; return typeof data.waId === "string" && typeof data.exp === "number" && data.exp > Date.now() ? data.waId : null; } catch { return null; } }
 
 type CodQuoteSnapshot = { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
-type ConversationData = { flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; provinceCorrectedFrom?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
+type ConversationData = { flowInvitedAt?: string; flowV2?: boolean; codReviewDisclosure?: CodFallbackDisclosure; codFallbackDisclosure?: CodFallbackDisclosure; language?: "en" | "ur"; freeMessagingEvidence?: unknown; fullName?: string; deliveryAddress?: string; nearbyPlace?: string; city?: string; contactNumber?: string; province?: string; provinceGroup?: { feePkr: number; provinces: string[] }; provinceClarify?: string[]; provinceCorrectedFrom?: string; fertilizerSelected?: boolean; checkoutId?: string; intentId?: string; orderId?: string; orderNumber?: string; amountPkr?: number; paymentUnavailable?: boolean; codQuote?: CodQuoteSnapshot; cancellationFeedback?: CancellationFeedbackState };
 const LANGUAGE_SELECTION_PROMPT = "Choose your language / اپنی زبان منتخب کریں";
 // GFS-UNIFIED-CUSTOMER-FLOW-001: one welcome for every entry to language selection (new, returning, expired, cancelled, queued first reply).
 async function welcomeLanguagePrompt(db: D1Database): Promise<string> {
@@ -978,6 +980,7 @@ let visualCheckoutMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 // GFS-DELIVERY-BUTTONS-001 (Task143): set per webhook event from PROVINCE_BUTTONS_ENABLED; off keeps the existing province list.
 let provinceButtonsMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 // GFS-FLOW-002: set per request from the environment; off unless switched on.
+const NATIVE_FLOW_INVITE_QUIET_MS = 10 * 60 * 1000;
 let nativeFlow: NativeFlowSettings = nativeFlowSettings({});
 const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
@@ -1318,8 +1321,8 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
-  const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
+  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta, ...(image ? { image } : {}) }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
     try {
       sent = await dispatch(options.image, formattedBody);
@@ -2746,6 +2749,32 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, { flow }, sendIdempotencyKey, association);
       if (sent.sent) options = { flow };
       else {
+        const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
+        if (refused?.status !== "UNKNOWN_ACCEPTANCE" && !refused?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) { sent = undefined; usedKey = `${sendIdempotencyKey}:classic`; }
+      }
+    }
+  }
+  // One invitation instead of the language buttons: welcome picture, both languages, one order button.
+  if (!sent && nextState === "LANGUAGE" && !data.flowV2 && !pendingCancellationEvent && !pendingCancellationFeedback && orderIntentAutomationEnabled && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+    const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
+    const ids = nativeFlow.ids[channel];
+    if (ids.both) {
+      // A customer who messages again while the invitation is fresh is not sent a second one; START always is.
+      if (state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
+        await recordSilentInbound(db, event.id, "NATIVE_FLOW_INVITE_OUTSTANDING");
+        return true;
+      }
+      const known = (await db.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ locale: "en" | "ur" }>())?.locale;
+      const id = known && ids[known];
+      const entry = id ? nativeFlowEntryMessage(known) : nativeFlowWelcomeMessage();
+      const flow = { id: id || ids.both, token: await createNativeFlowDraft(db, event.from, id ? known : "en", channel, new Date(), !id), cta: entry.cta };
+      const image = await contentImageFor(db, bucket, "WELCOME", `CHAT:${event.from}`);
+      const invite = { flow, ...(image ? { image, imageFallbackBody: entry.body } : {}) };
+      sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);
+      if (sent.sent) {
+        options = invite;
+        await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
+      } else {
         const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
         if (refused?.status !== "UNKNOWN_ACCEPTANCE" && !refused?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) { sent = undefined; usedKey = `${sendIdempotencyKey}:classic`; }
       }

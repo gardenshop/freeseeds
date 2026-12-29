@@ -31,3 +31,5 @@ Read `rules.md` before doing anything.
 - **GFS-FLOW-002 / GFS-PRICING-VERSIONS-001:** native Flow implemented but off; V2 prices apply only after the Admin activation in a coordinated release; old quotes keep their amounts; activate V1 before any rollback. Full rule in `rules.md`.
 - **GFS-FLOW-003:** owner chose the new prices; V2 waits until the running ad states them (`docs/GFS_FLOW_003_LAUNCH.md`).
 - **GFS-HONOURED-AD-PRICE-001:** fertilizer Rs.350; customers from the listed older ads keep Rs.250; set the list before activating V2. Full rule in `rules.md`.
+
+- **GFS-FLOW-ENTRY-001:** one bilingual Flow invitation replaces the language buttons and the separate form invitation; candidate until the owner approves its commit. Full rule in `rules.md`.

@@ -3,6 +3,7 @@
 // design/flow001 (GFS-FLOW-001A). Payment instructions and the COD confirmation are sent by the caller.
 import { formatPkr, FlowSubmission, honouredFertilizerPrice, isScheduledCodFee, OrderCooldownError, persistFlowSubmission, quoteOrder, type MetaFlowPayload, type OrderIntentPersistence, type PaymentMethod } from "@gfs/core";
 import { FERTILIZER_IMAGE, OFFER_IMAGES } from "./native-flow-assets.js";
+import { SCREEN_LABELS } from "./native-flow-labels.js";
 import { codFallbackDisclosure, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { ORDER_INTENT_VERSION } from "./order-intent.js";
 
@@ -15,12 +16,12 @@ export type NativeFlowCod = { feePkr: number; revision: string; collectionPolicy
 export type NativeFlowConfig = { cod?: NativeFlowCod; methods: ReadonlyArray<PaymentMethod>; codFallbackActive: boolean };
 
 /** Off unless switched on. Each WhatsApp account has its own published Flow per language. */
-export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale, string>>> };
-export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
+export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both", string>>> };
+export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; NATIVE_FLOW_ID_BI?: string; NATIVE_FLOW_COEX_ID_BI?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
   return {
     mode: env.NATIVE_FLOW_ENABLED === "true" ? "PUBLIC" : env.NATIVE_FLOW_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     tester: env.COD_TESTER_WA_ID,
-    ids: { PRIMARY: { en: env.NATIVE_FLOW_ID_EN, ur: env.NATIVE_FLOW_ID_UR }, COEX: { en: env.NATIVE_FLOW_COEX_ID_EN, ur: env.NATIVE_FLOW_COEX_ID_UR } }
+    ids: { PRIMARY: { en: env.NATIVE_FLOW_ID_EN, ur: env.NATIVE_FLOW_ID_UR, both: env.NATIVE_FLOW_ID_BI }, COEX: { en: env.NATIVE_FLOW_COEX_ID_EN, ur: env.NATIVE_FLOW_COEX_ID_UR, both: env.NATIVE_FLOW_COEX_ID_BI } }
   };
 }
 export function nativeFlowAdmits(settings: NativeFlowSettings, waId: string): boolean {
@@ -31,6 +32,8 @@ export function nativeFlowAdmits(settings: NativeFlowSettings, waId: string): bo
 
 export type NativeFlowDraft = {
   channel: "PRIMARY" | "COEX";
+  /** Sent as the one bilingual invitation: the form opens on the language screen. */
+  bilingual?: boolean;
   offer?: Offer; fertilizer?: boolean; province?: string;
   details?: { fullName: string; contactNumber: string; deliveryAddress: string; nearbyPlace: string; city: string };
   payment?: "ADVANCE" | "COD"; method?: PaymentMethod; quoted?: number;
@@ -81,6 +84,14 @@ export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: str
     : { body: "Choose your seeds and order here. 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250.", cta: "Order now" }) as { body: string; cta: string };
 }
 
+/** The single invitation to a customer whose language is not yet known. */
+export function nativeFlowWelcomeMessage(): { body: string; cta: string } {
+  return {
+    body: "\u200EWelcome to Get Free Seeds! 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250.\n\n\u200Fفری سیڈز میں خوش آمدید! سبزی یا پھول کے 5 پیکٹ فری، مکس 10 پیکٹ 250 روپے۔",
+    cta: "Order Now | آرڈر کریں"
+  };
+}
+
 export async function nativeFlowTokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -98,10 +109,10 @@ export async function nativeFlowCatalogReady(db: D1Database): Promise<boolean> {
 }
 
 /** A random, unguessable token; only its hash is stored. */
-export async function createNativeFlowDraft(db: D1Database, waId: string, locale: Locale, channel: "PRIMARY" | "COEX" = "PRIMARY", now = new Date()): Promise<string> {
+export async function createNativeFlowDraft(db: D1Database, waId: string, locale: Locale, channel: "PRIMARY" | "COEX" = "PRIMARY", now = new Date(), bilingual = false): Promise<string> {
   const token = `nf1.${[...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
   await db.prepare("INSERT INTO whatsapp_flow_drafts(token_hash,wa_id,locale,state,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?)")
-    .bind(await nativeFlowTokenHash(token), waId, locale, JSON.stringify({ channel }), now.toISOString(), now.toISOString(), new Date(now.getTime() + NATIVE_FLOW_DRAFT_HOURS * 3_600_000).toISOString()).run();
+    .bind(await nativeFlowTokenHash(token), waId, locale, JSON.stringify({ channel, ...(bilingual ? { bilingual } : {}) }), now.toISOString(), now.toISOString(), new Date(now.getTime() + NATIVE_FLOW_DRAFT_HOURS * 3_600_000).toISOString()).run();
   return token;
 }
 
@@ -129,13 +140,31 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
   const row = tokenHash ? await readNativeFlowDraft(db, tokenHash) : null;
   if (!row || (!row.order_id && row.expires_at <= now.toISOString()) || !hooks.admitted(row.wa_id)) return reply({ data: { error: "FLOW_TOKEN_INVALID", error_message: "This order form has expired. Send START to continue. / یہ فارم ختم ہو گیا ہے۔ START بھیجیں۔" } });
 
+  const action0 = action.toUpperCase();
+  const screenNow = String(payload.screen ?? "").toUpperCase();
+  const stored = JSON.parse(row.state) as NativeFlowDraft;
+  if (stored.bilingual && !row.order_id) {
+    const chosen = screenNow === "LANGUAGE" && action0 === "DATA_EXCHANGE" && (input.language === "en" || input.language === "ur") ? input.language : null;
+    if (chosen) {
+      await db.prepare("UPDATE whatsapp_flow_drafts SET locale=?,updated_at=? WHERE token_hash=? AND order_id IS NULL").bind(chosen, now.toISOString(), tokenHash).run();
+      row.locale = chosen;
+    } else if (action0 === "INIT" || screenNow === "LANGUAGE") {
+      const choice = (id: Locale, title: string) => navItem("language", id, title);
+      return { ...reply({ screen: "LANGUAGE", data: { items: [choice("ur", "\u200Fاردو"), choice("en", "\u200EEnglish")] } }), tokenHash };
+    }
+  }
+
   const locale = row.locale;
   const T = (en: string, ur: string) => locale === "ur" ? ur : en;
   const m = (amount: number) => formatPkr(locale, amount);
   const prov = (name: string) => T(name, PROVINCE_UR[name] ?? name);
   let draft = JSON.parse(row.state) as NativeFlowDraft;
   const cfg = await config(locale);
-  const show = (screen: string, data: Record<string, unknown>, error?: string): NativeFlowResult => ({ ...reply({ screen, data: directed(locale, error ? { ...data, error_message: error } : data) }), tokenHash });
+  const show = (screen: string, data: Record<string, unknown>, error?: string): NativeFlowResult => {
+    const shown = directed(locale, error ? { ...data, error_message: error } : data) as Record<string, unknown>;
+    // The bilingual Flow has no fixed text of its own: each screen's texts travel with its data.
+    return { ...reply({ screen, data: draft.bilingual ? { ...SCREEN_LABELS[screen]?.[locale], ...shown } : shown }), tokenHash };
+  };
   const save = () => db.prepare("UPDATE whatsapp_flow_drafts SET state=?,updated_at=? WHERE token_hash=? AND order_id IS NULL").bind(JSON.stringify(draft), now.toISOString(), tokenHash).run();
 
   const rates = async () => (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1 ORDER BY delivery_fee_pkr,CASE province WHEN 'Punjab' THEN 0 ELSE 1 END,province").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
@@ -230,7 +259,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
   // One token creates at most one order: any repeat or late step shows the stored result.
   if (row.order_id) return { ...await view("RESULT"), orderCreated: true };
   const here = String(payload.screen ?? "").toUpperCase();
-  if (action === "INIT") return view("OFFER");
+  if (action === "INIT" || here === "LANGUAGE") return view("OFFER");
   const prerequisites: Record<string, Array<keyof NativeFlowDraft>> = { FERTILIZER: ["offer"], PROVINCE: ["offer", "fertilizer"], DETAILS: ["offer", "fertilizer", "province"], PAYMENT: ["offer", "fertilizer", "province", "details"], METHOD: ["offer", "fertilizer", "province", "details", "payment"], SUMMARY: ["offer", "fertilizer", "province", "details", "payment"] };
   if ((prerequisites[here] ?? []).some((key) => draft[key] === undefined)) return view("OFFER", T("Please start again.", "دوبارہ شروع کریں۔"));
   if (action === "BACK") return view(build[here] && here !== "RESULT" ? here : "OFFER");
@@ -296,7 +325,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
     return view("SUMMARY", T("A recent order already exists for this household. Send START to check it.", "اس گھرانے کا ایک حالیہ آرڈر موجود ہے۔ معلوم کرنے کے لیے START بھیجیں۔"));
   }
   // The customer's address is on the order now; the draft keeps only what the confirmation needs.
-  draft = { channel: draft.channel, payment: draft.payment, method: draft.method, quoted: draft.quoted, intentId: draft.intentId, orderNumber: draft.orderNumber, advanceTotal: draft.advanceTotal, codQuote: draft.codQuote, disclosure: draft.disclosure };
+  draft = { channel: draft.channel, bilingual: draft.bilingual, payment: draft.payment, method: draft.method, quoted: draft.quoted, intentId: draft.intentId, orderNumber: draft.orderNumber, advanceTotal: draft.advanceTotal, codQuote: draft.codQuote, disclosure: draft.disclosure };
   await db.prepare("UPDATE whatsapp_flow_drafts SET state=?,order_id=?,updated_at=? WHERE token_hash=?").bind(JSON.stringify(draft), orderId, now.toISOString(), tokenHash).run();
   return { ...await view("RESULT"), orderCreated: true };
 }

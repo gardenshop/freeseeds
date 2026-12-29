@@ -19,7 +19,7 @@ export interface WhatsAppProvider {
   sendInteractive(to: string, body: string, buttons: InteractiveButton[], image?: OutboundImage): Promise<{ providerMessageId: string }>;
   sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage): Promise<{ providerMessageId: string }>;
   sendTemplate(to: string, template: string, parameters: string[], languageCode?: TemplateLanguageCode, quickReplyPayloads?: string[], headerImage?: OutboundImage): Promise<{ providerMessageId: string }>;
-  sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string }): Promise<{ providerMessageId: string }>;
+  sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string; image?: OutboundImage }): Promise<{ providerMessageId: string }>;
   sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }): Promise<{ providerMessageId: string }>;
   sendPaymentQr(to: string, qr: { body: ArrayBuffer; mimeType: string; caption?: string }): Promise<{ providerMessageId: string }>;
   sendConfirmation(to: string, body: string): Promise<{ providerMessageId: string }>;
@@ -127,14 +127,16 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     const identity = message([header({ sha256: await this.imageFingerprint(headerImage) }), ...components]);
     return this.sendWithGuard(to, identity, async () => this.performSend(message([header({ id: await this.uploadMedia(headerImage) }), ...components])));
   }
-  async sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string }) {
+  async sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string; image?: OutboundImage }) {
     this.assertRecipient(to);
-    return this.send({
+    const image = message?.image;
+    const payload = (header?: Record<string, unknown>) => ({
       messaging_product: "whatsapp",
       to,
       type: "interactive",
       interactive: {
         type: "flow",
+        ...(header ? { header } : {}),
         body: { text: message?.body ?? "Get Free Seeds" },
         action: {
           name: "flow",
@@ -149,6 +151,9 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
         }
       }
     });
+    if (!image) return this.send(payload());
+    const identity = payload({ type: "image", sha256: await this.imageFingerprint(image) });
+    return this.sendWithGuard(to, identity, async () => this.performSend(payload({ type: "image", image: { id: await this.uploadMedia(image) } })));
   }
   async sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }) {
     const text = await this.sendText(to, body);
