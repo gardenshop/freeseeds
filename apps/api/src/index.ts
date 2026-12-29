@@ -2782,9 +2782,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         return true;
       }
       const known = (await db.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ locale: "en" | "ur" }>())?.locale;
-      const id = known && ids[known];
-      const entry = id ? nativeFlowEntryMessage(known) : nativeFlowWelcomeMessage();
-      const flow = { id: id || ids.both, token: await createNativeFlowDraft(db, event.from, id ? known : "en", channel, new Date(), !id), cta: entry.cta };
+      // The language screen always opens, so a customer can change language; the earlier choice is listed first.
+      const entry = nativeFlowWelcomeMessage();
+      const flow = { id: ids.both, token: await createNativeFlowDraft(db, event.from, known ?? "ur", channel, new Date(), true), cta: entry.cta };
       const image = await contentImageFor(db, bucket, "WELCOME", `CHAT:${event.from}`);
       const invite = { flow, ...(image ? { image, imageFallbackBody: entry.body } : {}) };
       sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);

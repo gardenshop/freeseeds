@@ -150,7 +150,8 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
       row.locale = chosen;
     } else if (action0 === "INIT" || screenNow === "LANGUAGE") {
       const choice = (id: Locale, title: string) => navItem("language", id, title);
-      return { ...reply({ screen: "LANGUAGE", data: { items: [choice("ur", "\u200Fاردو"), choice("en", "\u200EEnglish")] } }), tokenHash };
+      const items = [choice("ur", "\u200Fاردو"), choice("en", "\u200EEnglish")];
+      return { ...reply({ screen: "LANGUAGE", data: { items: row.locale === "en" ? items.reverse() : items } }), tokenHash };
     }
   }
 

@@ -407,7 +407,12 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await inbound("START", undefined, sender, env);
       expect(buttons()).toEqual(["CHECK_ORDER", "NEW_ORDER"]);
       await inbound(tap("NEW_ORDER"), undefined, sender, env);
-      expect((sends.at(-1)?.interactive as { type: string }).type).toBe("flow");
+      // A returning customer still gets the language screen, with the earlier language first.
+      const again = (sends.at(-1)?.interactive as typeof message);
+      expect(again.action.parameters.flow_id).toBe("synthetic-flow-both");
+      const screen = await flowCall({ action: "INIT", flow_token: again.action.parameters.flow_token }, { runtime: env });
+      expect(screen.screen).toBe("LANGUAGE");
+      expect((screen.data as unknown as { items: Array<{ id: string }> }).items[0]!.id).toBe(locale);
       expect(orderCount()).toBe(1);
       expect((sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE order_id IS NOT NULL").get() as { locale: string }).locale).toBe(locale);
     });
