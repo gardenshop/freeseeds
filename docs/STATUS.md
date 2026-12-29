@@ -1,5 +1,19 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-SMART-WELCOME-001 and live acceptance (2026-12-30 04:10 PKT)
+
+Live: API `3362b79a-5b69-4747-b310-bf79fe5ed5a9` (commit `728c2dc`), Admin `b25130c1-eea4-44e0-bc02-68392a0fff23` (commit `0041b6e`). No migration. Rollback: API `ee1d9b78`, then `55c8ba2e`; Admin `e9d206d2`; never reverse D1. Time Travel point before the API deploy: `000004a2-00000306-00005150-52fa7ee1e420a498604203f2130742eb`.
+
+Change: one welcome chosen by source (ad: two short lines, no picture; direct: Garden Shop welcome with the owner's square artwork), receipts never ask for an order number, no COD fee in the welcome. Meta's ad greeting cannot open this Flow and was not changed.
+
+Simulated on `728c2dc`: unit 1572/1572, runtime 147/147, isolated QA 137/137 (QA Worker `73402fa9`).
+
+Real handset (approved tester): direct welcome with picture and button; unrecognised reply silent; form opens; English advance order by JazzCash with instructions and QR; its receipt attached to that order and moved to review; a receipt sent after an Admin chat reset was kept for operator review. On `ee1d9b78`: Urdu COD, English and Urdu advance, province fees, invalid phone, Back, typed reference, cancellation.
+
+Test orders: NA5M, FQFJ, ASEW, 4YT1, MK7J, JS9J, C5GY, D130 classified as tests and held. Two synthetic images remain open in unmatched receipts.
+
+Pending: staff-reply 5-minute pause (needs the owner's phone); ad-source welcome on a real ad click (automated tests only); first real order from the form (two ad customers were welcomed before this deploy, none has ordered). Meter at 03:56 PKT, second number: 147 free, 0 charged.
+
 ## GFS-FLOW-FINAL-CLOSE: order form public on the second number (2026-12-30 00:29 PKT)
 
 Live: API `55c8ba2e-ec39-4c34-9da4-4cc51c29224f` (commit `86e0403`, bundle SHA-256 starts `a27b91907d372a12741c`), Admin `e9d206d2-3f1c-4374-b494-81557b1e990a`, `NATIVE_FLOW_ENABLED=true`. Only the second number has Flow IDs: bilingual `1866200621184596`, EN `4846425032247873`, UR `1123988537364436`. The original number is unchanged. No migration.
