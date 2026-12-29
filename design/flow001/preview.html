@@ -176,14 +176,14 @@
         };
       },
       FERTILIZER: function (s) {
-        var price = cfg.fertilizerPkr, free = !cfg.offers[s.offer || "VEG5"].seedPkr;
+        var price = cfg.fertilizerPkr;
         return {
           image: (images && images.FERTILIZER) || "",
           text: T("For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ " + m(price) + "\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.",
             "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"),
           usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
-          add_label: T("Add it — " + m(price), "شامل کریں — " + m(price)),
-          skip_label: free ? T("🌱 Free Seeds Only", "🌱 صرف فری بیج") : T("🌱 Seeds Only", "🌱 صرف بیج")
+          add_label: T("Add Fertilizer — " + m(price), "فرٹیلائزر شامل کریں — " + m(price)),
+          skip_label: T("⏭️ Skip", "⏭️ چھوڑ دیں")
         };
       },
       PROVINCE: function () {

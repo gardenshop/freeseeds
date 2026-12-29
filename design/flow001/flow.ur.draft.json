@@ -146,11 +146,11 @@
         },
         "add_label": {
           "type": "string",
-          "__example__": "‏شامل کریں — 350 روپے"
+          "__example__": "‏فرٹیلائزر شامل کریں — 350 روپے"
         },
         "skip_label": {
           "type": "string",
-          "__example__": "‏🌱 صرف بیج"
+          "__example__": "‏⏭️ چھوڑ دیں"
         }
       },
       "layout": {

@@ -146,11 +146,11 @@
         },
         "add_label": {
           "type": "string",
-          "__example__": "‎Add it — Rs.350"
+          "__example__": "‎Add Fertilizer — Rs.350"
         },
         "skip_label": {
           "type": "string",
-          "__example__": "‎🌱 Seeds Only"
+          "__example__": "‎⏭️ Skip"
         }
       },
       "layout": {
