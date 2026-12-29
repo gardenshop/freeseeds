@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-FLOW-001A (2026-12-29)
+Design revised with owner-confirmed prices, flower catalogue and illustrations; drafts validated in Meta Flow Builder (not published); 13/13 tests, 756 browser runs. Price audit: Rs.100 COD needs migrations. Awaiting owner approval. Production unchanged.
+
 ## GFS-FLOW-001 (2026-12-29)
 Revised customer Flow designed on `codex/gfs-flow-001-design` (design only; 12/12 local mock tests). Awaiting owner approval. Production unchanged. Record: `docs/GFS_FLOW_001_DESIGN.md`.
 

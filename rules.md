@@ -872,9 +872,11 @@ No production test runs during the freeze. Before any future authorized producti
 - The source stays read-only. Verify by export after reload and record every remaining difference.
 - Record: `docs/GFS_COEX_036_DUPLICATE_PARITY.md`.
 
-## GFS-FLOW-001 (owner, 2026-12-29; design only, protected)
+## GFS-FLOW-001 (owner, 2026-12-29, revised 001A; design only, protected)
 
-- `docs/GFS_FLOW_001_DESIGN.md` and `design/flow001/` are a design awaiting owner approval. No implementation, Meta upload or publication, price change, Worker deployment or migration without that approval; the freeze and release gates still apply.
-- Its offer prices, fertilizer Rs.350 and COD fee Rs.100 are proposals. Production values stay authoritative (fertilizer Rs.250, COD Rs.125, delivery 250/300/350).
-- Never invent flower varieties, stock, pictures or account details. Bank Transfer stays hidden until re-verified and approved.
-- Any change to the design regenerates it with `build.cjs` and passes `node --test design/flow001/test.cjs`, English and Urdu together.
+- `docs/GFS_FLOW_001_DESIGN.md`, `docs/GFS_FLOW_001A_PRICE_AUDIT.md` and `design/flow001/` are a design awaiting owner approval. No implementation, Flow publication, price change, Worker deployment or migration without that approval; the freeze and release gates still apply.
+- Owner-confirmed for the design: vegetable 5 and flower 5 packs free, mixed 10 packs Rs.250, fertilizer Rs.350, COD fee Rs.100, delivery unchanged. Production stays authoritative until a released change (fertilizer Rs.250, COD Rs.125). Never change a setting alone: the live API and database require 125.
+- Flower master list: keep the owner's names exactly; show customers only the 14 approved varieties; the vegetable list stays as published. Assortments are seasonal and subject to availability; never invent stock.
+- Pictures show exactly the pack count and are labelled illustrations until real photographs exist. Bank Transfer stays hidden until re-verified and approved.
+- Draft Flows `4846425032247873` (EN) and `1123988537364436` (UR) in WhatsApp account `2787084731522350` are validation drafts: never publish them without approval.
+- Any change regenerates with `build.cjs` and passes `node --test design/flow001/test.cjs`, English and Urdu together.

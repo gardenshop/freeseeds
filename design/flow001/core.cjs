@@ -4,7 +4,7 @@
   "use strict";
 
   // Delivery: read from production province_delivery_rates on 2026-12-29 (read-only).
-  // Offer, fertilizer and COD amounts: OWNER PROPOSAL, not production values (production: fertilizer 250, COD 125).
+  // Offer, fertilizer Rs.350 and COD Rs.100: owner-confirmed for this design (GFS-FLOW-001A, 2026-12-29), NOT deployed (production: fertilizer 250, COD 125).
   var CONFIG = {
     offers: { VEG5: { seedPkr: 0, packs: 5 }, FLOWER5: { seedPkr: 0, packs: 5 }, MIXED10: { seedPkr: 250, packs: 10 } },
     fertilizerPkr: 350,
@@ -15,6 +15,14 @@
   };
   var PROVINCE_UR = { "Punjab": "پنجاب", "Sindh": "سندھ", "KPK": "خیبر پختونخوا", "Islamabad": "اسلام آباد", "AJK": "آزاد کشمیر", "Gilgit Baltistan": "گلگت بلتستان", "Balochistan": "بلوچستان" };
   var METHOD_NAME = { en: { JAZZCASH: "JazzCash", EASYPAISA: "Easypaisa", BANK_TRANSFER: "Bank Transfer" }, ur: { JAZZCASH: "جاز کیش", EASYPAISA: "ایزی پیسہ", BANK_TRANSFER: "بینک ٹرانسفر" } };
+
+  // Owner-supplied flower master list (2026-12-29). Names are preserved exactly; review flags never change a name.
+  var FLOWER_MASTER = ["Morning Glory 10 clr","Cypress Vine","Portulaca grandiflora","Delphinium","Celosia Yellow","Kochia Red","Bell Flower","Pholex","Cone Flower","Black Heart Chrysanthemum","Nigella","Lespediaza Bicolor","Sunflower","Strawberry Corn","Wild Pensy","Zinnia","Hollyhock","Hibiscus","Sisal","White Hydrangea","Jasmine Flower Rose","Cosmos","Impatiens","Heliotrope Chrysanthemum","Gerbera","South African Marigold","Gaillardia","Garland Daisy","Mimosa","Lupine","Coneflower Yellow","Columbine","Shallots","Safflower Camellia","Peony","Red Magnolia","White Peony","Red Thorn Rose","Paeonia lactiflora","Jasmine","Golden Flower","Forsythia","Lalic Tree","Flame Wood","Hollandaise","Gazania","Jacaranda","Phlox","Vinca"];
+  // The 14 promotional varieties: [shown in English, shown in Urdu, master-list name]. Urdu spellings need owner review.
+  var FLOWERS = [["Sunflower","سورج مکھی","Sunflower"],["Zinnia","زینیا","Zinnia"],["Cosmos","کاسموس","Cosmos"],["Morning Glory","مارننگ گلوری","Morning Glory 10 clr"],["Portulaca","پورٹولاکا","Portulaca grandiflora"],["Vinca","ونکا","Vinca"],["Yellow Celosia","پیلا سیلوشیا","Celosia Yellow"],["Phlox","فلاکس","Phlox"],["Hollyhock","ہولی ہاک","Hollyhock"],["Gaillardia","گیلارڈیا","Gaillardia"],["Gazania","گزانیا","Gazania"],["Wild Pansy","وائلڈ پینزی","Wild Pensy"],["Nigella","نائجیلا","Nigella"],["Marigold","گیندا","South African Marigold"]];
+  // Approved vegetable list, copied unchanged from the published OFFER v31 text.
+  var VEGETABLES = { en: "Lettuce, Spinach, Carrot, Radish, Cherry Radish, Turnip, Cauliflower, Cabbage, Broccoli, Peas, Fenugreek, Coriander, Onion, Tomato, Chili, and Shimla Chili", ur: "سلاد پتا، پالک، گاجر، مولی، سلاد مولی، شلجم، پھول گوبھی، بند گوبھی، بروکلی، مٹر، میتھی، دھنیا، پیاز، ٹماٹر، ہری مرچ اور شملہ مرچ" };
+  var flowerList = function (lang) { return FLOWERS.map(function (f) { return f[lang === "ur" ? 1 : 0]; }).join(lang === "ur" ? "، " : ", "); };
 
   function money(lang, n) { return lang === "ur" ? n + " روپے" : "Rs." + n; }
 
@@ -46,8 +54,8 @@
   };
 
   var OFFER_TEXT = {
-    en: { VEG5: ["5 Vegetable Seed Packs", "Five seasonal vegetable packets."], FLOWER5: ["5 Flower Seed Packs", "Five flower packets. Varieties to be confirmed."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable and 5 flower packets."] },
-    ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی سبزیوں کے پانچ پیکٹ۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "پھولوں کے پانچ پیکٹ۔ اقسام کی تصدیق باقی ہے۔"], MIXED10: ["ملے جلے 10 پیکٹ (5+5)", "5 سبزی اور 5 پھول کے پیکٹ۔"] }
+    en: { VEG5: ["5 Vegetable Seed Packs", "Seasonal. See list below."], FLOWER5: ["5 Flower Seed Packs", "Seasonal. See list below."], MIXED10: ["10 Mixed Packs (5+5)", "5 vegetable + 5 flower."] },
+    ur: { VEG5: ["سبزی کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], FLOWER5: ["پھولوں کے بیج: 5 پیکٹ", "موسمی۔ فہرست نیچے ہے۔"], MIXED10: ["ملے جلے 10 پیکٹ (5+5)", "5 سبزی + 5 پھول۔"] }
   };
 
   /* Mock of the Flow data endpoint. Request and response shapes follow Meta's data_exchange contract.
@@ -74,7 +82,9 @@
     }
     var build = {
       OFFER: function () {
-        return { offers: Object.keys(cfg.offers).map(function (id) {
+        return { vegetable_list: T("Vegetables (subject to availability): " + VEGETABLES.en + ".", "سبزیاں (دستیابی کے مطابق): " + VEGETABLES.ur + "۔"),
+          flower_list: T("Flowers (subject to availability): " + flowerList("en") + ".", "پھول (دستیابی کے مطابق): " + flowerList("ur") + "۔"),
+          offers: Object.keys(cfg.offers).map(function (id) {
             var price = cfg.offers[id].seedPkr;
             return { id: id, title: OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], metadata: price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("Seeds FREE", "بیج مفت"), image: (images && images[id]) || "" };
           }),
@@ -199,7 +209,7 @@
   }
 
   /* Flow JSON draft. One builder for both languages, so structure and routing cannot drift apart. */
-  function flowJson(lang) {
+  function flowJson(lang, images) {
     var T = function (en, ur) { return lang === "ur" ? ur : en; };
     var str = function (example) { return { type: "string", __example__: example }; };
     var list = function (example) {
@@ -207,7 +217,7 @@
       Object.keys(example[0]).forEach(function (k) { props[k] = { type: "string" }; });
       return { type: "array", items: { type: "object", properties: props }, __example__: example };
     };
-    var endpoint = createEndpoint(lang, { VEG5: "iVBORw0KGgo=", FLOWER5: "iVBORw0KGgo=", MIXED10: "iVBORw0KGgo=" });
+    var endpoint = createEndpoint(lang, images || { VEG5: "iVBORw0KGgo=", FLOWER5: "iVBORw0KGgo=", MIXED10: "iVBORw0KGgo=" });
     var sample = {}, t = "example", step = function (screen, data) { var r = endpoint.handle({ action: "data_exchange", screen: screen, data: data, flow_token: t }); sample[r.screen] = r.data; };
     sample.OFFER = endpoint.handle({ action: "INIT", flow_token: t }).data;
     step("OFFER", { offer: "MIXED10" }); step("FERTILIZER", { fertilizer: "yes" }); step("PROVINCE", { province: "Punjab" });
@@ -237,7 +247,7 @@
       return out;
     }
     var screens = [
-      screenDef("OFFER", T("Choose your seeds", "بیج منتخب کریں"), [caption("${data.disclosure}"), radio("offer", T("Seed offer", "بیج کی پیشکش"), "${data.offers}"), footer(next, { offer: "${form.offer}" })], sample.OFFER),
+      screenDef("OFFER", T("Choose your seeds", "بیج منتخب کریں"), [caption("${data.disclosure}"), Object.assign(radio("offer", T("Seed offer", "بیج کی پیشکش"), "${data.offers}"), { "media-size": "large" }), caption("${data.vegetable_list}"), caption("${data.flower_list}"), footer(next, { offer: "${form.offer}" })], sample.OFFER),
       screenDef("FERTILIZER", T("Fertilizer (optional)", "کھاد (اختیاری)"), [radio("fertilizer", T("Fertilizer", "کھاد"), "${data.options}"), footer(next, { fertilizer: "${form.fertilizer}" })], sample.FERTILIZER),
       screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [caption("${data.running}"), radio("province", T("Province", "صوبہ"), "${data.provinces}"), footer(next, { province: "${form.province}" })], sample.PROVINCE),
       screenDef("DETAILS", T("Delivery details", "ڈلیوری کی تفصیل"), [
@@ -301,6 +311,6 @@
     return { title: screen.title, body: body, footer: footer };
   }
 
-  var api = { CONFIG: CONFIG, quote: quote, validateDetails: validateDetails, createEndpoint: createEndpoint, flowJson: flowJson, renderScreen: renderScreen, money: money };
+  var api = { CONFIG: CONFIG, FLOWERS: FLOWERS, FLOWER_MASTER: FLOWER_MASTER, VEGETABLES: VEGETABLES, OFFER_TEXT: OFFER_TEXT, quote: quote, validateDetails: validateDetails, createEndpoint: createEndpoint, flowJson: flowJson, renderScreen: renderScreen, money: money };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.GFSFlow = api;
 })(this);

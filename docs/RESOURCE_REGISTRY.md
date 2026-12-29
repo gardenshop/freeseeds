@@ -1,5 +1,9 @@
 # Resource Registry
 
+## GFS-FLOW-001A (2026-12-29)
+- Verified before actions: Meta business `568026370701542` (Garden Shop), WhatsApp account `2787084731522350`, existing owner Chrome. Created two unpublished draft Flows: `4846425032247873` (EN), `1123988537364436` (UR). No publish, endpoint, key, payment or ad change.
+- Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`: read-only `SELECT` queries. GitHub `gardenshop`: design branch push.
+
 ## Task089 Verification (2026-12-10)
 - Verified before actions: GitHub `gardenshop`; Cloudflare account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; D1 `getfreeseeds-staging` `17b7e9f6-e08b-4bff-a756-10de30b49ab1`. Changed: D1 schema 0061; Workers API `c5af1505`, Admin `d2d8e8ba`; release branch `92115be`. Live test used the registered sender only; WhatsApp tester identity proven by the test-budget row. No Meta asset, payment setting, Label Printer, MO Printing or Hoja resource touched.
 

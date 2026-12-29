@@ -84,6 +84,7 @@ for (const lang of ["en", "ur"]) {
           for (const o of options) {
             assert.ok(o.title.length <= 30, o.title);
             assert.ok((o.description || "").length <= 300);
+            if (screen.id === "OFFER") assert.ok(o.description.length <= 40, "Meta cuts longer offer descriptions: " + o.description);
             assert.ok((o.metadata || "").length <= 20, o.metadata);
           }
         }
@@ -147,10 +148,21 @@ test("language parity: same structure, routing and field names", () => {
   assert.deepEqual(shape(G.flowJson("ur")), shape(G.flowJson("en")));
 });
 
+test("catalogue: master list preserved, only the 14 approved varieties shown, vegetable list unchanged", () => {
+  assert.equal(G.FLOWER_MASTER.length, 49);
+  assert.equal(new Set(G.FLOWER_MASTER).size, 49);
+  assert.deepEqual(G.FLOWERS.map((f) => f[0]).sort(), ["Cosmos", "Gaillardia", "Gazania", "Hollyhock", "Marigold", "Morning Glory", "Nigella", "Phlox", "Portulaca", "Sunflower", "Vinca", "Wild Pansy", "Yellow Celosia", "Zinnia"]);
+  assert.ok(G.FLOWERS.every((f) => G.FLOWER_MASTER.includes(f[2])));
+  assert.equal(G.VEGETABLES.en.split(/, (?:and )?| and /).length, 16);
+  const customer = JSON.stringify(G.createEndpoint("en").handle({ action: "INIT", flow_token: "c" }));
+  for (const name of G.FLOWER_MASTER.filter((n) => !G.FLOWERS.some((f) => f[2] === n || n.includes(f[0])))) assert.ok(!customer.includes(name), name);
+});
+
 test("generated files are current, images are small and no price is fixed in the Flow JSON", () => {
   for (const lang of ["en", "ur"]) {
     const file = JSON.parse(fs.readFileSync(path.join(__dirname, `flow.${lang}.draft.json`), "utf8"));
-    assert.deepEqual(file, JSON.parse(JSON.stringify(G.flowJson(lang))));
+    const img = Object.fromEntries(["veg5", "flower5", "mixed10"].map((f) => [f.toUpperCase(), fs.readFileSync(path.join(__dirname, "assets", f + ".jpg")).toString("base64")]));
+    assert.deepEqual(file, JSON.parse(JSON.stringify(G.flowJson(lang, img))));
     const fixed = file.screens.flatMap((s) => s.layout.children.map(({ "data-source": _d, ...c }) => JSON.stringify(c)));
     assert.doesNotMatch(fixed.join(""), /Rs\.\d|\d+ روپے/);
   }

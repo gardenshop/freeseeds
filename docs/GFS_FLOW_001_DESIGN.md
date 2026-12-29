@@ -1,23 +1,25 @@
-# GFS-FLOW-001: revised customer Flow (design for owner approval)
+# GFS-FLOW-001 / 001A: revised customer Flow (design for owner approval)
 
-Status: **DESIGN ONLY, 2026-12-29. Not implemented, not uploaded to Meta, not published.** Branch `codex/gfs-flow-001-design` from `5248bb6`. Production, ads, prices, Workers and published Flows were not changed.
+Status: **DESIGN ONLY, revision 001A, 2026-12-29. Not implemented, not published.** Branch `codex/gfs-flow-001-design` from `5248bb6`. Production, ads, prices, Workers and published Flows were not changed. Two unpublished **draft** Flows (English, Urdu) were created in the Coexistence account to validate the JSON.
 
 ## 1. Files
 
 | File | What it is |
 |---|---|
-| `design/flow001/screens.en.png`, `screens.ur.png` | The 8 screens (wireframes, not WhatsApp's own rendering) |
-| `design/flow001/preview.html` | Interactive mobile preview, English and Urdu; open in any browser |
-| `design/flow001/flow.en.draft.json`, `flow.ur.draft.json` | Local draft Flow JSON |
-| `design/flow001/JOURNEYS.md` | The 12 journeys with totals |
-| `design/flow001/core.cjs` | Proposed rules and the mock data endpoint |
-| `design/flow001/build.cjs`, `test.cjs` | Regenerate (`node design/flow001/build.cjs <offer.png> <node_modules>`) and test (`node --test design/flow001/test.cjs`) |
+| `design/flow001/preview.html` | Interactive preview, English and Urdu |
+| `design/flow001/screenshots/` | Meta Flow Builder renders (`meta-builder.*`) and browser captures of the preview (`all-screens.*`, `mobile-offer.*`) |
+| `design/flow001/flow.en.draft.json`, `flow.ur.draft.json` | Draft Flow JSON, as validated in Meta |
+| `design/flow001/assets/` | Illustrative packet artwork: 5, 5 and 10 packets |
+| `design/flow001/JOURNEYS.md` | 12 journeys and price matrix |
+| `design/flow001/FLOWER_CATALOGUE.md` | Internal master list of 49 names with review flags |
+| `docs/GFS_FLOW_001A_PRICE_AUDIT.md` | Price consistency audit |
+| `design/flow001/core.cjs`, `build.cjs`, `test.cjs` | Rules and mock endpoint; `node design/flow001/build.cjs <node_modules>`; `node --test design/flow001/test.cjs` |
 
 ## 2. Live values and proposed values
 
 Read from production D1 with `SELECT` only on 2026-12-29 (account `cb5066a6…` verified).
 
-| Item | Live now | New design (owner proposal) |
+| Item | Live now | New design (owner-confirmed, not deployed) |
 |---|---|---|
 | Vegetable 5 packs | FREE | FREE |
 | Flower 5 packs | no product | FREE |
@@ -32,7 +34,7 @@ Read from production D1 with `SELECT` only on 2026-12-29 (account `cb5066a6…` 
 
 | # | Screen | Content | Button |
 |---|---|---|---|
-| 1 | Choose your seeds | Delivery range, COD fee and fertilizer price stated up front; 3 offers with picture | Continue |
+| 1 | Choose your seeds | Delivery range, COD fee and fertilizer price stated up front; 3 offers with picture; full vegetable and flower lists below | Continue |
 | 2 | Fertilizer (optional) | No / Add (price shown); nothing preselected | Continue |
 | 3 | Delivery province | 7 provinces, each with its fee | Continue |
 | 4 | Delivery details | Name, mobile, address, nearby place, city; running total | Continue |
@@ -61,7 +63,15 @@ Sources: Flows [components](https://developers.facebook.com/docs/whatsapp/flows/
 | Conditional display | `visible`, routing by endpoint response | screen 6 and its note |
 | Endpoint timeout | 10 seconds | plan below |
 
-**Not confirmed:** screen-title length (kept at 30 or less); TextCaption limit (printed as 409); Urdu/right-to-left rendering (the pages read do not cover it); Flows on a coexistence number. These need the Flow Builder preview and a real handset.
+### Verified in Meta Flow Builder (2026-12-29)
+
+Account checked first: business Garden Shop `568026370701542`, Coexistence WhatsApp account `2787084731522350`, number Connected, quality High, business verification Verified. Drafts `4846425032247873` (EN) and `1123988537364436` (UR): saved with **no validator errors**, all 8 screens rendered. Publish was not used; no endpoint or key was connected. The account shows "Missing valid payment method".
+
+- Found and fixed: Meta cuts a radio description after three lines, so variety lists moved to text below the choices.
+- `media-size: large` accepted.
+- **Urdu:** letters join correctly and paragraphs align right. The layout is **not mirrored** and option labels stay left-aligned.
+
+**Still unconfirmed:** appearance on a real handset; sending a Flow from the Coexistence number to a customer (Meta's coexistence page neither lists Flows as unsupported nor confirms them); the endpoint exchange (the Builder preview used example data).
 
 ## 5. The 12 journeys and price matrix
 
@@ -115,9 +125,10 @@ No unsolicited, paid or outside-window message in any case.
 
 ## 9. Backend integration plan (after approval)
 
+0. **Database.** The live tables reject any COD fee other than 125 (migrations 0039, 0050, 0061; settlement triggers 0071–0074). Rs.100 needs additive replacement tables and triggers.
 1. **Offer-scoped pricing.** The fertilizer price and COD fee are single global settings shared with the live chat checkout. Changing them changes that checkout too. Add an additive, versioned price set for this Flow, or decide to change prices everywhere at once.
 2. **COD Rs.100 needs code.** 125 is hard-coded: the API COD gate (`apps/api/src/index.ts`, requires `fee_pkr` 125), Admin COD settings (`apps/admin/src/index.ts`), COD sync fallback `total_payable+125` (`apps/admin/src/cod-sync.ts`), reminder eligibility (`payment-reminders-v2.ts`), cancellation wording, labels and tests. Settlement must read each order's quoted fee; existing Rs.125 orders must keep settling at 125.
-3. **Catalog.** Two new products, verified pictures and variety lists; Admin, packing and label wording for flower and mixed orders.
+3. **Catalog.** Two new products; approved assortments and pictures; Admin, packing and label wording for flower and mixed orders.
 4. **Endpoint.** Reuse the existing decryption and signed token in `/webhooks/whatsapp/flows`; replace the old screen handler; add a short-lived draft store; answer well inside 10 seconds.
 5. **One order engine** (GFS-WA-UNIFIED-ORDER-FLOW-001): create through `persistFlowSubmission` with the order-intent data, so holds, COD consent, reminders, receipts and TID verification stay the same.
 6. **Completion.** Handle the `nfm_reply`, set the chat state, send account details and QR for advance orders under the free-messaging guard.
@@ -126,11 +137,15 @@ No unsolicited, paid or outside-window message in any case.
 
 ## 10. Owner decisions before implementation
 
-1. **Fertilizer Rs.350 and COD Rs.100:** for this Flow only, or for every checkout? Live ads and messages state Rs.250 and Rs.125; GFS-META-TRANSPARENT-PROMOTION-001 requires creative, text, welcome message and order flow to change together.
-2. **Flower packs:** variety list, stock confirmation and a real photo (also for the mixed pack). Placeholders are shown until then.
-3. **Vegetable picture:** the preview crops the live OFFER artwork, which shows 7 packet designs for a 5-packet offer. Approve it or supply a photo.
-4. **Bank Transfer:** stays hidden unless the receiving account is re-verified and you approve it.
+1. **Scope of Rs.350 / Rs.100:** every checkout on one date, or this Flow only. See the price audit: Rs.100 needs database migrations and code, not only settings.
+2. **Catalogue review:** flagged names and duplicates, the 'Marigold' mapping, Urdu spellings, and stock for the seasonal assortment.
+3. **Pictures:** approve the illustrations or supply real photographs of the packets.
+4. **Bank Transfer:** stays hidden unless the account is re-verified and you approve it.
 
 ## 11. What the tests prove
 
-`node --test design/flow001/test.cjs`: 12 of 12 pass. Per language, 12 journeys × 7 provinces × each wallet (252 runs), component limits, one order per token, refused input, changed price, plus language parity and generated-file checks. This is a **local mock**. It is not Meta validation, not a WhatsApp rendering, not a browser click-through and not device acceptance.
+- `node --test design/flow001/test.cjs`: 13 of 13. Per language, 12 journeys × 7 provinces × each wallet (126 runs), limits, one order per token, refused input, changed price; parity; catalogue; generated files.
+- Real Chrome: 252 click-through runs (both languages) at each of 1280×900, 390×844 and 360×640 mobile emulation: no console errors, broken images or horizontal overflow.
+- Meta Flow Builder: JSON accepted and rendered.
+
+Not proven: handset appearance, sending, the live endpoint, or any backend behaviour.
