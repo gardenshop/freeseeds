@@ -57,7 +57,7 @@ const VEGETABLES = { en: "lettuce, spinach, carrot, radish, turnip, cauliflower,
 
 function offerSvg(card: OfferCard): string {
   const { locale: l } = card, ur = l === "ur";
-  const T = ur ? { head: "بہترین سبزیوں کے بیج گھر بیٹھے حاصل کریں!", banner: ["موسمی سبزیوں کے بیج کے", "5 مفت پیکٹس!"], deliv: "ڈیلیوری فیس صرف:", noExtra: "ایڈوانس پیمنٹ پر بھی کوئی اضافی ڈیلیوری فیس نہیں ہے۔", easy: "ایڈوانس پیمنٹ کے آسان طریقے:", incl: "بیج کے پیکٹس میں شامل سبزیاں، اسٹاک کے مطابق:", cta: "یہ فائدہ مند آفر حاصل کرنے کے لیے ابھی اپنا آرڈر جاری رکھیں!" }
+  const T = ur ? { head: "بہترین سبزیوں کے بیج گھر بیٹھے حاصل کریں!", banner: ["موسمی سبزیوں کے بیج کے", "5 فری پیکٹس!"], deliv: "ڈیلیوری فیس صرف:", noExtra: "ایڈوانس پیمنٹ پر بھی کوئی اضافی ڈیلیوری فیس نہیں ہے۔", easy: "ایڈوانس پیمنٹ کے آسان طریقے:", incl: "بیج کے پیکٹس میں شامل سبزیاں، اسٹاک کے مطابق:", cta: "یہ فائدہ مند آفر حاصل کرنے کے لیے ابھی اپنا آرڈر جاری رکھیں!" }
     : { head: "Get quality vegetable seeds at home!", banner: ["5 FREE packs of", "seasonal vegetable seeds!"], deliv: "Delivery fee from just", noExtra: "No extra delivery fee on Advance payment either.", easy: "Easy Advance payment options:", incl: "Packs include (subject to current stock):", cta: "Continue your order now to claim this offer!" };
   let y = 56, body = line(l, [{ t: T.head }], y, { size: 33, bold: true });
   body += rect(MARGIN, 84, W - 2 * MARGIN, 150, COLOR.dark, 34) + seeds(ur ? 60 : W - 190, 110);
@@ -97,7 +97,7 @@ function offerSvg(card: OfferCard): string {
 
 function summarySvg(card: SummaryCard): string {
   const { locale: l } = card, ur = l === "ur";
-  const T = ur ? { title: "آرڈر کا خلاصہ", packs: [{ t: "مفت بیج پیکٹس" }, { t: String(card.freePacks), latin: true }, { t: "پیک" }] as Seg[], delivery: "ڈیلیوری فیس", total: "کل آرڈر:", confirm: "اپنے آرڈر کی تصدیق کریں۔" }
+  const T = ur ? { title: "آرڈر کا خلاصہ", packs: [{ t: "فری بیج پیکٹس" }, { t: String(card.freePacks), latin: true }, { t: "پیک" }] as Seg[], delivery: "ڈیلیوری فیس", total: "کل آرڈر:", confirm: "اپنے آرڈر کی تصدیق کریں۔" }
     : { title: "Order Summary", packs: [{ t: `FREE seed packs (${card.freePacks} packs)` }] as Seg[], delivery: "Delivery fee", total: "Order total:", confirm: "Please confirm your order." };
   let y = 20, body = rect(MARGIN + 40, y, W - 2 * MARGIN - 80, 92, COLOR.green, 46) + line(l, [{ t: T.title, fill: COLOR.white }], y + 62, { size: 44, bold: true });
   y += 116;
@@ -109,7 +109,7 @@ function summarySvg(card: SummaryCard): string {
     const out = rect(MARGIN, y, W - 2 * MARGIN, 92, fill, 24) + labelSvg + amountSvg;
     y += 106; return out;
   };
-  body += entry(T.packs, [{ t: ur ? "مفت" : "FREE", fill: COLOR.green }], COLOR.pale);
+  body += entry(T.packs, [{ t: ur ? "فری" : "FREE", fill: COLOR.green }], COLOR.pale);
   for (const extra of card.extras) body += entry(extra.name, money(l, extra.amountPkr), COLOR.pale);
   body += entry(T.delivery, money(l, card.deliveryFeePkr), COLOR.cream);
   y += 4;

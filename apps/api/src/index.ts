@@ -848,7 +848,7 @@ type ConversationOutboundAssociation = { orderId?: string; customerId?: string; 
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
   WELCOME: { en: "Welcome to Get Free Seeds! Tap below to begin your order.", ur: "گٹ فری سیڈز میں خوش آمدید! آرڈر شروع کرنے کے لیے نیچے دبائیں۔" },
-  OFFER: { en: "Choose whether to continue your free seed order or cancel this unsubmitted request.", ur: "مفت بیجوں کا غیر جمع شدہ آرڈر جاری رکھنے یا منسوخ کرنے کا انتخاب کریں۔" },
+  OFFER: { en: "Choose whether to continue your free seed order or cancel this unsubmitted request.", ur: "فری بیجوں کا غیر جمع شدہ آرڈر جاری رکھنے یا منسوخ کرنے کا انتخاب کریں۔" },
   FERTILIZER: { en: "Would you like to add Micro Nutrients Fertilizer, or continue with seeds only?", ur: "کیا آپ مائیکرو نیوٹرینٹس کھاد شامل کرنا چاہتے ہیں یا صرف بیج جاری رکھنا چاہتے ہیں؟" },
   PROVINCE_DELIVERY: { en: "Choose your province for delivery.", ur: "ڈیلیوری کے لیے اپنا صوبہ منتخب کریں۔" },
   FIELD_FULL_NAME: { en: "Please reply with your full name.", ur: "براہ کرم اپنا پورا نام لکھیں۔" },
@@ -1668,15 +1668,15 @@ async function codPolicy(db: D1Database): Promise<CodPolicyRow | null> {
 }
 
 function checkoutItemLabel(item: { type: string; code: string; name: string }, locale: "en" | "ur"): string {
-  if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_VEGETABLE_SEEDS") return locale === "ur" ? "مفت سبزیوں کے بیج (5 پیکٹ)" : "Free Vegetables Seeds (5 Packs)";
-  if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_FLOWER_SEEDS") return locale === "ur" ? "مفت پھولوں کے بیج (5 پیکٹ)" : "Free Flower Seeds (5 Packs)";
+  if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_VEGETABLE_SEEDS") return locale === "ur" ? "فری سبزیوں کے بیج (5 پیکٹ)" : "Free Vegetables Seeds (5 Packs)";
+  if (item.type === "PRODUCT" && item.code === "FREE_5_PACK_FLOWER_SEEDS") return locale === "ur" ? "فری پھولوں کے بیج (5 پیکٹ)" : "Free Flower Seeds (5 Packs)";
   if (item.type === "PRODUCT" && item.code === "MIXED_10_PACK_SEEDS") return locale === "ur" ? "مکس بیج (10 پیکٹ)" : "Mixed Seeds (10 Packs)";
   if (item.type === "FERTILIZER" && item.code === "MICRO_NUTRIENTS_FERTILIZER") return locale === "ur" ? "مائیکرو نیوٹرینٹس فرٹیلائزر (25 گرام)" : "Micronutrients Fertilizer (25g)";
   return item.name;
 }
 
 function checkoutItemLines(items: Array<{ type: string; code: string; name: string; lineTotalPkr: number }>, locale: "en" | "ur"): string[] {
-  return [...items].sort((a, b) => Number(a.type === "FERTILIZER") - Number(b.type === "FERTILIZER")).map((item) => `${checkoutItemLabel(item, locale)}: ${item.lineTotalPkr === 0 ? (locale === "ur" ? "مفت" : "FREE") : (locale === "ur" ? `${item.lineTotalPkr} روپے` : `PKR ${item.lineTotalPkr}`)}`);
+  return [...items].sort((a, b) => Number(a.type === "FERTILIZER") - Number(b.type === "FERTILIZER")).map((item) => `${checkoutItemLabel(item, locale)}: ${item.lineTotalPkr === 0 ? (locale === "ur" ? "فری" : "FREE") : (locale === "ur" ? `${item.lineTotalPkr} روپے` : `PKR ${item.lineTotalPkr}`)}`);
 }
 
 function checkoutReviewLinesFromItems(itemLines: string[], deliveryPkr: number, totalPayablePkr: number, locale: "en" | "ur"): string[] {
@@ -2164,7 +2164,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
           delete data.codQuote;
           data = { language: locale, freeMessagingEvidence: sessionFreeMessagingEvidence };
           nextState = "OFFER";
-          reply = locale === "ur" ? "اس گھرانے کے لیے ایک حالیہ آرڈر موجود ہے۔ نیا مفت بیج آرڈر دستیابی اور اہلیت کے بعد دیا جا سکتا ہے۔" : "A recent order exists for this household. A new free-seed request is subject to availability and eligibility.";
+          reply = locale === "ur" ? "اس گھرانے کے لیے ایک حالیہ آرڈر موجود ہے۔ نیا فری بیج آرڈر دستیابی اور اہلیت کے بعد دیا جا سکتا ہے۔" : "A recent order exists for this household. A new free-seed request is subject to availability and eligibility.";
         }
       }
   };

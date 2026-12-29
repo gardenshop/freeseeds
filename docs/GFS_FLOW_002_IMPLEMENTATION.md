@@ -99,5 +99,5 @@ The offer page is back to the earlier layout: the three offers first, then the v
 
 ## Pictures and buttons (owner, 2026-12-29)
 
-- Offer pictures carry the price large in the customer's language: FREE / مفت, Rs. 250 / 250 روپے. They are drawn, so a price change means regenerating them with `build.cjs`.
+- Offer pictures carry the price large in the customer's language: FREE / فری, Rs. 250 / 250 روپے. They are drawn, so a price change means regenerating them with `build.cjs`.
 - Fertilizer screen: "Add it" is the green footer button (WhatsApp allows one per screen and cannot colour links); the free choice is a link marked 🌱. Both still move on with one tap.

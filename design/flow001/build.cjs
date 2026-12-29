@@ -29,13 +29,13 @@ function packet(name, x, y, w) {
 }
 const VEG = ["Spinach", "Carrot", "Radish", "Tomato", "Chili"], FLOWER = ["Zinnia", "Cosmos", "Marigold", "Portulaca", "Sunflower"];
 // The price is written large on each picture, in the customer's language (owner, 2026-12-29): the list shows it small.
-const BADGE = { FREE: { en: "FREE", ur: "مفت", fill: "#0b7a4b", ink: "#ffffff" }, PAID: { en: "Rs. 250", ur: "\u200F250 روپے", fill: "#ffd600", ink: "#14271c" } };
+const BADGE = { FREE: { en: "5 Packs Free", ur: "\u200F5 پیکٹ فری", fill: "#0b7a4b", ink: "#ffffff" }, PAID: { en: "Rs. 250", ur: "\u200F250 روپے", fill: "#ffd600", ink: "#14271c" } };
 function artwork(names, badge, lang) {
   const w = names.length === 5 ? 112 : 84;
   const spots = names.length === 5
     ? [[48, 12], [184, 12], [320, 12], [116, 180], [252, 180]]
     : names.map((_, i) => [14 + (i % 5) * 92, 54 + Math.floor(i / 5) * 146]);
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><rect width="480" height="480" fill="#e4efe2"/>${names.map((n, i) => packet(n, spots[i][0], spots[i][1], w)).join("")}<text x="240" y="358" font-family="Segoe UI, Arial" font-size="17" text-anchor="middle" fill="#3d4f45">${lang === "ur" ? "تصویری خاکہ" : "Illustration"}</text><rect y="368" width="480" height="112" fill="${badge.fill}"/><text x="240" y="${lang === "ur" ? 444 : 450}" font-family="Segoe UI, Arial" font-size="${lang === "ur" ? 68 : 76}" font-weight="bold" text-anchor="middle" fill="${badge.ink}">${badge[lang]}</text></svg>`);
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><rect width="480" height="480" fill="#e4efe2"/>${names.map((n, i) => packet(n, spots[i][0], spots[i][1], w)).join("")}<text x="240" y="358" font-family="Segoe UI, Arial" font-size="17" text-anchor="middle" fill="#3d4f45">${lang === "ur" ? "تصویری خاکہ" : "Illustration"}</text><rect y="368" width="480" height="112" fill="${badge.fill}"/><text x="240" y="${lang === "ur" ? 444 : 450}" font-family="Segoe UI, Arial" font-size="${lang === "ur" ? 66 : 64}" font-weight="bold" text-anchor="middle" fill="${badge.ink}">${badge[lang]}</text></svg>`);
 }
 
 async function images() {

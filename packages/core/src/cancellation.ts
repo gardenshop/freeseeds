@@ -73,7 +73,7 @@ export function cancellationReasonLabel(code: CancellationReasonCode, locale: "e
 export function cancellationRecovery(code: CancellationReasonCode, locale: "en" | "ur", codFeePkr = 125): { code: string; text: string } | undefined {
   const copy: Partial<Record<CancellationReasonCode, { code: string; en: string; ur: string }>> = {
     COD_COLLECTION_FEE: { code: "ADVANCE_AVOIDS_COD_FEE", en: "If suitable, Advance Payment avoids the PKR 125 COD collection fee.", ur: "اگر مناسب ہو تو پیشگی ادائیگی سے 125 روپے COD کلیکشن فیس نہیں لگتی۔" },
-    FERTILIZER_COST: { code: "SEEDS_ONLY", en: "You can continue with the free seeds only and leave out the optional fertilizer.", ur: "آپ صرف مفت بیج جاری رکھ سکتے ہیں اور اختیاری کھاد چھوڑ سکتے ہیں۔" },
+    FERTILIZER_COST: { code: "SEEDS_ONLY", en: "You can continue with the free seeds only and leave out the optional fertilizer.", ur: "آپ صرف فری بیج جاری رکھ سکتے ہیں اور اختیاری کھاد چھوڑ سکتے ہیں۔" },
     DELIVERY_FEE_HIGH: { code: "PROVINCIAL_CHARGE", en: "The actual provincial delivery charge is shown before confirmation when you restart.", ur: "دوبارہ شروع کرنے پر تصدیق سے پہلے اصل صوبائی ڈیلیوری فیس دکھائی جاتی ہے۔" },
     PRODUCT_UNSUITABLE: { code: "AVAILABLE_SEEDS", en: "Reply START whenever you want to review the currently available seeds.", ur: "موجودہ دستیاب بیج دیکھنے کے لیے جب چاہیں START لکھیں۔" },
     ORDER_LATER: { code: "START_WHEN_READY", en: "Reply START whenever you are ready to order.", ur: "جب آرڈر کے لیے تیار ہوں تو START لکھیں۔" },

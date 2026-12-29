@@ -107,7 +107,7 @@
         return {
           offers: Object.keys(cfg.offers).map(function (id) {
             var price = cfg.offers[id].seedPkr;
-            return { id: id, title: OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], metadata: price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("Seeds FREE", "بیج مفت"), image: (images && images[id]) || "" };
+            return { id: id, title: OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], metadata: price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("5 Packs Free", "5 پیکٹ فری"), image: (images && images[id]) || "" };
           }),
           vegetable_list: T("Subject to availability: " + VEGETABLES.en + ".", "دستیابی کے مطابق: " + VEGETABLES.ur + "۔"),
           flower_list: T("Subject to availability: " + flowerList("en") + ".", "دستیابی کے مطابق: " + flowerList("ur") + "۔")
@@ -121,7 +121,7 @@
             "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"),
           usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
           add_label: T("Add it — " + m(price), "شامل کریں — " + m(price)),
-          skip_label: free ? T("🌱 Free Seeds Only", "🌱 صرف مفت بیج") : T("🌱 Seeds Only", "🌱 صرف بیج")
+          skip_label: free ? T("🌱 Free Seeds Only", "🌱 صرف فری بیج") : T("🌱 Seeds Only", "🌱 صرف بیج")
         };
       },
       PROVINCE: function () {
@@ -152,7 +152,7 @@
         var q = quote(s, cfg);
         s.quoted = q.totalPkr;
         var lines = [
-          OFFER_TEXT[lang][s.offer][0] + " — " + (q.seedPkr ? m(q.seedPkr) : T("FREE", "مفت")),
+          OFFER_TEXT[lang][s.offer][0] + " — " + (q.seedPkr ? m(q.seedPkr) : T("FREE", "فری")),
           T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس فرٹیلائزر") + " — " + (q.fertilizerPkr ? m(q.fertilizerPkr) : T("not added", "شامل نہیں")),
           T("Delivery", "ڈلیوری") + " (" + prov(s.province) + ") — " + m(q.deliveryPkr)
         ];
