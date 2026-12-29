@@ -431,6 +431,10 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(said).toMatch(locale === "ur" ? /منسوخ کر دیا گیا ہے۔ کوئی ادائیگی درج نہیں ہوئی/ : /Your unpaid order FS-[A-Z0-9-]+ has been cancelled\. No payment was recorded/);
       expect(said).not.toMatch(/No order or payment was created|کوئی آرڈر یا ادائیگی نہیں بنائی/);
       expect((sqlite.prepare("SELECT state FROM orders").get() as { state: string }).state).toBe("CANCELLED");
+      // Restarting after the cancellation opens the same one invitation, never the language buttons.
+      await inbound("START", undefined, sender, flowEnv({ NATIVE_FLOW_ID_BI: "synthetic-flow-both" }));
+      expect((sends.at(-1)?.interactive as { action: { parameters: { flow_id: string } } }).action.parameters.flow_id).toBe("synthetic-flow-both");
+      expect(sqlite.prepare("SELECT COUNT(*) c FROM checkout_cancellation_feedback_events WHERE event_type='RESTARTED'").get()).toEqual({ c: 1 });
     });
   }
 

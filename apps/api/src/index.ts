@@ -2774,7 +2774,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   // One invitation instead of the language buttons: welcome picture, both languages, one order button.
-  if (!sent && nextState === "LANGUAGE" && !data.flowV2 && !pendingCancellationEvent && !pendingCancellationFeedback && orderIntentAutomationEnabled && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+  if (!sent && nextState === "LANGUAGE" && !data.flowV2 && !pendingCancellationEvent && (!pendingCancellationFeedback || pendingCancellationFeedback.eventType === "RESTARTED") && orderIntentAutomationEnabled && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
     const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
     const ids = nativeFlow.ids[channel];
     if (ids.both) {
