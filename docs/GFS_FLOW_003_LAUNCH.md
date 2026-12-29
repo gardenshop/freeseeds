@@ -1,0 +1,59 @@
+# GFS-FLOW-003: production launch gate report (2026-12-29)
+
+Result: **not launched.** Nothing was deployed, migrated, published or changed in production or in any ad.
+
+## Stop condition: price conflict with the running ad
+
+Read only, from Ads Manager and the public Ad Library (Library ID 30061906910067558, ad `GFS_NC001_VIDEO`, the one ad delivering at the time of the check):
+
+| Item | Running ad | Approved for the Flow |
+|---|---|---|
+| Fertilizer 25g | Rs.250 | Rs.350 |
+| COD fee | not stated in the primary text | Rs.100 |
+| Delivery | Rs.250 / 300 / 350 | unchanged |
+
+The task says to stop the affected rollout when prices cannot be coordinated without changing a protected ad. Price schedule V2 is global (both numbers, chat and Flow), and the Flow runs only with V2 active. So neither V2 nor the Flow may be switched on.
+
+Owner options:
+
+1. **Keep fertilizer at Rs.250 for this launch, with COD Rs.100 (recommended).** No ad is touched. Needs a changed price schedule, updated wording and tests; fertilizer moves to Rs.350 after the ad ends.
+2. **Change the running ad to Rs.350 first.** Needs explicit authorization naming the ad and the change. An edit can send the ad back to review.
+3. **Launch at Rs.350 only after the running ad ends.** No work on the ad; the launch waits.
+
+## Gates
+
+| Gate | Result | Evidence or what remains |
+|---|---|---|
+| Unit tests, design tests, typecheck, lint (`941d75b`) | PASS | 1560/1560, 14/14, clean |
+| Runtime acceptance (`941d75b`) | PASS | 147/147, synthetic, local |
+| Dependency audit, V2 dry run | PASS at `73e58e9` | repeat on the final commit |
+| Live V1.1 code and tests on the upgraded schema | PASS at `73e58e9` | `scripts/verify-v1-on-v2-schema.mjs` |
+| Live API source `b7d460e` on schema with 0080 and 0081 | PARTIAL | 1547/1549. The 2 failures are migration guards: two new migration files, and 0081 drops and recreates the trigger `historical_rcv_settlement_guard`. No behaviour test failed |
+| Release keeps live code | PASS | `b7d460e` is an ancestor of the candidate |
+| Production Coexistence number | PASS | Connected, quality High, same WhatsApp account as the draft Flows |
+| Price coordination with ads | FAIL | above |
+| Published chat wording states the new prices | FAIL | the registry still states the old fertilizer price and "مفت" |
+| Full isolated QA on the final bundle | NOT RUN | the price decision changes the bundle hash |
+| Recovery rehearsal for 0080 and 0081 | BLOCKED | owner passphrase |
+| Flow endpoint deployed, private key set, public key registered | NOT DONE | nothing deployed |
+| Meta validation and publishing of EN and UR Flows | NOT DONE | needs the endpoint |
+| Real handset acceptance, both languages | NOT RUN | needs published or test Flows and the owner's handset; confirms Urdu layout |
+| Billing warning ("Missing valid payment method") | NOTED | no billing added; delivery of a Flow message inside the free window is unproven until the handset test |
+| Bank Transfer | OFF | recipient not re-verified |
+| Monitoring | PARTIAL | `scripts/flow-monitor.sql` (read only, tested on an empty local schema). No Admin screen |
+| Automatic routing fallback | PARTIAL | a refused Flow message falls back to the chat steps. There is no automatic rollback; rules.md forbids one |
+
+## Release order once the price is decided
+
+1. Make the price and wording change; full tests, then QA once on the final bundle.
+2. Owner names the exact commit and bundle hashes. Recovery rehearsal. Fresh D1 Time Travel point.
+3. Apply 0080 and 0081, then API and Admin with `--keep-vars --strict`, `NATIVE_FLOW_ENABLED=TESTER_ONLY`, Coexistence Flow IDs only (the original number gets none).
+4. Set `FLOW_PRIVATE_KEY`, register the public key on the Coexistence number, set the Flow endpoint, publish both Flows.
+5. Activate the price schedule together with the published wording. Handset acceptance in both languages.
+6. Set `NATIVE_FLOW_ENABLED=true`. Run the monitoring queries once after the first orders.
+
+## Rollback points (read 2026-12-29)
+
+- API `65d4c7bb-b2a3-42ce-a23a-503310b28ff7`, Admin `353dac70-9ced-429d-8a21-db65c99568f2`, schema 0079.
+- Flow off: `NATIVE_FLOW_ENABLED="false"`. Prices: `ACTIVATE V1` before deploying older Workers. Never reverse D1.
+- Draft Flow IDs: EN `4846425032247873`, UR `1123988537364436`.

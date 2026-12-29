@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-FLOW-003 (2026-12-29)
+
+Launch stopped before any production change: the running ad states fertilizer Rs.250, the approved Flow Rs.350. Owner decision needed. Code `941d75b`: unit 1560/1560, design 14/14, runtime 147/147. Live stays API `65d4c7bb`, Admin `353dac70`, schema 0079. Report: `docs/GFS_FLOW_003_LAUNCH.md`.
+
 ## GFS-FLOW-002 (2026-12-29)
 Native WhatsApp Flow and versioned pricing built on `codex/gfs-flow-002`; off, not deployed, V2 prices not activated. Code `73e58e9`: 1558 unit tests, 13 design tests, runtime 147/147, typecheck, lint, audit, V1-on-V2 schema check and local dry run PASS. English and Urdu drafts saved in Meta with no JSON errors, unpublished. Open: handset test on the coexistence number, fertilizer dose, Bank Transfer wording, delivery amounts in the opening message, release approval. Record: `docs/GFS_FLOW_002_IMPLEMENTATION.md`.
 
