@@ -1,5 +1,8 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-FLOW-002 (2026-12-29)
+Native WhatsApp Flow and versioned pricing built on `codex/gfs-flow-002`; off, not deployed, V2 prices not activated. Code `73e58e9`: 1558 unit tests, 13 design tests, runtime 147/147, typecheck, lint, audit, V1-on-V2 schema check and local dry run PASS. English and Urdu drafts saved in Meta with no JSON errors, unpublished. Open: handset test on the coexistence number, fertilizer dose, Bank Transfer wording, delivery amounts in the opening message, release approval. Record: `docs/GFS_FLOW_002_IMPLEMENTATION.md`.
+
 ## GFS-FLOW-001A (2026-12-29)
 Design revised with owner-confirmed prices, flower catalogue and illustrations; drafts validated in Meta Flow Builder (not published); 13/13 tests, 756 browser runs. Price audit: Rs.100 COD needs migrations. Awaiting owner approval. Production unchanged.
 

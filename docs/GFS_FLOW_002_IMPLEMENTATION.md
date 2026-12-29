@@ -82,3 +82,11 @@ Note: V2 is global. Activating it for a tester also changes prices for every cus
 ### Offer page layout (owner, 2026-12-29)
 
 The offer page is back to the earlier layout: the three offers first, then the vegetable and flower details, then the shop line, with a Continue button. A tap list cannot carry text under its options, so this one page is choose-then-Continue; the other option pages stay one tap. This supersedes the offer-page mentions of the tap list above.
+
+## Final evidence (2026-12-29, code `73e58e9`)
+
+- 1558 unit tests, 13 design tests, typecheck, lint, dependency audit, V1-on-V2 schema check: PASS.
+- Runtime acceptance 147/147 (synthetic, local). An earlier run stopped at 92/93 because the server file was edited while it ran; it is not counted.
+- Dry run of both Workers with the local V2 configurations: PASS. The production-config parity check runs only at release from a clean checkout.
+- Not done: handset test, sending the Flow from the coexistence number, rollback rehearsal against the currently live commit. None of this is production acceptance.
+- Design requirements (17): 16 done, 1 partial (pictures of the seed packs are illustrations until real photographs exist).
