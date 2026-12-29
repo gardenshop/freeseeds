@@ -18,7 +18,7 @@ import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
-import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
+import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, openedByAd, welcomeArt, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
@@ -2787,11 +2787,12 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       }
       const known = (await db.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ locale: "en" | "ur" }>())?.locale;
       // The language screen always opens, so a customer can change language; the earlier choice is listed first.
-      // Text only (owner, GFS-FLOW-FINAL-CLOSE): the amounts are this customer's current ones.
-      const amounts = await db.prepare("SELECT MIN(delivery_fee_pkr) AS low, MAX(delivery_fee_pkr) AS high, (SELECT fee_pkr FROM cod_configuration WHERE id='default') AS cod, (SELECT price_pkr FROM products WHERE code='MICRO_NUTRIENTS_FERTILIZER') AS fertilizer, (SELECT price_pkr FROM products WHERE code='MIXED_10_PACK_SEEDS') AS mixed FROM province_delivery_rates WHERE enabled=1").first<{ low: number; high: number; cod: number; fertilizer: number; mixed: number }>();
-      const entry = nativeFlowWelcomeMessage({ deliveryLow: Number(amounts?.low), deliveryHigh: Number(amounts?.high), codFee: Number(amounts?.cod), mixed: Number(amounts?.mixed), fertilizer: await honouredFertilizerPrice(db, event.from, Number(amounts?.fertilizer)) });
+      const fromAd = openedByAd(sessionFreeMessagingEvidence);
+      const entry = nativeFlowWelcomeMessage(fromAd);
+      // An ad customer has just seen the ad's own picture, so only a direct customer gets the artwork.
+      const art = fromAd ? undefined : await welcomeArt(bucket);
       const flow = { id: ids.both, token: await createNativeFlowDraft(db, event.from, known ?? "ur", channel, new Date(), true), cta: entry.cta };
-      const invite = { flow };
+      const invite = art ? { flow, image: art, imageFallbackBody: entry.body } : { flow };
       sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);
       if (sent.sent) {
         options = invite;

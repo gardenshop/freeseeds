@@ -39,3 +39,4 @@ Read `rules.md` before doing anything.
 - **GFS-FLOW-CLOSE-001:** text-only welcome with accurate charges; truthful cancellation messages. Full rule in `rules.md`.
 
 - **GFS-FLOW-LIVE-ACCEPTANCE-001:** 5-minute pause after a staff reply; "Rs." in English; classify only proven test orders. Full rule in `rules.md`.
+- **GFS-SMART-WELCOME-001:** short source-based welcome; prices live in the Flow. Full rule in `rules.md`.

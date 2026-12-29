@@ -1,3 +1,4 @@
+import { openedByAd, welcomeArt } from "../apps/api/src/native-flow";
 import { d1Changes } from "./helpers/d1-changes.js";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -357,6 +358,47 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(buttons()).toEqual(["CONTINUE_ORDER"]);
   });
 
+  it("uses the welcome artwork only when the stored file is the approved one", async () => {
+    const bytes = readFileSync("design/welcome/invitation.jpg");
+    const holding = (body: Uint8Array | null) => ({ get: async () => body && { arrayBuffer: async () => new Uint8Array(body).buffer } }) as unknown as R2Bucket;
+    expect((await welcomeArt(holding(bytes)))?.mimeType).toBe("image/jpeg");
+    expect(await welcomeArt(holding(new Uint8Array([1, 2, 3])))).toBeUndefined();
+    expect(await welcomeArt(holding(null))).toBeUndefined();
+  });
+
+  it("greets by source: ad referral, direct, missing referral, earlier ad and a duplicate webhook", async () => {
+    await activate("V2");
+    const env = { ...(flowEnv() as Record<string, unknown>), NATIVE_FLOW_ID_BI: "synthetic-flow-both" };
+    const bodyOf = () => visibleWhatsAppText((sends.at(-1)?.interactive as { body: { text: string } }).body.text);
+    const say = async (waId: string, id: string, referral?: Record<string, string>) => {
+      const message = { from: waId, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "START" }, ...(referral ? { referral } : {}) };
+      expect((await callback([message], [], env as never)).status).toBe(200);
+      return message;
+    };
+    const ad = { source_type: "ad", source_id: "synthetic-ad", ctwa_clid: "synthetic-click" };
+    const opening = await say("923000000051", "smart-ad", ad);
+    expect(bodyOf()).toBe("Tap below to place your order.\nآرڈر کرنے کے لیے نیچے بٹن دبائیں۔");
+    expect((sends.at(-1)?.interactive as { type: string; action: { parameters: { flow_cta: string } } }).action.parameters.flow_cta).toBe("Order Now | آرڈر کریں");
+    const sent = sends.length;
+    expect((await callback([opening], [], env as never)).status).toBe(200);
+    expect(sends.length).toBe(sent);
+    // START shortly after the ad click is still the ad greeting; no referral on this message.
+    await say("923000000051", "smart-ad-again");
+    expect(bodyOf()).toContain("Tap below to place your order.");
+    // The same customer writing a day after the ad click is direct again.
+    const at = Date.parse("2026-12-30T00:00:00.000Z");
+    const evidence = { openingResponse: { referralAt: "2026-12-30T00:00:00.000Z" } };
+    expect(openedByAd(evidence, at + 23 * 3_600_000)).toBe(true);
+    expect(openedByAd(evidence, at + 25 * 3_600_000)).toBe(false);
+    expect(openedByAd(undefined)).toBe(false);
+    expect(openedByAd({ openingResponse: {} })).toBe(false);
+    await say("923000000052", "smart-direct");
+    expect(bodyOf()).toContain("Welcome to Garden Shop!");
+    // A referral that is not from an ad counts as direct.
+    await say("923000000053", "smart-post", { source_type: "post", source_id: "synthetic-post" });
+    expect(bodyOf()).toContain("Welcome to Garden Shop!");
+  });
+
   for (const locale of ["en", "ur"] as const) {
     it("sends one bilingual invitation and takes the language inside the Flow (" + locale + ")", async () => {
       await activate("V2");
@@ -369,12 +411,12 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(message.action.parameters.flow_id).toBe("synthetic-flow-both");
       expect(message.action.parameters.flow_cta).toContain("Order Now");
       expect(message.action.parameters.flow_cta.length).toBeLessThanOrEqual(30);
-      expect(message.body.text).toContain("Welcome to Get Free Seeds");
+      expect(message.body.text).toContain("Welcome to Garden Shop");
       expect(message.body.text).toContain("خوش آمدید");
-      // Text only, stating the charges from the live settings.
+      // Text only and short for a direct customer: no price list in the chat.
       expect((message as unknown as { header?: unknown }).header).toBeUndefined();
-      expect(visibleWhatsAppText(message.body.text)).toMatch(/10 mixed packs: Rs\.250[\s\S]*Delivery: Rs\.\d+[\s\S]*Fertilizer \(optional\): Rs\.350/);
-      expect(message.body.text).not.toMatch(/Cash on Delivery fee|ادائیگی کی فیس/);
+      expect(visibleWhatsAppText(message.body.text)).toContain("Select your seeds and place your order. Delivery charges apply.");
+      expect(message.body.text).not.toMatch(/Rs\.|روپے|Tap below to place/);
       // Repeated and unclear messages add nothing; START sends the invitation again.
       await inbound("hello", undefined, sender, env);
       await inbound("??", undefined, sender, env);

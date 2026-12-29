@@ -84,13 +84,37 @@ export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: str
     : { body: "Choose your seeds and order here. 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250.", cta: "Order now" }) as { body: string; cta: string };
 }
 
-/** The single invitation to a customer whose language is not yet known. */
-export function nativeFlowWelcomeMessage(a: { deliveryLow: number; deliveryHigh: number; codFee: number; mixed: number; fertilizer: number }): { body: string; cta: string } {
-  const range = a.deliveryLow === a.deliveryHigh ? String(a.deliveryLow) : `${a.deliveryLow}–${a.deliveryHigh}`;
+/**
+ * The single invitation to a customer whose language is not yet known (owner, GFS-SMART-WELCOME-001). After an ad the
+ * Meta greeting has already introduced the offer, so only the order button is explained. Prices are shown in the Flow.
+ */
+export function nativeFlowWelcomeMessage(fromAd: boolean): { body: string; cta: string } {
   const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
-  const en = lines("\u200E", ["Welcome to Get Free Seeds!", `5 vegetable or 5 flower seed packs: free. 10 mixed packs: Rs.${a.mixed}.`, `Delivery: Rs.${range} by province. Fertilizer (optional): Rs.${a.fertilizer}.`]);
-  const ur = lines("\u200F", ["فری سیڈز میں خوش آمدید!", `سبزی یا پھول کے 5 پیکٹ فری۔ مکس 10 پیکٹ ${a.mixed} روپے۔`, `ڈلیوری: صوبے کے مطابق ${range} روپے۔ فرٹیلائزر (اختیاری): ${a.fertilizer} روپے۔`]);
-  return { body: `${en}\n\n${ur}`, cta: "Order Now | آرڈر کریں" };
+  const body = fromAd
+    ? `${lines("\u200E", ["Tap below to place your order."])}\n${lines("\u200F", ["آرڈر کرنے کے لیے نیچے بٹن دبائیں۔"])}`
+    : `${lines("\u200E", ["🌱 Welcome to Garden Shop!", "Select your seeds and place your order. Delivery charges apply."])}\n\n${lines("\u200F", ["🌱 گارڈن شاپ میں خوش آمدید!", "اپنے پسندیدہ بیج منتخب کریں اور آرڈر کریں۔ ڈیلیوری چارجز لاگو ہوں گے۔"])}`;
+  return { body, cta: "Order Now | آرڈر کریں" };
+}
+
+/** True only for a referral from an ad recorded in the last day; the webhook stores nothing else, so unknown is direct. */
+export function openedByAd(evidence: unknown, now = Date.now()): boolean {
+  const at = Date.parse((evidence as { openingResponse?: { referralAt?: string } } | undefined)?.openingResponse?.referralAt ?? "");
+  return now - at < 24 * 60 * 60 * 1000;
+}
+
+/** Owner-supplied welcome artwork (design/welcome/invitation.jpg), held in private storage and checked before use. */
+export const WELCOME_ART = { key: "welcome/invitation-d5d6e735911d.jpg", sha256: "d5d6e735911d9bc99d7945e0a8e26e0a41d896b76b8311ebbcc3845fec3c763e" };
+
+/** A missing or altered file means a text-only welcome, never a blocked one. */
+export async function welcomeArt(bucket: R2Bucket, art = WELCOME_ART): Promise<{ body: ArrayBuffer; mimeType: "image/jpeg"; filename: string } | undefined> {
+  try {
+    const body = await (await bucket.get(art.key))?.arrayBuffer();
+    if (!body) return undefined;
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return digest === art.sha256 ? { body, mimeType: "image/jpeg", filename: "welcome.jpg" } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function nativeFlowTokenHash(token: string): Promise<string> {

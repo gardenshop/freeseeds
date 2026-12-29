@@ -937,3 +937,10 @@ No production test runs during the freeze. Before any future authorized producti
 - A customer is never asked to send an order number for a receipt. With several unpaid advance orders the file goes to the order the chat is paying, else the newest one awaiting advance. A file that cannot be attached is kept privately and answered "under review"; the operator attaches it in Admin. Attaching never marks an order paid.
 - A status reply for a confirmed Cash on Delivery order carries no payment-method notice.
 - Owner (2026-12-30): the welcome message no longer states the Cash on Delivery fee, in either language (newer than the welcome-message clauses of GFS-FLOW-CLOSE-001 and GFS-META-TRANSPARENT-PROMOTION-001). The customer sees the fee on choosing the payment.
+
+## GFS-SMART-WELCOME-001 (owner, 2026-12-30; permanent; newer than the welcome-wording clauses of GFS-FLOW-CLOSE-001, GFS-HONOURED-AD-PRICE-001 display and GFS-META-TRANSPARENT-PROMOTION-001 for this one message)
+
+- One invitation, chosen by source: an ad referral on the message, or one recorded for the chat within 24 hours, gets "Tap below to place your order." (with Urdu). Everyone else, including unknown source, gets the short direct welcome ending "Delivery charges apply." Both carry the Order Now button, no prices and no picture. Exact text is in `nativeFlowWelcomeMessage` and `tests/native-flow.test.ts`.
+- Complete pricing, delivery fees, fertilizer and the COD fee are shown inside the Flow before confirmation; keep it so.
+- Meta's ad greeting cannot open this Flow: an ad-greeting Flow must be static and single-screen with no data exchange. The greeting is part of the ad and is never edited under this rule.
+- Owner (2026-12-30): the direct welcome carries the owner-supplied square artwork `design/welcome/invitation.jpg` (R2 `welcome/invitation-d5d6e735911d.jpg`, hash-checked; text only if absent). The ad welcome has no picture. This ends the text-only condition of GFS-FLOW-CLOSE-001. Known points stated to the owner: it shows petunia (not among the 14 approved flowers), says مفت and carries the Get Free Seeds logo.
