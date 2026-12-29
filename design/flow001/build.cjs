@@ -24,6 +24,7 @@ function urduOverlay({ title, band }) {
 
 async function images() {
   fs.mkdirSync(assets, { recursive: true });
+  await sharp(path.join(assets, "photos", "fertilizer.jpg")).resize(600).jpeg({ quality: 80 }).toFile(path.join(assets, "fertilizer.jpg"));
   for (const [file, words] of Object.entries(PICTURES)) {
     const photo = await sharp(path.join(assets, "photos", `${file}.png`)).resize(480, 480).png().toBuffer();
     await sharp(photo).jpeg({ quality: 82 }).toFile(path.join(assets, `${file}.en.jpg`));
