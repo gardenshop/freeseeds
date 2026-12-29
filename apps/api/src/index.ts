@@ -2115,7 +2115,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     || (["NEW", "PAYMENT_PENDING", "COMPLETE"].includes(state) && normalized === "START")
     || (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized))
     || (normalized === "CANCEL" && Boolean(data.orderId) && ["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"].includes(state))
-    || (state === "COMPLETE" && normalized === "NEW_ORDER")
+    || (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "NEW_ORDER")
+    || (state === "COD_PENDING" && normalized === "START")
     || (state === "LANGUAGE" && /^(LANG_EN|LANG_UR)$/.test(normalized))
     || (["FERTILIZER", "PRODUCT"].includes(state) && /^(YES|NO|ADD_FERTILIZER|SEEDS_ONLY)$/.test(normalized))
     || (state === "PROVINCE" && normalized.startsWith("PROVINCE_"))
@@ -2547,8 +2548,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       reply = data.language === "ur" ? "اپنی ادائیگی کی ایپ میں دکھایا گیا ٹرانزیکشن حوالہ 4 سے 80 حروف میں بھیجیں، آرڈر نمبر نہیں۔" : "Reply with the 4-80 character transaction reference shown in your payment app, not the order number.";
     }
   }
-  else if (state === "COMPLETE" && normalized === "NEW_ORDER") { nextState = "LANGUAGE"; data = { freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = LANGUAGE_SELECTION_PROMPT; }
-  else if (state === "COMPLETE" && normalized === "START") { feedbackOptions = { buttons: [{ id: "CHECK_ORDER", title: data.language === "ur" ? "آرڈر چیک کریں" : "Check Order" }, { ...orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en"), id: "NEW_ORDER" }] }; const order = await getLatestOrderForWaId(db, event.from, data.orderId); reply = order ? `${formatCustomerOrderStatus(order, data.language ?? "en")}\n${noPaymentRequest()}` : noPaymentRequest(); }
+  else if (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "NEW_ORDER") { nextState = "LANGUAGE"; data = { freeMessagingEvidence: sessionFreeMessagingEvidence }; reply = LANGUAGE_SELECTION_PROMPT; }
+  else if (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "START") { feedbackOptions = { buttons: [{ id: "CHECK_ORDER", title: data.language === "ur" ? "آرڈر چیک کریں" : "Check Order" }, { ...orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en"), id: "NEW_ORDER" }] }; const order = await getLatestOrderForWaId(db, event.from, data.orderId); reply = order ? `${formatCustomerOrderStatus(order, data.language ?? "en")}\n${noPaymentRequest()}` : noPaymentRequest(); }
   else if (state === "CANCELLED") { reply = cancellationFeedbackComplete(data.language ?? "en"); feedbackOptions = { buttons: [orderIntentNewOrderButton(data.language === "ur" ? "ur" : "en")] }; }
   if (!reply && state === "LANGUAGE") reply = LANGUAGE_SELECTION_PROMPT;
   // Text sent while the Advance/COD choice is still open repeats that choice.
@@ -2617,7 +2618,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let options: ConversationReplyOptions = feedbackOptions ?? {};
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
-  } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (state === "COMPLETE" && normalized === "NEW_ORDER") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
+  } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "NEW_ORDER") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
     if (isFlowV2User(event.from)) {
       data.flowV2 = true;
       options = { buttons: [{ id: "CONTINUE_ORDER", title: "آرڈر جاری رکھیں" }, { id: "LANG_EN", title: "English" }] };

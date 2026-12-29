@@ -402,6 +402,13 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       // A repeated confirmation of the same form creates nothing new.
       await call("data_exchange", "SUMMARY", {});
       expect(orderCount()).toBe(1);
+      // A confirmed COD customer can see the order and start again.
+      await inbound("status please", undefined, sender, env);
+      await inbound("START", undefined, sender, env);
+      expect(buttons()).toEqual(["CHECK_ORDER", "NEW_ORDER"]);
+      await inbound(tap("NEW_ORDER"), undefined, sender, env);
+      expect((sends.at(-1)?.interactive as { type: string }).type).toBe("flow");
+      expect(orderCount()).toBe(1);
       expect((sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE order_id IS NOT NULL").get() as { locale: string }).locale).toBe(locale);
     });
   }
