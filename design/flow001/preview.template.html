@@ -92,8 +92,7 @@
     };
     if (cta) cta.addEventListener("click", function () {
       if (response.screen === "RESULT") { start(); paint(); return; }
-      var data = read(); if (cta.dataset.field) data[cta.dataset.field] = cta.dataset.id;
-      advance(data);
+      advance(read());
     });
     el.querySelectorAll("button.opt").forEach(function (b) {
       b.addEventListener("click", function () { var data = {}; data[b.dataset.field] = b.dataset.id; advance(data); });

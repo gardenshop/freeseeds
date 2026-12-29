@@ -138,19 +138,40 @@
         },
         "text": {
           "type": "string",
-          "__example__": "‎For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n‎\n‎✅ Rs.350\n‎✅ Bigger fruits & veggies\n‎✅ Better taste\n‎✅ More flowers 🌸\n‎\n‎Want to add it? Or continue with your seeds only."
+          "__example__": "‎For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n‎\n‎✅ Rs.350\n‎✅ Bigger fruits & veggies\n‎✅ Better taste\n‎✅ More flowers 🌸"
         },
         "usage": {
           "type": "string",
           "__example__": "‎How to use:\n‎Spray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\n‎Flooding: mix 3–4 grams in 20 litres of water and flood the plants."
         },
-        "add_label": {
-          "type": "string",
-          "__example__": "‎Add Fertilizer — Rs.350"
-        },
-        "skip_label": {
-          "type": "string",
-          "__example__": "‎⏭️ Skip"
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "yes",
+              "title": "‎Add fertilizer",
+              "description": "‎Rs.350"
+            },
+            {
+              "id": "no",
+              "title": "‎Continue with seeds only",
+              "description": "‎Rs.0 extra"
+            }
+          ]
         }
       },
       "layout": {
@@ -159,8 +180,15 @@
           {
             "type": "Image",
             "src": "${data.image}",
-            "height": 300,
+            "height": 200,
             "scale-type": "contain"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "fertilizer",
+            "label": "‎Choose one",
+            "required": true,
+            "data-source": "${data.options}"
           },
           {
             "type": "TextBody",
@@ -171,26 +199,16 @@
             "text": "${data.usage}"
           },
           {
-            "type": "EmbeddedLink",
-            "text": "${data.skip_label}",
-            "on-click-action": {
-              "name": "data_exchange",
-              "payload": {
-                "fertilizer": "no"
-              }
-            }
-          },
-          {
             "type": "TextCaption",
             "text": "‎Garden Shop · WhatsApp 03124093162"
           },
           {
             "type": "Footer",
-            "label": "${data.add_label}",
+            "label": "‎Continue",
             "on-click-action": {
               "name": "data_exchange",
               "payload": {
-                "fertilizer": "yes"
+                "fertilizer": "${form.fertilizer}"
               }
             }
           }

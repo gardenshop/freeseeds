@@ -103,3 +103,17 @@ The offer page is back to the earlier layout: the three offers first, then the v
 - Fertilizer screen: "Add it" is the green footer button (WhatsApp allows one per screen and cannot colour links); the free choice is a link marked 🌱. Both still move on with one tap.
 
 - Fertilizer buttons (owner, 2026-12-29, latest): green "Add Fertilizer — Rs.350" and a "Skip" link; the "Seeds Only" wording is removed. This replaces the 🌱 link above.
+
+## Protected fertilizer screen (owner, 2026-12-29)
+
+Replaces every earlier description of this screen.
+
+1. Title: Micronutrients Fertilizer / مائیکرو نیوٹرینٹس. Picture, 200 px high.
+2. Required radio group "Choose one" / "ایک منتخب کریں", nothing preselected:
+   - Add fertilizer — Rs.350 / فرٹیلائزر شامل کریں — 350 روپے
+   - Continue with seeds only — Rs.0 extra / صرف بیج کے ساتھ جاری رکھیں — 0 روپے اضافی
+   The amount is the option's second line: an option title is limited to 30 characters.
+3. Benefits and price, then the usage method, then the shop line.
+4. Continue / آگے بڑھیں.
+
+NavigationList was evaluated for one-tap choice and rejected: WhatsApp allows no other component on a screen with a tap list, which would remove the picture, benefits and usage method.

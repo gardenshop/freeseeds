@@ -276,7 +276,7 @@ beforeEach(() => {
 afterEach(() => { sqlite.close(); vi.unstubAllGlobals(); });
 
 // GFS-FLOW-002: the native Flow against the real Workers, migrations and SQL. Meta is mocked; this is not handset evidence.
-type FlowScreenData = { status?: string; total?: string; order_number?: string; image?: string; text?: string; usage?: string; add_label?: string; skip_label?: string };
+type FlowScreenData = { status?: string; total?: string; order_number?: string; image?: string; text?: string; usage?: string; options?: { id: string; title: string; description: string }[] };
 const flowPath = "https://api.example.test/webhooks/whatsapp/flows/order";
 const b64 = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64");
 let keys: CryptoKeyPair;
@@ -326,8 +326,8 @@ async function walk(token: string, choice: { offer?: string; fertilizer?: boolea
   expect(fertilizerScreen.data.image?.length).toBeGreaterThan(1000);
   expect(fertilizerScreen.data.text).toMatch(/Micronutrients Fertilizer|مائیکرو نیوٹرینٹس فرٹیلائزر/);
   expect(fertilizerScreen.data.usage).toMatch(/2–3 grams[\s\S]*every 15 days[\s\S]*20 litres|2 سے 3 گرام[\s\S]*15 دن[\s\S]*20 لیٹر/);
-  for (const label of [fertilizerScreen.data.add_label, fertilizerScreen.data.skip_label]) expect(label?.length).toBeLessThanOrEqual(35);
-  expect(fertilizerScreen.data.skip_label).toMatch(/Skip|چھوڑ دیں/);
+  expect(fertilizerScreen.data.options?.map((option) => option.id)).toEqual(["yes", "no"]);
+  for (const option of fertilizerScreen.data.options ?? []) expect(visibleWhatsAppText(option.title).replace(/[\u200E\u200F]/g, "").length).toBeLessThanOrEqual(30);
   const provinces = await step("FERTILIZER", { fertilizer: choice.fertilizer === false ? "no" : "yes" });
   expect(provinces.screen).toBe("PROVINCE");
   // No running total, and the shop line is on the screen.
@@ -384,6 +384,15 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(sends.some((sent) => sent.type === "image")).toBe(true);
       expect(sqlite.prepare("SELECT cod_fee_pkr,cod_total_pkr FROM order_intent_cod_fallback_authorizations_v2").all()).toEqual([{ cod_fee_pkr: 100, cod_total_pkr: 825 }]);
       expect(sqlite.prepare("SELECT completed_at IS NOT NULL AS done, state NOT LIKE '%Synthetic Street%' AS cleared FROM whatsapp_flow_drafts").get()).toEqual({ done: 1, cleared: 1 });
+    });
+  }
+
+  for (const [fertilizer, total] of [[true, 725], [false, 375]] as const) {
+    it("totals exactly " + total + " when the customer chooses " + (fertilizer ? "to add fertilizer" : "seeds only"), async () => {
+      await activate("V2");
+      await walk(await openFlow("en"), { fertilizer, payment: "ADVANCE" });
+      expect(sqlite.prepare("SELECT expected_amount FROM payments").get()).toEqual({ expected_amount: total });
+      expect(sqlite.prepare("SELECT COUNT(*) AS count FROM order_items WHERE item_type='FERTILIZER'").get()).toEqual({ count: fertilizer ? 1 : 0 });
     });
   }
 

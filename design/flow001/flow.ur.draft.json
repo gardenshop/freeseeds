@@ -138,19 +138,40 @@
         },
         "text": {
           "type": "string",
-          "__example__": "‏بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n‏\n‏✅ صرف 350 روپے\n‏✅ بڑے پھل اور سبزیاں\n‏✅ بہتر ذائقہ\n‏✅ زیادہ پھول 🌸\n‏\n‏شامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"
+          "__example__": "‏بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n‏\n‏✅ صرف 350 روپے\n‏✅ بڑے پھل اور سبزیاں\n‏✅ بہتر ذائقہ\n‏✅ زیادہ پھول 🌸"
         },
         "usage": {
           "type": "string",
           "__example__": "‏استعمال کا طریقہ:\n‏اسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\n‏پانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"
         },
-        "add_label": {
-          "type": "string",
-          "__example__": "‏فرٹیلائزر شامل کریں — 350 روپے"
-        },
-        "skip_label": {
-          "type": "string",
-          "__example__": "‏⏭️ چھوڑ دیں"
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "yes",
+              "title": "‏فرٹیلائزر شامل کریں",
+              "description": "‏350 روپے"
+            },
+            {
+              "id": "no",
+              "title": "‏صرف بیج کے ساتھ جاری رکھیں",
+              "description": "‏0 روپے اضافی"
+            }
+          ]
         }
       },
       "layout": {
@@ -159,8 +180,15 @@
           {
             "type": "Image",
             "src": "${data.image}",
-            "height": 300,
+            "height": 200,
             "scale-type": "contain"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "fertilizer",
+            "label": "‏ایک منتخب کریں",
+            "required": true,
+            "data-source": "${data.options}"
           },
           {
             "type": "TextBody",
@@ -171,26 +199,16 @@
             "text": "${data.usage}"
           },
           {
-            "type": "EmbeddedLink",
-            "text": "${data.skip_label}",
-            "on-click-action": {
-              "name": "data_exchange",
-              "payload": {
-                "fertilizer": "no"
-              }
-            }
-          },
-          {
             "type": "TextCaption",
             "text": "‏Garden Shop · واٹس ایپ 03124093162"
           },
           {
             "type": "Footer",
-            "label": "${data.add_label}",
+            "label": "‏آگے بڑھیں",
             "on-click-action": {
               "name": "data_exchange",
               "payload": {
-                "fertilizer": "yes"
+                "fertilizer": "${form.fertilizer}"
               }
             }
           }

@@ -75,7 +75,7 @@ for (const lang of ["en", "ur"]) {
       assert.equal(children.filter((c) => c.type === "Footer").length, lists.length ? 0 : 1);
       const bind = (v) => { const m = /^\$\{data\.(\w+)\}$/.exec(v); if (!m) return v; assert.ok(screen.data[m[1]], `${screen.id} missing data ${m[1]}`); return screen.data[m[1]].__example__; };
       const links = children.filter((c) => c.type === "EmbeddedLink");
-      assert.equal(links.length, screen.id === "FERTILIZER" ? 1 : 0);
+      assert.equal(links.length, 0);
       for (const link of links) assert.ok(bind(link.text).length <= 25, bind(link.text));
       // The shop line is on every screen.
       assert.match(JSON.stringify(children.map((c) => [bind(c.text || ""), c.description ? bind(c.description) : ""])), /03124093162/, screen.id);
@@ -192,4 +192,26 @@ test("generated files are current, images are small and no price is fixed in the
   for (const f of ["veg5.en.jpg", "veg5.ur.jpg", "flower5.en.jpg", "flower5.ur.jpg", "mixed10.en.jpg", "mixed10.ur.jpg", "fertilizer.jpg"]) assert.ok(fs.statSync(path.join(__dirname, "assets", f)).size <= 100 * 1024, f);
   const html = fs.readFileSync(path.join(__dirname, "preview.html"), "utf8");
   for (const script of html.match(/<script>[\s\S]*?<\/script>/g)) new Function(script.slice(8, -9));
+});
+
+test("fertilizer is an explicit choice between two equal options, and each gives its exact total", () => {
+  for (const lang of ["en", "ur"]) {
+    const screen = G.flowJson(lang).screens.find((s) => s.id === "FERTILIZER");
+    const radio = screen.layout.children.filter((c) => c.type === "RadioButtonsGroup");
+    assert.equal(radio.length, 1);
+    assert.equal(radio[0].required, true);
+    assert.equal(radio[0]["init-value"], undefined, "nothing is preselected");
+    const types = screen.layout.children.map((c) => c.type);
+    assert.ok(types.indexOf("RadioButtonsGroup") < types.indexOf("TextBody"), "choices come before the long text");
+    assert.equal(screen.layout.children.filter((c) => c.type === "EmbeddedLink").length, 0);
+    const options = screen.data.options.__example__;
+    assert.deepEqual(options.map((o) => o.id), ["yes", "no"]);
+    for (const o of options) { assert.ok(o.title.length <= 30, o.title); assert.ok(o.description); }
+  }
+  for (const offer of Object.keys(G.CONFIG.offers)) for (const province of ["Punjab", "Sindh", "Balochistan"]) for (const payment of ["ADVANCE", "COD"]) {
+    const total = (fertilizer) => G.quote({ offer, fertilizer, province, payment }).totalPkr;
+    const base = G.CONFIG.offers[offer].seedPkr + G.CONFIG.delivery[province] + (payment === "COD" ? 100 : 0);
+    assert.equal(total(false), base);
+    assert.equal(total(true), base + 350);
+  }
 });

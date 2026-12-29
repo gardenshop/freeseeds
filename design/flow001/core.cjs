@@ -122,11 +122,14 @@
         var price = cfg.fertilizerPkr;
         return {
           image: (images && images.FERTILIZER) || "",
-          text: T("For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ " + m(price) + "\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.",
-            "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"),
+          text: T("For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ " + m(price) + "\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸",
+            "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸"),
           usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
-          add_label: T("Add Fertilizer — " + m(price), "فرٹیلائزر شامل کریں — " + m(price)),
-          skip_label: T("⏭️ Skip", "⏭️ چھوڑ دیں")
+          // Owner (GFS-FLOW-002 UI correction): two equal choices, none selected.
+          options: [
+            { id: "yes", title: T("Add fertilizer", "فرٹیلائزر شامل کریں"), description: m(price) },
+            { id: "no", title: T("Continue with seeds only", "صرف بیج کے ساتھ جاری رکھیں"), description: T(m(0) + " extra", m(0) + " اضافی") }
+          ]
         };
       },
       PROVINCE: function () {
@@ -308,12 +311,12 @@
         footer(next, { offer: "${form.offer}" })
       ], sample.OFFER),
       screenDef("FERTILIZER", T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس"), [
-        { type: "Image", src: "${data.image}", height: 300, "scale-type": "contain" },
+        // The choice sits above the benefits and usage text, so it is seen without scrolling far.
+        { type: "Image", src: "${data.image}", height: 200, "scale-type": "contain" },
+        { type: "RadioButtonsGroup", name: "fertilizer", label: T("Choose one", "ایک منتخب کریں"), required: true, "data-source": "${data.options}" },
         { type: "TextBody", text: "${data.text}" },
         { type: "TextBody", text: "${data.usage}" },
-        { type: "EmbeddedLink", text: "${data.skip_label}", "on-click-action": exchange({ fertilizer: "no" }) },
-        // WhatsApp colours only the footer button and allows one per screen.
-        footer("${data.add_label}", { fertilizer: "yes" })
+        footer(next, { fertilizer: "${form.fertilizer}" })
       ], sample.FERTILIZER),
       screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [nav("province", "${data.label}", "${data.description}", "${data.items}")], sample.PROVINCE),
       screenDef("DETAILS", T("Delivery details", "ڈلیوری کی تفصیل"), [
@@ -357,8 +360,7 @@
     var footer = "", body = screen.layout.children.map(function (c) {
       if (c.visible !== undefined && !bind(c.visible)) return "";
       if (c.type === "Footer") {
-        var sent = c["on-click-action"].payload || {};
-        footer = '<button type="button" class="cta"' + (sent.fertilizer === "yes" ? ' data-field="fertilizer" data-id="yes"' : "") + ">" + esc(bind(c.label)) + "</button>"; return "";
+        footer = '<button type="button" class="cta">' + esc(bind(c.label)) + "</button>"; return "";
       }
       if (/^Text(Heading|Subheading|Body|Caption)$/.test(c.type)) return '<p class="' + c.type + '" dir="auto">' + esc(bind(c.text)) + "</p>";
       if (c.type === "Image") return '<img class="pic" alt="" src="data:image/jpeg;base64,' + bind(c.src) + '">';

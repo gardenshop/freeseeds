@@ -170,11 +170,13 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
       const price = await fertilizerPrice();
       return {
         image: FERTILIZER_IMAGE,
-        text: T(`For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ ${m(price)}\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.`,
-          `بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف ${m(price)}\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔`),
+        text: T(`For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ ${m(price)}\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸`,
+          `بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف ${m(price)}\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸`),
         usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
-        add_label: T(`Add Fertilizer — ${m(price)}`, `فرٹیلائزر شامل کریں — ${m(price)}`),
-        skip_label: T("⏭️ Skip", "⏭️ چھوڑ دیں")
+        options: [
+          { id: "yes", title: T("Add fertilizer", "فرٹیلائزر شامل کریں"), description: m(price) },
+          { id: "no", title: T("Continue with seeds only", "صرف بیج کے ساتھ جاری رکھیں"), description: T(`${m(0)} extra`, `${m(0)} اضافی`) }
+        ]
       };
     },
     PROVINCE: async () => ({ label: T("Select your province", "اپنا صوبہ منتخب کریں"), description: SHOP[locale], items: (await rates()).map((item) => navItem("province", item.province, prov(item.province), "", T("Delivery ", "ڈلیوری ") + m(Number(item.delivery_fee_pkr)))) }),
