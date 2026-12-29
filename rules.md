@@ -871,3 +871,10 @@ No production test runs during the freeze. Before any future authorized producti
 - To compare ads, duplicate the whole source campaign; only the primary text is the intentional variable. Do not accept Meta's pre-ticked duplication recommendations.
 - The source stays read-only. Verify by export after reload and record every remaining difference.
 - Record: `docs/GFS_COEX_036_DUPLICATE_PARITY.md`.
+
+## GFS-FLOW-001 (owner, 2026-12-29; design only, protected)
+
+- `docs/GFS_FLOW_001_DESIGN.md` and `design/flow001/` are a design awaiting owner approval. No implementation, Meta upload or publication, price change, Worker deployment or migration without that approval; the freeze and release gates still apply.
+- Its offer prices, fertilizer Rs.350 and COD fee Rs.100 are proposals. Production values stay authoritative (fertilizer Rs.250, COD Rs.125, delivery 250/300/350).
+- Never invent flower varieties, stock, pictures or account details. Bank Transfer stays hidden until re-verified and approved.
+- Any change to the design regenerates it with `build.cjs` and passes `node --test design/flow001/test.cjs`, English and Urdu together.

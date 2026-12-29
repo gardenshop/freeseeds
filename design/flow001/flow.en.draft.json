@@ -1,0 +1,573 @@
+{
+  "version": "7.3",
+  "data_api_version": "4.0",
+  "routing_model": {
+    "OFFER": [
+      "FERTILIZER"
+    ],
+    "FERTILIZER": [
+      "PROVINCE"
+    ],
+    "PROVINCE": [
+      "DETAILS"
+    ],
+    "DETAILS": [
+      "PAYMENT"
+    ],
+    "PAYMENT": [
+      "METHOD",
+      "SUMMARY"
+    ],
+    "METHOD": [
+      "SUMMARY"
+    ],
+    "SUMMARY": [
+      "RESULT"
+    ],
+    "RESULT": []
+  },
+  "screens": [
+    {
+      "id": "OFFER",
+      "title": "Choose your seeds",
+      "data": {
+        "offers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "VEG5",
+              "title": "5 Vegetable Seed Packs",
+              "description": "Five seasonal vegetable packets.",
+              "metadata": "Seeds FREE",
+              "image": "iVBORw0KGgo="
+            },
+            {
+              "id": "FLOWER5",
+              "title": "5 Flower Seed Packs",
+              "description": "Five flower packets. Varieties to be confirmed.",
+              "metadata": "Seeds FREE",
+              "image": "iVBORw0KGgo="
+            },
+            {
+              "id": "MIXED10",
+              "title": "10 Mixed Packs (5+5)",
+              "description": "5 vegetable and 5 flower packets.",
+              "metadata": "Seeds Rs.250",
+              "image": "iVBORw0KGgo="
+            }
+          ]
+        },
+        "disclosure": {
+          "type": "string",
+          "__example__": "Delivery Rs.250–350 by province. Cash on Delivery adds Rs.100. Fertilizer is optional: Rs.350."
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextCaption",
+            "text": "${data.disclosure}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "offer",
+            "label": "Seed offer",
+            "required": true,
+            "data-source": "${data.offers}"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "offer": "${form.offer}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "FERTILIZER",
+      "title": "Fertilizer (optional)",
+      "data": {
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "no",
+              "title": "No fertilizer",
+              "description": "Seeds only."
+            },
+            {
+              "id": "yes",
+              "title": "Add fertilizer Rs.350",
+              "description": "Optional micronutrients pack."
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "RadioButtonsGroup",
+            "name": "fertilizer",
+            "label": "Fertilizer",
+            "required": true,
+            "data-source": "${data.options}"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "fertilizer": "${form.fertilizer}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PROVINCE",
+      "title": "Delivery province",
+      "data": {
+        "running": {
+          "type": "string",
+          "__example__": "Items: Rs.600 + delivery"
+        },
+        "provinces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "Punjab",
+              "title": "Punjab",
+              "description": "Delivery Rs.250"
+            },
+            {
+              "id": "Sindh",
+              "title": "Sindh",
+              "description": "Delivery Rs.300"
+            },
+            {
+              "id": "KPK",
+              "title": "KPK",
+              "description": "Delivery Rs.300"
+            },
+            {
+              "id": "Islamabad",
+              "title": "Islamabad",
+              "description": "Delivery Rs.300"
+            },
+            {
+              "id": "AJK",
+              "title": "AJK",
+              "description": "Delivery Rs.300"
+            },
+            {
+              "id": "Gilgit Baltistan",
+              "title": "Gilgit Baltistan",
+              "description": "Delivery Rs.300"
+            },
+            {
+              "id": "Balochistan",
+              "title": "Balochistan",
+              "description": "Delivery Rs.350"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextCaption",
+            "text": "${data.running}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "province",
+            "label": "Province",
+            "required": true,
+            "data-source": "${data.provinces}"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "province": "${form.province}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "DETAILS",
+      "title": "Delivery details",
+      "data": {
+        "running": {
+          "type": "string",
+          "__example__": "Total before payment choice: Rs.850"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextCaption",
+            "text": "${data.running}"
+          },
+          {
+            "type": "TextInput",
+            "name": "fullName",
+            "label": "Full name",
+            "input-type": "text",
+            "max-chars": 80,
+            "required": true
+          },
+          {
+            "type": "TextInput",
+            "name": "contactNumber",
+            "label": "Mobile number",
+            "input-type": "phone",
+            "max-chars": 12,
+            "required": true,
+            "helper-text": "03XXXXXXXXX"
+          },
+          {
+            "type": "TextArea",
+            "name": "deliveryAddress",
+            "label": "Complete address",
+            "max-length": 500,
+            "required": true
+          },
+          {
+            "type": "TextInput",
+            "name": "nearbyPlace",
+            "label": "Nearby famous place",
+            "input-type": "text",
+            "max-chars": 80,
+            "required": true
+          },
+          {
+            "type": "TextInput",
+            "name": "city",
+            "label": "City",
+            "input-type": "text",
+            "max-chars": 80,
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "fullName": "${form.fullName}",
+                "contactNumber": "${form.contactNumber}",
+                "deliveryAddress": "${form.deliveryAddress}",
+                "nearbyPlace": "${form.nearbyPlace}",
+                "city": "${form.city}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAYMENT",
+      "title": "Payment",
+      "data": {
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ADVANCE",
+              "title": "Advance: Rs.850",
+              "description": "Pay by wallet before dispatch. You save Rs.100."
+            },
+            {
+              "id": "COD",
+              "title": "Cash on Delivery: Rs.950",
+              "description": "Includes Rs.100 cash collection fee. Pay when the parcel arrives."
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "RadioButtonsGroup",
+            "name": "payment",
+            "label": "How will you pay?",
+            "required": true,
+            "data-source": "${data.options}"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "payment": "${form.payment}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "METHOD",
+      "title": "Advance payment",
+      "data": {
+        "amount": {
+          "type": "string",
+          "__example__": "Advance amount: Rs.850"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "JAZZCASH",
+              "title": "JazzCash"
+            },
+            {
+              "id": "EASYPAISA",
+              "title": "Easypaisa"
+            }
+          ]
+        },
+        "has_note": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "note": {
+          "type": "string",
+          "__example__": "⚠️ If payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional Rs.100 cash collection fee. Total COD amount: Rs.950."
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "${data.amount}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "method",
+            "label": "Payment method",
+            "required": true,
+            "data-source": "${data.methods}"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.note}",
+            "visible": "${data.has_note}"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "method": "${form.method}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SUMMARY",
+      "title": "Check your order",
+      "data": {
+        "lines": {
+          "type": "string",
+          "__example__": "10 Mixed Packs (5+5) — Rs.250\nFertilizer — Rs.350\nDelivery (Punjab) — Rs.250"
+        },
+        "total": {
+          "type": "string",
+          "__example__": "Total: Rs.850"
+        },
+        "pay": {
+          "type": "string",
+          "__example__": "Advance by JazzCash"
+        },
+        "deliver_to": {
+          "type": "string",
+          "__example__": "Sample Name\n03000000000\nHouse 1, Sample Street\nSample Chowk\nSample City, Punjab"
+        },
+        "cta": {
+          "type": "string",
+          "__example__": "Confirm order Rs.850"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.lines}"
+          },
+          {
+            "type": "TextHeading",
+            "text": "${data.total}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.pay}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "Deliver to"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.deliver_to}"
+          },
+          {
+            "type": "Footer",
+            "label": "${data.cta}",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "RESULT",
+      "title": "Your order",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "heading": {
+          "type": "string",
+          "__example__": "Order placed — payment due"
+        },
+        "reference": {
+          "type": "string",
+          "__example__": "Order: GFS-SAMPLE-0001"
+        },
+        "instructions": {
+          "type": "string",
+          "__example__": "Pay Rs.850 by JazzCash. Account details and QR arrive in this chat. Then send your receipt or transaction ID here. Your order is not marked paid until we verify it."
+        },
+        "order_number": {
+          "type": "string",
+          "__example__": "GFS-SAMPLE-0001"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.heading}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "${data.reference}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.instructions}"
+          },
+          {
+            "type": "Footer",
+            "label": "Done",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "order_number": "${data.order_number}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,573 @@
+{
+  "version": "7.3",
+  "data_api_version": "4.0",
+  "routing_model": {
+    "OFFER": [
+      "FERTILIZER"
+    ],
+    "FERTILIZER": [
+      "PROVINCE"
+    ],
+    "PROVINCE": [
+      "DETAILS"
+    ],
+    "DETAILS": [
+      "PAYMENT"
+    ],
+    "PAYMENT": [
+      "METHOD",
+      "SUMMARY"
+    ],
+    "METHOD": [
+      "SUMMARY"
+    ],
+    "SUMMARY": [
+      "RESULT"
+    ],
+    "RESULT": []
+  },
+  "screens": [
+    {
+      "id": "OFFER",
+      "title": "بیج منتخب کریں",
+      "data": {
+        "offers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "VEG5",
+              "title": "سبزی کے بیج: 5 پیکٹ",
+              "description": "موسمی سبزیوں کے پانچ پیکٹ۔",
+              "metadata": "بیج مفت",
+              "image": "iVBORw0KGgo="
+            },
+            {
+              "id": "FLOWER5",
+              "title": "پھولوں کے بیج: 5 پیکٹ",
+              "description": "پھولوں کے پانچ پیکٹ۔ اقسام کی تصدیق باقی ہے۔",
+              "metadata": "بیج مفت",
+              "image": "iVBORw0KGgo="
+            },
+            {
+              "id": "MIXED10",
+              "title": "ملے جلے 10 پیکٹ (5+5)",
+              "description": "5 سبزی اور 5 پھول کے پیکٹ۔",
+              "metadata": "بیج 250 روپے",
+              "image": "iVBORw0KGgo="
+            }
+          ]
+        },
+        "disclosure": {
+          "type": "string",
+          "__example__": "ڈلیوری 250–350 روپے (صوبے کے مطابق)۔ ڈلیوری پر ادائیگی میں 100 روپے اضافی۔ کھاد اختیاری ہے: 350 روپے۔"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextCaption",
+            "text": "${data.disclosure}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "offer",
+            "label": "بیج کی پیشکش",
+            "required": true,
+            "data-source": "${data.offers}"
+          },
+          {
+            "type": "Footer",
+            "label": "آگے بڑھیں",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "offer": "${form.offer}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "FERTILIZER",
+      "title": "کھاد (اختیاری)",
+      "data": {
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "no",
+              "title": "کھاد نہیں چاہیے",
+              "description": "صرف بیج۔"
+            },
+            {
+              "id": "yes",
+              "title": "کھاد شامل کریں",
+              "description": "اختیاری مائیکرو نیوٹرینٹس پیک: 350 روپے"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "RadioButtonsGroup",
+            "name": "fertilizer",
+            "label": "کھاد",
+            "required": true,
+            "data-source": "${data.options}"
+          },
+          {
+            "type": "Footer",
+            "label": "آگے بڑھیں",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "fertilizer": "${form.fertilizer}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PROVINCE",
+      "title": "صوبہ منتخب کریں",
+      "data": {
+        "running": {
+          "type": "string",
+          "__example__": "اشیاء: 600 روپے + ڈلیوری"
+        },
+        "provinces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "Punjab",
+              "title": "پنجاب",
+              "description": "ڈلیوری 250 روپے"
+            },
+            {
+              "id": "Sindh",
+              "title": "سندھ",
+              "description": "ڈلیوری 300 روپے"
+            },
+            {
+              "id": "KPK",
+              "title": "خیبر پختونخوا",
+              "description": "ڈلیوری 300 روپے"
+            },
+            {
+              "id": "Islamabad",
+              "title": "اسلام آباد",
+              "description": "ڈلیوری 300 روپے"
+            },
+            {
+              "id": "AJK",
+              "title": "آزاد کشمیر",
+              "description": "ڈلیوری 300 روپے"
+            },
+            {
+              "id": "Gilgit Baltistan",
+              "title": "گلگت بلتستان",
+              "description": "ڈلیوری 300 روپے"
+            },
+            {
+              "id": "Balochistan",
+              "title": "بلوچستان",
+              "description": "ڈلیوری 350 روپے"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextCaption",
+            "text": "${data.running}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "province",
+            "label": "صوبہ",
+            "required": true,
+            "data-source": "${data.provinces}"
+          },
+          {
+            "type": "Footer",
+            "label": "آگے بڑھیں",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "province": "${form.province}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "DETAILS",
+      "title": "ڈلیوری کی تفصیل",
+      "data": {
+        "running": {
+          "type": "string",
+          "__example__": "ادائیگی کے انتخاب سے پہلے کل: 850 روپے"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextCaption",
+            "text": "${data.running}"
+          },
+          {
+            "type": "TextInput",
+            "name": "fullName",
+            "label": "پورا نام",
+            "input-type": "text",
+            "max-chars": 80,
+            "required": true
+          },
+          {
+            "type": "TextInput",
+            "name": "contactNumber",
+            "label": "موبائل نمبر",
+            "input-type": "phone",
+            "max-chars": 12,
+            "required": true,
+            "helper-text": "03XXXXXXXXX"
+          },
+          {
+            "type": "TextArea",
+            "name": "deliveryAddress",
+            "label": "مکمل پتہ",
+            "max-length": 500,
+            "required": true
+          },
+          {
+            "type": "TextInput",
+            "name": "nearbyPlace",
+            "label": "قریبی مشہور جگہ",
+            "input-type": "text",
+            "max-chars": 80,
+            "required": true
+          },
+          {
+            "type": "TextInput",
+            "name": "city",
+            "label": "شہر",
+            "input-type": "text",
+            "max-chars": 80,
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "آگے بڑھیں",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "fullName": "${form.fullName}",
+                "contactNumber": "${form.contactNumber}",
+                "deliveryAddress": "${form.deliveryAddress}",
+                "nearbyPlace": "${form.nearbyPlace}",
+                "city": "${form.city}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAYMENT",
+      "title": "ادائیگی",
+      "data": {
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ADVANCE",
+              "title": "پیشگی: 850 روپے",
+              "description": "بھیجنے سے پہلے والٹ سے ادا کریں۔ 100 روپے کی بچت۔"
+            },
+            {
+              "id": "COD",
+              "title": "ڈلیوری پر ادائیگی: 950 روپے",
+              "description": "ڈلیوری پر ادائیگی۔ 100 روپے کیش کلیکشن فیس شامل ہے۔"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "RadioButtonsGroup",
+            "name": "payment",
+            "label": "ادائیگی کیسے کریں گے؟",
+            "required": true,
+            "data-source": "${data.options}"
+          },
+          {
+            "type": "Footer",
+            "label": "آگے بڑھیں",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "payment": "${form.payment}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "METHOD",
+      "title": "پیشگی ادائیگی",
+      "data": {
+        "amount": {
+          "type": "string",
+          "__example__": "پیشگی رقم: 850 روپے"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "JAZZCASH",
+              "title": "جاز کیش"
+            },
+            {
+              "id": "EASYPAISA",
+              "title": "ایزی پیسہ"
+            }
+          ]
+        },
+        "has_note": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "note": {
+          "type": "string",
+          "__example__": "⚠️ اگر 30 منٹ کے اندر پیشگی ادائیگی نہ کی گئی تو آپ کا آرڈر ڈلیوری پر ادائیگی پر بھیج دیا جائے گا، جس میں 100 روپے اضافی کیش کلیکشن فیس شامل ہوگی۔ ڈلیوری پر کل ادائیگی: 950 روپے۔"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "${data.amount}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "method",
+            "label": "ادائیگی کا طریقہ",
+            "required": true,
+            "data-source": "${data.methods}"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.note}",
+            "visible": "${data.has_note}"
+          },
+          {
+            "type": "Footer",
+            "label": "آگے بڑھیں",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "method": "${form.method}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SUMMARY",
+      "title": "آرڈر چیک کریں",
+      "data": {
+        "lines": {
+          "type": "string",
+          "__example__": "ملے جلے 10 پیکٹ (5+5) — 250 روپے\nکھاد — 350 روپے\nڈلیوری (پنجاب) — 250 روپے"
+        },
+        "total": {
+          "type": "string",
+          "__example__": "کل رقم: 850 روپے"
+        },
+        "pay": {
+          "type": "string",
+          "__example__": "پیشگی ادائیگی: جاز کیش"
+        },
+        "deliver_to": {
+          "type": "string",
+          "__example__": "Sample Name\n03000000000\nHouse 1, Sample Street\nSample Chowk\nSample City, پنجاب"
+        },
+        "cta": {
+          "type": "string",
+          "__example__": "آرڈر تصدیق 850 روپے"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.lines}"
+          },
+          {
+            "type": "TextHeading",
+            "text": "${data.total}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.pay}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "ڈلیوری کا پتہ"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.deliver_to}"
+          },
+          {
+            "type": "Footer",
+            "label": "${data.cta}",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "RESULT",
+      "title": "آپ کا آرڈر",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "heading": {
+          "type": "string",
+          "__example__": "آرڈر درج — ادائیگی باقی"
+        },
+        "reference": {
+          "type": "string",
+          "__example__": "آرڈر: GFS-SAMPLE-0001"
+        },
+        "instructions": {
+          "type": "string",
+          "__example__": "جاز کیش سے 850 روپے ادا کریں۔ اکاؤنٹ کی تفصیل اور QR اسی چیٹ میں آئیں گے۔ پھر رسید یا ٹرانزیکشن آئی ڈی یہاں بھیجیں۔ تصدیق تک آرڈر ادا شدہ نہیں ہوگا۔"
+        },
+        "order_number": {
+          "type": "string",
+          "__example__": "GFS-SAMPLE-0001"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.heading}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "${data.reference}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.instructions}"
+          },
+          {
+            "type": "Footer",
+            "label": "مکمل",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "order_number": "${data.order_number}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
