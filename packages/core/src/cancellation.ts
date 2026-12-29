@@ -55,12 +55,13 @@ export function cancellationReasonFromAction(action: string): CancellationReason
   return REASON_ACTIONS[action];
 }
 
-export function cancellationReasonRows(locale: "en" | "ur", includeFertilizer = false): Array<{ id: string; title: string; description: string }> {
+export function cancellationReasonRows(locale: "en" | "ur", includeFertilizer = false, codFeePkr = 125): Array<{ id: string; title: string; description: string }> {
+  const fee = (text: string) => text.replace("125", String(codFeePkr));
   return Object.entries(REASON_ACTIONS).flatMap(([id, rawCode]) => {
     const code = rawCode as Exclude<CancellationReasonCode, "UNKNOWN">;
     if (code === "FERTILIZER_COST" && !includeFertilizer) return [];
     const copy = REASON_ROWS[code];
-    return [{ id, title: locale === "ur" ? copy.ur : copy.en, description: locale === "ur" ? copy.urDescription : copy.enDescription }];
+    return [{ id, title: locale === "ur" ? copy.ur : copy.en, description: fee(locale === "ur" ? copy.urDescription : copy.enDescription) }];
   });
 }
 
@@ -69,7 +70,7 @@ export function cancellationReasonLabel(code: CancellationReasonCode, locale: "e
   return locale === "ur" ? REASON_ROWS[code].ur : REASON_ROWS[code].en;
 }
 
-export function cancellationRecovery(code: CancellationReasonCode, locale: "en" | "ur"): { code: string; text: string } | undefined {
+export function cancellationRecovery(code: CancellationReasonCode, locale: "en" | "ur", codFeePkr = 125): { code: string; text: string } | undefined {
   const copy: Partial<Record<CancellationReasonCode, { code: string; en: string; ur: string }>> = {
     COD_COLLECTION_FEE: { code: "ADVANCE_AVOIDS_COD_FEE", en: "If suitable, Advance Payment avoids the PKR 125 COD collection fee.", ur: "اگر مناسب ہو تو پیشگی ادائیگی سے 125 روپے COD کلیکشن فیس نہیں لگتی۔" },
     FERTILIZER_COST: { code: "SEEDS_ONLY", en: "You can continue with the free seeds only and leave out the optional fertilizer.", ur: "آپ صرف مفت بیج جاری رکھ سکتے ہیں اور اختیاری کھاد چھوڑ سکتے ہیں۔" },
@@ -80,7 +81,7 @@ export function cancellationRecovery(code: CancellationReasonCode, locale: "en" 
     OFFER_UNCLEAR: { code: "CHARGES_BEFORE_CONFIRM", en: "Reply START to review the offer and charges again before confirming.", ur: "تصدیق سے پہلے آفر اور فیس دوبارہ دیکھنے کے لیے START لکھیں۔" }
   };
   const selected = copy[code];
-  return selected ? { code: selected.code, text: locale === "ur" ? selected.ur : selected.en } : undefined;
+  return selected ? { code: selected.code, text: (locale === "ur" ? selected.ur : selected.en).replace("125", String(codFeePkr)) } : undefined;
 }
 
 export function sanitizeCancellationSuggestion(value: unknown): string | undefined {

@@ -13,8 +13,8 @@ const source = (file: string) => readFileSync(file, "utf8");
 describe("Task135 D1 hot query plans", () => {
   it("automatic COD conversion checks payment history through the audit index, never a scan", () => {
     const text = source("apps/api/src/order-intent-fallback.ts");
-    const start = text.indexOf("INSERT INTO order_intent_cod_fallback_conversions");
-    const sql = text.slice(text.indexOf("SELECT", start), text.indexOf("`)", start));
+    const start = text.indexOf("INSERT INTO ${tables.conversions}");
+    const sql = text.slice(text.indexOf("SELECT", start), text.indexOf("`)", start)).replace("${tables.authorizations}", "order_intent_cod_fallback_authorizations");
     const details = plan(sql);
     expect(details.some((d) => /SCAN (h|audit_log)\b/.test(d))).toBe(false);
     expect(details.some((d) => d.includes("SEARCH h USING INDEX audit_log_entity_created_idx"))).toBe(true);

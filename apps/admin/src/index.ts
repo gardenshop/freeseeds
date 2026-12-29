@@ -2,7 +2,7 @@ import { messagingPageHtml, messagingView } from "./messaging";
 import { Hono } from "hono";
 import { readIntentTimeline, readUnmatchedReceipts, INTENT_TIMELINE_MARKUP, INTENT_TIMELINE_SCRIPT, UNMATCHED_RECEIPTS_MARKUP, UNMATCHED_RECEIPTS_SCRIPT } from "./intent-timeline";
 import type { Context } from "hono";
-import { canTransition, configuredPaymentMethodNames, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, evaluateStoredFreeWhatsAppOutbound, formatWhatsAppText, getLatestOrderForWaId, isInsideWhatsAppServiceWindow, MetaActivationAction, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeWhatsAppWaId, OrderState, approvedPurchaseValue, createPurchaseEvent, hasCompleteEnabledPaymentMethod, hasPaymentMessagePlaceholders, isPaymentMethodComplete, isPaymentMethodLocaleComplete, normalizePaymentMethodRow, parseProductInput, parseProvinceDeliveryRateInput, parseWhatsAppContentDraft, paymentInstructions, PaymentMethod, publishedWhatsAppContent, RELEASE_CAPI_TRANSMISSION_ENABLED, runtimeWhatsAppActionId, storedWhatsAppActionId, storePaymentQr, storeWhatsAppContentMedia, validatePaymentAmount, validateWhatsAppContentImage, WhatsAppActionId, whatsAppActionIdsForTemplate, whatsAppActionLabel, WhatsAppContent, WhatsAppTemplateKey, WHATSAPP_TEMPLATE_KEYS, orderChatWaIdSql } from "@gfs/core";
+import { isScheduledCodFee, canTransition, configuredPaymentMethodNames, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, evaluateStoredFreeWhatsAppOutbound, formatWhatsAppText, getLatestOrderForWaId, isInsideWhatsAppServiceWindow, MetaActivationAction, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeWhatsAppWaId, OrderState, approvedPurchaseValue, createPurchaseEvent, hasCompleteEnabledPaymentMethod, hasPaymentMessagePlaceholders, isPaymentMethodComplete, isPaymentMethodLocaleComplete, normalizePaymentMethodRow, parseProductInput, parseProvinceDeliveryRateInput, parseWhatsAppContentDraft, paymentInstructions, PaymentMethod, publishedWhatsAppContent, RELEASE_CAPI_TRANSMISSION_ENABLED, runtimeWhatsAppActionId, storedWhatsAppActionId, storePaymentQr, storeWhatsAppContentMedia, validatePaymentAmount, validateWhatsAppContentImage, WhatsAppActionId, whatsAppActionIdsForTemplate, whatsAppActionLabel, WhatsAppContent, WhatsAppTemplateKey, WHATSAPP_TEMPLATE_KEYS, orderChatWaIdSql } from "@gfs/core";
 import { analyticsCsv, AnalyticsInputError, parseAnalyticsFilters, readInboundAnalytics } from "./analytics";
 import { ConversationInputError, parseConversationFilters, readConversation, readConversations, readConversationSummary } from "./conversations";
 import { conversationsDashboardPageHtml } from "./conversations-dashboard";
@@ -18,6 +18,7 @@ import { renderShippingLabelSvg } from "./label-image";
 import { renderCustomerLabelSvg } from "./customer-label";
 import { labelPreviewResponse, readStoredLabel } from "./label-preview";
 import { registerCodSyncAdminRoutes } from "./cod-sync";
+import { registerPriceScheduleRoutes } from "./price-schedule";
 import { historicallyConfirmedSql, notHistoricallyConfirmedSql, registerHistoricalRoutes } from "./historical";
 import { registerPostalRoutes } from "./postal-admin";
 import { LABEL_PDF_SCRIPT } from "./label-pdf";
@@ -921,11 +922,13 @@ app.get("/api/csrf", (c) => c.json({ csrfToken: issueCsrfToken(c) }));
 
 app.get("/cod-settings", (c) => {
   const csrf = issueCsrfToken(c);
-  return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cash on Delivery</title></head><body><nav><a href="/">Admin home</a> | <a href="/orders">Orders</a></nav><h1>Cash on Delivery</h1><p>COD adds PKR 125 once to the existing province-priced order. Confirmed orders stay COD_PENDING and TEST ONLY / DO NOT SHIP. COD is never marked paid at confirmation.</p><p id="status" role="status">Loading…</p><form id="form"><label><input name="enabled" type="checkbox"> Enable COD intake</label><p>COD collection fee: PKR 125</p><button>Save audited setting</button></form><script>
-const csrf=${JSON.stringify(csrf)};const form=document.querySelector('#form'),status=document.querySelector('#status');let expectedRevision='';
+  return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cash on Delivery</title></head><body><nav><a href="/">Admin home</a> | <a href="/orders">Orders</a></nav><h1>Cash on Delivery</h1><p>COD adds the collection fee once to the existing province-priced order. Confirmed orders stay COD_PENDING and TEST ONLY / DO NOT SHIP. COD is never marked paid at confirmation.</p><p id="status" role="status">Loading…</p><form id="form"><label><input name="enabled" type="checkbox"> Enable COD intake</label><p>COD collection fee: PKR <span id="fee">…</span></p><button>Save audited setting</button></form><h2>Price schedule</h2><p>V1: COD fee PKR 125, fertilizer PKR 250. V2: COD fee PKR 100, fertilizer PKR 350. Orders already quoted keep their price. Update ads and the business greeting before activating.</p><p id="schedule">Loading…</p><p><button type="button" data-version="V2">Activate V2</button> <button type="button" data-version="V1">Return to V1</button></p><script>
+const csrf=${JSON.stringify(csrf)};const form=document.querySelector('#form'),status=document.querySelector('#status');let expectedRevision='',feePkr=0;
 async function json(r){const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');return d}
-async function load(){const d=await json(await fetch('/api/cod-configuration',{cache:'no-store'}));expectedRevision=d.revision;form.elements.enabled.checked=d.enabled;status.textContent='COD intake is '+(d.enabled?'enabled in D1':'disabled in D1')+'; the Worker intake flag is separately controlled.'}
-form.onsubmit=async(e)=>{e.preventDefault();if(form.elements.enabled.checked&&!confirm('Enable COD intake with the fixed PKR 125 fee? TEST ONLY / DO NOT SHIP remains enforced.'))return;const button=form.querySelector('button');button.disabled=true;try{await json(await fetch('/api/cod-configuration',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({enabled:form.elements.enabled.checked,feePkr:125,expectedRevision})}));await load()}catch(error){status.textContent=error.message||'Save failed'}finally{button.disabled=false}};load().catch(error=>{status.textContent=error.message||'Settings unavailable'});
+async function schedule(){const s=await json(await fetch('/api/price-schedule',{cache:'no-store'}));document.querySelector('#schedule').textContent='Active: '+s.version+' (COD fee PKR '+s.codFeePkr+', fertilizer PKR '+s.fertilizerPricePkr+')';return s}
+for(const b of document.querySelectorAll('[data-version]'))b.onclick=async()=>{const version=b.dataset.version;if(prompt('Type ACTIVATE '+version+' to confirm')!=='ACTIVATE '+version)return;try{const s=await schedule();await json(await fetch('/api/price-schedule',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({version,confirmation:'ACTIVATE '+version,expectedRevision:s.revision})}));await load()}catch(error){status.textContent=error.message||'Activation failed'}};
+async function load(){await schedule().catch(()=>{document.querySelector('#schedule').textContent='Unavailable'});const d=await json(await fetch('/api/cod-configuration',{cache:'no-store'}));expectedRevision=d.revision;form.elements.enabled.checked=d.enabled;feePkr=d.feePkr;document.querySelector('#fee').textContent=d.feePkr;status.textContent='COD intake is '+(d.enabled?'enabled in D1':'disabled in D1')+'; the Worker intake flag is separately controlled.'}
+form.onsubmit=async(e)=>{e.preventDefault();if(form.elements.enabled.checked&&!confirm('Enable COD intake with the PKR '+feePkr+' fee? TEST ONLY / DO NOT SHIP remains enforced.'))return;const button=form.querySelector('button');button.disabled=true;try{await json(await fetch('/api/cod-configuration',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({enabled:form.elements.enabled.checked,feePkr,expectedRevision})}));await load()}catch(error){status.textContent=error.message||'Save failed'}finally{button.disabled=false}};load().catch(error=>{status.textContent=error.message||'Settings unavailable'});
 </script></body></html>`);
 });
 
@@ -945,10 +948,11 @@ app.post("/api/cod-configuration", async (c) => {
   if (!c.env.DB) return c.json({ error: "COD_CONFIGURATION_UNAVAILABLE" }, 503);
   let body: { enabled?: unknown; feePkr?: unknown; expectedRevision?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: "INVALID_REQUEST" }, 400); }
-  if (typeof body.enabled !== "boolean" || Number(body.feePkr) !== 125) return c.json({ error: "COD_CONFIGURATION_INVALID" }, 400);
+  if (typeof body.enabled !== "boolean" || !isScheduledCodFee(Number(body.feePkr))) return c.json({ error: "COD_CONFIGURATION_INVALID" }, 400);
   if (typeof body.expectedRevision !== "string" || !body.expectedRevision) return c.json({ error: "COD_CONFIGURATION_CONFLICT" }, 409);
-  const previous = await c.env.DB.prepare("SELECT revision,collection_policy_hash,remittance_policy_hash FROM cod_configuration WHERE id='default'").first<{ revision: string; collection_policy_hash: string | null; remittance_policy_hash: string | null }>();
+  const previous = await c.env.DB.prepare("SELECT fee_pkr,revision,collection_policy_hash,remittance_policy_hash FROM cod_configuration WHERE id='default'").first<{ fee_pkr: number; revision: string; collection_policy_hash: string | null; remittance_policy_hash: string | null }>();
   if (!previous) return c.json({ error: "COD_CONFIGURATION_MISSING" }, 503);
+  if (Number(body.feePkr) !== Number(previous.fee_pkr)) return c.json({ error: "COD_CONFIGURATION_INVALID" }, 400);
   if (body.expectedRevision !== previous.revision) return c.json({ error: "COD_CONFIGURATION_CONFLICT" }, 409);
   // Basic COD checkout records an audited intake toggle and the fixed fee only.
   // Optional cash evidence/reconciliation remains a separate financial operation.
@@ -3273,7 +3277,7 @@ app.get("/api/order-intent-reviews", async (c) => {
   if (!c.env.DB) return c.json({ error: "ORDER_ADMIN_UNAVAILABLE" }, 503);
   if (!await c.env.DB.prepare("SELECT 1 FROM cod_schema_migrations WHERE version='0061'").first()) return c.json({ ok: true, available: false, reviews: [] });
   const rows = await c.env.DB.prepare(`SELECT r.intent_id,o.order_number,o.state,r.reason,r.opened_at,i.deadline_at,
-      EXISTS(SELECT 1 FROM order_intent_cod_fallback_authorizations a WHERE a.intent_id=r.intent_id) AS fallback_authorized
+      EXISTS(SELECT 1 FROM order_intent_cod_authorizations_all a WHERE a.intent_id=r.intent_id) AS fallback_authorized
     FROM order_intent_reviews r JOIN orders o ON o.id=r.order_id JOIN order_confirmation_intents i ON i.intent_id=r.intent_id
     WHERE r.resolved_at IS NULL ORDER BY r.opened_at LIMIT 200`).all<{ intent_id: string; order_number: string; state: string; reason: string; opened_at: string; deadline_at: string | null; fallback_authorized: number }>();
   return c.json({ ok: true, available: true, reviews: (rows.results ?? []).map((row) => ({ intentId: row.intent_id, orderNumber: row.order_number, orderState: row.state, reason: row.reason, openedAt: row.opened_at, deadlineAt: row.deadline_at, fallbackAuthorized: Number(row.fallback_authorized) === 1 })) });
@@ -3810,6 +3814,7 @@ registerPostalRoutes(app, { validCsrf, customerLabel: (c, orderId) => customerLa
 registerHistoricalRoutes(app, { verifiedPaidSql: PAID_RECORDED_SQL, joins: ORDER_RECONCILIATION_JOINS, groupSql: RECONCILIATION_GROUP_SQL, validCsrf });
 app.get("/payments/historical", (c) => c.html(HISTORICAL_PAGE));
 registerCodSyncAdminRoutes(app, { validCsrf });
+registerPriceScheduleRoutes(app, { validCsrf });
 
 app.all("*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 

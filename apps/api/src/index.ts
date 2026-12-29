@@ -8,7 +8,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { configureFreeService, recordBlockedSend, refreshFreeServiceMeters,  receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { alignFertilizerPrice, isScheduledCodFee, configureFreeService, recordBlockedSend, refreshFreeServiceMeters,  receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -880,7 +880,11 @@ async function contentFor(db: D1Database, key: WhatsAppTemplateKey, fallback: st
     : confirmationTemplate;
   const renderedText = renderWhatsAppContent(codSafeTemplate, values);
   // REVIEW wording comes only from the published registry (GFS-APPROVED-CONTENT-001).
-  const reviewText = renderedText;
+  let reviewText = renderedText;
+  if (key === "FERTILIZER") {
+    const fertilizer = await db.prepare("SELECT price_pkr FROM products WHERE code='MICRO_NUTRIENTS_FERTILIZER' AND enabled=1").first<{ price_pkr: number }>();
+    if (fertilizer) reviewText = alignFertilizerPrice(renderedText, Number(fertilizer.price_pkr));
+  }
   return {
     text: reviewText,
     buttonLabel: content?.buttonLabel,
@@ -1647,7 +1651,7 @@ async function codPolicy(db: D1Database): Promise<CodPolicyRow | null> {
     const row = await db.prepare(`SELECT cfg.enabled,cfg.fee_pkr,cfg.revision,cfg.collection_policy_hash,cfg.remittance_policy_hash,cfg.updated_by,cfg.updated_at,
       EXISTS(SELECT 1 FROM audit_log a WHERE ${codAuditMatch}) AS audited
       FROM cod_configuration cfg WHERE cfg.id='default'`).first<CodPolicyRow>();
-    if (!row || Number(row.enabled) !== 1 || Number(row.audited) !== 1 || !row.updated_by?.trim() || !row.updated_at || Number(row.fee_pkr) !== 125) return null;
+    if (!row || Number(row.enabled) !== 1 || Number(row.audited) !== 1 || !row.updated_by?.trim() || !row.updated_at || !isScheduledCodFee(Number(row.fee_pkr))) return null;
     return row;
   } catch {
     return null;
@@ -1684,18 +1688,18 @@ export async function finalizeCodOrder(db: D1Database, orderId: string, quote: C
     ? "AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_type IN ('ORDER','PAYMENT') AND h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED'))"
     : "AND NOT EXISTS(SELECT 1 FROM audit_log h WHERE h.entity_type IN ('ORDER','PAYMENT') AND h.entity_id IN (o.id,p.id) AND h.action IN ('PAYMENT_METHOD_SELECTED','PAYMENT_APPROVED','PAYMENT_CONFIRMED','RECEIPT_SUBMITTED'))";
   const instructionsGuard = intentId ? "" : "AND NOT EXISTS(SELECT 1 FROM outbox_jobs j WHERE j.entity_id=o.id AND j.kind='WHATSAPP_PAYMENT_INSTRUCTIONS')";
-  const intentGuard = intentId ? "AND EXISTS(SELECT 1 FROM order_confirmation_intents i WHERE i.intent_id=? AND i.order_id=o.id AND i.workflow_version=? AND i.state='COD_CONFIRM_PENDING' AND (i.deadline_at IS NULL OR i.deadline_at>? OR 1=1))" : "";
+  const intentGuard = intentId ? "AND EXISTS(SELECT 1 FROM order_intents_priced i WHERE i.intent_id=? AND i.order_id=o.id AND i.workflow_version=? AND i.state='COD_CONFIRM_PENDING' AND (i.deadline_at IS NULL OR i.deadline_at>? OR 1=1))" : "";
   const results = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,status,created_at,updated_at)
-      SELECT o.id,o.total_payable,cfg.fee_pkr,?,?,cfg.collection_policy_hash,cfg.remittance_policy_hash,?,'COD_PENDING',?,?
+      SELECT o.id,o.total_payable,?,?,?,cfg.collection_policy_hash,cfg.remittance_policy_hash,?,'COD_PENDING',?,?
       FROM orders o JOIN payments p ON p.order_id=o.id JOIN province_delivery_rates province ON province.province=o.province AND province.enabled=1
       JOIN cod_configuration cfg ON cfg.id='default' AND cfg.enabled=1 JOIN audit_log a ON ${codAuditMatch}
       WHERE o.id=? AND ${eligibleOrderState} AND o.payment_status='PENDING' AND o.total_payable=? AND p.expected_amount=o.total_payable
-      AND cfg.revision=? AND cfg.fee_pkr=? AND cfg.collection_policy_hash IS ? AND cfg.remittance_policy_hash IS ?
+      AND ((cfg.revision=? AND cfg.fee_pkr=?) OR EXISTS(SELECT 1 FROM order_intents_priced g WHERE g.order_id=o.id AND g.intent_id=? AND g.cod_fee_pkr=? AND g.cod_total_pkr=? AND EXISTS(SELECT 1 FROM price_schedules ps WHERE ps.activated_at>=g.created_at))) AND cfg.collection_policy_hash IS ? AND cfg.remittance_policy_hash IS ?
       AND p.method IS NULL AND p.review_state='PENDING' AND p.approved_amount IS NULL AND p.approved_by IS NULL AND p.approved_at IS NULL AND p.submitted_at IS NULL AND p.customer_transaction_reference IS NULL
       AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id)
       ${priorAdvanceGuard} ${instructionsGuard}
-      AND EXISTS(SELECT 1 FROM whatsapp_conversations c WHERE c.wa_id=? AND c.state=? AND c.state_data=?) ${intentGuard}`).bind(quote.totalPkr, quote.policyRevision, testHold, now, now, orderId, quote.baseAmountPkr, quote.policyRevision, quote.feePkr, quote.collectionPolicyHash, quote.remittancePolicyHash, waId, consent.conversationState ?? "COD_CONFIRM", stateData,...(intentId ? [intentId, ORDER_INTENT_VERSION, now] : [])),
+      AND EXISTS(SELECT 1 FROM whatsapp_conversations c WHERE c.wa_id=? AND c.state=? AND c.state_data=?) ${intentGuard}`).bind(quote.feePkr, quote.totalPkr, quote.policyRevision, testHold, now, now, orderId, quote.baseAmountPkr, quote.policyRevision, quote.feePkr, intentId ?? null, quote.feePkr, quote.totalPkr, quote.collectionPolicyHash, quote.remittancePolicyHash, waId, consent.conversationState ?? "COD_CONFIRM", stateData,...(intentId ? [intentId, ORDER_INTENT_VERSION, now] : [])),
     db.prepare("UPDATE orders SET state='COD_PENDING',payment_status='COD_PENDING',updated_at=? WHERE id=? AND changes()=1").bind(now, orderId),
     db.prepare("UPDATE payments SET review_state='COD_PENDING',updated_at=? WHERE order_id=? AND changes()=1").bind(now, orderId),
     db.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(auditId, "COD_ORDER_CONFIRMED", "CUSTOMER", "ORDER", orderId, correlationHash, JSON.stringify({ orderId, baseAmountPkr: quote.baseAmountPkr, codFeePkr: quote.feePkr, totalPkr: quote.totalPkr, policyRevision: quote.policyRevision, admission: testHold === 0 ? "PUBLIC" : "TESTER_ONLY", testHold, ...consent.evidence }), now)
@@ -1854,7 +1858,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if (closedOrder) { state = "CANCELLED"; data = { language: data.language, freeMessagingEvidence: data.freeMessagingEvidence }; }
   }
   let intentRow = data.intentId ? await db.prepare(`SELECT i.intent_id,i.workflow_version,i.order_id,i.state,i.advance_total_pkr,i.cod_enabled,i.cod_fee_pkr,i.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,i.presentation_message_id,i.presented_at,i.deadline_at,pref.locale,o.order_number,o.total_payable
-    FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(data.intentId).first<{ intent_id:string;workflow_version:string;order_id:string;state:string;advance_total_pkr:number;cod_enabled:number;cod_fee_pkr:number|null;cod_total_pkr:number|null;cod_policy_revision:string|null;collection_policy_hash:string|null;remittance_policy_hash:string|null;presentation_message_id:string|null;presented_at:string|null;deadline_at:string|null;locale:"en"|"ur"|null;order_number:string;total_payable:number }>():undefined;
+    FROM order_intents_priced i JOIN orders o ON o.id=i.order_id LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id WHERE i.intent_id=?`).bind(data.intentId).first<{ intent_id:string;workflow_version:string;order_id:string;state:string;advance_total_pkr:number;cod_enabled:number;cod_fee_pkr:number|null;cod_total_pkr:number|null;cod_policy_revision:string|null;collection_policy_hash:string|null;remittance_policy_hash:string|null;presentation_message_id:string|null;presented_at:string|null;deadline_at:string|null;locale:"en"|"ur"|null;order_number:string;total_payable:number }>():undefined;
   if (intentRow) {
     data.intentId = intentRow.intent_id;
     if (intentRow.locale === "en" || intentRow.locale === "ur") data.language = intentRow.locale;
@@ -2112,7 +2116,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       pendingCancellationEvent={id:cancellationEventId,conversationId,maskedRef:maskCancellationReference(event.from),stage:originalStage,language:data.language??"UNKNOWN",providerEventId:`message:${event.id}`,occurredAt};
       data={language:data.language,cancellationFeedback:{eventId:cancellationEventId,originalStage,phase:"REASON",fertilizerSelected:Boolean(data.fertilizerSelected)}};
       nextState="CANCELLED";reply=`${cancellationConfirmation(locale,originalStage)}\n\n${cancellationReasonPrompt(locale)}`;
-      feedbackOptions={list:{buttonText:locale==="ur"?"وجہ منتخب کریں":"Choose a reason",rows:[...cancellationReasonRows(locale,Boolean(data.cancellationFeedback?.fertilizerSelected)),{id:"SKIP_FEEDBACK",title:locale==="ur"?"چھوڑیں":"Skip",description:locale==="ur"?"وجہ بتانا اختیاری ہے۔":"Sharing a reason is optional."}]}};
+      feedbackOptions={list:{buttonText:locale==="ur"?"وجہ منتخب کریں":"Choose a reason",rows:[...cancellationReasonRows(locale,Boolean(data.cancellationFeedback?.fertilizerSelected),codSettings?.fee_pkr),{id:"SKIP_FEEDBACK",title:locale==="ur"?"چھوڑیں":"Skip",description:locale==="ur"?"وجہ بتانا اختیاری ہے۔":"Sharing a reason is optional."}]}};
     }else{
       const outcome=await expireOrderIntent(db,data.intentId,new Date());
       nextState=outcome==="EXPIRED"?"EXPIRED":outcome==="PAYMENT_REVIEW"?"PAYMENT_REVIEW":state;
@@ -2146,13 +2150,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     data = { language: data.language, freeMessagingEvidence: sessionFreeMessagingEvidence, cancellationFeedback: { eventId: cancellationEventId, originalStage, phase: "REASON", fertilizerSelected: Boolean(data.fertilizerSelected) } };
     reply = `${cancellationConfirmation(locale, originalStage)}\n\n${cancellationReasonPrompt(locale)}`;
     feedbackOptions = { list: { buttonText: locale === "ur" ? "وجہ منتخب کریں" : "Choose a reason", rows: [
-      ...cancellationReasonRows(locale, Boolean(data.cancellationFeedback!.fertilizerSelected)),
+      ...cancellationReasonRows(locale, Boolean(data.cancellationFeedback!.fertilizerSelected), codSettings?.fee_pkr),
       { id: "SKIP_FEEDBACK", title: locale === "ur" ? "چھوڑیں" : "Skip", description: locale === "ur" ? "وجہ بتانا اختیاری ہے۔" : "Sharing a reason is optional." }
     ] } };
   }
   else if (state === "CANCELLED" && feedback?.phase === "REASON" && feedbackReason) {
     const locale = data.language ?? "en";
-    const recovery = cancellationRecovery(feedbackReason, locale);
+    const recovery = cancellationRecovery(feedbackReason, locale, codSettings?.fee_pkr);
     data.cancellationFeedback = { ...feedback, phase: "SUGGESTION_DECISION", reasonCode: feedbackReason };
     pendingCancellationFeedback = { cancellationEventId: feedback.eventId, eventType: "REASON", reasonCode: feedbackReason, recoveryCode: recovery?.code, responseOutcome: "REASON_SELECTED", providerEventId: `message:${event.id}`, occurredAt: new Date().toISOString() };
     reply = cancellationSuggestionPrompt(locale, recovery?.text);
@@ -3350,7 +3354,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
       EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id AND r.payment_id=p.id) AS has_receipt,
       EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=o.id) AS has_cod,
       EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=COALESCE(c.wa_id,wc.wa_id) OR x.customer_id=c.id) AS opted_out
-    FROM order_confirmation_intents i JOIN ${stageTable(stageMinutes)} s ON s.intent_id=i.intent_id
+    FROM order_intents_priced i JOIN ${stageTable(stageMinutes)} s ON s.intent_id=i.intent_id
        JOIN orders o ON o.id=i.order_id JOIN payments p ON p.order_id=o.id JOIN customers c ON c.id=o.customer_id
        LEFT JOIN order_confirmation_intent_preferences pref ON pref.intent_id=i.intent_id
        JOIN whatsapp_conversations wc ON wc.id=i.conversation_id
@@ -3371,7 +3375,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    if(!timelineValid){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_TIMESTAMP_MISMATCH");return;}
    const fallbackNotice=stageMinutes===30&&payload.outcome==="COD_FALLBACK";
    if(fallbackNotice){
-    const conversion=await env.DB.prepare("SELECT cod_total_pkr FROM order_intent_cod_fallback_conversions WHERE intent_id=? AND order_id=?").bind(intentId,current.order_id).first<{cod_total_pkr:number}>();
+    const conversion=await env.DB.prepare("SELECT cod_total_pkr FROM order_intent_cod_conversions_all WHERE intent_id=? AND order_id=?").bind(intentId,current.order_id).first<{cod_total_pkr:number}>();
     if(!conversion||current.intent_state!=="CONFIRMED_COD"||current.order_state!=="COD_PENDING"||current.payment_status!=="COD_PENDING"||current.archived_at){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"COD_FALLBACK_NOT_COMMITTED");return;}
   }else if(stageMinutes===30){
     if(current.intent_state!=="EXPIRED"||current.order_state!=="EXPIRED"){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_EXPIRY_NOT_COMMITTED");return;}
@@ -3388,7 +3392,7 @@ async function handleOrderIntentStageMessage(message: Message<{kind:string;idemp
    if(stageMinutes!==30&&!remaining){await suppressOrderIntentStage(env,message,attempt,intentId,stageMinutes,"ORDER_INTENT_STAGE_STALE");return;}
    const codTotal=Number(current.cod_enabled)===1&&current.cod_total_pkr!==null?Number(current.cod_total_pkr):undefined;
    // Task087: a compact status line (time left, both amounts) and, where the customer authorized it, the fallback.
-   const fallbackAuthorized=stageMinutes!==30&&codTotal!==undefined&&await orderIntentSchema0061(env.DB)&&Boolean(await env.DB.prepare("SELECT 1 AS yes FROM order_intent_cod_fallback_authorizations WHERE intent_id=? AND order_id=?").bind(intentId,current.order_id).first());
+   const fallbackAuthorized=stageMinutes!==30&&codTotal!==undefined&&await orderIntentSchema0061(env.DB)&&Boolean(await env.DB.prepare("SELECT 1 AS yes FROM order_intent_cod_authorizations_all WHERE intent_id=? AND order_id=?").bind(intentId,current.order_id).first());
    const consentOffered=(stageMinutes===10||stageMinutes===20)&&codTotal!==undefined&&env.ORDER_INTENT_COD_FALLBACK_ENABLED==="true"&&!fallbackAuthorized&&await orderIntentSchema0061(env.DB);
    const text=fallbackNotice?orderIntentCodFallbackConfirmedText(current.order_number,Number(current.cod_total_pkr),locale)
      :stageMinutes===30?orderIntentReminderText(30,locale,current.order_number)

@@ -136,6 +136,7 @@ describe("GFS-ORDERFLOW INTENT-030", () => {
     sqlite.exec(readFileSync("migrations/0050_order_confirmation_intents.sql", "utf8"));
     sqlite.exec(readFileSync("migrations/0051_order_confirmation_intent_state_guards.sql", "utf8"));
     sqlite.exec(readFileSync("migrations/0052_whatsapp_lead_accounting_and_billing_incidents.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0080_versioned_pricing_and_native_flow.sql", "utf8"));
   });
 
   it("anchors T0 and all stages to DETAILS_COMPLETED (intent creation), never the delivery time", async () => {

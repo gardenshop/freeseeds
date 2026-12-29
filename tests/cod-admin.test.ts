@@ -627,7 +627,7 @@ describe("COD Admin configuration and reconciliation", () => {
     expect(sqlite.prepare("SELECT COUNT(DISTINCT created_at) AS count FROM audit_log WHERE action='COD_CONFIGURATION_UPDATED'").get()).toEqual({ count: 1 });
     const page = await (await app.fetch(new Request("https://admin.example.test/cod-settings", { headers: auth }), env())).text();
     expect(page).toContain("expectedRevision=d.revision");
-    expect(page).toContain("COD collection fee: PKR 125");
+    expect(page).toContain("COD collection fee: PKR <span id=\"fee\">");
     expect(page).not.toContain("remittance policy");
     expect(page).not.toContain("collectionPolicyReference");
   });
@@ -1001,7 +1001,7 @@ describe("COD Admin configuration and reconciliation", () => {
     const audits = JSON.stringify(sqlite.prepare("SELECT metadata_json FROM audit_log").all());
     expect(audits).not.toContain("PolicyReference");
     const page = await (await app.fetch(new Request("https://admin.example.test/cod-settings", { headers: auth }), env(""))).text();
-    expect(page).toContain("COD collection fee: PKR 125");
+    expect(page).toContain("COD collection fee: PKR <span id=\"fee\">");
     expect(page).not.toContain("remittance");
     expect(page).not.toContain("evidence reference");
   });

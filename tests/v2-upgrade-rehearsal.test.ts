@@ -29,8 +29,8 @@ describe("V2 upgrade rehearsal from the production schema", () => {
 
   it("never alters, updates, deletes or drops existing data", () => {
     for (const name of additions) {
-      // 0060, 0071 and 0074 drop and recreate only the settlement guards; the first test proves what changed in them.
-      const statements = sqlOf(name).replace(/--.*$/gm, "").replace(/^00(?:60|7[124])_/.test(name) ? /^DROP TRIGGER IF EXISTS (?:cod_\w+|historical_rcv_settlement)_guard;\r?$/gm : /(?!)/g, "");
+      // 0060, 0071, 0074 and 0081 drop and recreate only the settlement guards; the first test proves what changed in them.
+      const statements = sqlOf(name).replace(/--.*$/gm, "").replace(/^00(?:60|7[124]|81)_/.test(name) ? /^DROP TRIGGER IF EXISTS (?:cod_\w+|historical_rcv_settlement)_guard;\r?$/gm : /(?!)/g, "");
       // 0076 writes only its own new counter table: the seed row and the trigger bodies that keep it in step. Nothing existing changes.
       const ownTable = /^0076_/.test(name) ? "admin_row_counts" : undefined;
       const checked = ownTable ? statements.replace(/^\s*UPDATE admin_row_counts SET row_count=row_count[+-]1,updated_at=strftime\([^;]*WHERE table_name='whatsapp_conversations';\r?$/gm, "") : statements;

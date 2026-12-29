@@ -1,7 +1,7 @@
 // GFS-COD-SYNC-001: the Admin view of the daily COD synchronisation. Behind the same Access check as all of Admin.
 // It shows order numbers, tracking numbers and amounts, never a name, phone or address.
 import type { Context, Hono } from "hono";
-import { capiReconciliation } from "@gfs/core";
+import { capiReconciliation, orderCodFeeSql } from "@gfs/core";
 
 /** Matches META_CAPI_START_AT of the API Worker. */
 const CAPI_START_AT = "2026-12-12T00:00:00.000Z";
@@ -18,7 +18,7 @@ export async function codSyncStatus(db: D1Database, now = new Date()) {
   const lastSync = await db.prepare("SELECT ran_at,settled,settled_net_pkr FROM cod_sync_runs WHERE settled>0 ORDER BY ran_at DESC LIMIT 1").first();
   const settled = await db.prepare(`SELECT CASE WHEN substr(h.batch_id,1,5)='sync-' THEN 'daily' ELSE 'historical' END AS source,CASE WHEN d.order_id IS NOT NULL THEN 'ACTUAL' ELSE h.payment_date_basis END AS basis,COUNT(*) AS orders,SUM(h.net_received_pkr) AS netPkr,SUM(h.commission_pkr) AS commissionPkr,SUM(h.gross_pkr) AS grossPkr
     FROM historical_rcv_settlements h LEFT JOIN historical_rcv_receipt_dates d ON d.order_id=h.order_id GROUP BY 1,2`).all();
-  const exceptions = await db.prepare(`SELECT r.tracking_number AS tracking,r.decision,o.order_number AS orderNumber,r.net_pkr AS netPkr,COALESCE(q.quoted_total_pkr,o.total_payable+125)-75 AS expectedPkr,r.source_sheet AS sheet,r.source_row AS row,r.dispatch_date AS dispatchDate,r.first_detected_at AS firstDetectedAt,r.synced_at AS syncedAt,r.retry_requested AS retryRequested
+  const exceptions = await db.prepare(`SELECT r.tracking_number AS tracking,r.decision,o.order_number AS orderNumber,r.net_pkr AS netPkr,COALESCE(q.quoted_total_pkr,o.total_payable+${orderCodFeeSql("o")})-75 AS expectedPkr,r.source_sheet AS sheet,r.source_row AS row,r.dispatch_date AS dispatchDate,r.first_detected_at AS firstDetectedAt,r.synced_at AS syncedAt,r.retry_requested AS retryRequested
     FROM cod_sync_records r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cod_order_details q ON q.order_id=o.id WHERE r.decision NOT IN ${DONE} ORDER BY r.synced_at DESC LIMIT 500`).all();
   const capi = await db.prepare(`SELECT c.event_name AS event,c.send_status AS status,COUNT(*) AS count FROM capi_events c JOIN historical_rcv_settlements h ON h.order_id=c.order_id WHERE substr(c.event_id,1,3)='bm_' GROUP BY 1,2`).all();
   const eligible = await db.prepare("SELECT COUNT(*) AS n FROM historical_rcv_settlements h LEFT JOIN historical_rcv_receipt_dates d ON d.order_id=h.order_id WHERE (d.order_id IS NOT NULL OR h.payment_date_basis='ACTUAL') AND COALESCE(d.receipt_date,h.payment_date)>=?").bind(new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)).first<{ n: number }>();
@@ -124,7 +124,7 @@ export function registerCodSyncAdminRoutes<E extends CodSyncAdminEnv>(app: Hono<
     if (!/^[A-Z]{3}\d{8,9}$/.test(tracking) || reason.length < 10) return c.json({ error: "SELECTION_INVALID" }, 400);
     const db = c.env.DB as D1Database;
     // The amounts come from the held record and the order, never from the request.
-    const held = await db.prepare(`SELECT r.order_id,r.net_pkr,COALESCE(q.quoted_total_pkr,o.total_payable+125) AS quoted FROM cod_sync_records r JOIN orders o ON o.id=r.order_id LEFT JOIN cod_order_details q ON q.order_id=o.id
+    const held = await db.prepare(`SELECT r.order_id,r.net_pkr,COALESCE(q.quoted_total_pkr,o.total_payable+${orderCodFeeSql("o")}) AS quoted FROM cod_sync_records r JOIN orders o ON o.id=r.order_id LEFT JOIN cod_order_details q ON q.order_id=o.id
       WHERE r.tracking_number=? AND r.decision='AMOUNT_INCONSISTENT' AND r.net_pkr>0 AND o.test_order=0`).bind(tracking).first<{ order_id: string; net_pkr: number; quoted: number }>();
     if (!held || Number(held.net_pkr) + 75 === Number(held.quoted)) return c.json({ error: "NOT_AN_AMOUNT_DIFFERENCE" }, 409);
     const now = new Date().toISOString(), actor = String(c.env.ADMIN_EMAIL);

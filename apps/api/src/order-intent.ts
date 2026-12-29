@@ -66,9 +66,9 @@ export async function switchIntentAdvanceToCod(db: D1Database, intentId: string,
     db.prepare(`UPDATE payments SET method=NULL,updated_at=? WHERE order_id=? AND method IS NOT NULL AND method<>'COD' AND review_state='PENDING' AND approved_amount IS NULL AND approved_by IS NULL AND approved_at IS NULL AND submitted_at IS NULL AND customer_transaction_reference IS NULL
       AND expected_amount=(SELECT total_payable FROM orders WHERE id=?)
       AND EXISTS(SELECT 1 FROM orders o WHERE o.id=payments.order_id AND o.state='PAYMENT_PENDING' AND o.payment_status='PENDING' AND o.archived_at IS NULL)
-      AND EXISTS(SELECT 1 FROM order_confirmation_intents i WHERE i.intent_id=? AND i.order_id=payments.order_id AND i.workflow_version=? AND i.state='ADVANCE_PENDING' AND i.cod_enabled=1 AND (i.deadline_at IS NULL OR i.deadline_at>? OR 1=1))
+      AND EXISTS(SELECT 1 FROM order_intents_priced i WHERE i.intent_id=? AND i.order_id=payments.order_id AND i.workflow_version=? AND i.state='ADVANCE_PENDING' AND i.cod_enabled=1 AND (i.deadline_at IS NULL OR i.deadline_at>? OR 1=1))
       AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=payments.order_id AND r.payment_id=payments.id)`).bind(nowIso,orderId,orderId,intentId,ORDER_INTENT_VERSION,nowIso),
-    db.prepare(`UPDATE order_confirmation_intents SET state='COD_CONFIRM_PENDING',updated_at=? WHERE intent_id=? AND changes()=1 AND workflow_version=? AND state='ADVANCE_PENDING' AND cod_enabled=1 AND (deadline_at IS NULL OR deadline_at>? OR 1=1)`).bind(nowIso,intentId,ORDER_INTENT_VERSION,nowIso),
+    db.prepare(`UPDATE order_confirmation_intents SET state='COD_CONFIRM_PENDING',updated_at=? WHERE intent_id=? AND changes()=1 AND workflow_version=? AND state='ADVANCE_PENDING' AND (cod_enabled=1 OR EXISTS(SELECT 1 FROM order_intent_cod_quotes_v2 q WHERE q.intent_id=order_confirmation_intents.intent_id)) AND (deadline_at IS NULL OR deadline_at>? OR 1=1)`).bind(nowIso,intentId,ORDER_INTENT_VERSION,nowIso),
     db.prepare(`INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at)
       SELECT ?,?,'CUSTOMER',?,'ORDER',?,?,?,? WHERE changes()=1 AND EXISTS(SELECT 1 FROM order_confirmation_intents i WHERE i.intent_id=? AND i.state='COD_CONFIRM_PENDING')`).bind(crypto.randomUUID(),"COD_OPTION_SELECTED_FROM_ADVANCE",customerIdHash,orderId,evidenceCorrelationHash,JSON.stringify({intentId,workflowVersion:ORDER_INTENT_VERSION}),nowIso,intentId),
     db.prepare(`UPDATE outbox_jobs SET status='PERMANENT_FAILURE',last_error='ORDER_INTENT_SWITCHED_TO_COD',updated_at=? WHERE entity_id=? AND kind='WHATSAPP_PAYMENT_INSTRUCTIONS' AND status IN ('PENDING','RETRY','QUEUED') AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id=? AND p.method IS NULL AND p.review_state='PENDING')`).bind(nowIso,orderId,orderId),
@@ -301,7 +301,7 @@ export async function expireOrderIntent(db: D1Database, intentId: string, now = 
       : "EXPIRED";
     // The T+30 notice of a recorded COD fallback conversion is the customer's confirmation; it is never suppressed here.
     const fallbackNotice = resolved === "CONFIRMED_COD" && await orderIntentSchema0061(db)
-      && Boolean(await db.prepare("SELECT 1 AS yes FROM order_intent_cod_fallback_conversions WHERE intent_id=?").bind(intentId).first());
+      && Boolean(await db.prepare("SELECT 1 AS yes FROM order_intent_cod_conversions_all WHERE intent_id=?").bind(intentId).first());
     const stagesToSuppress = resolved === "EXPIRED" || fallbackNotice ? [10,25] : [10,25,30];
     await db.batch([
       db.prepare("UPDATE order_confirmation_intents SET state=?,updated_at=? WHERE intent_id=? AND state NOT IN ('PAID','CONFIRMED_COD','PAYMENT_REVIEW','CANCELLED','EXPIRED')").bind(resolved,nowIso,intentId),

@@ -3,7 +3,12 @@
 // recorded once; at T+30 an unpaid, eligible order with that record converts atomically to COD_PENDING.
 // Silence, a prompt without the disclosure, a receipt, a TID, review, payment, cancellation, a hold or an archived
 // order never converts. An order whose customer was never reached goes to operator review, never silent expiry.
+import { isScheduledCodFee, LEGACY_COD_FEE_PKR } from "@gfs/core";
 import { allStagesSource, COD_FALLBACK_TERMS_VERSION, ORDER_INTENT_VERSION, orderIntentSchema0061, suppressFollowupStage } from "./order-intent.js";
+
+const fallbackTables = (feePkr: number) => feePkr === LEGACY_COD_FEE_PKR
+  ? { authorizations: "order_intent_cod_fallback_authorizations", conversions: "order_intent_cod_fallback_conversions" }
+  : { authorizations: "order_intent_cod_fallback_authorizations_v2", conversions: "order_intent_cod_fallback_conversions_v2" };
 
 export type CodFallbackDisclosure = { termsVersion: string; sha256: string; advanceTotalPkr: number; codTotalPkr: number; codFeePkr: number; locale: "en" | "ur" };
 
@@ -23,10 +28,12 @@ export async function recordCodFallbackAuthorization(db: D1Database, input: { in
   if (!await orderIntentSchema0061(db)) return "NOT_RECORDED";
   const nowIso = (input.now ?? new Date()).toISOString();
   const eventHash = await sha256Hex(`cod-fallback-consent:${input.providerEventId}`);
+  if (!isScheduledCodFee(disclosure.codFeePkr)) return "NOT_RECORDED";
+  const tables = fallbackTables(disclosure.codFeePkr);
   try {
     const results = await db.batch([
-      db.prepare(`INSERT OR IGNORE INTO order_intent_cod_fallback_authorizations(intent_id,order_id,advance_total_pkr,cod_fee_pkr,cod_total_pkr,terms_version,disclosure_sha256,locale,consent_action,consent_event_sha256,authorized_at)
-        SELECT i.intent_id,i.order_id,?,?,?,?,?,?,?,?,? FROM order_confirmation_intents i
+      db.prepare(`INSERT OR IGNORE INTO ${tables.authorizations}(intent_id,order_id,advance_total_pkr,cod_fee_pkr,cod_total_pkr,terms_version,disclosure_sha256,locale,consent_action,consent_event_sha256,authorized_at)
+        SELECT i.intent_id,i.order_id,?,?,?,?,?,?,?,?,? FROM order_intents_priced i
         WHERE i.intent_id=? AND i.order_id=? AND i.workflow_version=? AND i.cod_enabled=1 AND i.advance_total_pkr=? AND i.cod_total_pkr=? AND i.cod_fee_pkr=?
           AND i.state IN ('PRESENTATION_PENDING','AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING') AND (i.deadline_at IS NULL OR i.deadline_at>?)`)
         .bind(disclosure.advanceTotalPkr, disclosure.codFeePkr, disclosure.codTotalPkr, disclosure.termsVersion, disclosure.sha256, disclosure.locale, input.consentAction, eventHash, nowIso,
@@ -39,7 +46,7 @@ export async function recordCodFallbackAuthorization(db: D1Database, input: { in
   } catch {
     return "NOT_RECORDED";
   }
-  const existing = await db.prepare("SELECT 1 AS yes FROM order_intent_cod_fallback_authorizations WHERE intent_id=? AND order_id=?").bind(input.intentId, input.orderId).first();
+  const existing = await db.prepare("SELECT 1 AS yes FROM order_intent_cod_authorizations_all WHERE intent_id=? AND order_id=?").bind(input.intentId, input.orderId).first();
   return existing ? "EXISTING" : "NOT_RECORDED";
 }
 
@@ -70,7 +77,7 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
   const rows = reminders.results ?? [];
   const remindersDelivered = rows.filter((row) => row.status === "SENT").length;
   const reasons = rows.map((row) => ({ stageMinutes: row.stage_minutes, status: row.status, reason: row.last_error }));
-  const authorization = await db.prepare("SELECT cod_total_pkr FROM order_intent_cod_fallback_authorizations WHERE intent_id=? AND order_id=?").bind(input.intentId, input.orderId).first<{ cod_total_pkr: number }>();
+  const authorization = await db.prepare("SELECT cod_total_pkr,cod_fee_pkr FROM order_intent_cod_authorizations_all WHERE intent_id=? AND order_id=?").bind(input.intentId, input.orderId).first<{ cod_total_pkr: number; cod_fee_pkr: number }>();
   if (remindersDelivered === 0) {
     await openOrderIntentReview(db, input.intentId, input.orderId, authorization ? "FALLBACK_NOT_DELIVERABLE" : "NO_REMINDER_DELIVERED", { remindersDelivered, reasons, fallbackAuthorized: Boolean(authorization) }, now);
     return { outcome: "REVIEW", remindersDelivered };
@@ -91,15 +98,16 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
 
   const nowIso = now.toISOString();
   const conversionId = crypto.randomUUID();
-  const converted = `EXISTS(SELECT 1 FROM order_intent_cod_fallback_conversions fc WHERE fc.conversion_id='${conversionId}')`;
+  const tables = fallbackTables(Number(authorization.cod_fee_pkr));
+  const converted = `EXISTS(SELECT 1 FROM ${tables.conversions} fc WHERE fc.conversion_id='${conversionId}')`;
   try {
     await db.batch([
-      db.prepare(`INSERT INTO order_intent_cod_fallback_conversions(conversion_id,intent_id,order_id,cod_total_pkr,reminders_delivered,converted_at)
-        SELECT ?,i.intent_id,i.order_id,a.cod_total_pkr,?,? FROM order_confirmation_intents i
-        JOIN order_intent_cod_fallback_authorizations a ON a.intent_id=i.intent_id AND a.order_id=i.order_id
+      db.prepare(`INSERT INTO ${tables.conversions}(conversion_id,intent_id,order_id,cod_total_pkr,reminders_delivered,converted_at)
+        SELECT ?,i.intent_id,i.order_id,a.cod_total_pkr,?,? FROM order_intents_priced i
+        JOIN ${tables.authorizations} a ON a.intent_id=i.intent_id AND a.order_id=i.order_id
         JOIN orders o ON o.id=i.order_id JOIN payments p ON p.order_id=o.id
         JOIN province_delivery_rates province ON province.province=o.province AND province.enabled=1
-        JOIN cod_configuration cfg ON cfg.id='default' AND cfg.enabled=1 AND cfg.fee_pkr=a.cod_fee_pkr AND cfg.revision IS i.cod_policy_revision
+        JOIN cod_configuration cfg ON cfg.id='default' AND cfg.enabled=1 AND ((cfg.fee_pkr=a.cod_fee_pkr AND cfg.revision IS i.cod_policy_revision) OR EXISTS(SELECT 1 FROM price_schedules ps WHERE ps.activated_at>=i.created_at))
           AND cfg.collection_policy_hash IS i.collection_policy_hash AND cfg.remittance_policy_hash IS i.remittance_policy_hash
         WHERE i.intent_id=? AND i.workflow_version=? AND i.state IN ('AWAITING_DECISION','ADVANCE_PENDING','COD_CONFIRM_PENDING')
           AND i.presented_at=? AND i.deadline_at=? AND i.deadline_at<=? AND i.cod_total_pkr=a.cod_total_pkr AND i.advance_total_pkr=a.advance_total_pkr
@@ -118,7 +126,7 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
       db.prepare(`UPDATE orders SET state='DETAILS_COMPLETED',updated_at=? WHERE id=? AND state='PAYMENT_PENDING' AND payment_status='PENDING' AND ${converted}`).bind(nowIso, input.orderId),
       db.prepare(`INSERT INTO cod_order_details(order_id,base_amount_pkr,cod_fee_pkr,quoted_total_pkr,policy_revision,collection_policy_hash,remittance_policy_hash,test_hold,status,created_at,updated_at)
         SELECT o.id,o.total_payable,a.cod_fee_pkr,a.cod_total_pkr,i.cod_policy_revision,i.collection_policy_hash,i.remittance_policy_hash,0,'COD_PENDING',?,?
-        FROM orders o JOIN order_confirmation_intents i ON i.order_id=o.id JOIN order_intent_cod_fallback_authorizations a ON a.intent_id=i.intent_id
+        FROM orders o JOIN order_intents_priced i ON i.order_id=o.id JOIN ${tables.authorizations} a ON a.intent_id=i.intent_id
         WHERE o.id=? AND i.intent_id=? AND o.state='DETAILS_COMPLETED' AND ${converted}`).bind(nowIso, nowIso, input.orderId, input.intentId),
       db.prepare(`UPDATE orders SET state='COD_PENDING',payment_status='COD_PENDING',updated_at=? WHERE id=? AND state='DETAILS_COMPLETED' AND payment_status='PENDING' AND ${converted}
         AND EXISTS(SELECT 1 FROM cod_order_details cod WHERE cod.order_id=orders.id AND cod.status='COD_PENDING')`).bind(nowIso, input.orderId),
@@ -126,7 +134,7 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
       // The consent is the customer's, given on the disclosed prompt; the audit names its source.
       db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
         SELECT ?,'COD_ORDER_CONFIRMED','CUSTOMER','ORDER',o.id,a.consent_event_sha256,json_object('orderId',o.id,'baseAmountPkr',cod.base_amount_pkr,'codFeePkr',cod.cod_fee_pkr,'totalPkr',cod.quoted_total_pkr,'policyRevision',cod.policy_revision,'admission','PUBLIC','testHold',0,'consentSource','COD_FALLBACK_AUTHORIZATION','termsVersion',a.terms_version,'authorizedAt',a.authorized_at,'conversionId',?),?
-        FROM orders o JOIN cod_order_details cod ON cod.order_id=o.id JOIN order_intent_cod_fallback_authorizations a ON a.order_id=o.id
+        FROM orders o JOIN cod_order_details cod ON cod.order_id=o.id JOIN ${tables.authorizations} a ON a.order_id=o.id
         WHERE o.id=? AND o.state='COD_PENDING' AND ${converted}`).bind(crypto.randomUUID(), conversionId, nowIso, input.orderId),
       db.prepare(`INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at)
         SELECT ?,'COD_FALLBACK_CONVERTED','SYSTEM','ORDER',?,?,?,? WHERE ${converted} AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.state='COD_PENDING')`)
@@ -141,7 +149,7 @@ export async function resolveDueIntentWithFallback(db: D1Database, input: { inte
     await openOrderIntentReview(db, input.intentId, input.orderId, "FALLBACK_CONVERSION_FAILED", { remindersDelivered, error: error instanceof Error ? error.message.slice(0, 120) : "UNKNOWN" }, now);
     return { outcome: "REVIEW", remindersDelivered };
   }
-  const done = await db.prepare("SELECT o.state FROM order_intent_cod_fallback_conversions fc JOIN orders o ON o.id=fc.order_id WHERE fc.conversion_id=?").bind(conversionId).first<{ state: string }>();
+  const done = await db.prepare("SELECT o.state FROM order_intent_cod_conversions_all fc JOIN orders o ON o.id=fc.order_id WHERE fc.conversion_id=?").bind(conversionId).first<{ state: string }>();
   if (done?.state === "COD_PENDING") return { outcome: "CONVERTED", remindersDelivered };
   // Authorized and warned, but no longer convertible (policy changed, hold, receipt race): an operator decides.
   const policy = await db.prepare(`SELECT 1 AS yes FROM order_confirmation_intents i JOIN cod_configuration cfg ON cfg.id='default' AND cfg.enabled=1 AND cfg.revision IS i.cod_policy_revision AND cfg.collection_policy_hash IS i.collection_policy_hash AND cfg.remittance_policy_hash IS i.remittance_policy_hash WHERE i.intent_id=?`).bind(input.intentId).first();

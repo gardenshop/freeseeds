@@ -27,7 +27,7 @@ export async function readIntentTimeline(db: D1Database, limit = 60): Promise<In
       (SELECT j.status||COALESCE(':'||j.last_error,'') FROM outbox_jobs j WHERE j.idempotency_key='order_fulfillment:'||o.id) AS fulfillment,
       (SELECT a.created_at FROM audit_log a WHERE a.entity_type='ORDER' AND a.entity_id=o.id AND a.action='ORDER_LABEL_GENERATED' ORDER BY a.created_at DESC LIMIT 1) AS label_generated_at,
       (SELECT 1 FROM audit_log d WHERE d.entity_type='ORDER' AND d.entity_id=o.id AND d.action='ORDER_LABEL_DELETED' LIMIT 1) AS label_deleted
-    FROM order_confirmation_intents i JOIN orders o ON o.id=i.order_id ORDER BY i.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
+    FROM order_intents_priced i JOIN orders o ON o.id=i.order_id ORDER BY i.created_at DESC LIMIT ?`).bind(Math.min(Math.max(1, limit), 200)).all<Row>()).results ?? [];
   if (!intents.length) return [];
   const ids = intents.map((r) => String(r.intent_id)), orderIds = intents.map((r) => String(r.order_id));
   const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
