@@ -79,11 +79,11 @@
         },
         "vegetable_list": {
           "type": "string",
-          "__example__": "‎Vegetables (subject to availability): Lettuce, Spinach, Carrot, Radish, Cherry Radish, Turnip, Cauliflower, Cabbage, Broccoli, Peas, Fenugreek, Coriander, Onion, Tomato, Chili, and Shimla Chili."
+          "__example__": "‎Subject to availability: Lettuce, Spinach, Carrot, Radish, Cherry Radish, Turnip, Cauliflower, Cabbage, Broccoli, Peas, Fenugreek, Coriander, Onion, Tomato, Chili, and Shimla Chili."
         },
         "flower_list": {
           "type": "string",
-          "__example__": "‎Flowers (subject to availability): Zinnia, Cosmos, Morning Glory, Portulaca, Vinca, Yellow Celosia, Phlox, Hollyhock, Gaillardia, Gazania, Wild Pansy, Nigella, Marigold, Sunflower."
+          "__example__": "‎Subject to availability: Zinnia, Cosmos, Morning Glory, Portulaca, Vinca, Yellow Celosia, Phlox, Hollyhock, Gaillardia, Gazania, Wild Pansy, Nigella, Marigold, Sunflower."
         }
       },
       "layout": {
@@ -98,8 +98,16 @@
             "media-size": "large"
           },
           {
+            "type": "TextSubheading",
+            "text": "‎Vegetable Seeds"
+          },
+          {
             "type": "TextCaption",
             "text": "${data.vegetable_list}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "‎Flower Seeds"
           },
           {
             "type": "TextCaption",

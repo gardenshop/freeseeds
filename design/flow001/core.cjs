@@ -109,8 +109,8 @@
             var price = cfg.offers[id].seedPkr;
             return { id: id, title: OFFER_TEXT[lang][id][0], description: OFFER_TEXT[lang][id][1], metadata: price ? T("Seeds Rs." + price, "بیج " + price + " روپے") : T("Seeds FREE", "بیج مفت"), image: (images && images[id]) || "" };
           }),
-          vegetable_list: T("Vegetables (subject to availability): " + VEGETABLES.en + ".", "سبزیاں (دستیابی کے مطابق): " + VEGETABLES.ur + "۔"),
-          flower_list: T("Flowers (subject to availability): " + flowerList("en") + ".", "پھول (دستیابی کے مطابق): " + flowerList("ur") + "۔")
+          vegetable_list: T("Subject to availability: " + VEGETABLES.en + ".", "دستیابی کے مطابق: " + VEGETABLES.ur + "۔"),
+          flower_list: T("Subject to availability: " + flowerList("en") + ".", "دستیابی کے مطابق: " + flowerList("ur") + "۔")
         };
       },
       FERTILIZER: function (s) {
@@ -298,7 +298,8 @@
     var screens = [
       screenDef("OFFER", T("Choose your seeds", "بیج منتخب کریں"), [
         { type: "RadioButtonsGroup", name: "offer", label: T("Seed offer", "بیج کی پیشکش"), required: true, "data-source": "${data.offers}", "media-size": "large" },
-        caption("${data.vegetable_list}"), caption("${data.flower_list}"),
+        { type: "TextSubheading", text: T("Vegetable Seeds", "سبزی کے بیج") }, caption("${data.vegetable_list}"),
+        { type: "TextSubheading", text: T("Flower Seeds", "پھولوں کے بیج") }, caption("${data.flower_list}"),
         footer(next, { offer: "${form.offer}" })
       ], sample.OFFER),
       screenDef("FERTILIZER", T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس"), [

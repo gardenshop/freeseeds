@@ -160,8 +160,8 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
           const price = prices.get(NATIVE_FLOW_OFFERS[id]) ?? 0;
           return { id, title: OFFER_TEXT[locale][id][0], description: OFFER_TEXT[locale][id][1], metadata: price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), image: OFFER_IMAGES[id] };
         }),
-        vegetable_list: T(`Vegetables (subject to availability): ${VEGETABLES.en}.`, `سبزیاں (دستیابی کے مطابق): ${VEGETABLES.ur}۔`),
-        flower_list: T(`Flowers (subject to availability): ${flowers}.`, `پھول (دستیابی کے مطابق): ${flowers}۔`)
+        vegetable_list: T(`Subject to availability: ${VEGETABLES.en}.`, `دستیابی کے مطابق: ${VEGETABLES.ur}۔`),
+        flower_list: T(`Subject to availability: ${flowers}.`, `دستیابی کے مطابق: ${flowers}۔`)
       };
     },
     FERTILIZER: async () => {
