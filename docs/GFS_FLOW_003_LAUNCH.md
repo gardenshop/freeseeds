@@ -65,3 +65,17 @@ The ad will be updated; the launch uses fertilizer Rs.350 and COD fee Rs.100. V2
 Text to change in `GFS_NC001_VIDEO` (primary text): the fertilizer line from 250 to 350 روپے, and add the COD fee line `کیش آن ڈیلیوری فیس: 100 روپے (صرف کیش آن ڈیلیوری پر)`. Check the welcome message and video for the same amounts.
 
 Isolated QA: database upgraded with 0080 and 0081, QA Worker version `d3a307da-5ef2-4840-b100-22e1310d7933`, code `c7a607c`. It covers the chat checkout on price schedule V1, not the native Flow. A first run was stopped and not counted: it reused synthetic numbers from an earlier run.
+
+## Final decision (owner, 2026-12-29): Rs.350 standard, Rs.250 honoured for existing ads
+
+Code `e3d694c`. Customers whose recorded first or latest ad click is from a listed ad are charged Rs.250 for fertilizer, in the Flow and in the chat checkout; everyone else pays Rs.350. Stored orders and quotes are unchanged. Unit tests 1565/1565, design 14/14, typecheck and lint clean.
+
+Setting, written at release together with `ACTIVATE V2` (D1 `configuration`, key `pricing.honoured_fertilizer`), then read back:
+
+```json
+{"pricePkr":250,"ads":["120255790574680054","120256745562890054","120256760658530054","120256998650140054","120257005291920054"],"until":null}
+```
+
+The IDs are the ads with click-to-WhatsApp customers in the newest 3,000 touch records (read 2026-12-29). When an ad's text states Rs.350, set `until` to that time: clicks before it keep Rs.250. A new ad ID pays Rs.350 without any change.
+
+Limits: a customer whose click Meta did not report (for example one who typed the number after seeing an ad) cannot be verified and pays Rs.350, shown before confirming. Only the first and latest clicks are kept.

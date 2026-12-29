@@ -898,3 +898,8 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-FLOW-003 (owner, 2026-12-29)
 
 - The owner approved the scoped production release once every mandatory gate passes. It is stopped: the running ad states fertilizer Rs.250 and the Flow Rs.350. Owner decision (2026-12-29): launch with the new prices after the ad is updated. Do not activate V2 until the running ad states Rs.350; do not edit ads without an instruction naming the ad and change. Gates, release order and rollback: `docs/GFS_FLOW_003_LAUNCH.md`.
+
+## GFS-HONOURED-AD-PRICE-001 (owner, 2026-12-29; permanent, protected)
+
+- Fertilizer is Rs.350 (V2). Customers from a listed ad that promised Rs.250 keep Rs.250, from the server-recorded ad click only, never from typed text or a client value. Stored orders and quotes never change.
+- The list is D1 `configuration` `pricing.honoured_fertilizer`; verify it by read-back before activating V2. Do not remove an ad from the list; set `until` when its text is updated. This supersedes the "V2 waits until the running ad states Rs.350" condition above.
