@@ -90,3 +90,9 @@ The offer page is back to the earlier layout: the three offers first, then the v
 - Dry run of both Workers with the local V2 configurations: PASS. The production-config parity check runs only at release from a clean checkout.
 - Not done: handset test, sending the Flow from the coexistence number, rollback rehearsal against the currently live commit. None of this is production acceptance.
 - Design requirements (17): 16 done, 1 partial (pictures of the seed packs are illustrations until real photographs exist).
+
+## Owner answers (2026-12-29)
+
+- Usage method added to the fertilizer screen (spray and flooding).
+- Bank Transfer stays in the payment wording; the owner will activate it. The method screen lists it once it is enabled.
+- The opening message no longer mentions delivery. This replaces the earlier open item about its wording.

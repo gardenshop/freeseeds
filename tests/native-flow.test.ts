@@ -325,7 +325,7 @@ async function walk(token: string, choice: { offer?: string; fertilizer?: boolea
   // The record's picture and text, the usage method, and two one-tap links.
   expect(fertilizerScreen.data.image?.length).toBeGreaterThan(1000);
   expect(fertilizerScreen.data.text).toMatch(/Micronutrients Fertilizer|مائیکرو نیوٹرینٹس فرٹیلائزر/);
-  expect(fertilizerScreen.data.usage).toMatch(/spray|اسپرے/);
+  expect(fertilizerScreen.data.usage).toMatch(/2–3 grams[\s\S]*every 15 days[\s\S]*20 litres|2 سے 3 گرام[\s\S]*15 دن[\s\S]*20 لیٹر/);
   for (const label of [fertilizerScreen.data.add_label, fertilizerScreen.data.skip_label]) expect(label?.length).toBeLessThanOrEqual(25);
   const provinces = await step("FERTILIZER", { fertilizer: choice.fertilizer === false ? "no" : "yes" });
   expect(provinces.screen).toBe("PROVINCE");

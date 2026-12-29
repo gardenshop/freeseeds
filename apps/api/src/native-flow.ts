@@ -75,8 +75,8 @@ function navItem(field: string, id: string, title: string, description = "", met
 
 export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: string } {
   return directed(locale, locale === "ur"
-    ? { body: "اپنے بیج منتخب کریں اور یہیں آرڈر کریں۔ سبزی یا پھول کے 5 پیکٹ مفت، مکس 10 پیکٹ 250 روپے۔ ڈلیوری چارجز صوبے کے مطابق ہیں۔", cta: "آرڈر کریں" }
-    : { body: "Choose your seeds and order here. 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250. Delivery charges apply by province.", cta: "Order now" }) as { body: string; cta: string };
+    ? { body: "اپنے بیج منتخب کریں اور یہیں آرڈر کریں۔ سبزی یا پھول کے 5 پیکٹ مفت، مکس 10 پیکٹ 250 روپے۔", cta: "آرڈر کریں" }
+    : { body: "Choose your seeds and order here. 5 vegetable or 5 flower seed packs are free; 10 mixed packs are Rs.250.", cta: "Order now" }) as { body: string; cta: string };
 }
 
 export async function nativeFlowTokenHash(token: string): Promise<string> {
@@ -171,7 +171,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
         image: FERTILIZER_IMAGE,
         text: T(`For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ ${m(price)}\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.`,
           `بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف ${m(price)}\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔`),
-        usage: T("How to use: spray it on your plants.", "استعمال کا طریقہ: پودوں پر اسپرے کریں۔"),
+        usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
         add_label: T(`Add it — ${m(price)}`, `شامل کریں — ${m(price)}`),
         skip_label: free ? T("Free Seeds Only", "صرف مفت بیج") : T("Seeds Only", "صرف بیج")
       };

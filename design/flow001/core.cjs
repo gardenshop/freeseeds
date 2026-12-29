@@ -119,7 +119,7 @@
           image: (images && images.FERTILIZER) || "",
           text: T("For bigger fruits & vegetables, and more vibrant flowers, use our Micronutrients Fertilizer!\n\n✅ " + m(price) + "\n✅ Bigger fruits & veggies\n✅ Better taste\n✅ More flowers 🌸\n\nWant to add it? Or continue with your seeds only.",
             "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"),
-          usage: T("How to use: spray it on your plants.", "استعمال کا طریقہ: پودوں پر اسپرے کریں۔"),
+          usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
           add_label: T("Add it — " + m(price), "شامل کریں — " + m(price)),
           skip_label: free ? T("Free Seeds Only", "صرف مفت بیج") : T("Seeds Only", "صرف بیج")
         };
@@ -305,7 +305,7 @@
       screenDef("FERTILIZER", T("Micronutrients Fertilizer", "مائیکرو نیوٹرینٹس"), [
         { type: "Image", src: "${data.image}", height: 300, "scale-type": "contain" },
         { type: "TextBody", text: "${data.text}" },
-        { type: "TextSubheading", text: "${data.usage}" },
+        { type: "TextBody", text: "${data.usage}" },
         { type: "EmbeddedLink", text: "${data.add_label}", "on-click-action": exchange({ fertilizer: "yes" }) },
         { type: "EmbeddedLink", text: "${data.skip_label}", "on-click-action": exchange({ fertilizer: "no" }) }
       ], sample.FERTILIZER),

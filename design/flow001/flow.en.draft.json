@@ -144,7 +144,7 @@
         },
         "usage": {
           "type": "string",
-          "__example__": "‎How to use: spray it on your plants."
+          "__example__": "‎How to use:\n‎Spray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\n‎Flooding: mix 3–4 grams in 20 litres of water and flood the plants."
         },
         "add_label": {
           "type": "string",
@@ -169,7 +169,7 @@
             "text": "${data.text}"
           },
           {
-            "type": "TextSubheading",
+            "type": "TextBody",
             "text": "${data.usage}"
           },
           {
