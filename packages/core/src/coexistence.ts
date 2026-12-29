@@ -104,7 +104,7 @@ export type ControlEvent =
   | { kind: "CLOSE"; at: string };
 
 export type ControlConfig = { humanWindowMs: number; autoResume: boolean };
-export const DEFAULT_CONTROL_CONFIG: ControlConfig = { humanWindowMs: 30 * 60 * 1000, autoResume: false };
+export const DEFAULT_CONTROL_CONFIG: ControlConfig = { humanWindowMs: 5 * 60 * 1000, autoResume: false };
 
 export type ControlOutcome = "APPLIED" | "DUPLICATE_ECHO" | "STALE_ECHO" | "CLOSED_NO_CHANGE" | "NO_CHANGE";
 

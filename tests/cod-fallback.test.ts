@@ -68,7 +68,7 @@ describe("Task087 COD fallback on migration 0061", () => {
     expect(orderIntentPaymentMessage("en", "FS-TEST-0001", 250, 375, 125)).toBe("*Order Details Confirmed!* ✅\nOrder: FS-TEST-0001\n\n*Choose your payment option.*\n\n🟢 *ADVANCE PAYMENT*\n*Rs.250*\nPay now.\n\n━━━━━━━━━━━━━━━\n\n🚚 *CASH ON DELIVERY*\n*Rs.375*\n*Includes Rs.125 Cash Collection Fee.*\nPay when you receive your parcel.");
     expect(orderIntentReminderText(20, "en", undefined, "10 minutes")).toBe("Reminder: 10 minutes left to confirm your order.");
     expect(orderIntentReminderText(20, "ur", undefined, "10 منٹ")).toContain("10 منٹ باقی");
-    expect(orderIntentStatusLine("en", "5 minutes", 250, 375)).toBe("⏳ 5 minutes left · Advance PKR 250 · COD PKR 375");
+    expect(orderIntentStatusLine("en", "5 minutes", 250, 375)).toBe("⏳ 5 minutes left · Advance Rs.250 · COD Rs.375");
     expect(orderIntentCodFallbackConfirmedText("SYN-1", 375, "en")).toContain("Pay only Rs.375");
     expect(orderIntentCodFallbackConfirmedText("SYN-1", 375, "ur")).toContain("375 روپے");
   });

@@ -37,3 +37,5 @@ Read `rules.md` before doing anything.
 - **GFS-NO-WAIT-TIMERS-001:** no automatic COD and no payment reminders; one recovery reply per 5 minutes. Full rule in `rules.md`.
 
 - **GFS-FLOW-CLOSE-001:** text-only welcome with accurate charges; truthful cancellation messages. Full rule in `rules.md`.
+
+- **GFS-FLOW-LIVE-ACCEPTANCE-001:** 5-minute pause after a staff reply; "Rs." in English; classify only proven test orders. Full rule in `rules.md`.

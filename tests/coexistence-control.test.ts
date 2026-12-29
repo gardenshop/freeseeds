@@ -64,7 +64,7 @@ describe("coexistence control persistence (synthetic)", () => {
     expect(summary.applied).toBe(1);
     const rec = await loadControl(db, ALLOWED);
     expect(rec.state).toBe("HUMAN_ACTIVE");
-    expect(rec.humanUntil).toBe(at(30));
+    expect(rec.humanUntil).toBe(at(5));
   });
 
   it("is exactly-once: a redelivered echo is a duplicate and changes nothing", async () => {
@@ -193,7 +193,7 @@ describe("inbound filter (synthetic)", () => {
   it("stays silent while a human owns the chat, but keeps a customer's media for receipt intake", async () => {
     sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id) VALUES(?,?)").run("c2", ALLOWED);
     await ingest(echoPayload("wamid.H1", 0));
-    const r = await filterInboundForCoexistence(env(), db, [inbound("t1"), { id: "img1", from: ALLOWED, kind: "media", payload: {} }], at(5));
+    const r = await filterInboundForCoexistence(env(), db, [inbound("t1"), { id: "img1", from: ALLOWED, kind: "media", payload: {} }], at(4));
     expect(r.suppressed).toEqual([{ id: "t1", outcome: "HUMAN_OWNED_NO_BOT_REPLY" }]);
     expect(r.kept.map((e) => e.id)).toEqual(["img1"]);
   });

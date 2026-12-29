@@ -1,4 +1,4 @@
-import { localizeUrduCurrency } from "./currency";
+import { localizeOutboundCurrency, localizeUrduCurrency } from "./currency";
 export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; contextMessageId?: string; referral?: { ctwaClid?: string; sourceId?: string; sourceType?: string; sourceUrl?: string; headline?: string; body?: string; platform?: string } };
 export type MediaResult = { mimeType: string; size: number; body: ArrayBuffer; mediaId: string };
 export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png"; filename?: string };
@@ -274,7 +274,7 @@ function normalizeMetaTimestamp(value:unknown):string|undefined{
 
 /** GFS-URDU-CURRENCY-001: every outbound text, caption, button, list row and template parameter passes the Urdu currency guard. */
 function withUrduCurrency(provider: WhatsAppProvider): WhatsAppProvider {
-  const L = localizeUrduCurrency;
+  const L = localizeOutboundCurrency;
   const wrapped: Record<string, (...args: never[]) => unknown> = {
     sendText: (to: string, body: string) => provider.sendText(to, L(body)),
     sendImage: (to: string, body: string, image: OutboundImage) => provider.sendImage(to, L(body), image),

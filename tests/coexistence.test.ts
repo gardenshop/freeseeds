@@ -74,9 +74,9 @@ describe("human takeover state machine (synthetic)", () => {
   it("C15: a staff echo moves the chat to HUMAN_ACTIVE and extends the window", () => {
     const a = applyControlEvent(newControlRecord(), { kind: "STAFF_ECHO", id: "e1", at: at(0) });
     expect(a.record.state).toBe("HUMAN_ACTIVE");
-    expect(a.record.humanUntil).toBe(at(30));
+    expect(a.record.humanUntil).toBe(at(5));
     const b = applyControlEvent(a.record, { kind: "STAFF_ECHO", id: "e2", at: at(10) });
-    expect(b.record.humanUntil).toBe(at(40));
+    expect(b.record.humanUntil).toBe(at(15));
   });
 
   it("a duplicate echo is idempotent and changes nothing", () => {
@@ -96,11 +96,11 @@ describe("human takeover state machine (synthetic)", () => {
 
   it("window expiry pauses (default) or resumes (opt-in); resume then first bot reply returns to BOT_ACTIVE", () => {
     const human = applyControlEvent(newControlRecord(), { kind: "STAFF_ECHO", id: "e1", at: at(0) }).record;
-    expect(applyControlEvent(human, { kind: "TICK", now: at(29) }).record.state).toBe("HUMAN_ACTIVE");
-    expect(applyControlEvent(human, { kind: "TICK", now: at(31) }).record.state).toBe("BOT_PAUSED");
-    const auto = applyControlEvent(human, { kind: "TICK", now: at(31) }, { ...DEFAULT_CONTROL_CONFIG, autoResume: true }).record;
+    expect(applyControlEvent(human, { kind: "TICK", now: at(4) }).record.state).toBe("HUMAN_ACTIVE");
+    expect(applyControlEvent(human, { kind: "TICK", now: at(6) }).record.state).toBe("BOT_PAUSED");
+    const auto = applyControlEvent(human, { kind: "TICK", now: at(6) }, { ...DEFAULT_CONTROL_CONFIG, autoResume: true }).record;
     expect(auto.state).toBe("BOT_RESUMED");
-    expect(applyControlEvent(auto, { kind: "BOT_REPLIED", at: at(32) }).record.state).toBe("BOT_ACTIVE");
+    expect(applyControlEvent(auto, { kind: "BOT_REPLIED", at: at(7) }).record.state).toBe("BOT_ACTIVE");
   });
 
   it("a closed conversation ignores every event", () => {

@@ -52,3 +52,13 @@ describe("GFS-URDU-CURRENCY-001", () => {
     expect(serialized).toContain("ایڈوانس 375 روپے");
   });
 });
+
+describe("English outbound currency (GFS-FLOW-LIVE-ACCEPTANCE-001)", () => {
+  it("writes Rs. for every PKR amount and leaves identifiers and Urdu handling alone", async () => {
+    const { localizeOutboundCurrency } = await import("../packages/core/src/currency");
+    expect(localizeOutboundCurrency("Pay PKR 600 to Garden Shop. Fee PKR125, total 700 PKR.")).toBe("Pay Rs.600 to Garden Shop. Fee Rs.125, total Rs.700.");
+    expect(localizeOutboundCurrency("Delivery Fee: PKR \u2066350\u2069")).toBe("Delivery Fee: Rs.\u2066350\u2069");
+    expect(localizeOutboundCurrency("Order FS-PKR2-9XZK, currency PKR.")).toBe("Order FS-PKR2-9XZK, currency PKR.");
+    expect(localizeOutboundCurrency("کل PKR 250")).toBe("کل 250 روپے");
+  });
+});

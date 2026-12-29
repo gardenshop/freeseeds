@@ -12,17 +12,17 @@ export type PaymentChoiceRecoveryCopyValues = {
 
 const DEFAULT_COPY: Record<PaymentChoiceRecoveryStageMinutes, Record<"en" | "ur", string>> = {
   15: {
-    en: "🌱 *Your Free Seeds Order Is Almost Ready!*\n\nOrder: {orderNumber}\nFree Vegetable Seeds (5 Packs): FREE\nDelivery Charges: PKR {deliveryFee}\n\nPlease choose Advance Payment or Cash on Delivery to continue.",
+    en: "🌱 *Your Free Seeds Order Is Almost Ready!*\n\nOrder: {orderNumber}\nFree Vegetable Seeds (5 Packs): FREE\nDelivery Charges: Rs.{deliveryFee}\n\nPlease choose Advance Payment or Cash on Delivery to continue.",
     ur: "🌱 *آپ کا فری بیجوں کا آرڈر تقریباً تیار ہے!*\n\nآرڈر: {orderNumber}\nفری سبزیوں کے بیج (5 پیک): فری\nڈیلیوری چارجز: {deliveryFee} روپے\n\nجاری رکھنے کے لیے ایڈوانس ادائیگی یا ڈلیوری پر ادائیگی منتخب کریں۔"
   },
   210: {
-    en: "⏳ *Your Free Seeds Order Is Still Awaiting Your Choice*\n\nOrder: {orderNumber}\nAmount including delivery: PKR {amount}\n\nChoose Advance Payment or Cash on Delivery. COD adds an extra PKR {codFee} cash collection fee.\n\nNeed help? Reply HELP.",
+    en: "⏳ *Your Free Seeds Order Is Still Awaiting Your Choice*\n\nOrder: {orderNumber}\nAmount including delivery: Rs.{amount}\n\nChoose Advance Payment or Cash on Delivery. COD adds an extra Rs.{codFee} cash collection fee.\n\nNeed help? Reply HELP.",
     ur: "⏳ *آپ کے فری بیجوں کے آرڈر کے لیے انتخاب ابھی باقی ہے*\n\nآرڈر: {orderNumber}\nڈیلیوری سمیت رقم: {amount} روپے\n\nایڈوانس ادائیگی یا ڈلیوری پر ادائیگی منتخب کریں۔ COD پر اضافی {codFee} روپے کیش کلیکشن فیس ہوگی۔\n\nمدد چاہیے؟ HELP لکھ کر بھیجیں۔"
   }
 };
 
 const NO_COD_FINAL_COPY: Record<"en" | "ur", string> = {
-  en: "⏳ *Your Free Seeds Order Is Still Awaiting Your Choice*\n\nOrder: {orderNumber}\nAmount including delivery: PKR {amount}\n\nChoose an available Advance Payment method.\n\nNeed help? Reply HELP.",
+  en: "⏳ *Your Free Seeds Order Is Still Awaiting Your Choice*\n\nOrder: {orderNumber}\nAmount including delivery: Rs.{amount}\n\nChoose an available Advance Payment method.\n\nNeed help? Reply HELP.",
   ur: "⏳ *آپ کے فری بیجوں کے آرڈر کے لیے انتخاب ابھی باقی ہے*\n\nآرڈر: {orderNumber}\nڈیلیوری سمیت رقم: {amount} روپے\n\nدستیاب ایڈوانس ادائیگی کا طریقہ منتخب کریں۔\n\nمدد چاہیے؟ HELP لکھ کر بھیجیں۔"
 };
 

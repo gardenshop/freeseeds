@@ -134,13 +134,13 @@ export function orderIntentPaymentCardBody(locale: OrderIntentLocale, orderNumbe
 /** One compact status line for a reminder: time left and both amounts. */
 export function orderIntentStatusLine(locale: OrderIntentLocale, remainingTime: string, advanceTotalPkr: number, codTotalPkr?: number): string {
   if (locale === "ur") return `⏳ ${remainingTime} باقی · ایڈوانس ${formatPkr("ur", advanceTotalPkr)}${codTotalPkr === undefined ? "" : ` · COD ${formatPkr("ur", codTotalPkr)}`}`;
-  return `⏳ ${remainingTime} left · Advance PKR ${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD PKR ${codTotalPkr}`}`;
+  return `⏳ ${remainingTime} left · Advance Rs.${advanceTotalPkr}${codTotalPkr === undefined ? "" : ` · COD Rs.${codTotalPkr}`}`;
 }
 
 export function orderIntentFallbackNotice(locale: OrderIntentLocale, codTotalPkr: number): string {
   return locale === "ur"
     ? `ادائیگی موصول نہ ہونے پر آرڈر ${formatPkr("ur", codTotalPkr)} کی ڈلیوری پر ادائیگی کے طور پر کنفرم ہو جائے گا۔`
-    : `If payment is not received in time, your order is confirmed as Cash on Delivery for PKR ${codTotalPkr}.`;
+    : `If payment is not received in time, your order is confirmed as Cash on Delivery for Rs.${codTotalPkr}.`;
 }
 
 /** Task123: concise consent offered in the T+10/T+20 reminders so a customer can accept the fallback before abandoning payment selection. */

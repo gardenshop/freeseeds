@@ -375,7 +375,7 @@ describe("Task056 one-tap COD inside the 30-minute workflow", () => {
       const deadline = intent().deadline_at;
       await sendReminder();
       expect(body()).toContain(locale === "ur" ? "COD 250 روپے" : "⏳");
-      expect(body()).toContain(locale === "ur" ? "ڈلیوری پر ادائیگی کے طور پر کنفرم" : "confirmed as Cash on Delivery for PKR 250");
+      expect(body()).toContain(locale === "ur" ? "ڈلیوری پر ادائیگی کے طور پر کنفرم" : "confirmed as Cash on Delivery for Rs.250");
       vi.setSystemTime(Date.now() + 20 * 60_000);
       expect(await expireDueOrderIntents(db, new Date(), { codFallbackEnabled: true })).toBe(1);
       expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toEqual({ state: "COD_PENDING", payment_status: "COD_PENDING" });
@@ -1846,15 +1846,15 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toEqual(["CONFIRM_ORDER"]);
     expect(body()).toContain("🛒 *Order Summary*");
     expect(body()).toContain("Free Vegetables Seeds (5 Packs): FREE");
-    expect(body()).toContain("Micronutrients Fertilizer (25g): PKR 75");
-    expect(body()).toContain("Delivery Fee: PKR 125");
-    expect(body()).toContain("*Order Total: PKR 200*");
+    expect(body()).toContain("Micronutrients Fertilizer (25g): Rs.75");
+    expect(body()).toContain("Delivery Fee: Rs.125");
+    expect(body()).toContain("*Order Total: Rs.200*");
     // The summary wording comes only from the published REVIEW content (here the seeded version).
     expect(body()).toContain("Please select your payment method below to continue.");
     expect(body()).not.toContain("Choose payment:");
-    expect(body()).not.toContain("additional PKR 125 collection fee");
+    expect(body()).not.toContain("additional Rs.125 collection fee");
     expect(body()).not.toContain("Advance total");
-    expect(body()).not.toContain("COD fee: PKR 125");
+    expect(body()).not.toContain("COD fee: Rs.125");
     expect(body()).not.toContain("COD total");
     expect(body()).not.toContain("Place Order");
     await inbound(tap("CONFIRM_ORDER"), "synthetic-public-confirm-order");
@@ -2131,7 +2131,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await inbound(tap("COD"));
     codEnabled = false;
     await inbound(tap("CHECK_ORDER"));
-    expect(body()).toContain("Total Payable: PKR 250");
+    expect(body()).toContain("Total Payable: Rs.250");
     await inbound(tap("PAY_JAZZCASH"));
     await callback([{ from: sender, id: "synthetic-disabled-cod-receipt", type: "image", image: { id: "synthetic-media", mime_type: "image/png" } }]);
     expect(conversation()?.state).toBe("COD_PENDING");
@@ -2158,13 +2158,13 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     await reachReview("en", true);
     expect(body()).toContain("🛒 *Order Summary*");
     expect(body()).toContain("Free Vegetables Seeds (5 Packs): FREE");
-    expect(body()).toContain("Micronutrients Fertilizer (25g): PKR 75");
-    expect(body()).toContain("Delivery Fee: PKR 125");
-    expect(body()).toContain("*Order Total: PKR 200*");
+    expect(body()).toContain("Micronutrients Fertilizer (25g): Rs.75");
+    expect(body()).toContain("Delivery Fee: Rs.125");
+    expect(body()).toContain("*Order Total: Rs.200*");
     // The summary wording comes only from the published REVIEW content (here the seeded version).
     expect(body()).toContain("Please select your payment method below to continue.");
     expect(body()).not.toContain("Choose payment:");
-    expect(body()).not.toContain("additional PKR 125 collection fee");
+    expect(body()).not.toContain("additional Rs.125 collection fee");
     expect(body()).not.toContain("COD total");
     const countBefore = Number((sqlite.prepare("SELECT COUNT(*) AS count FROM orders").get() as { count: number }).count);
     await inbound(tap("PLACE_ORDER"));
@@ -2218,7 +2218,7 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(body()).toContain("Order Number:");
     expect(body()).toContain("Payment Method: COD");
     expect(body()).toContain("Order Status: COD Confirmed/Pending Dispatch");
-    expect(body()).toContain("Total Payable: PKR 325");
+    expect(body()).toContain("Total Payable: Rs.325");
 
     const image = { from: sender, id: "synthetic-cod-receipt-image", timestamp: String(Math.floor(Date.now()/1000)), type: "image", image: { id: "synthetic-cod-media-id", mime_type: "image/png" } };
     const sentBeforeImage = sends.length;
@@ -2702,8 +2702,8 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
     const { order } = await pendingPaymentFixture();
     const details = (await getLatestOrderForWaId(db, sender, order.orderId))!;
     const formatted = formatCustomerOrderStatus({ ...details, state: "PAID", paymentStatus: "PAID", paymentReviewState: "COD_PAID", codQuotedTotalPkr: 250 }, locale);
-    expect(formatted).toContain(locale === "ur" ? "250 روپے" : "PKR 250");
-    expect(formatted).not.toContain("PKR 125");
+    expect(formatted).toContain(locale === "ur" ? "250 روپے" : "Rs.250");
+    expect(formatted).not.toContain("Rs.125");
     expect(formatted).not.toMatch(/packing has not started|پیکنگ شروع نہیں ہوئی/);
     expect(formatted).toContain(locale === "en" ? "Order Status: COD Paid" : "آرڈر کی حالت: COD ادا ہو گیا");
   });
@@ -2714,7 +2714,7 @@ describe("GFS-222 local advance and payment delivery repairs", () => {
     sqlite.prepare("UPDATE payments SET review_state='APPROVED',approved_amount=125,approved_by='SYNTHETIC',approved_at='2026-01-01' WHERE order_id=?").run(order.orderId);
     await inbound("CHECK_ORDER");
     expect(body()).toContain("Payment approved");
-    expect(body()).toContain("Total Payable: PKR 125");
+    expect(body()).toContain("Total Payable: Rs.125");
     expect(buttons()).toEqual(["CHECK_ORDER"]);
     expect(conversation()?.state).toBe("PAYMENT_PENDING");
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='PAYMENT_METHOD_SELECTED'").get()).toEqual({ count: 1 });

@@ -924,3 +924,10 @@ No production test runs during the freeze. Before any future authorized producti
 - A cancellation message matches the order: nothing created; unpaid order named as cancelled with no payment recorded; or recorded for review. Never claim an existing order was not created, or a payment refunded.
 - Production activation is approved once the critical tests pass.
 - Public since 2026-12-30 on the second number only (`NATIVE_FLOW_ENABLED=true`); record and rollback in `docs/STATUS.md`. Any further change needs its own tested release.
+
+## GFS-FLOW-LIVE-ACCEPTANCE-001 (owner, 2026-12-30; permanent)
+
+- A staff reply from the business phone pauses the bot in that chat for 5 minutes (was 30), renewed by each further reply. A closed conversation stays closed. There is no separate hold or release button; adding one needs its own release.
+- English customer messages write amounts as "Rs.250", never "PKR 250". Source wording and the outbound guard both follow this, so a hashed disclosure equals the text sent.
+- Test orders are classified only when the project records prove they were tests; an order is never marked as a test just because it came from the tester number.
+- The original number's welcome artwork (forbidden wording) is a separate pending task in `docs/BACKLOG.md`.

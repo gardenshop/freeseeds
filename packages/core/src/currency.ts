@@ -23,3 +23,14 @@ export function localizeUrduCurrency(text: string, force = false): string {
     .replace(new RegExp(String.raw`(?<![A-Za-z0-9-])(${AMOUNT})\s*(?:Rs\.|PKR)(?![A-Za-z0-9-])`, "g"), "$1 روپے")
     .replace(/(?<![A-Za-z0-9-])(?:Rs\.|PKR)(?![A-Za-z0-9-])/g, "روپے");
 }
+
+/**
+ * The one guard for outbound text (owner, GFS-FLOW-LIVE-ACCEPTANCE-001): English writes "Rs.250", never "PKR 250";
+ * text containing Urdu follows localizeUrduCurrency. Order numbers and identifiers are never touched.
+ */
+export function localizeOutboundCurrency(text: string): string {
+  if (!text || URDU_SCRIPT.test(text)) return localizeUrduCurrency(text);
+  return text
+    .replace(new RegExp(String.raw`(?<![A-Za-z0-9-])PKR[ \t]*(?=[\u2066-\u2068]?\d)`, "g"), "Rs.")
+    .replace(new RegExp(String.raw`(?<![A-Za-z0-9-])(${AMOUNT})[ \t]*PKR(?![A-Za-z0-9-])`, "g"), "Rs.$1");
+}
