@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { quoteOrder, OrderQuote, QuoteItem } from "./quote";
+import { orderChatWaIdSql } from "./order-status";
 import { configuredPaymentMethodNames } from "./payments";
 
 export const FertilizerDecision = z.enum(["ADD_FERTILIZER", "CONTINUE_WITHOUT_FERTILIZER"]);
@@ -123,7 +124,8 @@ export async function applyFertilizerDecision(db: D1Database, orderId: string, i
   if (!current.province || !current.offer_code) throw new Error("ORDER_COMMERCE_FIELDS_MISSING");
 
   // Re-read catalog and delivery authority for every decision; client totals are never used.
-  const quote = await quoteOrder(db, { productCode: current.offer_code, province: current.province, fertilizerSelected });
+  const chat = await db.prepare(`SELECT ${orderChatWaIdSql("c")} AS wa_id FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?`).bind(orderId).first<{ wa_id: string | null }>();
+  const quote = await quoteOrder(db, { productCode: current.offer_code, province: current.province, fertilizerSelected }, { waId: chat?.wa_id ?? undefined });
   const product = await db.prepare("SELECT id FROM products WHERE code=?").bind(quote.productCode).first<{ id: string }>();
   const now = new Date().toISOString();
   const auditId = `fertilizer_decision_${orderId}_${fertilizerSelected ? "add" : "continue"}`;

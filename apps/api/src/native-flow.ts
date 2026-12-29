@@ -1,7 +1,7 @@
 // GFS-FLOW-002. The native WhatsApp Flow: screens, server-side drafts, server-calculated prices and the one-time order.
 // The client never sends a price, and one Flow token creates at most one order. Screen ids and payload names are those of
 // design/flow001 (GFS-FLOW-001A). Payment instructions and the COD confirmation are sent by the caller.
-import { formatPkr, FlowSubmission, isScheduledCodFee, OrderCooldownError, persistFlowSubmission, quoteOrder, type MetaFlowPayload, type OrderIntentPersistence, type PaymentMethod } from "@gfs/core";
+import { formatPkr, FlowSubmission, honouredFertilizerPrice, isScheduledCodFee, OrderCooldownError, persistFlowSubmission, quoteOrder, type MetaFlowPayload, type OrderIntentPersistence, type PaymentMethod } from "@gfs/core";
 import { FERTILIZER_IMAGE, OFFER_IMAGES } from "./native-flow-assets.js";
 import { codFallbackDisclosure, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { ORDER_INTENT_VERSION } from "./order-intent.js";
@@ -140,8 +140,8 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
 
   const rates = async () => (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1 ORDER BY delivery_fee_pkr,CASE province WHEN 'Punjab' THEN 0 ELSE 1 END,province").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
   const seedPrices = async () => new Map(((await db.prepare("SELECT code,price_pkr FROM products WHERE enabled=1 AND code IN (?,?,?)").bind(...Object.values(NATIVE_FLOW_OFFERS)).all<{ code: string; price_pkr: number }>()).results ?? []).map((item) => [item.code, Number(item.price_pkr)]));
-  const fertilizerPrice = async () => Number((await db.prepare("SELECT price_pkr FROM products WHERE code='MICRO_NUTRIENTS_FERTILIZER' AND enabled=1").first<{ price_pkr: number }>())?.price_pkr ?? NaN);
-  const quote = async () => quoteOrder(db, { productCode: NATIVE_FLOW_OFFERS[draft.offer!], province: draft.province!, fertilizerSelected: draft.fertilizer === true });
+  const fertilizerPrice = async () => honouredFertilizerPrice(db, row.wa_id, Number((await db.prepare("SELECT price_pkr FROM products WHERE code='MICRO_NUTRIENTS_FERTILIZER' AND enabled=1").first<{ price_pkr: number }>())?.price_pkr ?? NaN));
+  const quote = async () => quoteOrder(db, { productCode: NATIVE_FLOW_OFFERS[draft.offer!], province: draft.province!, fertilizerSelected: draft.fertilizer === true }, { waId: row.wa_id });
   const codAllowed = Boolean(cfg.cod && isScheduledCodFee(cfg.cod.feePkr));
   const fee = codAllowed ? cfg.cod!.feePkr : 0;
   const note = (codTotal: number) => T(`⚠️ If payment is not made within 30 minutes, your order will be dispatched on Cash on Delivery with an additional ${m(fee)} cash collection fee. Total COD amount: ${m(codTotal)}.`,

@@ -79,7 +79,7 @@ async function persistLeadSubmission(db: D1Database, submission: FlowSubmission,
   const hasDynamicField = submission.productCode !== undefined || submission.province !== undefined || submission.fertilizerSelected !== undefined;
   const hasDynamicOrder = submission.productCode !== undefined && submission.province !== undefined;
   if (hasDynamicField && !hasDynamicOrder) throw new Error("DYNAMIC_ORDER_FIELDS_INCOMPLETE");
-  const quote = hasDynamicOrder ? await quoteOrder(db, { productCode: submission.productCode as string, province: submission.province as string, fertilizerSelected: submission.fertilizerSelected ?? false }) : undefined;
+  const quote = hasDynamicOrder ? await quoteOrder(db, { productCode: submission.productCode as string, province: submission.province as string, fertilizerSelected: submission.fertilizerSelected ?? false }, { waId: trustedWaId }) : undefined;
   const paymentConfiguration = quote ? undefined : await db.prepare("SELECT advance_amount_pkr FROM payment_configuration WHERE id=1").first<{ advance_amount_pkr?: number | null }>();
   const paymentAmount = quote ? quote.totalPayablePkr : paymentConfiguration?.advance_amount_pkr == null ? 0 : requirePaymentAmount(paymentConfiguration.advance_amount_pkr);
   if (options.orderIntent?.codFeePkr !== undefined && (!Number.isSafeInteger(options.orderIntent.codFeePkr) || options.orderIntent.codFeePkr < 0 || (options.orderIntent.codTotalPkr !== undefined && options.orderIntent.codTotalPkr !== paymentAmount + options.orderIntent.codFeePkr))) throw new Error("ORDER_INTENT_COD_QUOTE_MISMATCH");

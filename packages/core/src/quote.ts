@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { configuredPaymentMethodNames } from "./payments";
+import { honouredFertilizerPrice } from "./pricing";
 
 export const QuoteRequest = z.object({
   productCode: z.string().trim().min(1).max(100),
@@ -68,7 +69,8 @@ function configuredInteger(value: unknown, error: string): number {
   return number;
 }
 
-export async function quoteOrder(db: D1Database, input: QuoteRequest): Promise<OrderQuote> {
+/** `buyer` comes from the server (the verified WhatsApp sender), never from the request. */
+export async function quoteOrder(db: D1Database, input: QuoteRequest, buyer?: { waId?: string }): Promise<OrderQuote> {
   const request = QuoteRequest.parse(input);
   const province = normalizeProvince(request.province);
   const product = await db.prepare("SELECT id, code, name, price_pkr, fertilizer_price_pkr, enabled FROM products WHERE code=?").bind(request.productCode).first<ProductRow>();
@@ -86,11 +88,11 @@ export async function quoteOrder(db: D1Database, input: QuoteRequest): Promise<O
     const fertilizer = await db.prepare("SELECT code, name, price_pkr, enabled FROM products WHERE code=?").bind("MICRO_NUTRIENTS_FERTILIZER").first<{ code: string; name: string; price_pkr: number; enabled: number }>();
     if (fertilizer && fertilizer.code === "MICRO_NUTRIENTS_FERTILIZER") {
       if (Number(fertilizer.enabled) !== 1) throw new Error("FERTILIZER_DISABLED");
-      const fertilizerPrice = configuredInteger(fertilizer.price_pkr, "FERTILIZER_PRICE_INVALID");
+      const fertilizerPrice = await honouredFertilizerPrice(db, buyer?.waId, configuredInteger(fertilizer.price_pkr, "FERTILIZER_PRICE_INVALID"));
       items.push({ type: "FERTILIZER", code: fertilizer.code, name: fertilizer.name, quantity: 1, unitPricePkr: fertilizerPrice, lineTotalPkr: fertilizerPrice });
     } else {
       if (product.fertilizer_price_pkr === null || product.fertilizer_price_pkr === undefined) throw new Error("FERTILIZER_NOT_CONFIGURED");
-      const fertilizerPrice = configuredInteger(product.fertilizer_price_pkr, "FERTILIZER_PRICE_INVALID");
+      const fertilizerPrice = await honouredFertilizerPrice(db, buyer?.waId, configuredInteger(product.fertilizer_price_pkr, "FERTILIZER_PRICE_INVALID"));
       items.push({ type: "FERTILIZER", code: `${product.code}:FERTILIZER`, name: "Fertilizer", quantity: 1, unitPricePkr: fertilizerPrice, lineTotalPkr: fertilizerPrice });
     }
   }

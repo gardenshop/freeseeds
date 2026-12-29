@@ -429,6 +429,45 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(orderCount()).toBe(0);
   });
 
+  // GFS-HONOURED-AD-PRICE-001: customers from the ads that promised Rs.250 keep it; everyone else pays Rs.350.
+  const adClick = (source: string, at: string, waId = sender) => sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,source_id,source_type,inbound_event_id,received_at) VALUES (?,'FIRST',?,'ad',?,?)").run(waId, source, "synthetic-click-" + source, at);
+  const honour = (value: unknown) => sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,is_secret,updated_at) VALUES('pricing.honoured_fertilizer',?,'TEST',0,'2026-12-29')").run(typeof value === "string" ? value : JSON.stringify(value));
+  const offer = { pricePkr: 250, ads: ["synthetic-old-ad"], until: null };
+
+  for (const [name, setting, source, clickedAt, price] of [
+    ["a listed ad keeps Rs.250", offer, "synthetic-old-ad", "2026-12-28T10:00:00.000Z", 250],
+    ["another ad pays Rs.350", offer, "synthetic-new-ad", "2026-12-28T10:00:00.000Z", 350],
+    ["a click after the ad was updated pays Rs.350", { ...offer, until: "2026-12-28T00:00:00.000Z" }, "synthetic-old-ad", "2026-12-28T10:00:00.000Z", 350],
+    ["a broken setting charges the standard price", "not json", "synthetic-old-ad", "2026-12-28T10:00:00.000Z", 350]
+  ] as const) {
+    it("in the Flow, " + name, async () => {
+      await activate("V2");
+      honour(setting);
+      adClick(source, clickedAt);
+      const token = await openFlow("en");
+      await flowCall({ action: "INIT", flow_token: token });
+      const screen = await flowCall({ action: "data_exchange", screen: "OFFER", data: { offer: "MIXED10" }, flow_token: token });
+      expect(screen.data.options?.[0]?.description).toContain(String(price));
+      expect(screen.data.text).toContain(String(price));
+      await walk(token, { payment: "COD" });
+      expect(sqlite.prepare("SELECT fertilizer_fee,total_payable FROM orders").get()).toEqual({ fertilizer_fee: price, total_payable: 375 + price });
+      expect(sqlite.prepare("SELECT unit_price_pkr FROM order_items WHERE item_type='FERTILIZER'").get()).toEqual({ unit_price_pkr: price });
+    });
+  }
+
+  it("in the chat checkout, a listed ad keeps Rs.250 and others pay Rs.350", async () => {
+    await activate("V2");
+    honour(offer);
+    adClick("synthetic-old-ad", "2026-12-28T10:00:00.000Z");
+    await reachReview("en", true);
+    await inbound(tap("CONFIRM_ORDER"));
+    const other = "923001234599";
+    sqlite.prepare("INSERT INTO cooldown_exemptions(wa_id,reason,created_by,created_at) VALUES(?,'SYNTHETIC','TEST','2026-01-01')").run(other);
+    await reachReview("en", true, other);
+    await inbound(tap("CONFIRM_ORDER"), undefined, other);
+    expect(sqlite.prepare("SELECT fertilizer_fee FROM orders ORDER BY rowid").all()).toEqual([{ fertilizer_fee: 250 }, { fertilizer_fee: 350 }]);
+  });
+
   it("keeps a price quoted before the V2 activation, and applies the new one after it", async () => {
     await reachReview("en", true);
     await inbound(tap("CONFIRM_ORDER"));
