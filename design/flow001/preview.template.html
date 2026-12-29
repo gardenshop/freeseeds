@@ -63,7 +63,7 @@
   var live;
   var stage = document.getElementById("stage");
   function start() {
-    var flow = GFSFlow.flowJson(state.lang), endpoint = GFSFlow.createEndpoint(state.lang, IMAGES);
+    var flow = GFSFlow.flowJson(state.lang), endpoint = GFSFlow.createEndpoint(state.lang, IMAGES[state.lang]);
     live = { flow: flow, endpoint: endpoint, token: "preview", history: [], values: {} };
     live.current = endpoint.handle({ action: "INIT", flow_token: live.token });
   }
@@ -92,7 +92,8 @@
     };
     if (cta) cta.addEventListener("click", function () {
       if (response.screen === "RESULT") { start(); paint(); return; }
-      advance(read());
+      var data = read(); if (cta.dataset.field) data[cta.dataset.field] = cta.dataset.id;
+      advance(data);
     });
     el.querySelectorAll("button.opt").forEach(function (b) {
       b.addEventListener("click", function () { var data = {}; data[b.dataset.field] = b.dataset.id; advance(data); });
@@ -106,7 +107,7 @@
     stage.appendChild(el);
   }
   function paintAll() {
-    var flow = GFSFlow.flowJson(state.lang), endpoint = GFSFlow.createEndpoint(state.lang, IMAGES);
+    var flow = GFSFlow.flowJson(state.lang), endpoint = GFSFlow.createEndpoint(state.lang, IMAGES[state.lang]);
     var send = function (screen, data) { return endpoint.handle({ action: "data_exchange", screen: screen, data: data, flow_token: "gallery" }); };
     var list = [endpoint.handle({ action: "INIT", flow_token: "gallery" })];
     var values = { offer: "VEG5", fertilizer: "yes", province: "Punjab", payment: "ADVANCE", method: "JAZZCASH", fullName: "Sample Name", contactNumber: "03000000000", deliveryAddress: "House 1, Sample Street", nearbyPlace: "Sample Chowk", city: "Sample City" };

@@ -121,7 +121,7 @@
             "بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف " + m(price) + "\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔"),
           usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
           add_label: T("Add it — " + m(price), "شامل کریں — " + m(price)),
-          skip_label: free ? T("Free Seeds Only", "صرف مفت بیج") : T("Seeds Only", "صرف بیج")
+          skip_label: free ? T("🌱 Free Seeds Only", "🌱 صرف مفت بیج") : T("🌱 Seeds Only", "🌱 صرف بیج")
         };
       },
       PROVINCE: function () {
@@ -306,8 +306,9 @@
         { type: "Image", src: "${data.image}", height: 300, "scale-type": "contain" },
         { type: "TextBody", text: "${data.text}" },
         { type: "TextBody", text: "${data.usage}" },
-        { type: "EmbeddedLink", text: "${data.add_label}", "on-click-action": exchange({ fertilizer: "yes" }) },
-        { type: "EmbeddedLink", text: "${data.skip_label}", "on-click-action": exchange({ fertilizer: "no" }) }
+        { type: "EmbeddedLink", text: "${data.skip_label}", "on-click-action": exchange({ fertilizer: "no" }) },
+        // WhatsApp colours only the footer button and allows one per screen.
+        footer("${data.add_label}", { fertilizer: "yes" })
       ], sample.FERTILIZER),
       screenDef("PROVINCE", T("Delivery province", "صوبہ منتخب کریں"), [nav("province", "${data.label}", "${data.description}", "${data.items}")], sample.PROVINCE),
       screenDef("DETAILS", T("Delivery details", "ڈلیوری کی تفصیل"), [
@@ -350,7 +351,10 @@
     var bind = function (v) { var m = /^\$\{data\.(\w+)\}$/.exec(v); return m ? data[m[1]] : v; };
     var footer = "", body = screen.layout.children.map(function (c) {
       if (c.visible !== undefined && !bind(c.visible)) return "";
-      if (c.type === "Footer") { footer = '<button type="button" class="cta">' + esc(bind(c.label)) + "</button>"; return ""; }
+      if (c.type === "Footer") {
+        var sent = c["on-click-action"].payload || {};
+        footer = '<button type="button" class="cta"' + (sent.fertilizer === "yes" ? ' data-field="fertilizer" data-id="yes"' : "") + ">" + esc(bind(c.label)) + "</button>"; return "";
+      }
       if (/^Text(Heading|Subheading|Body|Caption)$/.test(c.type)) return '<p class="' + c.type + '" dir="auto">' + esc(bind(c.text)) + "</p>";
       if (c.type === "Image") return '<img class="pic" alt="" src="data:image/jpeg;base64,' + bind(c.src) + '">';
       if (c.type === "EmbeddedLink") {

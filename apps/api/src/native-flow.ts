@@ -153,12 +153,12 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
       const flowers = FLOWERS.map((item) => item[locale === "ur" ? 1 : 0]).join(locale === "ur" ? "، " : ", ");
       const offer = (id: Offer) => {
         const price = prices.get(NATIVE_FLOW_OFFERS[id]) ?? 0;
-        return navItem("offer", id, OFFER_TEXT[locale][id][0], price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), OFFER_TEXT[locale][id][1], OFFER_IMAGES[id]);
+        return navItem("offer", id, OFFER_TEXT[locale][id][0], price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), OFFER_TEXT[locale][id][1], OFFER_IMAGES[locale][id]);
       };
       return {
         offers: (Object.keys(NATIVE_FLOW_OFFERS) as Offer[]).map((id) => {
           const price = prices.get(NATIVE_FLOW_OFFERS[id]) ?? 0;
-          return { id, title: OFFER_TEXT[locale][id][0], description: OFFER_TEXT[locale][id][1], metadata: price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), image: OFFER_IMAGES[id] };
+          return { id, title: OFFER_TEXT[locale][id][0], description: OFFER_TEXT[locale][id][1], metadata: price ? T(`Seeds Rs.${price}`, `بیج ${price} روپے`) : T("Seeds FREE", "بیج مفت"), image: OFFER_IMAGES[locale][id] };
         }),
         vegetable_list: T(`Subject to availability: ${VEGETABLES.en}.`, `دستیابی کے مطابق: ${VEGETABLES.ur}۔`),
         flower_list: T(`Subject to availability: ${flowers}.`, `دستیابی کے مطابق: ${flowers}۔`)
@@ -173,7 +173,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
           `بڑے پھل اور سبزیاں، اور زیادہ پھول پانے کے لیے ہمارا مائیکرو نیوٹرینٹس فرٹیلائزر استعمال کریں۔\n\n✅ صرف ${m(price)}\n✅ بڑے پھل اور سبزیاں\n✅ بہتر ذائقہ\n✅ زیادہ پھول 🌸\n\nشامل کرنا چاہیں؟ یا صرف بیج کے ساتھ جاری رکھیں۔`),
         usage: T("How to use:\nSpray: mix 2–3 grams in 1–2 litres of water and spray every 15 days.\nFlooding: mix 3–4 grams in 20 litres of water and flood the plants.", "استعمال کا طریقہ:\nاسپرے: 2 سے 3 گرام 1 سے 2 لیٹر پانی میں ملا کر ہر 15 دن بعد اسپرے کریں۔\nپانی کے ساتھ: 3 سے 4 گرام 20 لیٹر پانی میں ملا کر پودوں کو پانی دیں۔"),
         add_label: T(`Add it — ${m(price)}`, `شامل کریں — ${m(price)}`),
-        skip_label: free ? T("Free Seeds Only", "صرف مفت بیج") : T("Seeds Only", "صرف بیج")
+        skip_label: free ? T("🌱 Free Seeds Only", "🌱 صرف مفت بیج") : T("🌱 Seeds Only", "🌱 صرف بیج")
       };
     },
     PROVINCE: async () => ({ label: T("Select your province", "اپنا صوبہ منتخب کریں"), description: SHOP[locale], items: (await rates()).map((item) => navItem("province", item.province, prov(item.province), "", T("Delivery ", "ڈلیوری ") + m(Number(item.delivery_fee_pkr)))) }),
