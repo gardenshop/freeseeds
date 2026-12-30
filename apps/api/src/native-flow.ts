@@ -17,9 +17,10 @@ export type NativeFlowCod = { feePkr: number; revision: string; collectionPolicy
 export type NativeFlowConfig = { cod?: NativeFlowCod; methods: ReadonlyArray<PaymentMethod>; codFallbackActive: boolean };
 
 /** Off unless switched on. Each WhatsApp account has its own published Flow per language. */
-export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both", string>>> };
-export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; NATIVE_FLOW_ID_BI?: string; NATIVE_FLOW_COEX_ID_BI?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
+export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; video?: "OFF" | "TESTER_ONLY" | "PUBLIC"; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both", string>>> };
+export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; NATIVE_FLOW_ID_BI?: string; NATIVE_FLOW_COEX_ID_BI?: string; VIDEO_WELCOME_ENABLED?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
   return {
+    video: env.VIDEO_WELCOME_ENABLED === "true" ? "PUBLIC" : env.VIDEO_WELCOME_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     mode: env.NATIVE_FLOW_ENABLED === "true" ? "PUBLIC" : env.NATIVE_FLOW_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     tester: env.COD_TESTER_WA_ID,
     ids: { PRIMARY: { en: env.NATIVE_FLOW_ID_EN, ur: env.NATIVE_FLOW_ID_UR, both: env.NATIVE_FLOW_ID_BI }, COEX: { en: env.NATIVE_FLOW_COEX_ID_EN, ur: env.NATIVE_FLOW_COEX_ID_UR, both: env.NATIVE_FLOW_COEX_ID_BI } }
@@ -97,6 +98,36 @@ export function nativeFlowWelcomeMessage(fromAd: boolean): { body: string; cta: 
     ? `${lines("\u200E", ["Tap below to place your order."])}\n${lines("\u200F", ["آرڈر کرنے کے لیے نیچے بٹن دبائیں۔"])}`
     : `${lines("\u200E", ["🌱 Welcome to Garden Shop!", "Select your seeds and place your order. Delivery charges apply."])}\n\n${lines("\u200F", ["🌱 گارڈن شاپ میں خوش آمدید!", "اپنے پسندیدہ بیج منتخب کریں اور آرڈر کریں۔ ڈیلیوری چارجز لاگو ہوں گے۔"])}`;
   return { body, cta: "Order Now | آرڈر کریں" };
+}
+
+/** GFS-WA-VIDEO-ASSISTED-ORDERING-001. Off unless switched on; the tester mode admits the registered tester only. */
+export function videoWelcomeAdmits(settings: NativeFlowSettings, waId: string): boolean {
+  return Boolean(settings.video) && settings.video !== "OFF" && nativeFlowAdmits({ ...settings, mode: settings.video! }, waId);
+}
+
+/** The buttons start an order without the video being watched. Titles stay within WhatsApp's 20 characters. */
+export function videoWelcomeMessage(): { body: string; buttons: Array<{ id: string; title: string }> } {
+  const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
+  return {
+    body: `${lines("\u200F", ["🌱 گارڈن شاپ میں خوش آمدید!", "آرڈر کا طریقہ ویڈیو میں دیکھیں، یا ابھی زبان چن کر آرڈر شروع کریں۔ ڈیلیوری چارجز لاگو ہوں گے۔"])}\n\n${lines("\u200E", ["Watch how to order, or choose your language to start now. Delivery charges apply."])}`,
+    buttons: [{ id: "WELCOME_UR", title: "اردو میں آرڈر کریں" }, { id: "WELCOME_EN", title: "Order in English" }, { id: "WELCOME_HELP", title: "مدد چاہیے" }]
+  };
+}
+
+export const VIDEO_HELP_REPLY = "\u200Fہماری ٹیم آپ کو اسی چیٹ میں جواب دے گی۔ اپنا سوال لکھیں۔\n\u200EOur team will reply to you here. Please type your question.";
+
+/** The approved guide video, held in private storage and checked before use. */
+export const WELCOME_VIDEO = { key: "welcome/order-guide-7303b53e7d44.mp4", sha256: "7303b53e7d449611addf7e725bbc28e5f9470ac740d334be900d608fafef24a6" };
+
+export async function welcomeVideo(bucket: R2Bucket, video = WELCOME_VIDEO): Promise<{ body: ArrayBuffer; mimeType: "video/mp4"; filename: string } | undefined> {
+  try {
+    const body = await (await bucket.get(video.key))?.arrayBuffer();
+    if (!body) return undefined;
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return digest === video.sha256 ? { body, mimeType: "video/mp4", filename: "order-guide.mp4" } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** True only for a referral from an ad recorded in the last day; the webhook stores nothing else, so unknown is direct. */

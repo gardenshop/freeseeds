@@ -969,3 +969,17 @@ No production test runs during the freeze. Before any future authorized producti
 - A city that belongs to another province is questioned once; the typed address and chosen province are never changed by the system.
 - After the invitation, a different text, voice note or sticker gets one short pointer to the Order Now button per five minutes; repeats stay silent with a recorded reason; `START` sends the invitation again. Human takeover is unchanged.
 - The API Worker is placed next to its D1 primary (`placement.region`). Check the `Cf-Placement` header and measured reply times after a release.
+
+## GFS-WA-VIDEO-ASSISTED-ORDERING-001 (owner, GFS-COEX-037, 2026-12-30; candidate, live only after exact approval)
+
+- The guide video is published only after the owner approves the video itself; a release also needs exact commit and bundle hashes. `VIDEO_WELCOME_ENABLED` is off unless `TESTER_ONLY` or `true`.
+- Once per new customer's ordering journey, never repeated; customers can order without watching. A missing video or failed upload never blocks the welcome.
+- The video states live prices and delivery. A price or flow change turns it off until a new approved video replaces it (new hash, new R2 key).
+- No real customer data in the video. It never redirects to another ordering flow.
+
+## GFS-WA-NO-SILENT-FAILURE-001 (owner, GFS-COEX-037, 2026-12-30; permanent)
+
+- Every customer message ends in a reply or a recorded reason shown in Admin in plain words. A quiet period or staff takeover is never hidden.
+- Audits report only what records show; the form-closed message and repeated button taps are not counted as unanswered.
+- Never enable paid messaging to clear a waiting chat; staff answer from the Business app.
+- Record: `docs/GFS_COEX_037_VIDEO_ORDERING_AND_REPLY_AUDIT.md`.

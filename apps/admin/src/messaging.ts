@@ -6,7 +6,28 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ChatRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; lastInboundAt: string | null; labels: string[] };
 export type BlockRow = { id: string; waId: string; sender: string; orderNumber: string | null; kind: string; reason: string; createdAt: string };
-export type MessagingView = { usage: FreeServiceUsage[]; blocked: BlockRow[]; blockedCount: number; chats: ChatRow[] };
+export type WaitingRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; at: string; reason: string; staffReplied: boolean };
+export type MessagingView = { usage: FreeServiceUsage[]; blocked: BlockRow[]; blockedCount: number; chats: ChatRow[]; waiting: WaitingRow[] };
+
+// GFS-WA-NO-SILENT-FAILURE-001: every customer message without a reply is listed with its reason in plain words.
+const REASONS: Record<string, string> = {
+  COEX_HUMAN_OWNED_NO_BOT_REPLY: "Staff had just replied, so the bot stayed quiet. Please answer from the Business app",
+  COEX_HUMAN_OWNED_NO_AUTOMATED_SEND: "Staff had just replied, so the bot stayed quiet. Please answer from the Business app",
+  FREE_QUOTA_PAID_USAGE_SEEN: "Free monthly allowance used up on this number. Reply from the Business app",
+  FREE_QUOTA_EXHAUSTED: "Free monthly allowance used up. Reply from the Business app",
+  WHATSAPP_SERVICE_WINDOW_CLOSED: "24-hour window expired",
+  WHATSAPP_INBOUND_MESSAGE_STALE: "Message arrived too late for a free reply",
+  NATIVE_FLOW_INVITE_OUTSTANDING: "Order button already sent minutes ago (greeting limit)",
+  UNSUPPORTED_GUIDANCE_RECENTLY_SENT: "Voice note or sticker after guidance was just sent",
+  UNRESOLVED_UNSUPPORTED_MESSAGE: "Voice note or unsupported message",
+  RECOVERY_REPLY_RECENTLY_SENT: "Repeated message inside five minutes",
+  SUPERSEDED_BY_CONCURRENT_MESSAGE: "Another message from the customer was handled instead",
+  OUTDATED_BUTTON_WITHOUT_ORDER: "Old button tapped",
+  DURABLE_SENDER_ADMISSION_LIMIT: "Too many messages in a short time"
+};
+export const waitingReason = (code: string): string => REASONS[code] ?? (code.startsWith("FREE_") ? "Free reply not proven (" + code + ")" : "Other: " + code);
+const answered = (outcome: string) => /^(RESPONSE_|PROCESSED_)/.test(outcome) || ["RECEIVED", "ELIGIBLE_RESPONSE_ATTEMPTED"].includes(outcome);
+const identity = async (waId: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(waId.replace(/^\+/, ""))))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 const pkt = (value: string | number) => new Date(value).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const left = (until: number, now: number) => `${Math.floor((until - now) / 3_600_000)}h ${Math.floor(((until - now) % 3_600_000) / 60_000)}m`;
@@ -51,7 +72,26 @@ export async function messagingView(db: D1Database, now = new Date()): Promise<M
     return { waId: row.wa_id, sender, step: row.state, lastInboundAt: row.last_inbound_at,
       labels: chatLabels({ lastInboundAt: row.last_inbound_at, stateData: row.state_data, blocked: blockedChats.has(row.wa_id), human: human.has(row.wa_id.replace(/\D/g, "")), exhausted: meter.used >= meter.cap || meter.paidSeen, now: at }) };
   });
-  return { usage, blocked: blocked.map((row) => ({ id: row.id, waId: row.wa_id, sender: row.sender, orderNumber: row.order_number, kind: row.kind, reason: row.reason.replace("FREE_MESSAGE_BLOCKED:", ""), createdAt: row.created_at })), blockedCount: Number(total[0]?.n ?? 0), chats };
+  // The newest accounting rows only, read in insertion order: no scan and no per-chat query. A repeated button tap is
+  // silent by design and is not listed.
+  const accounted = await read<{ recipient_hash: string | null; outcome: string; reason_code: string; received_at: string }>(() =>
+    db.prepare("SELECT recipient_hash,outcome,reason_code,received_at FROM whatsapp_lead_accounting ORDER BY rowid DESC LIMIT 500").all());
+  const latest = new Map<string, { outcome: string; reason_code: string; received_at: string }>();
+  for (const row of accounted) {
+    if (!row.recipient_hash) continue;
+    const held = latest.get(row.recipient_hash);
+    if (!held || row.received_at > held.received_at) latest.set(row.recipient_hash, row);
+  }
+  const echoes = new Map((await read<{ wa_id: string; last_echo_at: string | null }>(() => db.prepare(`SELECT wa_id,last_echo_at FROM coex_conversation_control WHERE wa_id IN (${marks})`).bind(...ids.map((id) => id.replace(/\D/g, ""))).all())).map((row) => [row.wa_id, row.last_echo_at]));
+  const waiting: WaitingRow[] = [];
+  for (const row of rows) {
+    const last = latest.get(await identity(row.wa_id));
+    if (!last || answered(last.outcome) || ["DUPLICATE_BUTTON_TAP", "NATIVE_FLOW_ALREADY_CONFIRMED"].includes(last.reason_code) || Date.parse(last.received_at) < at - DAY_MS) continue;
+    const echo = echoes.get(row.wa_id.replace(/\D/g, ""));
+    waiting.push({ waId: row.wa_id, sender: channels.get(row.wa_id) ?? "PRIMARY", step: row.state, at: last.received_at, reason: waitingReason(last.reason_code), staffReplied: Boolean(echo && echo >= last.received_at) });
+  }
+  waiting.sort((a, b) => Number(a.staffReplied) - Number(b.staffReplied) || b.at.localeCompare(a.at));
+  return { waiting, usage, blocked: blocked.map((row) => ({ id: row.id, waId: row.wa_id, sender: row.sender, orderNumber: row.order_number, kind: row.kind, reason: row.reason.replace("FREE_MESSAGE_BLOCKED:", ""), createdAt: row.created_at })), blockedCount: Number(total[0]?.n ?? 0), chats };
 }
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -65,6 +105,7 @@ export function messagingPageHtml(view: MessagingView, csrfToken: string): strin
 <nav><a href="/">Admin home</a> | <a href="/orders">Orders</a></nav><h1>Messaging</h1><p>Paid messaging is off. A message that could be charged is not sent; reply to it from the WhatsApp Business app.</p>
 <ul>${usage}</ul>
 <h2>PAID BLOCKED <span class="count">(${view.blockedCount})</span></h2><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Order</th><th>Message</th><th>Reason</th><th></th></tr></thead><tbody>${blocked || '<tr><td colspan="7">Nothing waiting.</td></tr>'}</tbody></table>
+<h2>Waiting for a reply <span class="count">(${view.waiting.filter((w) => !w.staffReplied).length})</span></h2><p>Last 24 hours, among the 100 most recent chats.</p><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Step</th><th>Why no reply</th><th>Staff replied since</th></tr></thead><tbody>${view.waiting.map((w) => `<tr><td>${esc(pkt(w.at))}</td><td>${esc(w.waId)}</td><td>${number(w.sender)}</td><td>${esc(w.step)}</td><td>${esc(w.reason)}</td><td>${w.staffReplied ? "Yes" : "No"}</td></tr>`).join("") || '<tr><td colspan="6">Nobody is waiting.</td></tr>'}</tbody></table>
 <h2>Recent chats</h2><table><thead><tr><th>Customer</th><th>Number</th><th>Step</th><th>Last message (PKT)</th><th>Labels</th></tr></thead><tbody>${chats}</tbody></table>
 <script>const csrf=${JSON.stringify(csrfToken)};for(const button of document.querySelectorAll('button[data-id]'))button.onclick=async()=>{button.disabled=true;const r=await fetch('/api/messaging/blocks/'+encodeURIComponent(button.dataset.id)+'/handled',{method:'POST',headers:{'X-CSRF-Token':csrf}});if(r.ok)button.closest('tr').remove();else button.disabled=false}</script></body></html>`;
 }

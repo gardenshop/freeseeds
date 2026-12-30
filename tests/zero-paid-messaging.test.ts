@@ -115,3 +115,32 @@ describe("blocked queue and labels", () => {
     expect(all.map((l) => l.replace(/ until .*/, ""))).toEqual(["FREE AD WINDOW", "WINDOW EXPIRED", "PAID BLOCKED", "MANUAL REPLY", "VOICE MESSAGE"]);
   });
 });
+
+// GFS-WA-NO-SILENT-FAILURE-001.
+describe("waiting for a reply", () => {
+  const hash = async (text: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  let n = 0;
+  const account = async (waId: string, outcome: string, reasonCode: string, at = new Date(NOW.getTime() - 60_000)) => {
+    sqlite.prepare("INSERT INTO whatsapp_lead_accounting(inbound_event_hash,recipient_hash,outcome,reason_code,received_at,updated_at) VALUES(?,?,?,?,?,?)")
+      .run(await hash(`synthetic-${++n}`), await hash(waId), outcome, reasonCode, at.toISOString(), at.toISOString());
+  };
+  const waiting = async () => (await messagingView(db, NOW)).waiting;
+
+  it("lists an unanswered chat with its reason in plain words, and nothing that was answered", async () => {
+    await account(A, "RESPONSE_ACCEPTED", "RESPONSE_ACCEPTED");
+    await account(B, "SUPPRESSED_FREE_MESSAGE", "FREE_QUOTA_EXHAUSTED");
+    expect(await waiting()).toMatchObject([{ waId: B, sender: "COEX", reason: "Free monthly allowance used up. Reply from the Business app", staffReplied: false }]);
+    expect(messagingPageHtml(await messagingView(db, NOW), "a".repeat(64))).toContain("Waiting for a reply");
+  });
+  it("leaves out button repeats, the form-closed message and chats older than a day, and marks a staff reply", async () => {
+    await account(A, "SUPPRESSED_DUPLICATE_OPENING", "NATIVE_FLOW_ALREADY_CONFIRMED");
+    expect(await waiting()).toEqual([]);
+    await account(A, "UNRESOLVED_NO_RESPONSE", "DUPLICATE_BUTTON_TAP", new Date(NOW.getTime() - 30_000));
+    expect(await waiting()).toEqual([]);
+    await account(B, "UNRESOLVED_NO_RESPONSE", "SOME_NEW_CODE", new Date(NOW.getTime() - 25 * 3_600_000));
+    expect(await waiting()).toEqual([]);
+    await account(B, "UNRESOLVED_NO_RESPONSE", "SOME_NEW_CODE");
+    sqlite.prepare("INSERT INTO coex_conversation_control(wa_id,state,last_echo_at,updated_at) VALUES(?,'BOT_ACTIVE',?,?)").run(B, NOW.toISOString(), NOW.toISOString());
+    expect(await waiting()).toMatchObject([{ reason: "Other: SOME_NEW_CODE", staffReplied: true }]);
+  });
+});

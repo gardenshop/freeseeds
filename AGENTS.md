@@ -44,3 +44,5 @@ Read `rules.md` before doing anything.
 - **GFS-SMART-REMINDER-001:** one reminder, free ad window only, A/B for three days, off unless `reminder.smart` turns it on. Full rule in `rules.md`.
 - **GFS-LEAD-FUNNEL-001:** record observable form steps without customer data; never claim the unobservable; no cohort takes the form away. Full rule in `rules.md`.
 - **GFS-FLOW-003 corrections:** Flow closes on Confirm Order; only enabled payment methods are named; one follow-up pointer per five minutes. Full rule in `rules.md`.
+- **GFS-WA-VIDEO-ASSISTED-ORDERING-001:** guide video welcome is off until the owner approves video and release; sent once, never blocks ordering. Full rule in `rules.md`.
+- **GFS-WA-NO-SILENT-FAILURE-001:** every customer message gets a reply or a reason visible in Admin; never pay to clear it. Full rule in `rules.md`.

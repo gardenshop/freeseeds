@@ -1,7 +1,7 @@
 import { localizeOutboundCurrency, localizeUrduCurrency } from "./currency";
 export type InboundEvent = { id: string; from: string; kind: "text" | "interactive" | "flow" | "media" | "unsupported"; payload: unknown; providerTimestamp?: string; contextMessageId?: string; referral?: { ctwaClid?: string; sourceId?: string; sourceType?: string; sourceUrl?: string; headline?: string; body?: string; platform?: string } };
 export type MediaResult = { mimeType: string; size: number; body: ArrayBuffer; mediaId: string };
-export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png"; filename?: string };
+export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png" | "video/mp4"; filename?: string };
 export type InteractiveButton = { id: string; title: string };
 export type TemplateLanguageCode = "en_US" | "en" | "ur";
 
@@ -101,9 +101,10 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     this.assertRecipient(to);
     const replies = buttons.slice(0, 3).map((button) => ({ type: "reply", reply: button }));
     const imageHash = image ? await this.imageFingerprint(image) : undefined;
-    const identity = { messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "button", ...(imageHash ? { header: { type: "image", sha256: imageHash } } : {}), body: { text: body }, action: { buttons: replies } } };
+    const identity = { messaging_product: "whatsapp", to, type: "interactive", interactive: { type: "button", ...(imageHash ? { header: { type: image!.mimeType === "video/mp4" ? "video" : "image", sha256: imageHash } } : {}), body: { text: body }, action: { buttons: replies } } };
     return this.sendWithGuard(to, identity, async () => {
-      const header = image ? { type: "image", image: { id: await this.uploadMedia(image) } } : undefined;
+      const media = image ? { id: await this.uploadMedia(image) } : undefined;
+      const header = !media ? undefined : image!.mimeType === "video/mp4" ? { type: "video", video: media } : { type: "image", image: media };
       const interactive = { type: "button", ...(header ? { header } : {}), body: { text: body }, action: { buttons: replies } };
       return this.performSend({ messaging_product: "whatsapp", to, type: "interactive", interactive });
     });
