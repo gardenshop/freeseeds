@@ -1002,3 +1002,10 @@ No production test runs during the freeze. Before any future authorized producti
 ## Owner decision (2026-12-30): paid messaging stays off for one month
 
 - Paid WhatsApp messaging stays off on both numbers. Review after one month of records, on or after 2027-01-30: free replies used per number and chats blocked as PAID BLOCKED. Turning it on still needs a new owner decision.
+
+## GFS-META-AD-038-001 (owner, 2026-12-31; this campaign only)
+
+- The owner authorised editing and resubmitting campaign `120257020202400054` only; every other ad stays read-only (GFS-ADS-READONLY-001). Budget, audience, exclusions, bidding, objective, performance goal and WhatsApp destination stay unchanged, and the primary text is not rewritten by an agent.
+- Do not resubmit while the ad states a price that differs from what its customers are charged.
+- Never set a second-number conversion account before Meta shows it linked to the receiving dataset; a second-number fault must not halt original-number delivery.
+- Do not remove or disconnect any dataset globally. Record: `docs/GFS_META_AD_038.md`.
