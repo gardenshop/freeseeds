@@ -1,0 +1,12 @@
+{
+  "task": "GFS-COEX-038",
+  "releasedAtPkt": "2026-12-30T23:55:47+05:00",
+  "commit": "56b91f86d1371f6b9eaf108f94eb2e47dc243a80",
+  "api": { "version": "636c0442-56d0-4586-997a-fd859aa03733", "bundleSha256": "efca8465fe4287b4365585281b5b0e3b6dc9240b24fe20837bdc9d694dfbb6bf", "rollback": "8b31d678-0682-4204-a52c-d39dc6447bbc", "videoWelcome": "TESTER_ONLY" },
+  "admin": { "version": "8f9eb5bf-f88f-411a-b6ff-ab200d94023f", "status": "unchanged; candidate bundle 436d45ce82156be691e34693dc4b7cd87726a0215221711f7fbf5da7f91e1683 waits for the Admin screen walk-through" },
+  "video": { "r2Key": "welcome/order-guide-25ec40637696.mp4", "sha256": "25ec4063769604d767b431ed26a395da02d45589034246fa6f57631c0c303330", "readBackVerified": true },
+  "schema": "0083, no migration",
+  "d1TimeTravelBookmark": "000004a4-000004c4-00005151-18a9407d46aa7593d2cce2bab000db7f",
+  "checks": { "unit": "1607/1607", "runtime": "148/148", "qa": "137/137, worker 0c5e6c9d-bbc0-461d-af94-19ebd49c4f42", "configParity": "PARITY_OK", "handset": "PENDING" },
+  "paidMessaging": "off"
+}
