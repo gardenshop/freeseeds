@@ -2117,7 +2117,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     || (state === "CANCELLED" && /^(CANCEL|CANCEL_ORDER)$/.test(normalized))
     || (normalized === "CANCEL" && Boolean(data.orderId) && ["PAYMENT_METHOD", "PAYMENT_PENDING", "PAYMENT_GRACE", "COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"].includes(state))
     || (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "NEW_ORDER")
-    || (state === "COD_PENDING" && normalized === "START")
+    || (["COD_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW"].includes(state) && normalized === "START")
     || (state === "LANGUAGE" && /^(LANG_EN|LANG_UR)$/.test(normalized))
     || (["FERTILIZER", "PRODUCT"].includes(state) && /^(YES|NO|ADD_FERTILIZER|SEEDS_ONLY)$/.test(normalized))
     || (state === "PROVINCE" && normalized.startsWith("PROVINCE_"))
@@ -2535,7 +2535,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   else if (state === "PAYMENT_PENDING" && /^(HELP|PAYMENT_HELP)$/i.test(normalized)) { reply = (await sessionContent("ORDER_STATUS", "Upload your payment receipt here after payment. Garden Shop will review it manually.", { orderNumber: data.orderNumber ?? "" })).text; }
   // A Transaction ID typed before the receipt cannot be checked, so the receipt is asked for.
   else if (state === "PAYMENT_PENDING" && data.orderId && /^(?=.*\d)[A-Z0-9-]{6,40}$/i.test(text.trim())) { reply = data.language === "ur" ? "براہ کرم ادائیگی کی رسید کی تصویر یا اسکرین شاٹ یہاں بھیجیں۔ اس کے بغیر ٹرانزیکشن آئی ڈی چیک نہیں ہو سکتی۔" : "Please send a photo or screenshot of your payment receipt here. We cannot check a Transaction ID without it."; }
-  else if (state === "PAYMENT_PENDING" && normalized === "START") { const order = await getLatestOrderForWaId(db, event.from, data.orderId); const locale = data.language ?? "en"; reply = order ? formatCustomerOrderStatus(order, locale) : (await sessionContent("ORDER_STATUS", "Your order is still in progress. Upload the receipt or use Check Order.")).text; }
+  else if (["PAYMENT_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW"].includes(state) && normalized === "START") { const order = await getLatestOrderForWaId(db, event.from, data.orderId); const locale = data.language ?? "en"; reply = order ? formatCustomerOrderStatus(order, locale) : (await sessionContent("ORDER_STATUS", "Your order is still in progress. Upload the receipt or use Check Order.")).text; }
   else if (state === "PAYMENT_REFERENCE" || state === "PAYMENT_REVIEW") {
     const saved = await saveCustomerTransactionReference(db, event.from, data.orderId ?? "", text, event.id);
     if (saved === "SAVED" || saved === "ALREADY_SAVED") {
@@ -2686,7 +2686,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     }
   }
   const now = new Date().toISOString();
-  const statusReply = /^(STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized) || (normalized === "START" && ["PAYMENT_PENDING", "COMPLETE"].includes(state));
+  const statusReply = /^(STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized) || (normalized === "START" && ["PAYMENT_PENDING", "PAYMENT_REFERENCE", "PAYMENT_REVIEW", "COMPLETE"].includes(state));
   const conversationId = row?.id ?? pendingCancellationEvent?.conversationId ?? crypto.randomUUID();
   const typedInput = typeof message.text?.body === "string"
     ? { sentAt: Number((message as { timestamp?: unknown }).timestamp) || 0, hash: await hashSourceEvidence(text) }

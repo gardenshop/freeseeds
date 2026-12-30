@@ -1662,6 +1662,12 @@ describe("frozen V1 receipt hotfix", () => {
     expect((await callback([later])).status).toBe(200);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM payment_receipts WHERE order_id=?").get(ambiguousOrder.orderId)).toEqual({ count: 1 });
     expect(sqlite.prepare("SELECT payment_status FROM orders WHERE id=?").get(ambiguousOrder.orderId)).toEqual({ payment_status: "PENDING" });
+    sqlite.prepare("UPDATE customers SET wa_id=? WHERE id=?").run(waId,order.customerId);
+    // START while the receipt is under review answers with the order's status, not "choose an option".
+    expect((await callback([{from:waId,id:`synthetic-start-in-review-${language}`,timestamp:String(Math.floor(Date.now()/1000)),type:"text",text:{body:"START"}}])).status).toBe(200);
+    expect(body()).toContain(order.orderNumber);
+    expect(body()).not.toContain(language === "ur" ? "دیے گئے اختیارات" : "listed options");
+    expect(sqlite.prepare("SELECT state FROM orders WHERE id=?").get(order.orderId)).toEqual({state:"PAYMENT_REVIEW"});
   });
 });
 
