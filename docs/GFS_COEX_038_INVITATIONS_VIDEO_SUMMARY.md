@@ -25,4 +25,4 @@ The video now heads the single Order Now invitation; the three reply buttons and
 
 ## Public release (2026-12-31 PKT)
 
-The owner reported a successful handset test and approved the video for all incoming customers. `VIDEO_WELCOME_ENABLED=true`, API `c71a9e3d` (same bundle `efca8465...`, configuration only; QA 137/137 for that hash). Rollback: `636c0442` (tester only). Paid messaging off. It applies to the second number; the original number has no bilingual form. Admin is not yet deployed.
+The owner reported a successful handset test and approved the video for all incoming customers. `VIDEO_WELCOME_ENABLED=true`, API `c71a9e3d` (same bundle `efca8465...`, configuration only; QA 137/137 for that hash). Rollback: `636c0442` (tester only). Paid messaging off. It applies to the second number; the original number has no bilingual form. Admin `1ca8f6ef` (rollback `8f9eb5bf`) released the same night with the waiting-list status column; the handset test order `FS-V6K9-KV6P-G4SS` is classified test with a hold (still COD_PENDING): do not dispatch.

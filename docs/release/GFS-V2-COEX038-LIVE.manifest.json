@@ -9,8 +9,11 @@
     "videoWelcome": "PUBLIC"
   },
   "admin": {
-    "version": "8f9eb5bf-f88f-411a-b6ff-ab200d94023f",
-    "status": "unchanged; candidate bundle 436d45ce82156be691e34693dc4b7cd87726a0215221711f7fbf5da7f91e1683 waits for the Admin screen walk-through"
+    "version": "1ca8f6ef-312a-4899-9952-c7e9e5106599",
+    "commit": "aabeb26f565c473fecb0ad2e7f2d2d86a1b741df",
+    "bundleSha256": "b7b7af42ff9d9bed7204761b2994a53e6c7eaf94889d5534e5858a94509e4fb7",
+    "rollback": "8f9eb5bf-f88f-411a-b6ff-ab200d94023f",
+    "walkThrough": "Messaging page, local runtime, no console errors"
   },
   "video": {
     "r2Key": "welcome/order-guide-25ec40637696.mp4",
@@ -24,7 +27,9 @@
     "runtime": "148/148",
     "qa": "137/137, worker 0c5e6c9d-bbc0-461d-af94-19ebd49c4f42",
     "configParity": "PARITY_OK",
-    "handset": "PASS (owner report, 2026-12-31)"
+    "handset": "PASS (owner report, 2026-12-31)",
+    "adminRelease": "unit 1607/1607, runtime 148/148, serve run 98/98, typecheck, lint"
   },
-  "paidMessaging": "off"
+  "paidMessaging": "off",
+  "d1TimeTravelBookmarkBeforeAdmin": "000004a5-00000184-00005151-df7b471ca6b9d28b7d8fb7af04857de0"
 }
