@@ -871,3 +871,10 @@ No production test runs during the freeze. Before any future authorized producti
 - **Audit visits.** Production audits use curl, response-only checks or stubbed visits; never a paid UTM or an unstubbed page visit (it records landing and analytics rows).
 - Evidence: `seedexpress/docs/WEB-039-ACCEPTANCE.md`.
 - **Released 2026-12-22 (owner brief, within the GFS-WEB-037/038/039 scope):** website Pages `6cae839f-76d1-4171-95db-526b83a5ec41` (commit 43b335c; rollback `fa37af20`). Admin unchanged (`fafa2563`). No migration. Frozen; further production changes need a new owner authorization.
+
+## GFS-FORM-015: More Volume Instant Form (owner brief, 2026-12-30)
+
+- Requested as "GFS-FORM-011"; that number was already used, so it is GFS-FORM-015. State: **unpublished Meta draft** `GFS_FORM_015_MORE_VOLUME_UR` on Page `101192938541236`. No form ID, campaign, ad, spend, deployment or Admin change exists.
+- Offer terms for this form only: vegetable 5 or flower 5 packs Rs 0, mixed 10 Rs 250, fertilizer 25g Rs 350, delivery Rs 250/300/350, COD Rs 100. They differ from Admin tariffs (fertilizer Rs 250, COD Rs 125), which are unchanged. Leads from this form must never become orders until the owner settles which tariffs apply and approves the Admin change under GFS-PRODUCTION-FREEZE-001.
+- Exact totals use Meta's conditional-answer CSV (`instant-form/gfs-form-015/`, protected by `tests/gfs-form-015-pricing.test.ts`). Meta cannot combine it with conditional logic, and conditional logic allows 12 questions against 18 needed, so there is no decline exit page: a customer who does not accept closes the form.
+- Meta offers no Urdu form language; built-in labels stay English. Evidence and open gates: `docs/GFS-FORM-015.md`.

@@ -26,3 +26,4 @@ Read `rules.md` before doing anything.
 - **GFS-CAPI-RECOVERY-001:** click id first; hashed-phone matching only while the owner has set `capi.phone_match` to `ON`; WhatsApp replies are free-only. Full rules in `rules.md`.
 - **GFS-FREE-MESSAGING-001:** free-only replies; an ad referral opens the free window with or without a click ID; a charge pause never stops verified free replies. Full rule in `rules.md`.
 - **GFS-WA-RELIABILITY-001:** a saved step is not a delivered reply; declare recovery only from customer outcomes. Full rule in `rules.md`.
+- **GFS-FORM-015:** the More Volume Instant Form is an unpublished draft; its prices differ from Admin tariffs, so its leads never become orders without owner approval. Full rule in `rules.md`.
