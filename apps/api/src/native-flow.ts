@@ -116,8 +116,25 @@ export function videoWelcomeMessage(): { body: string; buttons: Array<{ id: stri
 
 export const VIDEO_HELP_REPLY = "\u200Fہماری ٹیم آپ کو اسی چیٹ میں جواب دے گی۔ اپنا سوال لکھیں۔\n\u200EOur team will reply to you here. Please type your question.";
 
+/** The amounts the guide video speaks and shows. A customer with any other price is not sent it. */
+export const VIDEO_PRICES = { mixedPkr: 250, fertilizerPkr: 350, codFeePkr: 100, punjabPkr: 250, balochistanPkr: 350, otherPkr: 300 } as const;
+
+export async function videoPricesMatch(db: D1Database, waId: string): Promise<boolean> {
+  try {
+    const products = new Map(((await db.prepare("SELECT code,price_pkr FROM products WHERE enabled=1 AND code IN ('FREE_5_PACK_VEGETABLE_SEEDS','FREE_5_PACK_FLOWER_SEEDS','MIXED_10_PACK_SEEDS','MICRO_NUTRIENTS_FERTILIZER')").all<{ code: string; price_pkr: number }>()).results ?? []).map((row) => [row.code, Number(row.price_pkr)]));
+    const fertilizer = await honouredFertilizerPrice(db, waId, products.get("MICRO_NUTRIENTS_FERTILIZER") ?? NaN);
+    const codFee = await db.prepare("SELECT fee_pkr FROM cod_configuration WHERE id='default' AND enabled=1").first<{ fee_pkr: number }>();
+    const rates = (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
+    return products.get("FREE_5_PACK_VEGETABLE_SEEDS") === 0 && products.get("FREE_5_PACK_FLOWER_SEEDS") === 0 && products.get("MIXED_10_PACK_SEEDS") === VIDEO_PRICES.mixedPkr
+      && fertilizer === VIDEO_PRICES.fertilizerPkr && Number(codFee?.fee_pkr) === VIDEO_PRICES.codFeePkr && rates.length > 0
+      && rates.every((rate) => Number(rate.delivery_fee_pkr) === (/punjab/i.test(rate.province) ? VIDEO_PRICES.punjabPkr : /baloch/i.test(rate.province) ? VIDEO_PRICES.balochistanPkr : VIDEO_PRICES.otherPkr));
+  } catch {
+    return false;
+  }
+}
+
 /** The approved guide video, held in private storage and checked before use. */
-export const WELCOME_VIDEO = { key: "welcome/order-guide-7303b53e7d44.mp4", sha256: "7303b53e7d449611addf7e725bbc28e5f9470ac740d334be900d608fafef24a6" };
+export const WELCOME_VIDEO = { key: "welcome/order-guide-bcc4c86977af.mp4", sha256: "bcc4c86977af96db7424938d7bfdf6b10ef58b37dc5a976d78ad04385c5f445b" };
 
 export async function welcomeVideo(bucket: R2Bucket, video = WELCOME_VIDEO): Promise<{ body: ArrayBuffer; mimeType: "video/mp4"; filename: string } | undefined> {
   try {

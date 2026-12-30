@@ -192,11 +192,12 @@ export function orderIntentLateReceiptText(locale: OrderIntentLocale): string {
     : "This request has expired, so your image was not attached to an order and no payment was recorded. Please do not send more money. If you have already paid, keep your receipt and transaction ID.";
 }
 
-export function orderIntentCodConfirmationText(orderNumber: string, totalPayablePkr: number, locale: OrderIntentLocale): string {
+export function orderIntentCodConfirmationText(orderNumber: string, totalPayablePkr: number, locale: OrderIntentLocale, lines: string[] = []): string {
+  const summary = lines.map((line) => `\n${line}`).join("");
   const total = formatPkr(locale, totalPayablePkr);
   return locale === "ur"
-    ? `✅ *آپ کا ڈلیوری پر ادائیگی والا آرڈر کنفرم ہو گیا!*\nآرڈر: ${orderNumber}\nکل قابلِ ادائیگی رقم: ${total}\nپارسل پہنچنے پر رائیڈر یا پوسٹ مین کو صرف ${total} ادا کریں۔\n${total} سے زیادہ ادائیگی نہ کریں۔\nآرڈر کرنے کا شکریہ!`
-    : `✅ *COD Order Confirmed!*\nOrder: ${orderNumber}\nTotal Payable: ${total}\nPlease pay ${total} only to the rider or postman when your parcel arrives.\nDo not pay more than ${total}.\nThank you for your order!`;
+    ? `✅ *آپ کا ڈلیوری پر ادائیگی والا آرڈر کنفرم ہو گیا!*\nآرڈر: ${orderNumber}${summary}\nکل قابلِ ادائیگی رقم: ${total}\nپارسل پہنچنے پر رائیڈر یا پوسٹ مین کو صرف ${total} ادا کریں۔\n${total} سے زیادہ ادائیگی نہ کریں۔\nآرڈر کرنے کا شکریہ!`
+    : `✅ *COD Order Confirmed!*\nOrder: ${orderNumber}${summary}\nTotal Payable: ${total}\nPlease pay ${total} only to the rider or postman when your parcel arrives.\nDo not pay more than ${total}.\nThank you for your order!`;
 }
 
 export async function anchorOrderIntentOnDelivery(db: D1Database, intentId: string, providerMessageId: string, now = new Date()): Promise<boolean> {

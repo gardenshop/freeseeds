@@ -503,6 +503,8 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(sqlite.prepare("SELECT o.state,o.total_payable,d.cod_fee_pkr,d.quoted_total_pkr FROM orders o JOIN cod_order_details d ON d.order_id=o.id").get()).toEqual({ state: "COD_PENDING", total_payable: 725, cod_fee_pkr: 100, quoted_total_pkr: 825 });
       expect(conversation()?.state).toBe("COD_PENDING");
       expect(textSends().at(-1)).toContain("825");
+      // GFS-WA-ORDER-SUMMARY-001: one message, itemized from the stored order.
+      for (const line of locale === "ur" ? ["مکس بیج (10 پیکٹ): 250 روپے", "350 روپے", "ڈیلیوری فیس: 125 روپے", "کیش کلیکشن فیس: 100 روپے"] : ["Mixed Seeds (10 Packs): Rs.250", "Fertilizer (25g): Rs.350", "Delivery: Rs.125", "COD fee: Rs.100", "Total Payable: Rs.825"]) expect(textSends().at(-1)).toContain(line);
       expect(textSends().join()).not.toContain("NON-PAYABLE");
       const sentBefore = sends.length;
       expect((await flowCall({ action: "data_exchange", screen: "SUMMARY", data: {}, flow_token: token })).screen).toBe("SUCCESS");
@@ -519,6 +521,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(result.screen).toBe("SUCCESS");
       expect(sqlite.prepare("SELECT o.state,o.payment_status,p.method,p.review_state,p.expected_amount,p.approved_amount FROM orders o JOIN payments p ON p.order_id=o.id").get()).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING", method: "JAZZCASH", review_state: "PENDING", expected_amount: 725, approved_amount: null });
       expect(textSends().join()).toContain("TEST-ONLY-JAZZCASH");
+      expect(textSends().filter((text) => text.includes(locale === "ur" ? "ابھی ادا نہیں ہوئی" : "Payment status: not paid yet"))).toHaveLength(1);
       expect(sends.some((sent) => sent.type === "image")).toBe(true);
       expect(sqlite.prepare("SELECT cod_fee_pkr,cod_total_pkr FROM order_intent_cod_fallback_authorizations_v2").all()).toEqual([{ cod_fee_pkr: 100, cod_total_pkr: 825 }]);
       expect(sqlite.prepare("SELECT completed_at IS NOT NULL AS done, state NOT LIKE '%Synthetic Street%' AS cleared FROM whatsapp_flow_drafts").get()).toEqual({ done: 1, cleared: 1 });
@@ -540,7 +543,10 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
 
   // GFS-WA-VIDEO-ASSISTED-ORDERING-001. Meta and storage are mocked; this is not handset evidence.
   const guide = readFileSync("design/welcome/order-guide-ur.mp4");
+  // The delivery amounts the video states.
+  const videoRates = () => sqlite.exec("UPDATE province_delivery_rates SET delivery_fee_pkr=CASE WHEN lower(province) LIKE '%punjab%' THEN 250 WHEN lower(province) LIKE '%baloch%' THEN 350 ELSE 300 END");
   const videoEnv = (overrides: Record<string, unknown> = {}, stored: Uint8Array | null = guide) => {
+    videoRates();
     const base = flowEnv() as Record<string, unknown>;
     const receipts = base.RECEIPTS as { get: (key: string) => Promise<unknown> };
     return { ...base, NATIVE_FLOW_ID_BI: "synthetic-flow-both", VIDEO_WELCOME_ENABLED: "true", RECEIPTS: { ...receipts, get: async (key: string) => key.startsWith("welcome/order-guide-") ? stored && { arrayBuffer: async () => new Uint8Array(stored).buffer } : receipts.get(key) }, ...overrides } as never;
@@ -574,6 +580,17 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     });
   }
 
+  it("sends the tester the video in tester mode even with past orders, then the order form", async () => {
+    await activate("V2");
+    await walk(await openFlow("en"), { payment: "COD" });
+    sqlite.prepare("UPDATE whatsapp_conversations SET state='NEW',state_data='{}' WHERE wa_id=?").run(sender);
+    const env = videoEnv({ VIDEO_WELCOME_ENABLED: "TESTER_ONLY", COD_TESTER_WA_ID: sender });
+    await inbound("hello", undefined, sender, env);
+    expect(last().header?.type).toBe("video");
+    await inbound(tap("WELCOME_UR"), undefined, sender, env);
+    expect(last().type).toBe("flow");
+  });
+
   it("answers the help button and does not repeat the video", async () => {
     await activate("V2");
     const env = videoEnv();
@@ -583,6 +600,15 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(sends.at(-1)?.type).toBe("text");
     expect(body()).toContain("Our team will reply to you here.");
     expect(conversation()?.data.helpRequestedAt).toBeTruthy();
+  });
+
+  it("does not send the video to a customer with a different price", async () => {
+    await activate("V2");
+    const env = videoEnv();
+    sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,updated_at) VALUES('pricing.honoured_fertilizer',?,'production',?)").run(JSON.stringify({ pricePkr: 250, ads: ["synthetic-old-ad"], until: null }), new Date().toISOString());
+    sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,source_id,source_type,inbound_event_id,received_at) VALUES (?,'FIRST','synthetic-old-ad','ad','synthetic-old-click',?)").run(sender, new Date().toISOString());
+    await inbound("hello", undefined, sender, env);
+    expect(last().type).toBe("flow");
   });
 
   it("falls back to the ordinary invitation when the stored video is missing or altered", async () => {
@@ -613,6 +639,21 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(orderCount()).toBe(1);
     await inbound("hello", undefined, sender, videoEnv());
     expect(sends.filter((sent) => (sent.interactive as Sent | undefined)?.header?.type === "video")).toHaveLength(0);
+  });
+
+  it("answers a new customer's first message whatever its type, and never a reaction", async () => {
+    await activate("V2");
+    const env = { ...(flowEnv() as Record<string, unknown>), NATIVE_FLOW_ID_BI: "synthetic-flow-both" };
+    const send = (waId: string, type: string) => callback([{ from: waId, id: "first-" + type + "-" + waId + "-" + sends.length, timestamp: String(Math.floor(Date.now() / 1000)), type }], [], env as never);
+    let expected = sends.length;
+    for (const [waId, type] of [["923000000071", "unsupported"], ["923000000072", "audio"], ["923000000073", "button"]] as const) {
+      expect((await send(waId, type)).status).toBe(200);
+      expect(sends.length).toBe(++expected);
+      expect((sends.at(-1)?.interactive as { type: string }).type).toBe("flow");
+    }
+    await send("923000000074", "reaction");
+    await send("923000000071", "unsupported");
+    expect(sends.length).toBe(expected);
   });
 
   it("finishes an interrupted follow-up when the customer writes again", async () => {

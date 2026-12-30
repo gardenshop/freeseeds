@@ -129,8 +129,12 @@ describe("waiting for a reply", () => {
   it("lists an unanswered chat with its reason in plain words, and nothing that was answered", async () => {
     await account(A, "RESPONSE_ACCEPTED", "RESPONSE_ACCEPTED");
     await account(B, "SUPPRESSED_FREE_MESSAGE", "FREE_QUOTA_EXHAUSTED");
-    expect(await waiting()).toMatchObject([{ waId: B, sender: "COEX", reason: "Free monthly allowance used up. Reply from the Business app", staffReplied: false }]);
+    expect(await waiting()).toMatchObject([{ waId: B, sender: "COEX", kind: "PAID BLOCKED", reason: "Free monthly allowance used up. Reply from the Business app", staffReplied: false }]);
     expect(messagingPageHtml(await messagingView(db, NOW), "a".repeat(64))).toContain("Waiting for a reply");
+  });
+  it("says whether the order invitation reached a customer who has not chosen yet", async () => {
+    await account(A, "RESPONSE_DELIVERED", "RESPONSE_ACCEPTED");
+    expect((await messagingView(db, NOW)).chats.find((c) => c.waId === A)!.labels).toContain("ORDER INVITATION DELIVERED, AWAITING SELECTION");
   });
   it("leaves out button repeats, the form-closed message and chats older than a day, and marks a staff reply", async () => {
     await account(A, "SUPPRESSED_DUPLICATE_OPENING", "NATIVE_FLOW_ALREADY_CONFIRMED");

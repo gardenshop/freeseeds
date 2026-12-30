@@ -18,7 +18,7 @@ import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
-import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, openedByAd, welcomeArt, welcomeVideo, videoWelcomeAdmits, videoWelcomeMessage, VIDEO_HELP_REPLY, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
+import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, openedByAd, welcomeArt, welcomeVideo, videoPricesMatch, videoWelcomeAdmits, videoWelcomeMessage, VIDEO_HELP_REPLY, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
@@ -1600,7 +1600,7 @@ async function paymentQrFromR2(db: D1Database, bucket: R2Bucket, config: ReturnT
   return { body, mimeType: config.qrMimeType };
 }
 
-async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, orderId: string, orderNumber: string, amount: number, method: PaymentMethod, locale: "en" | "ur", message: string, requestKey: string, config: ReturnType<typeof normalizePaymentMethodRow>, reactiveBudget?: ReactiveResponseBudgetSettings): Promise<PaymentDeliveryResult> {
+async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, orderId: string, orderNumber: string, amount: number, method: PaymentMethod, locale: "en" | "ur", message: string, requestKey: string, config: ReturnType<typeof normalizePaymentMethodRow>, reactiveBudget?: ReactiveResponseBudgetSettings, heading?: string): Promise<PaymentDeliveryResult> {
   const textKey = `${requestKey}:text`;
   const qrKey = `${requestKey}:qr`;
   const orderReason=await currentPaymentInstructionOrderReason(db,orderId,orderNumber,amount,method);
@@ -1645,7 +1645,7 @@ async function deliverPaymentInstructions(db: D1Database, bucket: R2Bucket, prov
     await db.prepare("UPDATE outbox_jobs SET status='QUARANTINED_PAYMENT_METHOD_NO_LONGER_ELIGIBLE',updated_at=? WHERE idempotency_key=? AND status NOT IN ('SENT','DELIVERED','READ','UNKNOWN_ACCEPTANCE','DEAD_LETTER','PERMANENT_FAILURE')").bind(new Date().toISOString(),requestKey).run();
     return { textSent: false, qrStatus: "SKIPPED", disposition:"QUARANTINED_PAYMENT_METHOD_NO_LONGER_ELIGIBLE" };
   }
-  const textStatus = await sendPaymentPart(db, to, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", (text) => provider.sendText(to, text ?? ""), locale, currentMessage, Boolean(reactiveReservationKey));
+  const textStatus = await sendPaymentPart(db, to, orderId, textKey, "WHATSAPP_PAYMENT_TEXT", (text) => provider.sendText(to, heading ? `${heading}\n\n${text ?? ""}` : text ?? ""), locale, currentMessage, Boolean(reactiveReservationKey));
   if (reactiveReservationKey) await settleReactiveResponse(db, reactiveReservationKey, textStatus === "SENT" ? "SENT" : textStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE" : "REJECTED", textStatus === "SENT" ? null : `PAYMENT_TEXT_${textStatus}`);
   if (textStatus !== "SENT") {
     const disposition = textStatus === "UNKNOWN_ACCEPTANCE" ? "UNKNOWN_ACCEPTANCE"
@@ -1747,6 +1747,16 @@ function checkoutReviewLines(summary: { items: Array<{ type: string; code: strin
   return checkoutReviewLinesFromItems(checkoutItemLines(summary.items, locale), summary.deliveryPkr, summary.totalPayablePkr, locale);
 }
 
+// GFS-WA-ORDER-SUMMARY-001: items and charges as stored on the order, never from live prices.
+async function orderSummaryLines(db: D1Database, orderId: string, locale: "en" | "ur", codFeePkr: number | null): Promise<string[]> {
+  const items = (await db.prepare("SELECT item_type AS type,product_code AS code,description AS name,line_total_pkr AS lineTotalPkr FROM order_items WHERE order_id=?").bind(orderId).all<{ type: string; code: string; name: string; lineTotalPkr: number }>()).results ?? [];
+  const order = await db.prepare("SELECT delivery_fee FROM orders WHERE id=?").bind(orderId).first<{ delivery_fee: number }>();
+  if (!items.length || !order) return [];
+  return [...checkoutItemLines(items, locale),
+    locale === "ur" ? `ڈیلیوری فیس: ${order.delivery_fee} روپے` : `Delivery: Rs.${order.delivery_fee}`,
+    ...(codFeePkr === null ? [] : [locale === "ur" ? `کیش کلیکشن فیس: ${codFeePkr} روپے` : `COD fee: Rs.${codFeePkr}`])];
+}
+
 /**
  * GFS-FLOW-002: what follows a Flow order, once. COD: confirm through the same guarded path as the chat button and send
  * the confirmation. Advance: record the method, then send the account details and QR; the order waits for verified
@@ -1783,7 +1793,9 @@ async function completeNativeFlowOrder(db: D1Database, bucket: R2Bucket, provide
       }
     }
     await enter("COD_PENDING");
-    const sent = await say(orderIntentCodConfirmationText(order.order_number, draft.codQuote!.totalPkr, locale), `native_flow_cod:${tokenHash}`);
+    const cod = await db.prepare("SELECT cod_fee_pkr,quoted_total_pkr FROM cod_order_details WHERE order_id=?").bind(row.order_id).first<{ cod_fee_pkr: number; quoted_total_pkr: number }>();
+    const summary = await orderSummaryLines(db, row.order_id, locale, cod?.cod_fee_pkr ?? draft.codQuote!.feePkr);
+    const sent = await say(orderIntentCodConfirmationText(order.order_number, cod?.quoted_total_pkr ?? draft.codQuote!.totalPkr, locale, summary), `native_flow_cod:${tokenHash}`);
     if (sent.sent) await finish();
     return true;
   }
@@ -1805,7 +1817,11 @@ async function completeNativeFlowOrder(db: D1Database, bucket: R2Bucket, provide
     return true;
   }
   await enter("PAYMENT_PENDING");
-  const delivery = await deliverPaymentInstructions(db, bucket, provider, row.wa_id, row.order_id, selected.orderNumber, selected.amount, draft.method, locale, selected.message, selected.idempotencyKey, selected.config, reactiveBudget);
+  const unpaid = await orderSummaryLines(db, row.order_id, locale, null);
+  const summarised = [locale === "ur" ? `آرڈر: ${selected.orderNumber}` : `Order: ${selected.orderNumber}`, ...unpaid,
+    locale === "ur" ? `کل قابلِ ادائیگی رقم: ${selected.amount} روپے` : `Total Payable: Rs.${selected.amount}`,
+    locale === "ur" ? "ادائیگی کی حالت: ابھی ادا نہیں ہوئی" : "Payment status: not paid yet"].join("\n");
+  const delivery = await deliverPaymentInstructions(db, bucket, provider, row.wa_id, row.order_id, selected.orderNumber, selected.amount, draft.method, locale, selected.message, selected.idempotencyKey, selected.config, reactiveBudget, summarised);
   const sent = await db.prepare("SELECT provider_message_id FROM outbound_messages WHERE idempotency_key=?").bind(`${selected.idempotencyKey}:text`).first<{ provider_message_id: string | null }>();
   if (sent?.provider_message_id && draft.intentId) await linkOrderIntentPresentation(db, draft.intentId, sent.provider_message_id);
   if (delivery.textSent) await finish();
@@ -2843,7 +2859,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       const ordered = (await db.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ locale: "en" | "ur" }>())?.locale;
       // GFS-WA-VIDEO-ASSISTED-ORDERING-001: one video for a new customer's first ordering journey. A missing or
       // altered video, or a send Meta refuses, leaves the ordinary invitation or the same buttons as text.
-      if (!ordered && !data.videoWelcomeAt && !data.orderId && normalized !== "START" && videoWelcomeAdmits(nativeFlow, event.from) && !await getLatestOrderForWaId(db, event.from, undefined)) {
+      // Tester mode ignores the tester's own history, so the video can be checked on the handset.
+      const firstJourney = async () => nativeFlow.video === "TESTER_ONLY" || (!ordered && !data.videoWelcomeAt && !data.orderId && !await getLatestOrderForWaId(db, event.from, undefined));
+      if ((normalized !== "START" || state === "NEW") && !normalized.startsWith("WELCOME_") && videoWelcomeAdmits(nativeFlow, event.from) && await firstJourney() && await videoPricesMatch(db, event.from)) {
         const video = await welcomeVideo(bucket);
         if (video) {
           const welcome = videoWelcomeMessage();
@@ -3309,7 +3327,8 @@ app.post("/webhooks/whatsapp", async (c) => {
     const guided = async (input: InboundEvent = event) => { const handled = await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true"); if (c.env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(c.env.DB, input.from, channelIds(c.env)); return handled; };
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
-      if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type)) {
+      // GFS-WA-FIRST-ORDER-INVITATION-001: with no chat yet, any other type still opens one with the order invitation.
+      if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type) || !await c.env.DB.prepare("SELECT 1 AS present FROM whatsapp_conversations WHERE wa_id=? AND state<>'NEW'").bind(event.from).first()) {
         const sentAt = Number((event.payload as { timestamp?: unknown }).timestamp) || 0;
         if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } })))) autoReplies += 1;
       } else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE");

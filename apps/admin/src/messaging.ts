@@ -6,7 +6,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ChatRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; lastInboundAt: string | null; labels: string[] };
 export type BlockRow = { id: string; waId: string; sender: string; orderNumber: string | null; kind: string; reason: string; createdAt: string };
-export type WaitingRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; at: string; reason: string; staffReplied: boolean };
+export type WaitingRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; at: string; kind: string; reason: string; staffReplied: boolean };
 export type MessagingView = { usage: FreeServiceUsage[]; blocked: BlockRow[]; blockedCount: number; chats: ChatRow[]; waiting: WaitingRow[] };
 
 // GFS-WA-NO-SILENT-FAILURE-001: every customer message without a reply is listed with its reason in plain words.
@@ -26,6 +26,15 @@ const REASONS: Record<string, string> = {
   DURABLE_SENDER_ADMISSION_LIMIT: "Too many messages in a short time"
 };
 export const waitingReason = (code: string): string => REASONS[code] ?? (code.startsWith("FREE_") ? "Free reply not proven (" + code + ")" : "Other: " + code);
+// The group an operator sorts by.
+export function waitingKind(code: string): string {
+  if (code.startsWith("FREE_")) return "PAID BLOCKED";
+  if (code.startsWith("COEX_HUMAN_OWNED")) return "HUMAN TAKEOVER";
+  if (code.includes("UNSUPPORTED")) return "VOICE OR UNREADABLE MESSAGE";
+  if (code === "NATIVE_FLOW_INVITE_OUTSTANDING") return "AWAITING CUSTOMER SELECTION";
+  if (/PROVIDER|UNKNOWN_ACCEPTANCE|SEND_RESULT|DEAD_LETTER|DELIVERY_FAIL|ERROR|FAILURE/.test(code)) return "SYSTEM ERROR";
+  return "OTHER";
+}
 const answered = (outcome: string) => /^(RESPONSE_|PROCESSED_)/.test(outcome) || ["RECEIVED", "ELIGIBLE_RESPONSE_ATTEMPTED"].includes(outcome);
 const identity = async (waId: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(waId.replace(/^\+/, ""))))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -84,11 +93,17 @@ export async function messagingView(db: D1Database, now = new Date()): Promise<M
   }
   const echoes = new Map((await read<{ wa_id: string; last_echo_at: string | null }>(() => db.prepare(`SELECT wa_id,last_echo_at FROM coex_conversation_control WHERE wa_id IN (${marks})`).bind(...ids.map((id) => id.replace(/\D/g, ""))).all())).map((row) => [row.wa_id, row.last_echo_at]));
   const waiting: WaitingRow[] = [];
+  for (const [index, row] of rows.entries()) {
+    if (!["NEW", "LANGUAGE"].includes(row.state)) continue;
+    const outcome = latest.get(await identity(row.wa_id))?.outcome;
+    if (outcome === "RESPONSE_DELIVERED" || outcome === "RESPONSE_READ") chats[index]!.labels.push("ORDER INVITATION DELIVERED, AWAITING SELECTION");
+    else if (outcome === "RESPONSE_ACCEPTED" || outcome === "RESPONSE_SENT") chats[index]!.labels.push("ORDER INVITATION SENT, NOT YET DELIVERED");
+  }
   for (const row of rows) {
     const last = latest.get(await identity(row.wa_id));
     if (!last || answered(last.outcome) || ["DUPLICATE_BUTTON_TAP", "NATIVE_FLOW_ALREADY_CONFIRMED"].includes(last.reason_code) || Date.parse(last.received_at) < at - DAY_MS) continue;
     const echo = echoes.get(row.wa_id.replace(/\D/g, ""));
-    waiting.push({ waId: row.wa_id, sender: channels.get(row.wa_id) ?? "PRIMARY", step: row.state, at: last.received_at, reason: waitingReason(last.reason_code), staffReplied: Boolean(echo && echo >= last.received_at) });
+    waiting.push({ waId: row.wa_id, sender: channels.get(row.wa_id) ?? "PRIMARY", step: row.state, at: last.received_at, kind: waitingKind(last.reason_code), reason: waitingReason(last.reason_code), staffReplied: Boolean(echo && echo >= last.received_at) });
   }
   waiting.sort((a, b) => Number(a.staffReplied) - Number(b.staffReplied) || b.at.localeCompare(a.at));
   return { waiting, usage, blocked: blocked.map((row) => ({ id: row.id, waId: row.wa_id, sender: row.sender, orderNumber: row.order_number, kind: row.kind, reason: row.reason.replace("FREE_MESSAGE_BLOCKED:", ""), createdAt: row.created_at })), blockedCount: Number(total[0]?.n ?? 0), chats };
@@ -105,7 +120,7 @@ export function messagingPageHtml(view: MessagingView, csrfToken: string): strin
 <nav><a href="/">Admin home</a> | <a href="/orders">Orders</a></nav><h1>Messaging</h1><p>Paid messaging is off. A message that could be charged is not sent; reply to it from the WhatsApp Business app.</p>
 <ul>${usage}</ul>
 <h2>PAID BLOCKED <span class="count">(${view.blockedCount})</span></h2><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Order</th><th>Message</th><th>Reason</th><th></th></tr></thead><tbody>${blocked || '<tr><td colspan="7">Nothing waiting.</td></tr>'}</tbody></table>
-<h2>Waiting for a reply <span class="count">(${view.waiting.filter((w) => !w.staffReplied).length})</span></h2><p>Last 24 hours, among the 100 most recent chats.</p><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Step</th><th>Why no reply</th><th>Staff replied since</th></tr></thead><tbody>${view.waiting.map((w) => `<tr><td>${esc(pkt(w.at))}</td><td>${esc(w.waId)}</td><td>${number(w.sender)}</td><td>${esc(w.step)}</td><td>${esc(w.reason)}</td><td>${w.staffReplied ? "Yes" : "No"}</td></tr>`).join("") || '<tr><td colspan="6">Nobody is waiting.</td></tr>'}</tbody></table>
+<h2>Waiting for a reply <span class="count">(${view.waiting.filter((w) => !w.staffReplied).length})</span></h2><p>Last 24 hours, among the 100 most recent chats.</p><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Step</th><th>Status</th><th>Why no reply</th><th>Staff replied since</th></tr></thead><tbody>${view.waiting.map((w) => `<tr><td>${esc(pkt(w.at))}</td><td>${esc(w.waId)}</td><td>${number(w.sender)}</td><td>${esc(w.step)}</td><td>${esc(w.kind)}</td><td>${esc(w.reason)}</td><td>${w.staffReplied ? "Yes" : "No"}</td></tr>`).join("") || '<tr><td colspan="6">Nobody is waiting.</td></tr>'}</tbody></table>
 <h2>Recent chats</h2><table><thead><tr><th>Customer</th><th>Number</th><th>Step</th><th>Last message (PKT)</th><th>Labels</th></tr></thead><tbody>${chats}</tbody></table>
 <script>const csrf=${JSON.stringify(csrfToken)};for(const button of document.querySelectorAll('button[data-id]'))button.onclick=async()=>{button.disabled=true;const r=await fetch('/api/messaging/blocks/'+encodeURIComponent(button.dataset.id)+'/handled',{method:'POST',headers:{'X-CSRF-Token':csrf}});if(r.ok)button.closest('tr').remove();else button.disabled=false}</script></body></html>`;
 }

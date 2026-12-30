@@ -46,3 +46,4 @@ Read `rules.md` before doing anything.
 - **GFS-FLOW-003 corrections:** Flow closes on Confirm Order; only enabled payment methods are named; one follow-up pointer per five minutes. Full rule in `rules.md`.
 - **GFS-WA-VIDEO-ASSISTED-ORDERING-001:** guide video welcome is off until the owner approves video and release; sent once, never blocks ordering. Full rule in `rules.md`.
 - **GFS-WA-NO-SILENT-FAILURE-001:** every customer message gets a reply or a reason visible in Admin; never pay to clear it. Full rule in `rules.md`.
+- **GFS-WA-FIRST-ORDER-INVITATION-001 / GFS-WA-ORDER-SUMMARY-001:** every new customer's first message gets the order invitation; form orders get one itemized summary from the stored order. Full rules in `rules.md`.

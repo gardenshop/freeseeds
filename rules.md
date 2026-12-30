@@ -970,7 +970,7 @@ No production test runs during the freeze. Before any future authorized producti
 - After the invitation, a different text, voice note or sticker gets one short pointer to the Order Now button per five minutes; repeats stay silent with a recorded reason; `START` sends the invitation again. Human takeover is unchanged.
 - The API Worker is placed next to its D1 primary (`placement.region`). Check the `Cf-Placement` header and measured reply times after a release.
 
-## GFS-WA-VIDEO-ASSISTED-ORDERING-001 (owner, GFS-COEX-037, 2026-12-30; candidate, live only after exact approval)
+## GFS-WA-VIDEO-ASSISTED-ORDERING-001 and GFS-WA-VIDEO-WELCOME-001 (owner, GFS-COEX-037/038, 2026-12-30)
 
 - The guide video is published only after the owner approves the video itself; a release also needs exact commit and bundle hashes. `VIDEO_WELCOME_ENABLED` is off unless `TESTER_ONLY` or `true`.
 - Once per new customer's ordering journey, never repeated; customers can order without watching. A missing video or failed upload never blocks the welcome.
@@ -983,3 +983,18 @@ No production test runs during the freeze. Before any future authorized producti
 - Audits report only what records show; the form-closed message and repeated button taps are not counted as unanswered.
 - Never enable paid messaging to clear a waiting chat; staff answer from the Business app.
 - Record: `docs/GFS_COEX_037_VIDEO_ORDERING_AND_REPLY_AUDIT.md`.
+- Owner approval (GFS-COEX-038, 2026-12-30): the video is approved subject to verified pricing, critical QA and real handset acceptance; production release for both numbers needs no further routine approval once those pass. Tester first, then public.
+- The video goes only to a customer whose actual prices equal the ones it states (`videoPricesMatch`): a Rs.250 fertilizer customer or any changed tariff gets the ordinary invitation.
+- One interactive message carries the video, text and the three buttons. The video's first frame is its titled thumbnail; never start it on a blank frame.
+
+## GFS-WA-FIRST-ORDER-INVITATION-001 (owner, GFS-COEX-038, 2026-12-30; permanent)
+
+- A customer with no chat yet gets the order invitation for their first message of any type; only reactions and system notices are recorded without one. No second message is required.
+- If no free route exists, never pay: record PAID BLOCKED, show the chat in Admin for the Business app.
+- Never resend an invitation to clear a waiting list; recovery excludes answered, human-owned and opted-out chats.
+
+## GFS-WA-ORDER-SUMMARY-001 (owner, GFS-COEX-038, 2026-12-30; permanent)
+
+- After a form order, one itemized summary from the stored order: reference, seeds, fertilizer, delivery, COD fee, total, payment status. It is part of the confirmation or payment message, never an extra one.
+- Never describe an unpaid Advance order as paid or an unconfirmed COD order as confirmed. An internal reference is never presented as postal tracking. The free-only guard applies.
+- A lead form alone opens no WhatsApp window.

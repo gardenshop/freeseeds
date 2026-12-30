@@ -24,6 +24,10 @@ type WebhookPayload = { entry?: Array<{ changes?: Array<{ value?: WebhookValue }
 // anything else unreadable (a reaction, a provider system notice) only records why it got no reply.
 export const GUIDED_UNREADABLE_MESSAGE_TYPES: ReadonlySet<string> = new Set(["audio", "video", "sticker", "location", "contacts"]);
 
+// GFS-WA-FIRST-ORDER-INVITATION-001: a new customer's first message is answered whatever its type. These two are
+// not messages a person waits on, so they stay recorded only.
+export const UNANSWERABLE_MESSAGE_TYPES: ReadonlySet<string> = new Set(["reaction", "system"]);
+
 export function parseWebhookRecords(payload: unknown): WebhookRecord[] {
   const root = payload && typeof payload === "object" ? payload as WebhookPayload : {};
   const records: WebhookRecord[] = [];
@@ -31,7 +35,7 @@ export function parseWebhookRecords(payload: unknown): WebhookRecord[] {
     for (const message of change.value?.messages ?? []) {
       if (!message.id || !message.from) continue;
       const eventType = message.image || message.document || message.type === "image" || message.type === "document" ? "MEDIA" : message.type === "interactive" ? "INTERACTIVE" : message.type === "text" || (!message.type && message.text) ? "MESSAGE" : "UNSUPPORTED";
-      records.push({ providerEventId: `message:${message.id}`, eventType, status: eventType === "UNSUPPORTED" && !GUIDED_UNREADABLE_MESSAGE_TYPES.has(message.type ?? "") ? "UNRESOLVED_UNSUPPORTED_MESSAGE" : "RECEIVED", recipientId: message.from });
+      records.push({ providerEventId: `message:${message.id}`, eventType, status: eventType === "UNSUPPORTED" && UNANSWERABLE_MESSAGE_TYPES.has(message.type ?? "") ? "UNRESOLVED_UNSUPPORTED_MESSAGE" : "RECEIVED", recipientId: message.from });
     }
     for (const status of change.value?.statuses ?? []) {
       if (!status.id) continue;
