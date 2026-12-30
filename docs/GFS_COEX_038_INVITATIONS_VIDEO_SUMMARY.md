@@ -26,3 +26,7 @@ The video now heads the single Order Now invitation; the three reply buttons and
 ## Public release (2026-12-31 PKT)
 
 The owner reported a successful handset test and approved the video for all incoming customers. `VIDEO_WELCOME_ENABLED=true`, API `c71a9e3d` (same bundle `efca8465...`, configuration only; QA 137/137 for that hash). Rollback: `636c0442` (tester only). Paid messaging off. It applies to the second number; the original number has no bilingual form. Admin `1ca8f6ef` (rollback `8f9eb5bf`) released the same night with the waiting-list status column; the handset test order `FS-V6K9-KV6P-G4SS` is classified test with a hold (still COD_PENDING): do not dispatch.
+
+## Owner change (2026-12-31): no prompts after an order
+
+A typed message, voice note or sticker after an order is placed (COD_PENDING, PAYMENT_REVIEW, COMPLETE) gets no automatic prompt. It is recorded as `ORDER_PLACED_NO_BOT_REPLY` and listed in Admin as AFTER ORDER. START, status words, buttons, receipts and a new ad click are unchanged. Released 04:44 PKT: API `1dab3ab8` (rollback `c71a9e3d`), Admin `b7cd24c4` (rollback `1ca8f6ef`), commit `de6b763`; unit 1608/1608, runtime 148/148, QA 137/137.

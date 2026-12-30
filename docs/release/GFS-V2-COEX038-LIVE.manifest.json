@@ -1,19 +1,18 @@
 {
   "task": "GFS-COEX-038",
-  "releasedAtPkt": "2026-12-31T02:34:52+05:00",
-  "commit": "d28193911a277eea6bd688236a1e6d3a8aabf94e",
+  "releasedAtPkt": "2026-12-31T04:44:00+05:00",
+  "commit": "de6b763",
   "api": {
-    "version": "c71a9e3d-9ae4-4797-a56e-8910b1a73ab9",
-    "bundleSha256": "efca8465fe4287b4365585281b5b0e3b6dc9240b24fe20837bdc9d694dfbb6bf",
-    "rollback": "636c0442-56d0-4586-997a-fd859aa03733 (video to tester only), then 8b31d678-0682-4204-a52c-d39dc6447bbc",
+    "version": "1dab3ab8-0a47-4aab-b6f8-e8acb897c706",
+    "bundleSha256": "444576d99d35835de6751a5f49bc731da3bd9f63f0108018f5a39ab92a7d1d8a",
+    "rollback": "c71a9e3d-9ae4-4797-a56e-8910b1a73ab9",
     "videoWelcome": "PUBLIC"
   },
   "admin": {
-    "version": "1ca8f6ef-312a-4899-9952-c7e9e5106599",
-    "commit": "aabeb26f565c473fecb0ad2e7f2d2d86a1b741df",
-    "bundleSha256": "b7b7af42ff9d9bed7204761b2994a53e6c7eaf94889d5534e5858a94509e4fb7",
-    "rollback": "8f9eb5bf-f88f-411a-b6ff-ab200d94023f",
-    "walkThrough": "Messaging page, local runtime, no console errors"
+    "version": "b7cd24c4-76df-4bf7-9c79-70f4aad6d1bd",
+    "commit": "de6b763",
+    "bundleSha256": "2bf2be618736efeb0596856f7b6be23b69917c02685bf169b047c436f6ebce73",
+    "rollback": "1ca8f6ef-312a-4899-9952-c7e9e5106599"
   },
   "video": {
     "r2Key": "welcome/order-guide-25ec40637696.mp4",
@@ -21,15 +20,13 @@
     "readBackVerified": true
   },
   "schema": "0083, no migration",
-  "d1TimeTravelBookmark": "000004a5-00000124-00005151-77f19e605e17a5453278436f765e5d5d",
+  "d1TimeTravelBookmark": "000004a6-0000001c-00005151-569454a3e62742e17529916884756706",
   "checks": {
-    "unit": "1607/1607",
+    "unit": "1608/1608",
     "runtime": "148/148",
-    "qa": "137/137, worker 0c5e6c9d-bbc0-461d-af94-19ebd49c4f42",
+    "qa": "137/137, worker 6259a36c-629c-4e44-ad68-7504f5830647",
     "configParity": "PARITY_OK",
-    "handset": "PASS (owner report, 2026-12-31)",
-    "adminRelease": "unit 1607/1607, runtime 148/148, serve run 98/98, typecheck, lint"
+    "handset": "PASS for the invitation; post-order silence not yet seen on a handset"
   },
-  "paidMessaging": "off",
-  "d1TimeTravelBookmarkBeforeAdmin": "000004a5-00000184-00005151-df7b471ca6b9d28b7d8fb7af04857de0"
+  "paidMessaging": "off"
 }

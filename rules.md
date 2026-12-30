@@ -1002,3 +1002,7 @@ No production test runs during the freeze. Before any future authorized producti
 ## Owner decision (2026-12-30): paid messaging stays off for one month
 
 - Paid WhatsApp messaging stays off on both numbers. Review after one month of records, on or after 2027-01-30: free replies used per number and chats blocked as PAID BLOCKED. Turning it on still needs a new owner decision.
+
+## GFS-WA-POST-ORDER-QUIET-001 (owner, 2026-12-31; permanent)
+
+- Once an order is placed, an acknowledgement, question, voice note or sticker gets no automatic prompt; record it and show it to staff in Admin. START, status words, buttons, receipts and a new ad click are still answered.
