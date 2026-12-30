@@ -22,3 +22,7 @@ Video: 50.8 s (owner revision: large titled thumbnail with WhatsApp 03124093162,
 ## Owner change (2026-12-30): video with Order Now
 
 The video now heads the single Order Now invitation; the three reply buttons and the second message are removed. It is shown to every sender who receives that invitation. It applies only to the number that has the bilingual form. Cover: the owner-chosen garden design with WhatsApp 03124093162 (final video 57.3 s, 2.0 MB, SHA-256 `25ec40637696...`, ending with an animated Order Now instruction; the message adds a pointer to the button). Messaging cost rules are unchanged.
+
+## Public release (2026-12-31 PKT)
+
+The owner reported a successful handset test and approved the video for all incoming customers. `VIDEO_WELCOME_ENABLED=true`, API `c71a9e3d` (same bundle `efca8465...`, configuration only; QA 137/137 for that hash). Rollback: `636c0442` (tester only). Paid messaging off. It applies to the second number; the original number has no bilingual form. Admin is not yet deployed.
