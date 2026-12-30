@@ -21,6 +21,7 @@ const REASONS: Record<string, string> = {
   UNSUPPORTED_GUIDANCE_RECENTLY_SENT: "Voice note or sticker after guidance was just sent",
   UNRESOLVED_UNSUPPORTED_MESSAGE: "Voice note or unsupported message",
   RECOVERY_REPLY_RECENTLY_SENT: "Repeated message inside five minutes",
+  ORDER_PLACED_NO_BOT_REPLY: "Wrote after ordering; the bot stays quiet. Reply from the Business app if needed",
   SUPERSEDED_BY_CONCURRENT_MESSAGE: "Another message from the customer was handled instead",
   OUTDATED_BUTTON_WITHOUT_ORDER: "Old button tapped",
   DURABLE_SENDER_ADMISSION_LIMIT: "Too many messages in a short time"
@@ -32,6 +33,7 @@ export function waitingKind(code: string): string {
   if (code.startsWith("COEX_HUMAN_OWNED")) return "HUMAN TAKEOVER";
   if (code.includes("UNSUPPORTED")) return "VOICE OR UNREADABLE MESSAGE";
   if (code === "NATIVE_FLOW_INVITE_OUTSTANDING") return "AWAITING CUSTOMER SELECTION";
+  if (code === "ORDER_PLACED_NO_BOT_REPLY") return "AFTER ORDER";
   if (/PROVIDER|UNKNOWN_ACCEPTANCE|SEND_RESULT|DEAD_LETTER|DELIVERY_FAIL|ERROR|FAILURE/.test(code)) return "SYSTEM ERROR";
   return "OTHER";
 }

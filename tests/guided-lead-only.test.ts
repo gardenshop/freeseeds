@@ -1821,6 +1821,27 @@ describe("GFS-221 additive V1-compatible COD path", () => {
     expect(buttons()).toEqual(["START"]);
   });
 
+  it("stays quiet when a customer writes after the order, and still answers START", async () => {
+    await enableAuditedCodPolicy();
+    await enableSyntheticPaymentMethod();
+    codEnabled = true;
+    codRolloutMode = "PUBLIC";
+    await reachReview("en");
+    await inbound(tap("CONFIRM_ORDER"));
+    await inbound(tap("COD"));
+    expect(conversation()?.state).toBe("COD_PENDING");
+    sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.lastTypedInput')").run();
+    const sends = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get() as { n: number }).n;
+    const before = sends();
+    await inbound("Ok");
+    await inbound("thank you");
+    expect(sends()).toBe(before);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM whatsapp_lead_accounting WHERE reason_code='ORDER_PLACED_NO_BOT_REPLY'").get()).toEqual({ n: 2 });
+    await inbound("START");
+    expect(sends()).toBe(before + 1);
+    expect(conversation()?.state).toBe("COD_PENDING");
+  });
+
   it("Task092: typed cancel on a confirmed COD order is recorded for review and changes nothing", async () => {
     await enableAuditedCodPolicy();
     await enableSyntheticPaymentMethod();

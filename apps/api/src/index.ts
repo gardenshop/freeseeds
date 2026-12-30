@@ -1019,6 +1019,10 @@ let provinceButtonsMode: "OFF" | "TESTER_ONLY" | "PUBLIC" = "OFF";
 const NATIVE_FLOW_INVITE_QUIET_MS = 5 * 60 * 1000;
 // At most one "we did not understand that" reply per chat in this period; valid input is never delayed.
 const RECOVERY_REPLY_QUIET_MS = 5 * 60 * 1000;
+// Owner (2026-12-31): once the order is placed, an "Ok", a thank-you, a question, a voice note or a sticker gets no
+// automatic prompt. It stays in the Admin waiting list for staff. START, status words, buttons and receipts still work.
+const ORDER_PLACED_STATES = ["COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"];
+const ORDER_PLACED_SILENCE = "ORDER_PLACED_NO_BOT_REPLY";
 let nativeFlow: NativeFlowSettings = nativeFlowSettings({});
 const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
@@ -1136,6 +1140,10 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
     // A voice note or sticker is not a restart: a fresh invitation is not repeated for it.
     if (Date.now() - Date.parse(data.flowInvitedAt ?? "") < RECOVERY_REPLY_QUIET_MS) return pointToInvitation(db, provider, event, data, reactiveBudget, "NATIVE_FLOW_INVITE_OUTSTANDING");
     return openChat();
+  }
+  if (ORDER_PLACED_STATES.includes(row?.state ?? "")) {
+    await recordInboundLeadOutcome(db, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", ORDER_PLACED_SILENCE);
+    return false;
   }
   const locale = data.language === "ur" ? "ur" : "en";
   const voice = (event.payload as { type?: unknown } | null)?.type === "audio";
@@ -2621,6 +2629,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (!reply && state === "PAYMENT_METHOD" && data.orderId && data.orderNumber && data.codQuote && !data.intentId && codAvailable) reply = presentPaymentChoice(data.orderNumber, Number(data.codQuote.baseAmountPkr));
   if (!reply && state === "PAYMENT_METHOD") reply = await advanceMethodPrompt();
   let recoveryReply = false;
+  // A new ad click is left as before: that customer is asking for something.
+  if (!reply && !interactionId && ORDER_PLACED_STATES.includes(state) && !/^(START|STATUS|CHECK_ORDER|HELP|SUPPORT)$/.test(normalized) && !(message as { referral?: unknown }).referral) {
+    await recordSilentInbound(db, event.id, ORDER_PLACED_SILENCE);
+    return true;
+  }
   if (!reply) {
     recoveryReply = !interactionId;
     if (recoveryReply && Date.now() - Date.parse(data.recoveryRepliedAt ?? "") < RECOVERY_REPLY_QUIET_MS) {

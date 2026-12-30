@@ -430,7 +430,7 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
     await api.scheduled({scheduledTime:Date.now()} as ScheduledController,normalEnv);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE event_type='RECOVERY_PAYLOAD' AND status='RECOVERY_PAYLOAD_RESUMED'").get()).toEqual({count:101});
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM whatsapp_events WHERE status='RECOVERY_SUPPRESSED'").get()).toEqual({count:0});
-    expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM whatsapp_events WHERE provider_event_id LIKE 'message:synthetic-backlog-%' GROUP BY status ORDER BY status").all()).toEqual([{status:"SUPPRESSED_SERVICE_WINDOW",count:101}]);
+    expect(sqlite.prepare("SELECT status,COUNT(*) AS count FROM whatsapp_events WHERE provider_event_id LIKE 'message:synthetic-backlog-%' GROUP BY status ORDER BY status").all()).toEqual([{status:"SUPPRESSED_SERVICE_WINDOW",count:100},{status:"UNRESOLVED_NO_RESPONSE",count:1}]); // one chat has a placed order: no prompt is attempted for it
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
