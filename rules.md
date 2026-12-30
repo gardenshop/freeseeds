@@ -998,3 +998,7 @@ No production test runs during the freeze. Before any future authorized producti
 - After a form order, one itemized summary from the stored order: reference, seeds, fertilizer, delivery, COD fee, total, payment status. It is part of the confirmation or payment message, never an extra one.
 - Never describe an unpaid Advance order as paid or an unconfirmed COD order as confirmed. An internal reference is never presented as postal tracking. The free-only guard applies.
 - A lead form alone opens no WhatsApp window.
+
+## Owner decision (2026-12-30): paid messaging stays off for one month
+
+- Paid WhatsApp messaging stays off on both numbers. Review after one month of records, on or after 2027-01-30: free replies used per number and chats blocked as PAID BLOCKED. Turning it on still needs a new owner decision.
