@@ -1006,3 +1006,9 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-WA-POST-ORDER-QUIET-001 (owner, 2026-12-31; permanent)
 
 - Once an order is placed, an acknowledgement, question, voice note or sticker gets no automatic prompt; record it and show it to staff in Admin. START, status words, buttons, receipts and a new ad click are still answered.
+## GFS-META-AD-038-001 (owner, 2026-12-31; this campaign only)
+
+- The owner authorised editing and resubmitting campaign `120257020202400054` only; every other ad stays read-only (GFS-ADS-READONLY-001). Budget, audience, exclusions, bidding, objective, performance goal and WhatsApp destination stay unchanged, and the primary text is not rewritten by an agent.
+- Do not resubmit while the ad states a price that differs from what its customers are charged.
+- Never set a second-number conversion account before Meta shows it linked to the receiving dataset; a second-number fault must not halt original-number delivery.
+- Do not remove or disconnect any dataset globally. Record: `docs/GFS_META_AD_038.md`.
