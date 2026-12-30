@@ -17,4 +17,4 @@
 - Order summary inside the COD confirmation and ahead of the Advance payment instructions.
 - Admin waiting list: status groups; chats at the first step show whether the invitation was delivered.
 
-Video: 50.8 s (owner revision: large titled thumbnail, hold on Order Now, pauses, slower cash-on-delivery line), 720x1280, 1.4 MB, SHA-256 `dce5afaabbadea18349edf928e3591706dd4d92840c4fedc94e992d7cf963441`.
+Video: 50.8 s (owner revision: large titled thumbnail with WhatsApp 03124093162, hold on Order Now, pauses, slower cash-on-delivery line), 720x1280, 1.52 MB, SHA-256 `95e8cd8680bd5182950de3c3ca8d4acd172330cffb7e11160e2da43786f75e84`.

@@ -134,7 +134,7 @@ export async function videoPricesMatch(db: D1Database, waId: string): Promise<bo
 }
 
 /** The approved guide video, held in private storage and checked before use. */
-export const WELCOME_VIDEO = { key: "welcome/order-guide-dce5afaabbad.mp4", sha256: "dce5afaabbadea18349edf928e3591706dd4d92840c4fedc94e992d7cf963441" };
+export const WELCOME_VIDEO = { key: "welcome/order-guide-95e8cd8680bd.mp4", sha256: "95e8cd8680bd5182950de3c3ca8d4acd172330cffb7e11160e2da43786f75e84" };
 
 export async function welcomeVideo(bucket: R2Bucket, video = WELCOME_VIDEO): Promise<{ body: ArrayBuffer; mimeType: "video/mp4"; filename: string } | undefined> {
   try {
