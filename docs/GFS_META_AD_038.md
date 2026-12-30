@@ -25,4 +25,4 @@ Not produced. This computer has no Urdu speech voice and no video encoder on its
 
 ## Coordination
 
-Another session was preparing an API and Admin release on 31 Dec. No Worker is deployed for this task until that release is recorded.
+Another session released API `1dab3ab8` and Admin `b7cd24c4` (code `de6b763`, records `7366a12` on `codex/gfs-coex037`). Any Worker change for this task starts from that head.
