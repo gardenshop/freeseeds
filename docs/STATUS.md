@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-META-AD-AUDIT-037 read-only audit (2026-12-31 04:00 PKT)
+
+Nothing changed. Critical: no conversion events for second-number orders (META_COEX_WABA_ID not set); primary text says only Rs.250 delivery; a Hoja web pixel is ticked on the ad. See docs/GFS_META_AD_AUDIT_037.md. COEX-039 on hold.
+
 ## GFS-FLOW-003 corrections released (2026-12-30 10:30 PKT)
 
 - Live: API `8b31d678` (commit `c8a4135`), Admin `8f9eb5bf` (commit `4fe8e35`, after `5642f40d`), schema 0083. Branch `codex/gfs-flow-002`.
