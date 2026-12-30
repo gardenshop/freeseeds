@@ -36,7 +36,7 @@ Not found: window-expiry mistakes, missing ad referral treated as blocking, webh
 
 ## 3. Video
 
-File: `design/welcome/order-guide-ur.mp4`, 41.6 s, 720x1280, H.264 (yuv420p) with AAC, 1.35 MB, SHA-256 `bcc4c86977af96db7424938d7bfdf6b10ef58b37dc5a976d78ad04385c5f445b`.
+File: `design/welcome/order-guide-ur.mp4`, 41.6 s, 720x1280, H.264 (yuv420p) with AAC, 1.35 MB, SHA-256 `dce5afaabbadea18349edf928e3591706dd4d92840c4fedc94e992d7cf963441`.
 
 Voice: Microsoft online text-to-speech (ur-PK, Uzma); only the script text was sent. All customer details shown are synthetic.
 
@@ -63,7 +63,7 @@ For owner review: the welcome bubble is a replica, the fertilizer screen is rebu
 - Missing or altered video: the ordinary invitation. Upload failure: the same text and buttons without video.
 - Each new customer costs one more free message than today, against the 900 cap.
 - No order link is used, so attribution is unchanged and nothing redirects to another flow.
-- Video storage at release: R2 key `welcome/order-guide-bcc4c86977af.mp4`.
+- Video storage at release: R2 key `welcome/order-guide-dce5afaabbad.mp4`.
 
 ## 5. Admin
 
