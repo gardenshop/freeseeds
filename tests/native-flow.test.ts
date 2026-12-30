@@ -562,53 +562,38 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(last().type).toBe("flow");
   });
 
-  for (const choice of ["WELCOME_UR", "WELCOME_EN"]) {
-    it("sends the video once with three buttons, then the order form (" + choice + ")", async () => {
-      await activate("V2");
-      const env = videoEnv();
-      await inbound("hello", undefined, sender, env);
-      expect(sends.length).toBe(1);
-      expect(last().header?.type).toBe("video");
-      expect(last().action.buttons?.map((button) => button.reply.title)).toEqual(["اردو میں آرڈر کریں", "Order in English", "مدد چاہیے"]);
-      expect(visibleWhatsAppText(last().body.text)).toContain("Delivery charges apply.");
-      await inbound(tap(choice), undefined, sender, env);
-      expect(sends.length).toBe(2);
-      expect(last().type).toBe("flow");
-      await inbound("START", undefined, sender, env);
-      expect(last().type).toBe("flow");
-      expect(sends.filter((sent) => (sent.interactive as Sent | undefined)?.header?.type === "video")).toHaveLength(1);
-    });
-  }
+  const videos = () => sends.filter((sent) => (sent.interactive as Sent | undefined)?.header?.type === "video");
 
-  it("sends the tester the video in tester mode even with past orders, then the order form", async () => {
+  it("heads the one-button order invitation with the video, again on START", async () => {
+    await activate("V2");
+    const env = videoEnv();
+    await inbound("hello", undefined, sender, env);
+    expect(sends.length).toBe(1);
+    expect(last().type).toBe("flow");
+    expect(last().header?.type).toBe("video");
+    expect(visibleWhatsAppText(last().body.text)).toContain("Press the Order Now button below");
+    await inbound("START", undefined, sender, env);
+    expect(sends.length).toBe(2);
+    expect(videos()).toHaveLength(2);
+  });
+
+  it("shows the video to a customer with past orders and to one with an honoured price", async () => {
     await activate("V2");
     await walk(await openFlow("en"), { payment: "COD" });
     sqlite.prepare("UPDATE whatsapp_conversations SET state='NEW',state_data='{}' WHERE wa_id=?").run(sender);
-    const env = videoEnv({ VIDEO_WELCOME_ENABLED: "TESTER_ONLY", COD_TESTER_WA_ID: sender });
-    await inbound("hello", undefined, sender, env);
-    expect(last().header?.type).toBe("video");
-    await inbound(tap("WELCOME_UR"), undefined, sender, env);
-    expect(last().type).toBe("flow");
-  });
-
-  it("answers the help button and does not repeat the video", async () => {
-    await activate("V2");
-    const env = videoEnv();
-    await inbound("hello", undefined, sender, env);
-    await inbound(tap("WELCOME_HELP"), undefined, sender, env);
-    expect(sends.length).toBe(2);
-    expect(sends.at(-1)?.type).toBe("text");
-    expect(body()).toContain("Our team will reply to you here.");
-    expect(conversation()?.data.helpRequestedAt).toBeTruthy();
-  });
-
-  it("does not send the video to a customer with a different price", async () => {
-    await activate("V2");
-    const env = videoEnv();
     sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,updated_at) VALUES('pricing.honoured_fertilizer',?,'production',?)").run(JSON.stringify({ pricePkr: 250, ads: ["synthetic-old-ad"], until: null }), new Date().toISOString());
     sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,source_id,source_type,inbound_event_id,received_at) VALUES (?,'FIRST','synthetic-old-ad','ad','synthetic-old-click',?)").run(sender, new Date().toISOString());
+    await inbound("hello", undefined, sender, videoEnv());
+    expect(last().header?.type).toBe("video");
+  });
+
+  it("stops the video when a tariff no longer matches it", async () => {
+    await activate("V2");
+    const env = videoEnv();
+    sqlite.exec("UPDATE province_delivery_rates SET delivery_fee_pkr=150");
     await inbound("hello", undefined, sender, env);
     expect(last().type).toBe("flow");
+    expect(videos()).toHaveLength(0);
   });
 
   it("falls back to the ordinary invitation when the stored video is missing or altered", async () => {
@@ -619,26 +604,14 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(last().type).toBe("flow");
   });
 
-  it("sends the same buttons as text when the video upload fails", async () => {
+  it("sends the order invitation without the video when the upload fails", async () => {
     await activate("V2");
     const graph = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => init.body instanceof FormData ? new Response("{}", { status: 500 }) : graph(url as string, init)));
     await inbound("hello", undefined, sender, videoEnv());
     expect(sends.length).toBe(1);
+    expect(last().type).toBe("flow");
     expect(last().header).toBeUndefined();
-    expect(last().action.buttons?.map((button) => button.reply.id)).toEqual(["WELCOME_UR", "WELCOME_EN", "WELCOME_HELP"]);
-  });
-
-  it("does not send the video to a customer who already has an order, and the form-closed message adds no second reply", async () => {
-    await activate("V2");
-    const token = await openFlow("en");
-    await walk(token, { payment: "COD" });
-    const after = sends.length;
-    await inbound({ type: "nfm_reply", nfm_reply: { name: "flow", body: "Sent", response_json: JSON.stringify({ flow_token: token }) } }, undefined, sender, flowEnv());
-    expect(sends.length).toBe(after);
-    expect(orderCount()).toBe(1);
-    await inbound("hello", undefined, sender, videoEnv());
-    expect(sends.filter((sent) => (sent.interactive as Sent | undefined)?.header?.type === "video")).toHaveLength(0);
   });
 
   it("answers a new customer's first message whatever its type, and never a reaction", async () => {

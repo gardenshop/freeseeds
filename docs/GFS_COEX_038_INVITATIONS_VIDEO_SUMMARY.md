@@ -17,4 +17,8 @@
 - Order summary inside the COD confirmation and ahead of the Advance payment instructions.
 - Admin waiting list: status groups; chats at the first step show whether the invitation was delivered.
 
-Video: 50.8 s (owner revision: large titled thumbnail with WhatsApp 03124093162, hold on Order Now, pauses, slower cash-on-delivery line), 720x1280, 1.52 MB, SHA-256 `95e8cd8680bd5182950de3c3ca8d4acd172330cffb7e11160e2da43786f75e84`.
+Video: 50.8 s (owner revision: large titled thumbnail with WhatsApp 03124093162, hold on Order Now, pauses, slower cash-on-delivery line), 720x1280, 1.52 MB, SHA-256 `25ec4063769604d767b431ed26a395da02d45589034246fa6f57631c0c303330`.
+
+## Owner change (2026-12-30): video with Order Now
+
+The video now heads the single Order Now invitation; the three reply buttons and the second message are removed. It is shown to every sender who receives that invitation. It applies only to the number that has the bilingual form. Cover: the owner-chosen garden design with WhatsApp 03124093162 (final video 57.3 s, 2.0 MB, SHA-256 `25ec40637696...`, ending with an animated Order Now instruction; the message adds a pointer to the button). Messaging cost rules are unchanged.

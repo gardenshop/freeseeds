@@ -153,8 +153,9 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
       }
     });
     if (!image) return this.send(payload());
-    const identity = payload({ type: "image", sha256: await this.imageFingerprint(image) });
-    return this.sendWithGuard(to, identity, async () => this.performSend(payload({ type: "image", image: { id: await this.uploadMedia(image) } })));
+    const kind = image.mimeType === "video/mp4" ? "video" : "image";
+    const identity = payload({ type: kind, sha256: await this.imageFingerprint(image) });
+    return this.sendWithGuard(to, identity, async () => this.performSend(payload({ type: kind, [kind]: { id: await this.uploadMedia(image) } })));
   }
   async sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }) {
     const text = await this.sendText(to, body);

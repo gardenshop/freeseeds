@@ -973,7 +973,7 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-WA-VIDEO-ASSISTED-ORDERING-001 and GFS-WA-VIDEO-WELCOME-001 (owner, GFS-COEX-037/038, 2026-12-30)
 
 - The guide video is published only after the owner approves the video itself; a release also needs exact commit and bundle hashes. `VIDEO_WELCOME_ENABLED` is off unless `TESTER_ONLY` or `true`.
-- Once per new customer's ordering journey, never repeated; customers can order without watching. A missing video or failed upload never blocks the welcome.
+- Owner (2026-12-30, newer than the once-only and price-matched clauses): the video is the header of the one Order Now invitation, shown to every sender who gets that invitation, including returning and older-ad customers (who are still charged their honoured price). A missing video or failed upload sends the invitation without it.
 - The video states live prices and delivery. A price or flow change turns it off until a new approved video replaces it (new hash, new R2 key).
 - No real customer data in the video. It never redirects to another ordering flow.
 
@@ -984,8 +984,8 @@ No production test runs during the freeze. Before any future authorized producti
 - Never enable paid messaging to clear a waiting chat; staff answer from the Business app.
 - Record: `docs/GFS_COEX_037_VIDEO_ORDERING_AND_REPLY_AUDIT.md`.
 - Owner approval (GFS-COEX-038, 2026-12-30): the video is approved subject to verified pricing, critical QA and real handset acceptance; production release for both numbers needs no further routine approval once those pass. Tester first, then public.
-- The video goes only to a customer whose actual prices equal the ones it states (`videoPricesMatch`): a Rs.250 fertilizer customer or any changed tariff gets the ordinary invitation.
-- One interactive message carries the video, text and the three buttons. The video's first frame is its titled thumbnail; never start it on a blank frame.
+- A changed tariff stops the video until a new approved one replaces it (`videoPricesMatch`). Paid messaging is unchanged by this.
+- One interactive message carries the video, the approved welcome text and the Order Now button. The video's first frame is its titled thumbnail; never start it on a blank frame.
 
 ## GFS-WA-FIRST-ORDER-INVITATION-001 (owner, GFS-COEX-038, 2026-12-30; permanent)
 

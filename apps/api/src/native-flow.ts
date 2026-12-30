@@ -92,12 +92,14 @@ export function nativeFlowEntryMessage(locale: Locale): { body: string; cta: str
  * The single invitation to a customer whose language is not yet known (owner, GFS-SMART-WELCOME-001). After an ad the
  * Meta greeting has already introduced the offer, so only the order button is explained. Prices are shown in the Flow.
  */
-export function nativeFlowWelcomeMessage(fromAd: boolean): { body: string; cta: string } {
+export function nativeFlowWelcomeMessage(fromAd: boolean, video = false): { body: string; cta: string } {
   const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
   const body = fromAd
     ? `${lines("\u200E", ["Tap below to place your order."])}\n${lines("\u200F", ["آرڈر کرنے کے لیے نیچے بٹن دبائیں۔"])}`
     : `${lines("\u200E", ["🌱 Welcome to Garden Shop!", "Select your seeds and place your order. Delivery charges apply."])}\n\n${lines("\u200F", ["🌱 گارڈن شاپ میں خوش آمدید!", "اپنے پسندیدہ بیج منتخب کریں اور آرڈر کریں۔ ڈیلیوری چارجز لاگو ہوں گے۔"])}`;
-  return { body, cta: "Order Now | آرڈر کریں" };
+  // Under the video, say plainly which button to press: WhatsApp's own button cannot be styled or animated.
+  const pointer = `${lines("\u200F", ["*👇 آرڈر کرنے کے لیے نیچے بٹن دبائیں 👇*"])}\n${lines("\u200E", ["*👇 Press the Order Now button below 👇*"])}`;
+  return { body: video ? `${body}\n\n${pointer}` : body, cta: "Order Now | آرڈر کریں" };
 }
 
 /** GFS-WA-VIDEO-ASSISTED-ORDERING-001. Off unless switched on; the tester mode admits the registered tester only. */
@@ -105,24 +107,13 @@ export function videoWelcomeAdmits(settings: NativeFlowSettings, waId: string): 
   return Boolean(settings.video) && settings.video !== "OFF" && nativeFlowAdmits({ ...settings, mode: settings.video! }, waId);
 }
 
-/** The buttons start an order without the video being watched. Titles stay within WhatsApp's 20 characters. */
-export function videoWelcomeMessage(): { body: string; buttons: Array<{ id: string; title: string }> } {
-  const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
-  return {
-    body: `${lines("\u200F", ["🌱 گارڈن شاپ میں خوش آمدید!", "آرڈر کا طریقہ ویڈیو میں دیکھیں، یا ابھی زبان چن کر آرڈر شروع کریں۔ ڈیلیوری چارجز لاگو ہوں گے۔"])}\n\n${lines("\u200E", ["Watch how to order, or choose your language to start now. Delivery charges apply."])}`,
-    buttons: [{ id: "WELCOME_UR", title: "اردو میں آرڈر کریں" }, { id: "WELCOME_EN", title: "Order in English" }, { id: "WELCOME_HELP", title: "مدد چاہیے" }]
-  };
-}
-
-export const VIDEO_HELP_REPLY = "\u200Fہماری ٹیم آپ کو اسی چیٹ میں جواب دے گی۔ اپنا سوال لکھیں۔\n\u200EOur team will reply to you here. Please type your question.";
-
-/** The amounts the guide video speaks and shows. A customer with any other price is not sent it. */
+/** The amounts the guide video speaks and shows. A changed tariff stops the video until it is replaced. */
 export const VIDEO_PRICES = { mixedPkr: 250, fertilizerPkr: 350, codFeePkr: 100, punjabPkr: 250, balochistanPkr: 350, otherPkr: 300 } as const;
 
-export async function videoPricesMatch(db: D1Database, waId: string): Promise<boolean> {
+export async function videoPricesMatch(db: D1Database): Promise<boolean> {
   try {
     const products = new Map(((await db.prepare("SELECT code,price_pkr FROM products WHERE enabled=1 AND code IN ('FREE_5_PACK_VEGETABLE_SEEDS','FREE_5_PACK_FLOWER_SEEDS','MIXED_10_PACK_SEEDS','MICRO_NUTRIENTS_FERTILIZER')").all<{ code: string; price_pkr: number }>()).results ?? []).map((row) => [row.code, Number(row.price_pkr)]));
-    const fertilizer = await honouredFertilizerPrice(db, waId, products.get("MICRO_NUTRIENTS_FERTILIZER") ?? NaN);
+    const fertilizer = products.get("MICRO_NUTRIENTS_FERTILIZER");
     const codFee = await db.prepare("SELECT fee_pkr FROM cod_configuration WHERE id='default' AND enabled=1").first<{ fee_pkr: number }>();
     const rates = (await db.prepare("SELECT province,delivery_fee_pkr FROM province_delivery_rates WHERE enabled=1").all<{ province: string; delivery_fee_pkr: number }>()).results ?? [];
     return products.get("FREE_5_PACK_VEGETABLE_SEEDS") === 0 && products.get("FREE_5_PACK_FLOWER_SEEDS") === 0 && products.get("MIXED_10_PACK_SEEDS") === VIDEO_PRICES.mixedPkr
@@ -134,7 +125,7 @@ export async function videoPricesMatch(db: D1Database, waId: string): Promise<bo
 }
 
 /** The approved guide video, held in private storage and checked before use. */
-export const WELCOME_VIDEO = { key: "welcome/order-guide-95e8cd8680bd.mp4", sha256: "95e8cd8680bd5182950de3c3ca8d4acd172330cffb7e11160e2da43786f75e84" };
+export const WELCOME_VIDEO = { key: "welcome/order-guide-25ec40637696.mp4", sha256: "25ec4063769604d767b431ed26a395da02d45589034246fa6f57631c0c303330" };
 
 export async function welcomeVideo(bucket: R2Bucket, video = WELCOME_VIDEO): Promise<{ body: ArrayBuffer; mimeType: "video/mp4"; filename: string } | undefined> {
   try {
