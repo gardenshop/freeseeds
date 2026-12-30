@@ -32,3 +32,8 @@ Since the form went public: 11 customers invited, none saved a step, no order. W
 Recorded: invitation (ad, direct or reminder; ad ID), delivery and read receipts, form opening, each screen shown, refusals and device errors, order, payment choice, verified payment, last activity, reply time.
 
 Not observable: a tap that sends nothing, typing, closing the form, reading without a read receipt.
+
+## After the GFS-FLOW-003 release (2026-12-30 10:51 PKT)
+
+- Latest 14 ad leads: all got a reply on this visit (first reply 6.3-9.3 s); 13 had a form invitation and none saved a step. Opens before 10:32 PKT are unknown and stay unknown.
+- Recording is live from 10:32 PKT: invitation, open, each screen, refusals and order. The first real sessions will show whether leads open the form or stop before it.

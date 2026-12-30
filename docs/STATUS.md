@@ -1,5 +1,17 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-FLOW-003 corrections released (2026-12-30 10:30 PKT)
+
+- Live: API `8b31d678` (commit `c8a4135`), Admin `8f9eb5bf` (commit `4fe8e35`, after `5642f40d`), schema 0083. Branch `codex/gfs-flow-002`.
+- Rollback: API `3362b79a`, Admin `b25130c1`. Never reverse D1; 0082 and 0083 are additive. D1 Time Travel bookmark before 0082: `000004a3-000000b8-00005151-776f1621f4c6417235f9dfb1bc717fb7`.
+- Changes: form closes on Confirm; only enabled payment methods named; no shop line above payment choices; city/province question; one follow-up pointer per five minutes; API placed next to D1 (`Cf-Placement: remote-MAD`); lead analytics; reminder experiment (switch TESTER, tester only, until 2026-12-31 10:51 PKT).
+- Flow: unchanged published bilingual Flow `1866200621184596`; no new version needed.
+- Checks: unit 1597/1597; typecheck and lint clean; runtime 148/148; QA 137/137 (QA Worker `cae1cf17`). The later Admin-only list change ran its focused tests (14/14).
+- Live tests from the registered tester: direct welcome, follow-up pointer and duplicate silence; COD (English), JazzCash (Urdu), Easypaisa (English) orders; bad phone refused; city mismatch questioned. Test orders classified; the two advance ones cancelled; the COD one holds a test hold (Admin has no COD cancel) and had already been assigned an internal article number.
+- Reply time, tester, from receipt to Meta acceptance: text 2-3 s, picture welcome about 5 s. Before release, 14 real ad leads' first reply was 6.3-9.3 s. No real customer message had arrived by 10:51 PKT.
+- Open: ad-click welcome and reminder handset test (needs one ad tap on the test phone), then `scripts/smart-reminder.mjs on`; caching the uploaded welcome picture to shorten its reply; order FS-VGJW-C5CH-1FNV (tester, 09:08, not created by the agent) is unclassified pending the owner.
+
+
 ## GFS-SMART-WELCOME-001 and live acceptance (2026-12-30 04:10 PKT)
 
 Live: API `3362b79a-5b69-4747-b310-bf79fe5ed5a9` (commit `728c2dc`), Admin `b25130c1-eea4-44e0-bc02-68392a0fff23` (commit `0041b6e`). No migration. Rollback: API `ee1d9b78`, then `55c8ba2e`; Admin `e9d206d2`; never reverse D1. Time Travel point before the API deploy: `000004a2-00000306-00005150-52fa7ee1e420a498604203f2130742eb`.
