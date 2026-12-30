@@ -40,3 +40,6 @@ Read `rules.md` before doing anything.
 
 - **GFS-FLOW-LIVE-ACCEPTANCE-001:** 5-minute pause after a staff reply; "Rs." in English; classify only proven test orders. Full rule in `rules.md`.
 - **GFS-SMART-WELCOME-001:** short source-based welcome; prices live in the Flow. Full rule in `rules.md`.
+
+- **GFS-SMART-REMINDER-001:** one reminder, free ad window only, A/B for three days, off unless `reminder.smart` turns it on. Full rule in `rules.md`.
+- **GFS-LEAD-FUNNEL-001:** record observable form steps without customer data; never claim the unobservable; no cohort takes the form away. Full rule in `rules.md`.

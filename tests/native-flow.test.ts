@@ -1,4 +1,6 @@
 import { openedByAd, welcomeArt } from "../apps/api/src/native-flow";
+import { readLeadAnalytics } from "../packages/core/src/flow-analytics";
+import { runSmartReminders, smartReminderContent, smartReminderSwitch } from "../apps/api/src/smart-reminder";
 import { d1Changes } from "./helpers/d1-changes.js";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -613,4 +615,305 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     await activate("V1");
     expect(sqlite.prepare("SELECT fee_pkr FROM cod_configuration WHERE id='default'").get()).toEqual({ fee_pkr: 125 });
   });
+
+  describe("GFS-SMART-REMINDER-001", () => {
+    const customer = "923000000061";
+    const reminderEnv = (overrides: Record<string, unknown> = {}) => ({ ...(flowEnv() as Record<string, unknown>), NATIVE_FLOW_ID_BI: "synthetic-flow-both", NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-coex", ...overrides }) as never;
+    const onCoex = (waId: string) => sqlite.prepare("INSERT OR REPLACE INTO conversation_channels(wa_id,channel,updated_at) VALUES(?,'COEX',?)").run(waId, new Date().toISOString());
+    const turn = (mode: string, extra: Record<string, unknown> = {}) => sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,is_secret,updated_at) VALUES('reminder.smart',?,'TEST',0,'2026-12-30')")
+      .run(JSON.stringify({ mode, experiment: "SR-TEST", from: new Date(Date.now() - 20 * 3_600_000).toISOString(), until: new Date(Date.now() + 3 * 86_400_000).toISOString(), ...extra }));
+    const age = (waId: string, minutes: number) => {
+      const stamp = new Date(Date.now() - minutes * 60_000).toISOString();
+      sqlite.prepare("UPDATE whatsapp_flow_drafts SET created_at=?,updated_at=CASE WHEN updated_at>created_at THEN ? ELSE ? END WHERE wa_id=?").run(new Date(Date.now() - (minutes + 1) * 60_000).toISOString(), stamp, new Date(Date.now() - (minutes + 1) * 60_000).toISOString(), waId);
+      sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(stamp, waId);
+      sqlite.prepare("UPDATE whatsapp_flow_events SET first_at=?,last_at=? WHERE token_hash IN (SELECT token_hash FROM whatsapp_flow_drafts WHERE wa_id=?)").run(stamp, stamp, waId);
+      sqlite.prepare("UPDATE orders SET created_at=? WHERE id IN (SELECT order_id FROM whatsapp_flow_drafts WHERE wa_id=?)").run(stamp, waId);
+    };
+    const tick = (env: never = reminderEnv()) => api.scheduled({ scheduledTime: Date.now(), cron: "* * * * *", noRetry: vi.fn() } as unknown as ScheduledController, env);
+    type Sent = { to: string; type: string; interactive?: { type: string; header?: unknown; body: { text: string }; action: { parameters: { flow_id: string; flow_cta: string; flow_token: string } } }; text?: { body: string } };
+    const reminders = () => (sends as unknown as Sent[]).filter((sent) => /Start your home garden|complete your seed order|awaiting payment/.test(JSON.stringify(sent)));
+    const rows = () => sqlite.prepare("SELECT segment,arm,status FROM smart_reminders ORDER BY created_at,segment").all().map((row) => ({ ...row }));
+    const invite = async (waId = customer) => { onCoex(waId); await inbound("START", undefined, waId, reminderEnv()); };
+    beforeEach(async () => { await activate("V2"); });
+
+    it("keeps the owner's wording and buttons", () => {
+      expect(visibleWhatsAppText(smartReminderContent("NOT_STARTED").body)).toBe("🌱 اپنے گھر کو سرسبز اور خوبصورت بنائیں!\nاپنے پسندیدہ بیج منتخب کرنے کے لیے نیچے بٹن دبائیں۔\n\nStart your home garden today. Select your seeds below.");
+      expect(visibleWhatsAppText(smartReminderContent("INCOMPLETE").body)).toBe("کیا آپ اپنا آرڈر مکمل کرنا چاہیں گے؟\nWould you like to complete your seed order?");
+      expect(visibleWhatsAppText(smartReminderContent("ADVANCE_PENDING").body)).toBe("آپ کے آرڈر کی ادائیگی ابھی باقی ہے۔ اگر ادائیگی کر چکے ہیں تو رسید ارسال کریں۔\nYour order is awaiting payment. If already paid, please share your receipt.");
+      expect(smartReminderContent("NOT_STARTED").cta).toBe("Order Now | آرڈر کریں");
+      expect(smartReminderContent("INCOMPLETE").cta).toBe("Complete Order|آرڈر مکمل کریں");
+      expect(smartReminderContent("ADVANCE_PENDING").cta).toBeUndefined();
+      for (const segment of ["NOT_STARTED", "INCOMPLETE"] as const) expect(smartReminderContent(segment).cta!.length).toBeLessThanOrEqual(30);
+    });
+
+    it("is off without a valid switch or outside the experiment dates", async () => {
+      expect(await smartReminderSwitch(db, new Date())).toBeUndefined();
+      turn("OFF");
+      expect(await smartReminderSwitch(db, new Date())).toBeUndefined();
+      turn("ON", { until: new Date(Date.now() - 1000).toISOString() });
+      expect(await smartReminderSwitch(db, new Date())).toBeUndefined();
+      turn("ON", { from: "not-a-date" });
+      expect(await smartReminderSwitch(db, new Date())).toBeUndefined();
+      turn("ON");
+      expect((await smartReminderSwitch(db, new Date()))?.mode).toBe("ON");
+      await invite();
+      age(customer, 31);
+      turn("OFF");
+      await tick();
+      expect(reminders()).toHaveLength(0);
+      expect(rows()).toEqual([]);
+    });
+
+    it("reminds a tester who has not started, once, after 30 minutes, with the order button", async () => {
+      turn("TESTER");
+      await invite(sender);
+      age(sender, 29);
+      await tick();
+      expect(reminders()).toHaveLength(0);
+      age(sender, 31);
+      await tick();
+      await tick();
+      expect(reminders()).toHaveLength(1);
+      expect(reminders()[0]!.interactive!.action.parameters).toMatchObject({ flow_id: "synthetic-flow-coex", flow_cta: "Order Now | آرڈر کریں" });
+      expect(rows()).toEqual([{ segment: "NOT_STARTED", arm: "TESTER", status: "SENT" }]);
+      // The reminder's own button opens a working form.
+      const token = reminders()[0]!.interactive!.action.parameters.flow_token;
+      expect((await flowCall({ action: "INIT", flow_token: token }, { runtime: reminderEnv() })).screen).toBe("LANGUAGE");
+    });
+
+    it("tells a customer who stopped inside the form to complete the order", async () => {
+      turn("TESTER");
+      await invite(sender);
+      const token = (sends.at(-1) as unknown as Sent).interactive!.action.parameters.flow_token;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect((await flowCall({ action: "data_exchange", screen: "LANGUAGE", data: { language: "en" }, flow_token: token }, { runtime: reminderEnv() })).screen).toBe("OFFER");
+      age(sender, 31);
+      await tick();
+      expect(reminders()).toHaveLength(1);
+      expect(visibleWhatsAppText(reminders()[0]!.interactive!.body.text)).toContain("Would you like to complete your seed order?");
+      expect(reminders()[0]!.interactive!.action.parameters.flow_cta).toBe("Complete Order|آرڈر مکمل کریں");
+      expect(rows()).toEqual([{ segment: "INCOMPLETE", arm: "TESTER", status: "SENT" }]);
+    });
+
+    it("counts opening the form as started, even with nothing saved", async () => {
+      turn("TESTER");
+      await invite(sender);
+      const token = (sends.at(-1) as unknown as Sent).interactive!.action.parameters.flow_token;
+      await flowCall({ action: "INIT", flow_token: token }, { runtime: reminderEnv() });
+      age(sender, 31);
+      await tick();
+      expect(rows()).toEqual([{ segment: "INCOMPLETE", arm: "TESTER", status: "SENT" }]);
+    });
+
+    for (const payment of ["ADVANCE", "COD"] as const) {
+      it(payment === "ADVANCE" ? "reminds about a pending advance payment only after two hours" : "never reminds a confirmed Cash on Delivery order", async () => {
+        turn("TESTER");
+        const token = await openFlow("en", sender);
+        onCoex(sender);
+        await walk(token, { payment });
+        expect(orderCount()).toBe(1);
+        age(sender, 119);
+        await tick();
+        expect(reminders()).toHaveLength(0);
+        age(sender, 121);
+        await tick();
+        await tick();
+        expect(reminders()).toHaveLength(payment === "ADVANCE" ? 1 : 0);
+        if (payment === "ADVANCE") {
+          expect(reminders()[0]!.type).toBe("text");
+          expect(rows()).toEqual([{ segment: "ADVANCE_PENDING", arm: "TESTER", status: "SENT" }]);
+          expect(sqlite.prepare("SELECT state,payment_status FROM orders").get()).toMatchObject({ state: "PAYMENT_PENDING", payment_status: "PENDING" });
+        }
+      });
+    }
+
+    for (const [name, change] of [
+      ["a paid order", "UPDATE orders SET state='PAID',payment_status='PAID'"],
+      ["a cancelled order", "UPDATE orders SET state='CANCELLED',payment_status='CANCELLED',cancelled_at='2026-12-30'"],
+      ["a payment under review", "UPDATE payments SET review_state='REVIEW'"]
+    ] as const) {
+      it("never reminds " + name, async () => {
+        turn("TESTER");
+        const token = await openFlow("en", sender);
+        onCoex(sender);
+        await walk(token, { payment: "ADVANCE" });
+        sqlite.exec(change);
+        age(sender, 121);
+        await tick();
+        expect(reminders()).toHaveLength(0);
+        expect(rows()).toEqual([]);
+      });
+    }
+
+    it("sends nothing to a direct customer, an unproven or billable window, a closed window, STOP, or a staff-handled chat", async () => {
+      turn("ON");
+      const state = (waId: string, sql: string) => sqlite.prepare("UPDATE whatsapp_conversations SET state_data=" + sql + " WHERE wa_id=?").run(waId);
+      for (const waId of ["923000000071", "923000000072", "923000000073", "923000000074", "923000000075"]) { await invite(waId); age(waId, 31); }
+      injectSyntheticFreeEvidence = false;
+      state("923000000071", "json_remove(state_data,'$.freeMessagingEvidence')");
+      state("923000000072", "json_set(state_data,'$.freeMessagingEvidence.pricing.billable',json('true'))");
+      sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(new Date(Date.now() - 25 * 3_600_000).toISOString(), "923000000073");
+      await inbound("STOP", undefined, "923000000074", reminderEnv());
+      age("923000000074", 31);
+      sqlite.prepare("INSERT INTO coex_conversation_control(wa_id,state,version,human_until,last_echo_id,last_echo_at,resumed_at,updated_at) VALUES(?,'BOT_ACTIVE',1,NULL,'synthetic-echo',?,NULL,?)").run("923000000075", new Date().toISOString(), new Date().toISOString());
+      await tick();
+      expect(reminders()).toHaveLength(0);
+      expect(rows()).toEqual([]);
+    });
+
+    it("splits eligible customers into one reminder or none, records both, and never doubles", async () => {
+      turn("ON");
+      const people = ["923000000081", "923000000082", "923000000083", "923000000084"];
+      for (const waId of people) { await invite(waId); age(waId, 31); }
+      const sent: string[] = [];
+      let draw = 0;
+      const ports = { tester: sender, eligible: async () => true, remind: () => ++draw % 2 === 1, send: async ({ waId }: { waId: string }) => { sent.push(waId); return { sent: true }; } };
+      // Two runs at the same moment, as two scheduler invocations would.
+      await Promise.all([runSmartReminders(db, ports, new Date()), runSmartReminders(db, ports, new Date())]);
+      await runSmartReminders(db, ports, new Date());
+      expect(rows()).toHaveLength(4);
+      const held = rows().filter((row) => row.arm === "HOLDOUT"), reminded = rows().filter((row) => row.arm === "REMIND");
+      expect(held.every((row) => row.status === "HOLDOUT")).toBe(true);
+      expect(reminded.every((row) => row.status === "SENT")).toBe(true);
+      expect(sent).toHaveLength(reminded.length);
+      expect(new Set(sent).size).toBe(sent.length);
+      expect(reminded.length).toBeGreaterThan(0);
+      expect(held.length).toBeGreaterThan(0);
+      // Later activity by the same customer never earns a second one.
+      for (const waId of people) { await invite(waId); age(waId, 31); }
+      await runSmartReminders(db, ports, new Date());
+      expect(rows()).toHaveLength(4);
+    });
+
+    it("never retries a send that failed or was not accepted", async () => {
+      turn("ON");
+      await invite();
+      age(customer, 31);
+      let attempts = 0;
+      const ports = { eligible: async () => true, remind: () => true, send: async () => { attempts += 1; throw new Error("SYNTHETIC_UNKNOWN_ACCEPTANCE"); } };
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await runSmartReminders(db, ports, new Date());
+      await runSmartReminders(db, ports, new Date());
+      expect(attempts).toBe(1);
+      expect(rows()).toEqual([{ segment: "NOT_STARTED", arm: "REMIND", status: "NOT_SENT" }]);
+      log.mockRestore();
+    });
+  });
+
+  describe("GFS-LEAD-FUNNEL-001", () => {
+    const customer = "923000000091";
+    const coexEnv = (overrides: Record<string, unknown> = {}) => ({ ...(flowEnv() as Record<string, unknown>), NATIVE_FLOW_ID_BI: "synthetic-flow-both", NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-coex", COD_TESTER_WA_ID: sender, ...overrides }) as never;
+    const onCoex = (waId: string) => sqlite.prepare("INSERT OR REPLACE INTO conversation_channels(wa_id,channel,updated_at) VALUES(?,'COEX',?)").run(waId, new Date().toISOString());
+    const token = () => (sends.at(-1) as unknown as { interactive: { action: { parameters: { flow_token: string } } } }).interactive.action.parameters.flow_token;
+    const invite = async (waId = customer, runtime = coexEnv()) => { onCoex(waId); await inbound("START", undefined, waId, runtime); return token(); };
+    const events = () => sqlite.prepare("SELECT event,screen,hits,source,test FROM whatsapp_flow_events ORDER BY first_at,rowid").all().map((row) => ({ ...row }));
+    const analytics = () => readLeadAnalytics(db, { days: 1 });
+    const call = (flowToken: string, screen: string, data: Record<string, unknown>, runtime = coexEnv()) => flowCall({ action: "data_exchange", screen, data, flow_token: flowToken }, { runtime });
+    beforeEach(async () => { await activate("V2"); });
+
+    it("records the invitation, the opening, each screen and the order, with no customer details", async () => {
+      const flowToken = await invite();
+      expect((await analytics()).funnel.map((item) => item.leads)).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() });
+      await call(flowToken, "LANGUAGE", { language: "en" });
+      await call(flowToken, "OFFER", { offer: "MIXED10" });
+      let result = await analytics();
+      expect(result).toMatchObject({ leads: 1, sessions: 1, opened: 1, completed: 0 });
+      expect(result.abandonment.find((item) => item.screen === "Fertilizer screen")?.leads).toBe(1);
+      await call(flowToken, "FERTILIZER", { fertilizer: "yes" });
+      await call(flowToken, "PROVINCE", { province: "Synthetic Province" });
+      await call(flowToken, "DETAILS", details);
+      await call(flowToken, "PAYMENT", { payment: "COD" });
+      await call(flowToken, "SUMMARY", {});
+      expect(orderCount()).toBe(1);
+      result = await analytics();
+      expect(result).toMatchObject({ leads: 1, completed: 1, cod: 1, advance: 0, paid: 0 });
+      expect(result.funnel.map((item) => item.leads)).toEqual(Array(10).fill(1));
+      expect(result.latency.count).toBe(1);
+      expect(result.recent[0]).toMatchObject({ source: "DIRECT", payment: "COD", orderState: "COD_PENDING", stage: 9 });
+      const stored = JSON.stringify([sqlite.prepare("SELECT * FROM whatsapp_flow_events").all(), result]);
+      for (const secretValue of [customer, "03001234567", "Synthetic Street", "Synthetic Customer", flowToken]) expect(stored).not.toContain(secretValue);
+    });
+
+    it("counts a repeated request once, and records refusals and device errors by screen", async () => {
+      const flowToken = await invite();
+      await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() });
+      await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() });
+      await call(flowToken, "LANGUAGE", { language: "en" });
+      await call(flowToken, "OFFER", { offer: "NOT_AN_OFFER" });
+      await flowCall({ action: "data_exchange", screen: "DETAILS", data: { error: "invalid-screen-transition", error_message: "text that is never stored" }, flow_token: flowToken }, { runtime: coexEnv() });
+      expect(events().filter((row) => row.event === "OPENED")).toEqual([{ event: "OPENED", screen: "", hits: 2, source: null, test: 0 }]);
+      const result = await analytics();
+      expect(result.errors.map((item) => item.code).sort()).toEqual(["DETAILS:DEVICE_INVALID-SCREEN-TRANSITION", "OFFER:REFUSED"]);
+      expect(result).toMatchObject({ leads: 1, sessions: 1, opened: 1 });
+      expect(JSON.stringify(sqlite.prepare("SELECT * FROM whatsapp_flow_events").all())).not.toContain("never stored");
+    });
+
+    it("never treats a missing receipt as unread, and an opened form proves delivery", async () => {
+      const flowToken = await invite();
+      expect(await analytics()).toMatchObject({ leads: 1, delivered: 0, readReceipts: 0, failed: 0 });
+      await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() });
+      expect(await analytics()).toMatchObject({ delivered: 1, readReceipts: 0 });
+      sqlite.exec("UPDATE outbound_messages SET status='READ'");
+      expect(await analytics()).toMatchObject({ delivered: 1, readReceipts: 1 });
+    });
+
+    it("leaves the tester and test orders out of the business figures, and marks ad leads", async () => {
+      await invite(sender);
+      expect(await analytics()).toMatchObject({ leads: 0, sessions: 0 });
+      const flowToken = await invite("923000000092");
+      await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() });
+      for (const [screen, data] of [["LANGUAGE", { language: "en" }], ["OFFER", { offer: "VEG5" }], ["FERTILIZER", { fertilizer: "no" }], ["PROVINCE", { province: "Synthetic Province" }], ["DETAILS", details], ["PAYMENT", { payment: "COD" }], ["SUMMARY", {}]] as const) await call(flowToken, screen, data);
+      expect(await analytics()).toMatchObject({ leads: 1, completed: 1 });
+      sqlite.exec("UPDATE whatsapp_flow_events SET source='AD' WHERE event='INVITED'");
+      expect(await analytics()).toMatchObject({ adLeads: 1, adOrders: 1 });
+      expect((await readLeadAnalytics(db, { days: 1, spendPkr: 900 })).costPerAdOrderPkr).toBe(900);
+      // A proven test order cannot be released again, so it is checked last.
+      sqlite.exec("UPDATE orders SET test_order=1,financial_fulfillment_hold=1,financial_fulfillment_hold_reason='RECIPIENT_SCOPED_TEST_ORDER'");
+      expect(await analytics()).toMatchObject({ leads: 0, sessions: 0, completed: 0 });
+    });
+
+    it("keeps the form working when the tracking table cannot be written", async () => {
+      sqlite.exec("DROP TABLE whatsapp_flow_events");
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const flowToken = await invite();
+      expect((await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() })).screen).toBe("LANGUAGE");
+      expect((await call(flowToken, "LANGUAGE", { language: "ur" })).screen).toBe("OFFER");
+      expect(log).toHaveBeenCalledWith("FLOW_EVENT_WRITE_FAILED");
+      log.mockRestore();
+    });
+
+    it("gives a customer of the old 10% chat experiment the order form, and leaves the original number as it was", async () => {
+      const cohort = coexEnv({ FLOW_V2: "100" });
+      await invite(customer, cohort);
+      expect((sends.at(-1)?.interactive as { type: string }).type).toBe("flow");
+      // A chat already marked by the experiment also gets the form on its next message.
+      sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(state_data,'$.flowInvitedAt'),'$.flowV2',json('true')) WHERE wa_id=?").run(customer);
+      await inbound("salam", undefined, customer, cohort);
+      expect((sends.at(-1)?.interactive as { type: string }).type).toBe("flow");
+      // No bilingual form is configured for the original number here: the experiment's buttons stay.
+      await inbound("START", undefined, "923000000093", coexEnv({ FLOW_V2: "100", NATIVE_FLOW_ID_BI: "" }));
+      expect(buttons()).toContain("CONTINUE_ORDER");
+    });
+
+    it("shows the figures in Admin, and an error rather than zeros when they cannot be read", async () => {
+      const flowToken = await invite();
+      await flowCall({ action: "INIT", flow_token: flowToken }, { runtime: coexEnv() });
+      const adminEnv = { DB: db, ADMIN_EMAIL: "admin@example.test", DEPLOYMENT_STATE: "LOCAL" } as never;
+      const get = (runtime: never, identity = "admin@example.test") => admin.fetch(new Request("https://admin.example.test/lead-analytics?days=7&spend=500", { headers: { "cf-access-authenticated-user-email": identity } }), runtime);
+      expect((await get(adminEnv, "someone@example.test")).status).toBe(403);
+      const response = await get(adminEnv);
+      expect(response.status).toBe(200);
+      const page = await response.text();
+      for (const text of ["Lead Analytics", "Funnel", "Where leads stopped", "Language screen", "Reminder experiment", "Last 7 days"]) expect(page).toContain(text);
+      expect(page).not.toContain(customer);
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      sqlite.exec("DROP TABLE whatsapp_flow_events");
+      const failed = await get(adminEnv);
+      expect(failed.status).toBe(503);
+      expect(await failed.text()).toContain("LEAD_ANALYTICS_UNAVAILABLE");
+      log.mockRestore();
+    });
+  });
+
 });

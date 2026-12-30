@@ -944,3 +944,19 @@ No production test runs during the freeze. Before any future authorized producti
 - Complete pricing, delivery fees, fertilizer and the COD fee are shown inside the Flow before confirmation; keep it so.
 - Meta's ad greeting cannot open this Flow: an ad-greeting Flow must be static and single-screen with no data exchange. The greeting is part of the ad and is never edited under this rule.
 - Owner (2026-12-30): the direct welcome carries the owner-supplied square artwork `design/welcome/invitation.jpg` (R2 `welcome/invitation-d5d6e735911d.jpg`, hash-checked; text only if absent). The ad welcome has no picture. This ends the text-only condition of GFS-FLOW-CLOSE-001. Known points stated to the owner: it shows petunia (not among the 14 approved flowers), says مفت and carries the Get Free Seeds logo.
+
+## GFS-SMART-REMINDER-001 (owner, 2026-12-30; permanent for this experiment; narrows GFS-NO-WAIT-TIMERS-001 "no unsolicited reminders" for it only)
+
+- A three-day controlled experiment on the second number only: eligible customers are split at random, half get one reminder and half none. Both groups are recorded and judged by the same eligibility check.
+- Not started: after 30 minutes. Form opened or partly filled: after 30 minutes without activity. Advance order unpaid: after 2 hours. One reminder per customer per experiment; never retried.
+- Never: confirmed COD, paid, cancelled, receipt or late-payment review, STOP or opt-out, a chat with a staff reply, a direct customer. No expiry, conversion or payment change.
+- Sent only with the stored free ad-window proof inside an open 24-hour window. Paid messaging stays off and the monthly allowance is never used.
+- Owner wording only (`smartReminderContent`); no offers or urgency. Switch: D1 `configuration` `reminder.smart` through `scripts/smart-reminder.mjs` (`off` stops it at once). Anything unreadable or outside its dates is off.
+- Order: deploy, `tester` mode, a real handset test from an ad click by the tester, then `on`.
+
+## GFS-LEAD-FUNNEL-001 (owner, 2026-12-30; permanent)
+
+- Every form session records its invitation, opening, screens shown, refusals and order in `whatsapp_flow_events`: step names and times only, never an answer, name, number or message. Recording never delays or blocks a reply or an order.
+- Report only what is observable. A missing read receipt is not "unread"; a tap that sends nothing is not tracked; sessions before recording started are not counted. The tester and proven test orders are excluded.
+- Where the bilingual form is configured for the number in use, no experiment or cohort (including `FLOW_V2`) takes the form away from a customer.
+- Admin "Lead Analytics" (`/lead-analytics`) is read-only; a read failure shows an error, never zeros. Findings: `docs/GFS_LEAD_FUNNEL_001.md`.

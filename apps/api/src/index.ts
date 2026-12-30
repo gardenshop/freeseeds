@@ -22,6 +22,8 @@ import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativ
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
+import { flowEvents, recordFlowEvents, recordFlowInvitation } from "../../../packages/core/src/flow-analytics";
+import { runSmartReminders, smartReminderContent } from "./smart-reminder";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -205,6 +207,36 @@ function coexEnvironment(env: Env["Bindings"]): Env["Bindings"] {
 /** A human owns the chat: applies only to a chat that is on the coexistence number. */
 /** Set only when a second number is configured. */
 const orderChat = (env: Env["Bindings"]) => env.COEX_PHONE_NUMBER_ID ? (orderId: string) => useOrderChat(env.DB, orderId, channelIds(env)) : undefined;
+
+/** GFS-SMART-REMINDER-001: who is due is decided in smart-reminder.ts; the message leaves through the free-only sender. */
+async function smartReminderPass(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const settings = nativeFlowSettings(env), flowId = settings.ids.COEX.both, db = env.DB, bucket = env.RECEIPTS;
+  if (!db || !bucket || !flowId || !env.FLOW_PRIVATE_KEY) return;
+  const now = new Date(scheduledTime);
+  await runSmartReminders(db, {
+    ...(env.COD_TESTER_WA_ID ? { tester: env.COD_TESTER_WA_ID } : {}),
+    eligible: async (waId, locale) => {
+      if (!nativeFlowAdmits(settings, waId) || await humanOwned(env, waId, now.toISOString())) return false;
+      const decision = await evaluateStoredFreeWhatsAppOutbound(db, waId, locale, now);
+      return decision.eligible && decision.basis === "FEP";
+    },
+    remind: () => (crypto.getRandomValues(new Uint8Array(1))[0]! & 1) === 1,
+    send: async (reminder) => {
+      const content = smartReminderContent(reminder.segment);
+      let options: ConversationReplyOptions = {};
+      let token: string | undefined;
+      if (content.cta) {
+        token = await createNativeFlowDraft(db, reminder.waId, reminder.locale, "COEX", now, true);
+        const flow = { id: flowId, token, cta: content.cta };
+        const art = reminder.segment === "NOT_STARTED" ? await welcomeArt(bucket) : undefined;
+        options = art ? { flow, image: art, imageFallbackBody: content.body } : { flow };
+      }
+      const result = await sendConversationReply(db, whatsappProvider(env), reminder.waId, reminder.inboundId, content.body, options, reminder.key, { kind: "SMART_REMINDER", locale: reminder.locale, proactive: true, ...(reminder.orderId ? { orderId: reminder.orderId } : {}) });
+      if (result.sent && token) await recordFlowInvitation(db, { tokenHash: await nativeFlowTokenHash(token), source: "REMINDER", waId: reminder.waId, test: reminder.waId === env.COD_TESTER_WA_ID, outboundKey: reminder.key }, now);
+      return result;
+    }
+  }, now);
+}
 
 async function humanOwned(env: Env["Bindings"], waId: string, nowIso: string): Promise<boolean> {
   const coexistence = coexEnabled(env) || Boolean(env.COEX_PHONE_NUMBER_ID && await activeChannel(env.DB, waId) === "COEX");
@@ -1332,7 +1364,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||association.kind==="SMART_REMINDER"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta, ...(image ? { image } : {}) }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
     try {
@@ -2623,7 +2655,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (feedbackOptions) {
     // Cancellation is already effective; these controls collect optional feedback only.
   } else if ((state === "LANGUAGE" && !/^(LANG_EN|LANG_UR)$/.test(normalized)) || intentExpiredStart || (state === "CANCELLED" && normalized === "START") || (["COMPLETE", "COD_PENDING"].includes(state) && normalized === "NEW_ORDER") || (state === "NEW" && normalized !== "GET_FREE_PACKS" && Boolean(text))) {
-    if (isFlowV2User(event.from)) {
+    if (isFlowV2User(event.from) && !(nativeFlowAdmits(nativeFlow, event.from) && nativeFlow.ids[await activeChannel(db, event.from).catch(() => "PRIMARY" as const)].both)) {
       data.flowV2 = true;
       options = { buttons: [{ id: "CONTINUE_ORDER", title: "آرڈر جاری رکھیں" }, { id: "LANG_EN", title: "English" }] };
     } else options = { buttons: [{ id: "LANG_UR", title: "اردو" }, { id: "LANG_EN", title: "English" }] };
@@ -2758,6 +2790,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     ? { orderId: data.orderId, intentId: showOrderIntentOptions ? data.intentId : undefined, kind: showOrderIntentOptions ? "ORDER_INTENT_OPTIONS" : nextState === "PAYMENT_METHOD" ? "PAYMENT_CHOICE" : "CONVERSATION_REPLY", locale: data.language, reactiveBudget }
     : { kind: nextState === "LANGUAGE" ? "LANGUAGE_SELECTION" : nextState === "OFFER" ? "CONVERSATION_OFFER" : nextState === "REVIEW" ? "CONVERSATION_REVIEW" : nextState === "CANCELLED" ? "CANCELLATION_FEEDBACK" : "CONVERSATION_REPLY", locale: data.language ?? (nextState === "LANGUAGE" ? "en" : undefined), ...(nextState === "LANGUAGE"&&events?{events}:{ }), reactiveBudget };
   const sendIdempotencyKey = showOrderIntentOptions ? `order_intent_options:${data.intentId}` : `conversation_reply:${event.id}`;
+  const trackInvitation = async (token: string, fromAd: boolean, outboundKey: string) => recordFlowInvitation(db, { tokenHash: await nativeFlowTokenHash(token), source: fromAd ? "AD" : "DIRECT", waId: event.from, test: Boolean(codTesterWaId) && codTesterWaId!.replace(/\D/g, "") === event.from.replace(/\D/g, ""), outboundKey, inboundEventHash: await hashSourceEvidence(event.id) });
   // GFS-FLOW-002: where the native Flow is on, the offer step is the Flow. The classic button stays as the fallback.
   let sent: Awaited<ReturnType<typeof sendConversationReply>> | undefined;
   let usedKey = sendIdempotencyKey;
@@ -2768,15 +2801,17 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       const entry = nativeFlowEntryMessage(data.language);
       const flow = { id: nativeId, token: await createNativeFlowDraft(db, event.from, data.language, channel), cta: entry.cta };
       sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, { flow }, sendIdempotencyKey, association);
-      if (sent.sent) options = { flow };
-      else {
+      if (sent.sent) {
+        options = { flow };
+        await trackInvitation(flow.token, openedByAd(sessionFreeMessagingEvidence), sendIdempotencyKey);
+      } else {
         const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
         if (refused?.status !== "UNKNOWN_ACCEPTANCE" && !refused?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) { sent = undefined; usedKey = `${sendIdempotencyKey}:classic`; }
       }
     }
   }
   // One invitation instead of the language buttons: welcome picture, both languages, one order button.
-  if (!sent && nextState === "LANGUAGE" && !data.flowV2 && !pendingCancellationEvent && (!pendingCancellationFeedback || pendingCancellationFeedback.eventType === "RESTARTED") && orderIntentAutomationEnabled && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+  if (!sent && nextState === "LANGUAGE" && !pendingCancellationEvent && (!pendingCancellationFeedback || pendingCancellationFeedback.eventType === "RESTARTED") && orderIntentAutomationEnabled && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
     const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
     const ids = nativeFlow.ids[channel];
     if (ids.both) {
@@ -2796,7 +2831,9 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
       sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);
       if (sent.sent) {
         options = invite;
-        await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
+        await trackInvitation(flow.token, fromAd, sendIdempotencyKey);
+        await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
+        delete data.flowV2;
       } else {
         const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
         if (refused?.status !== "UNKNOWN_ACCEPTANCE" && !refused?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) { sent = undefined; usedKey = `${sendIdempotencyKey}:classic`; }
@@ -3304,6 +3341,13 @@ app.post("/webhooks/whatsapp/flows/order", async (c) => {
   const admitted = (waId: string) => nativeFlowAdmits(settings, waId) && isCodAdmitted(waId, env.ORDER_INTENT_AUTOMATION_ENABLED === "true", env.ORDER_INTENT_ROLLOUT_MODE, env.COD_TESTER_WA_ID)
     && !(env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(waId, env.WHATSAPP_TEST_RECIPIENT ?? env.COD_TESTER_WA_ID));
   const waId = typeof decrypted.payload.flow_token === "string" ? (await env.DB.prepare("SELECT wa_id FROM whatsapp_flow_drafts WHERE token_hash=?").bind(await nativeFlowTokenHash(decrypted.payload.flow_token)).first<{ wa_id: string }>())?.wa_id : undefined;
+  const flowTokenHash = typeof decrypted.payload.flow_token === "string" && decrypted.payload.flow_token ? await nativeFlowTokenHash(decrypted.payload.flow_token) : "";
+  // Recorded after the reply where the runtime allows it, so the customer's screen is not held back.
+  const track = async (events: ReturnType<typeof flowEvents>) => {
+    if (!waId) return;
+    const write = recordFlowEvents(env.DB!, flowTokenHash, events);
+    try { c.executionCtx.waitUntil(write); } catch { await write; }
+  };
   const result = await handleNativeFlowRequest(env.DB, decrypted.payload, async (locale) => {
     const cod = waId && isCodAdmitted(waId, env.COD_V1_ENABLED === "true", env.COD_ROLLOUT_MODE, env.COD_TESTER_WA_ID) ? await codPolicy(env.DB) : null;
     return {
@@ -3314,7 +3358,11 @@ app.post("/webhooks/whatsapp/flows/order", async (c) => {
   }, {
     admitted,
     ...(env.COEX_PHONE_NUMBER_ID ? { beforeOrder: (to: string, channel: Channel) => switchChannel(env.DB, to, channel, channelIds(env)) } : {})
+  }).catch(async (error: unknown) => {
+    await track([{ event: "ERROR", screen: `${String(decrypted.payload.screen ?? "FORM").toUpperCase().replace(/[^A-Z0-9_-]/g, "_").slice(0, 40)}:ENDPOINT` }]);
+    throw error;
   });
+  await track(flowEvents(decrypted.payload as Record<string, unknown>, result.response as Record<string, unknown>, result.orderCreated === true));
   const encrypted = await encryptMetaFlowResponse(result.response, decrypted.aesKey, decrypted.initialVector);
   if (result.orderCreated && result.tokenHash && waId) {
     const tokenHash = result.tokenHash;
@@ -3796,6 +3844,8 @@ export default {
     await recoverQueuedReplies(env, controller.scheduledTime).catch(() => console.error("REPLY_RECOVERY_FAILED"));
     // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
     await flushHeldReplies(env, controller.scheduledTime).catch(() => console.error("HELD_REPLY_FLUSH_FAILED"));
+    // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
+    await smartReminderPass(env, controller.scheduledTime).catch(() => console.error("SMART_REMINDER_RUN_FAILED"));
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";
     const recoveryEnabled = env.PAYMENT_CHOICE_RECOVERY_ENABLED === "true";
      const orderIntentAutomationEnabled = env.ORDER_INTENT_AUTOMATION_ENABLED === "true";

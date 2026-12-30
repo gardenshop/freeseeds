@@ -214,7 +214,7 @@ try {
   check("reliability: a new customer starting with a sticker gets the language choice", conversation("923000000204")?.state === "LANGUAGE", conversation("923000000204")?.state);
   // Admin pages and their scripts.
   check("page: favicon request does not fail", (await adminGet("/favicon.ico")).status === 204);
-  for (const path of ["/", "/orders", "/payments/verify", "/payments/historical", "/conversations", "/analytics", "/tariff", "/cancellations", "/catalog", "/cod-settings", "/meta-activation", "/payment-amount", "/payment-beneficiary-review", "/payment-reminders", "/payment-settings", "/test-controls", "/whatsapp-content", "/postal"]) {
+  for (const path of ["/", "/orders", "/payments/verify", "/payments/historical", "/conversations", "/analytics", "/lead-analytics", "/tariff", "/cancellations", "/catalog", "/cod-settings", "/meta-activation", "/payment-amount", "/payment-beneficiary-review", "/payment-reminders", "/payment-settings", "/test-controls", "/whatsapp-content", "/postal"]) {
     const response = await adminGet(path);
     const html = await response.text();
     let scriptError = "";
