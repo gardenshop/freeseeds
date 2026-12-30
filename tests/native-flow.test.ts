@@ -334,7 +334,8 @@ async function walk(token: string, choice: { offer?: string; fertilizer?: boolea
   const provinces = await step("FERTILIZER", { fertilizer: choice.fertilizer === false ? "no" : "yes" });
   expect(provinces.screen).toBe("PROVINCE");
   // No running total, and the shop line is on the screen.
-  expect(JSON.stringify(provinces.data)).toContain("03124093162");
+  // The shop line is not repeated above the options.
+  expect(JSON.stringify(provinces.data)).not.toContain("03124093162");
   expect(JSON.stringify(provinces.data)).not.toMatch(/Items:|Total before|اشیاء|پیشگی/);
   expect((await step("PROVINCE", { province: "Synthetic Province" })).screen).toBe("DETAILS");
   expect((await step("DETAILS", details)).screen).toBe("PAYMENT");
@@ -419,20 +420,27 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect((message as unknown as { header?: unknown }).header).toBeUndefined();
       expect(visibleWhatsAppText(message.body.text)).toContain("Select your seeds and place your order. Delivery charges apply.");
       expect(message.body.text).not.toMatch(/Rs\.|روپے|Tap below to place/);
-      // Repeated and unclear messages add nothing; START sends the invitation again.
+      // A repeat of the opening text adds nothing; a new question gets one pointer to the button, not a second invitation.
       await inbound("hello", undefined, sender, env);
-      await inbound("??", undefined, sender, env);
       expect(sends.length).toBe(before + 1);
+      await inbound("price?", undefined, sender, env);
+      expect(sends.length).toBe(before + 2);
+      expect(sends.at(-1)?.type).toBe("text");
+      expect(textSends().at(-1)).toContain("tap the \\\"Order Now\\\" button");
+      // Anything more within five minutes stays silent.
+      await inbound("??", undefined, sender, env);
+      await inbound("hello", undefined, sender, env);
+      expect(sends.length).toBe(before + 2);
       // Five-minute boundary: still quiet just inside it, invited again just after it.
       const invitedAgo = (ms: number) => sqlite.prepare("UPDATE whatsapp_conversations SET state_data=json_set(state_data,'$.flowInvitedAt',?) WHERE wa_id=?").run(new Date(Date.now() - ms).toISOString(), sender);
       invitedAgo(5 * 60_000 - 5_000);
       await inbound("hello", undefined, sender, env);
-      expect(sends.length).toBe(before + 1);
+      expect(sends.length).toBe(before + 2);
       invitedAgo(5 * 60_000 + 1_000);
       await inbound("hello", undefined, sender, env);
-      expect(sends.length).toBe(before + 2);
-      await inbound("START", undefined, sender, env);
       expect(sends.length).toBe(before + 3);
+      await inbound("START", undefined, sender, env);
+      expect(sends.length).toBe(before + 4);
       const token = (sends.at(-1)?.interactive as typeof message).action.parameters.flow_token;
       const call = (action: string, screen?: string, data?: Record<string, unknown>) => flowCall({ action, screen, data, flow_token: token }, { runtime: env });
       expect((await call("INIT")).screen).toBe("LANGUAGE");
@@ -445,7 +453,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await call("data_exchange", "DETAILS", details);
       expect((await call("data_exchange", "PAYMENT", { payment: "COD" })).screen).toBe("SUMMARY");
       const result = await call("data_exchange", "SUMMARY", {});
-      expect(result.screen).toBe("RESULT");
+      expect(result.screen).toBe("SUCCESS");
       expect(orderCount()).toBe(1);
       // A repeated confirmation of the same form creates nothing new.
       await call("data_exchange", "SUMMARY", {});
@@ -470,7 +478,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     it("says an unpaid Flow order was cancelled, never that none was created (" + locale + ")", async () => {
       await activate("V2");
       const token = await openFlow(locale);
-      expect((await walk(token, { payment: "ADVANCE" })).screen).toBe("RESULT");
+      expect((await walk(token, { payment: "ADVANCE" })).screen).toBe("SUCCESS");
       await inbound("CANCEL", undefined, sender, flowEnv());
       const said = textSends().at(-1)!;
       expect(said).toMatch(locale === "ur" ? /منسوخ کر دیا گیا ہے۔ کوئی ادائیگی درج نہیں ہوئی/ : /Your unpaid order FS-[A-Z0-9-]+ has been cancelled\. No payment was recorded/);
@@ -488,15 +496,19 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await activate("V2");
       const token = await openFlow(locale);
       const result = await walk(token, { payment: "COD" });
-      expect(result.screen).toBe("RESULT");
+      // The confirm tap closes the form, and the confirmation is already in the chat.
+      expect(result.screen).toBe("SUCCESS");
+      expect((result.data as unknown as { extension_message_response: { params: { flow_token: string } } }).extension_message_response.params.flow_token).toBe(token);
       // 250 mixed packs + 350 fertilizer + 125 synthetic delivery + 100 COD fee.
       expect(sqlite.prepare("SELECT o.state,o.total_payable,d.cod_fee_pkr,d.quoted_total_pkr FROM orders o JOIN cod_order_details d ON d.order_id=o.id").get()).toEqual({ state: "COD_PENDING", total_payable: 725, cod_fee_pkr: 100, quoted_total_pkr: 825 });
       expect(conversation()?.state).toBe("COD_PENDING");
       expect(textSends().at(-1)).toContain("825");
       expect(textSends().join()).not.toContain("NON-PAYABLE");
       const sentBefore = sends.length;
-      expect((await flowCall({ action: "data_exchange", screen: "SUMMARY", data: {}, flow_token: token })).screen).toBe("RESULT");
-      await inbound({ type: "nfm_reply", nfm_reply: { name: "flow", body: "Sent", response_json: JSON.stringify({ order_number: result.data.order_number, flow_token: token }) } }, undefined, sender, flowEnv());
+      expect((await flowCall({ action: "data_exchange", screen: "SUMMARY", data: {}, flow_token: token })).screen).toBe("SUCCESS");
+      // Reopening the old button shows the stored order.
+      expect((await flowCall({ action: "INIT", flow_token: token })).screen).toBe("RESULT");
+      await inbound({ type: "nfm_reply", nfm_reply: { name: "flow", body: "Sent", response_json: JSON.stringify({ flow_token: token }) } }, undefined, sender, flowEnv());
       expect(orderCount()).toBe(1);
       expect(sends.length).toBe(sentBefore);
     });
@@ -504,7 +516,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     it("sends the account details and QR after an advance order, without marking it paid (" + locale + ")", async () => {
       await activate("V2");
       const result = await walk(await openFlow(locale), { payment: "ADVANCE" });
-      expect(result.screen).toBe("RESULT");
+      expect(result.screen).toBe("SUCCESS");
       expect(sqlite.prepare("SELECT o.state,o.payment_status,p.method,p.review_state,p.expected_amount,p.approved_amount FROM orders o JOIN payments p ON p.order_id=o.id").get()).toEqual({ state: "PAYMENT_PENDING", payment_status: "PENDING", method: "JAZZCASH", review_state: "PENDING", expected_amount: 725, approved_amount: null });
       expect(textSends().join()).toContain("TEST-ONLY-JAZZCASH");
       expect(sends.some((sent) => sent.type === "image")).toBe(true);
@@ -531,7 +543,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     const token = await openFlow("en");
     await walk(token, { payment: "COD", confirm: false });
     failNextSend = true;
-    expect((await flowCall({ action: "data_exchange", screen: "SUMMARY", data: {}, flow_token: token })).screen).toBe("RESULT");
+    expect((await flowCall({ action: "data_exchange", screen: "SUMMARY", data: {}, flow_token: token })).screen).toBe("SUCCESS");
     expect(sqlite.prepare("SELECT completed_at FROM whatsapp_flow_drafts").get()).toEqual({ completed_at: null });
     await inbound("START", undefined, sender, flowEnv());
     expect(sqlite.prepare("SELECT completed_at IS NOT NULL AS done FROM whatsapp_flow_drafts").get()).toEqual({ done: 1 });
@@ -547,6 +559,51 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(again.screen).toBe("SUMMARY");
     expect(again.data.total).toContain("850");
     expect(orderCount()).toBe(0);
+  });
+
+  it("names only the switched-on payment methods, with no shop line above the choices", async () => {
+    await activate("V2");
+    const token = await openFlow("en");
+    const step = (screen: string, data: Record<string, unknown>) => flowCall({ action: "data_exchange", screen, data, flow_token: token });
+    await step("OFFER", { offer: "VEG5" }); await step("FERTILIZER", { fertilizer: "no" }); await step("PROVINCE", { province: "Synthetic Province" });
+    const payment = await step("DETAILS", details);
+    const shown = JSON.stringify(payment.data);
+    expect(shown).toContain("Pay by JazzCash in advance.");
+    expect(shown).not.toMatch(/Bank Transfer|Easypaisa|03124093162/);
+    expect(JSON.stringify((await step("PAYMENT", { payment: "ADVANCE" })).data)).not.toContain("03124093162");
+  });
+
+  it("questions a city from another province once and never changes what was typed", async () => {
+    await activate("V2");
+    sqlite.prepare("INSERT OR REPLACE INTO province_delivery_rates(province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES('Punjab',250,1,'2026-01-01','2026-01-01'),('Sindh',300,1,'2026-01-01','2026-01-01')").run();
+    const token = await openFlow("en");
+    const step = (screen: string, data: Record<string, unknown>) => flowCall({ action: "data_exchange", screen, data, flow_token: token });
+    await step("OFFER", { offer: "VEG5" }); await step("FERTILIZER", { fertilizer: "no" }); await step("PROVINCE", { province: "Punjab" });
+    const questioned = await step("DETAILS", { ...details, city: "Karachi" });
+    expect(questioned.screen).toBe("DETAILS");
+    expect(JSON.stringify(questioned.data)).toContain("Karachi is in Sindh, but you chose Punjab");
+    // The customer confirms the address as typed: it goes through unchanged, with the chosen province.
+    expect((await step("DETAILS", { ...details, city: "Karachi" })).screen).toBe("PAYMENT");
+    const stored = JSON.parse(String((sqlite.prepare("SELECT state FROM whatsapp_flow_drafts").get() as { state: string }).state)) as { province: string; details: { city: string } };
+    expect(stored).toMatchObject({ province: "Punjab", details: { city: "Karachi" } });
+    // A matching city is never questioned.
+    expect((await step("DETAILS", { ...details, city: "Lahore" })).screen).toBe("PAYMENT");
+  });
+
+  it("still sends the confirmation when a newer message arrives while it is being sent", async () => {
+    await activate("V2");
+    const token = await openFlow("en");
+    await walk(token, { payment: "COD", confirm: false });
+    const real = db.prepare.bind(db);
+    db.prepare = ((sql: string) => {
+      if (sql.startsWith("SELECT last_inbound_message_id,last_inbound_at")) sqlite.exec("UPDATE whatsapp_conversations SET last_inbound_message_id='synthetic-newer-message'");
+      return real(sql);
+    }) as never;
+    const before = sends.length;
+    expect((await flowCall({ action: "data_exchange", screen: "SUMMARY", data: {}, flow_token: token })).screen).toBe("SUCCESS");
+    db.prepare = real as never;
+    expect(sends.length).toBe(before + 1);
+    expect(sqlite.prepare("SELECT completed_at IS NOT NULL AS done, json_extract(state,'$.followUp') AS running FROM whatsapp_flow_drafts").get()).toEqual({ done: 1, running: null });
   });
 
   it("refuses a forged signature, an unknown token and a disabled Flow", async () => {

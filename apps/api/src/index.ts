@@ -880,7 +880,8 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
 }
 
 type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string; cta?: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
-type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean };
+type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean;
+  /** A message about the customer's own order: its window is the chat's latest inbound, whichever that is. */ orderMessage?: boolean };
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
   WELCOME: { en: "Welcome to Get Free Seeds! Tap below to begin your order.", ur: "گٹ فری سیڈز میں خوش آمدید! آرڈر شروع کرنے کے لیے نیچے دبائیں۔" },
@@ -1109,6 +1110,19 @@ const unsupportedGuidanceText = (locale: "en" | "ur", paymentExpected: boolean) 
 
 const VOICE_GUIDANCE = { en: "Please type your message or select an available option.", ur: "براہ کرم اپنا پیغام لکھیں یا دستیاب آپشن منتخب کریں۔" } as const;
 
+// A customer who writes instead of tapping is shown where the button is, at most once in five minutes. The invitation
+// itself is not sent again. A staff-handled chat never reaches this.
+const INVITATION_POINTER = "\u200ETo order, tap the \"Order Now\" button in the message above. Send START if you do not see it.\n\n\u200Fآرڈر کے لیے اوپر والے پیغام میں \"Order Now | آرڈر کریں\" بٹن دبائیں۔ بٹن نظر نہ آئے تو START لکھیں۔";
+async function pointToInvitation(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string }, data: ConversationData, reactiveBudget: ReactiveResponseBudgetSettings | undefined, silentReason: string): Promise<boolean> {
+  if (Date.now() - Date.parse(data.recoveryRepliedAt ?? "") < RECOVERY_REPLY_QUIET_MS) {
+    await recordSilentInbound(db, event.id, silentReason);
+    return false;
+  }
+  const sent = await sendConversationReply(db, provider, event.from, event.id, INVITATION_POINTER, {}, `conversation_reply:${event.id}`, { kind: "INVITE_GUIDANCE", locale: "en", reactiveBudget });
+  if (sent.sent) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.recoveryRepliedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
+  return sent.sent;
+}
+
 // Answers a message the order flow cannot read. It never changes the step, the order or the payment.
 async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: InboundEvent, reactiveBudget: ReactiveResponseBudgetSettings, openChat: () => Promise<boolean>): Promise<boolean> {
   // Recorded only now, inside the chat's turn, so it cannot make an earlier message's reply look outdated.
@@ -1119,10 +1133,7 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   // A customer who has not chosen a language yet gets the same opening as with any first message.
   if (!data.language && ["NEW", "LANGUAGE"].includes(row?.state ?? "NEW")) {
     // A voice note or sticker is not a restart: a fresh invitation is not repeated for it.
-    if (Date.now() - Date.parse(data.flowInvitedAt ?? "") < RECOVERY_REPLY_QUIET_MS) {
-      await recordInboundLeadOutcome(db, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "NATIVE_FLOW_INVITE_OUTSTANDING");
-      return false;
-    }
+    if (Date.now() - Date.parse(data.flowInvitedAt ?? "") < RECOVERY_REPLY_QUIET_MS) return pointToInvitation(db, provider, event, data, reactiveBudget, "NATIVE_FLOW_INVITE_OUTSTANDING");
     return openChat();
   }
   const locale = data.language === "ur" ? "ur" : "en";
@@ -1298,7 +1309,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
     evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), !association.proactive, knownRetry, knownRetryKeyHash, recipientWaId, !association.proactive)
   ]);
   // A late-input notice answers an older message by definition; the window is still the chat's own latest inbound.
-  const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE?inboundContext?.last_inbound_at??null:null;
+  const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE||association.orderMessage?inboundContext?.last_inbound_at??null:null;
   if (!serviceWindowInboundAt||!isInsideWhatsAppServiceWindow(serviceWindowInboundAt)) {
     await db.batch([
       db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE",now, outboundId),
@@ -1364,7 +1375,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||association.kind==="SMART_REMINDER"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||association.kind==="SMART_REMINDER"||association.kind==="INVITE_GUIDANCE"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta, ...(image ? { image } : {}) }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
     try {
@@ -1755,7 +1766,7 @@ async function completeNativeFlowOrder(db: D1Database, bucket: R2Bucket, provide
   const data = { language: locale, freeMessagingEvidence: previous.freeMessagingEvidence, orderId: row.order_id, orderNumber: order.order_number, intentId: draft.intentId, checkoutId: draft.intentId, amountPkr: order.total_payable, codQuote: draft.codQuote, codFallbackDisclosure: draft.disclosure } as ConversationData;
   const stateData = JSON.stringify(data);
   const enter = (state: string) => db.prepare("UPDATE whatsapp_conversations SET state=?,state_data=?,updated_at=? WHERE wa_id=?").bind(state, stateData, new Date().toISOString(), row.wa_id).run();
-  const say = (text: string, key: string) => sendConversationReply(db, provider, row.wa_id, eventId, text, {}, key, { orderId: row.order_id!, kind: "CONVERSATION_REPLY", locale, reactiveBudget });
+  const say = (text: string, key: string) => sendConversationReply(db, provider, row.wa_id, eventId, text, {}, key, { orderId: row.order_id!, kind: "CONVERSATION_REPLY", locale, reactiveBudget, orderMessage: true });
 
   if (draft.payment === "COD") {
     if (order.payment_status !== "COD_PENDING") {
@@ -1851,10 +1862,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   if (prior?.provider_message_id) return true;
   if (nativeFlow.mode !== "OFF") {
     // A Flow order whose follow-up did not finish is completed first (interrupted-Flow recovery).
-    const flowOrder = await db.prepare("SELECT token_hash,completed_at FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ token_hash: string; completed_at: string | null }>();
+    const flowOrder = await db.prepare("SELECT token_hash,completed_at,updated_at,json_extract(state,'$.followUp') AS follow_up FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ token_hash: string; completed_at: string | null; updated_at: string; follow_up: string | null }>();
     const submitted = Boolean((event.payload as { interactive?: { nfm_reply?: unknown } } | null)?.interactive?.nfm_reply);
     if (flowOrder && submitted) {
-      if (flowOrder.completed_at || !await completeNativeFlowOrder(db, bucket, provider, flowOrder.token_hash, event.id, reactiveBudget, codRolloutMode)) await recordSilentInbound(db, event.id, "NATIVE_FLOW_ALREADY_CONFIRMED");
+      const running = !flowOrder.completed_at && flowOrder.follow_up === "RUNNING" && Date.now() - Date.parse(flowOrder.updated_at) < 30_000;
+      if (flowOrder.completed_at || running || !await completeNativeFlowOrder(db, bucket, provider, flowOrder.token_hash, event.id, reactiveBudget, codRolloutMode)) await recordSilentInbound(db, event.id, "NATIVE_FLOW_ALREADY_CONFIRMED");
       return true;
     }
     if (flowOrder && !flowOrder.completed_at) await completeNativeFlowOrder(db, bucket, provider, flowOrder.token_hash, undefined, reactiveBudget, codRolloutMode);
@@ -2817,7 +2829,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     if (ids.both) {
       // A customer who messages again while the invitation is fresh is not sent a second one; START always is.
       if (state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
-        await recordSilentInbound(db, event.id, "NATIVE_FLOW_INVITE_OUTSTANDING");
+        // A new typed message gets one pointer to the button; a repeat of the opening text, or anything within
+        // five minutes of that pointer, stays silent.
+        const opening = (data as ConversationData & { lastTypedInput?: { hash?: string } }).lastTypedInput?.hash;
+        if (typedInput && typedInput.hash !== opening) await pointToInvitation(db, provider, event, data, reactiveBudget, "NATIVE_FLOW_INVITE_OUTSTANDING");
+        else await recordSilentInbound(db, event.id, "NATIVE_FLOW_INVITE_OUTSTANDING");
         return true;
       }
       const known = (await db.prepare("SELECT locale FROM whatsapp_flow_drafts WHERE wa_id=? AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(event.from).first<{ locale: "en" | "ur" }>())?.locale;
@@ -3368,11 +3384,20 @@ app.post("/webhooks/whatsapp/flows/order", async (c) => {
     const tokenHash = result.tokenHash;
     const follow = async () => {
       if (env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(env.DB, waId, channelIds(env));
-      await completeNativeFlowOrder(env.DB, env.RECEIPTS, whatsappProvider(env), tokenHash, undefined, parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>), env.COD_ROLLOUT_MODE);
+      const mark = (sql: string) => env.DB.prepare(`UPDATE whatsapp_flow_drafts SET state=${sql} WHERE token_hash=?`).bind(tokenHash).run();
+      await mark("json_set(state,'$.followUp','RUNNING')");
+      try { await completeNativeFlowOrder(env.DB, env.RECEIPTS, whatsappProvider(env), tokenHash, undefined, parseReactiveResponseBudgetSettings(env as unknown as Record<string, string | undefined>), env.COD_ROLLOUT_MODE); }
+      finally { await mark("json_remove(state,'$.followUp')"); }
     };
     // The completion webhook and the next chat message repeat this if it does not finish.
     const task = follow().catch(async (error) => { await env.DB.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'NATIVE_FLOW_FOLLOW_UP_FAILED','SYSTEM','NATIVE_FLOW',?,?,?,?)").bind(crypto.randomUUID(), tokenHash, crypto.randomUUID(), JSON.stringify({ reason: error instanceof Error ? error.message : String(error) }), new Date().toISOString()).run(); });
-    try { c.executionCtx.waitUntil(task); } catch { await task; }
+    try {
+      c.executionCtx.waitUntil(task);
+      // Within Meta's 10-second limit; a slower follow-up simply finishes after the reply.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([task, new Promise<void>((resolve) => { timer = setTimeout(resolve, 6_000); })]);
+      clearTimeout(timer);
+    } catch { await task; }
   }
   return c.text(encrypted, (result.response as { data?: { error?: string } }).data?.error === "FLOW_TOKEN_INVALID" ? 427 as 200 : 200, { "content-type": "text/plain; charset=UTF-8" });
 });

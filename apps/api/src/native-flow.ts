@@ -1,6 +1,7 @@
 // GFS-FLOW-002. The native WhatsApp Flow: screens, server-side drafts, server-calculated prices and the one-time order.
 // The client never sends a price, and one Flow token creates at most one order. Screen ids and payload names are those of
 // design/flow001 (GFS-FLOW-001A). Payment instructions and the COD confirmation are sent by the caller.
+import { resolveProvinceFromDetails } from "../../../packages/core/src/province-buttons.js";
 import { formatPkr, FlowSubmission, honouredFertilizerPrice, isScheduledCodFee, OrderCooldownError, persistFlowSubmission, quoteOrder, type MetaFlowPayload, type OrderIntentPersistence, type PaymentMethod } from "@gfs/core";
 import { FERTILIZER_IMAGE, OFFER_IMAGES } from "./native-flow-assets.js";
 import { SCREEN_LABELS } from "./native-flow-labels.js";
@@ -38,6 +39,8 @@ export type NativeFlowDraft = {
   details?: { fullName: string; contactNumber: string; deliveryAddress: string; nearbyPlace: string; city: string };
   payment?: "ADVANCE" | "COD"; method?: PaymentMethod; quoted?: number;
   intentId?: string; orderNumber?: string; advanceTotal?: number;
+  /** The city the customer was asked to check against the chosen province; sending it again keeps both as typed. */
+  cityChecked?: string;
   codQuote?: { baseAmountPkr: number; feePkr: number; totalPkr: number; policyRevision: string; collectionPolicyHash: string | null; remittancePolicyHash: string | null };
   disclosure?: CodFallbackDisclosure;
 };
@@ -234,19 +237,22 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
         ]
       };
     },
-    PROVINCE: async () => ({ label: T("Select your province", "اپنا صوبہ منتخب کریں"), description: SHOP[locale], items: (await rates()).map((item) => navItem("province", item.province, prov(item.province), "", T("Delivery ", "ڈلیوری ") + m(Number(item.delivery_fee_pkr)))) }),
+    PROVINCE: async () => ({ label: T("Select your province", "اپنا صوبہ منتخب کریں"), description: T("The delivery fee depends on the province.", "ڈلیوری فیس صوبے کے مطابق ہے۔"), items: (await rates()).map((item) => navItem("province", item.province, prov(item.province), "", T("Delivery ", "ڈلیوری ") + m(Number(item.delivery_fee_pkr)))) }),
     DETAILS: async () => ({}),
     PAYMENT: async () => {
       const total = (await quote()).totalPayablePkr;
       const items = [];
       const saving = codAllowed ? T(` Save ${m(fee)}.`, ` ${m(fee)} بچائیں۔`) : "";
-      if (cfg.methods.length) items.push(navItem("payment", "ADVANCE", T("Advance: ", "ایڈوانس ادائیگی: ") + m(total), "", T("Pay by JazzCash, Easypaisa or Bank Transfer in Advance.", "جاز کیش، ایزی پیسہ یا بینک ٹرانسفر سے ایڈوانس ادا کریں۔") + saving));
+      // Only the methods that are switched on are named.
+      const names = cfg.methods.map(methodTitle);
+      const listed = names.length > 1 ? `${names.slice(0, -1).join(T(", ", "، "))}${T(" or ", " یا ")}${names.at(-1)}` : names[0];
+      if (cfg.methods.length) items.push(navItem("payment", "ADVANCE", T("Advance: ", "ایڈوانس ادائیگی: ") + m(total), "", T(`Pay by ${listed} in advance.`, `${listed} سے ایڈوانس ادا کریں۔`) + saving));
       if (codAllowed) items.push(navItem("payment", "COD", T("Cash on Delivery: ", "ڈلیوری پر ادائیگی: ") + m(total + fee), "", T(`Includes ${m(fee)} cash collection fee. Pay Cash on Delivery.`, `${m(fee)} کیش کلیکشن فیس شامل ہے۔ ڈلیوری پر ادائیگی کریں۔`)));
-      return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), description: SHOP[locale], items };
+      return { label: T("How will you pay?", "ادائیگی کیسے کریں گے؟"), description: T("Choose one.", "ایک انتخاب کریں۔"), items };
     },
     METHOD: async () => {
       const total = (await quote()).totalPayablePkr;
-      return { label: T("Advance amount: ", "ایڈوانس ادائیگی: ") + m(total), description: `${fallbackActive() ? note(total + fee) : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔")}\n${SHOP[locale]}`, items: cfg.methods.map((method) => navItem("method", method, methodTitle(method))) };
+      return { label: T("Advance amount: ", "ایڈوانس ادائیگی: ") + m(total), description: fallbackActive() ? note(total + fee) : T("Choose your payment method.", "ادائیگی کا طریقہ منتخب کریں۔"), items: cfg.methods.map((method) => navItem("method", method, methodTitle(method))) };
     },
     SUMMARY: async () => {
       const current = await quote();
@@ -282,9 +288,11 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
   };
   const view = async (screen: string, error?: string) => show(screen, await build[screen]!(), error);
 
-  // One token creates at most one order: any repeat or late step shows the stored result.
-  if (row.order_id) return { ...await view("RESULT"), orderCreated: true };
   const here = String(payload.screen ?? "").toUpperCase();
+  // The confirm tap closes the form; the confirmation or payment instructions arrive in the chat.
+  const done = (): NativeFlowResult => ({ ...reply({ screen: "SUCCESS", data: { extension_message_response: { params: { flow_token: token } } } }), tokenHash, orderCreated: true });
+  // One token creates at most one order: a repeated confirm only closes the form; reopening it shows the stored result.
+  if (row.order_id) return action0 === "DATA_EXCHANGE" && here === "SUMMARY" ? done() : { ...await view("RESULT"), orderCreated: true };
   if (action === "INIT" || here === "LANGUAGE") return view("OFFER");
   const prerequisites: Record<string, Array<keyof NativeFlowDraft>> = { FERTILIZER: ["offer"], PROVINCE: ["offer", "fertilizer"], DETAILS: ["offer", "fertilizer", "province"], PAYMENT: ["offer", "fertilizer", "province", "details"], METHOD: ["offer", "fertilizer", "province", "details", "payment"], SUMMARY: ["offer", "fertilizer", "province", "details", "payment"] };
   if ((prerequisites[here] ?? []).some((key) => draft[key] === undefined)) return view("OFFER", T("Please start again.", "دوبارہ شروع کریں۔"));
@@ -309,6 +317,13 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
     const values = { fullName: text("fullName"), contactNumber: text("contactNumber").replace("-", ""), deliveryAddress: text("deliveryAddress"), nearbyPlace: text("nearbyPlace"), city: text("city") };
     const checked = FlowSubmission.safeParse(values);
     if (!checked.success) return view("DETAILS", FIELD_ERROR[locale][String(checked.error.issues[0]?.path[0])] ?? choose);
+    // A city known to be in another province is questioned once. Nothing the customer typed is changed.
+    const elsewhere = resolveProvinceFromDetails((await rates()).map((item) => item.province), { city: values.city });
+    if (elsewhere && elsewhere !== draft.province && draft.cityChecked !== values.city) {
+      draft.cityChecked = values.city; await save();
+      return view("DETAILS", T(`${values.city} is in ${elsewhere}, but you chose ${draft.province}. Go back to change the province, or tap Continue again if your address is correct.`,
+        `${values.city} ${prov(elsewhere)} میں ہے، لیکن آپ نے ${prov(draft.province!)} منتخب کیا ہے۔ صوبہ بدلنے کے لیے واپس جائیں، یا پتہ درست ہے تو دوبارہ جاری رکھیں۔`));
+    }
     draft.details = values; await save(); return view("PAYMENT");
   }
   if (here === "PAYMENT") {
@@ -353,5 +368,5 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
   // The customer's address is on the order now; the draft keeps only what the confirmation needs.
   draft = { channel: draft.channel, bilingual: draft.bilingual, payment: draft.payment, method: draft.method, quoted: draft.quoted, intentId: draft.intentId, orderNumber: draft.orderNumber, advanceTotal: draft.advanceTotal, codQuote: draft.codQuote, disclosure: draft.disclosure };
   await db.prepare("UPDATE whatsapp_flow_drafts SET state=?,order_id=?,updated_at=? WHERE token_hash=?").bind(JSON.stringify(draft), orderId, now.toISOString(), tokenHash).run();
-  return { ...await view("RESULT"), orderCreated: true };
+  return done();
 }

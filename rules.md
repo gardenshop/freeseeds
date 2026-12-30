@@ -960,3 +960,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Report only what is observable. A missing read receipt is not "unread"; a tap that sends nothing is not tracked; sessions before recording started are not counted. The tester and proven test orders are excluded.
 - Where the bilingual form is configured for the number in use, no experiment or cohort (including `FLOW_V2`) takes the form away from a customer.
 - Admin "Lead Analytics" (`/lead-analytics`) is read-only; a read failure shows an error, never zeros. Findings: `docs/GFS_LEAD_FUNNEL_001.md`.
+
+## GFS-FLOW-003 corrections (owner, GFS-FLOW-003 continue and close, 2026-12-30; permanent; newer than the screen-footer and payment-wording clauses of GFS-FLOW-002 and the quiet clause of GFS-FLOW-ENTRY-001)
+
+- The province, payment and payment-method screens carry no Garden Shop contact line above the choices. Payment screens name only switched-on methods; no Bank Transfer wording while it is disabled.
+- Confirm Order closes the Flow (endpoint `SUCCESS` response) and the confirmation or payment instructions follow in the chat. A reopened ordered Flow shows the stored order. Consent, verification and one order per token are unchanged.
+- The confirmation is sent even if the customer writes again while it is being prepared, and only once.
+- A city that belongs to another province is questioned once; the typed address and chosen province are never changed by the system.
+- After the invitation, a different text, voice note or sticker gets one short pointer to the Order Now button per five minutes; repeats stay silent with a recorded reason; `START` sends the invitation again. Human takeover is unchanged.
+- The API Worker is placed next to its D1 primary (`placement.region`). Check the `Cf-Placement` header and measured reply times after a release.
