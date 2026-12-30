@@ -878,3 +878,11 @@ No production test runs during the freeze. Before any future authorized producti
 - Offer terms for this form only: vegetable 5 or flower 5 packs Rs 0, mixed 10 Rs 250, fertilizer 25g Rs 350, delivery Rs 250/300/350, COD Rs 100. They differ from Admin tariffs (fertilizer Rs 250, COD Rs 125), which are unchanged. Leads from this form must never become orders until the owner settles which tariffs apply and approves the Admin change under GFS-PRODUCTION-FREEZE-001.
 - Exact totals use Meta's conditional-answer CSV (`instant-form/gfs-form-015/`, protected by `tests/gfs-form-015-pricing.test.ts`). Meta cannot combine it with conditional logic, and conditional logic allows 12 questions against 18 needed, so there is no decline exit page: a customer who does not accept closes the form.
 - Meta offers no Urdu form language; built-in labels stay English. Evidence and open gates: `docs/GFS-FORM-015.md`.
+
+## GFS-FORM-019: Urdu Instant Form attached to the ad draft (owner brief, 2026-12-30) - protected
+
+- The ad draft carries form `1070199238824960`. Submitting, publishing or activating needs a new owner approval.
+- Never add a WhatsApp link to an Instant Form or use a redirect to get around Meta's refusal.
+- Before publishing, re-check the ad for Advantage+ AI images: they invented prices and promises and must stay off.
+- "Chat on WhatsApp" follow-up stays unticked. The live bot is not changed by this work.
+- Leads from this form never become orders until the owner settles the tariff difference. Protected by `tests/gfs-form-017-pricing.test.ts`. Evidence: `docs/GFS-FORM-019.md`.
