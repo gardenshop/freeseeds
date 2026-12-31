@@ -17,10 +17,11 @@ export type NativeFlowCod = { feePkr: number; revision: string; collectionPolicy
 export type NativeFlowConfig = { cod?: NativeFlowCod; methods: ReadonlyArray<PaymentMethod>; codFallbackActive: boolean };
 
 /** Off unless switched on. Each WhatsApp account has its own published Flow per language. */
-export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; video?: "OFF" | "TESTER_ONLY" | "PUBLIC"; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both", string>>> };
+export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; video?: "OFF" | "TESTER_ONLY" | "PUBLIC"; videoOnRequest?: boolean; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both", string>>> };
 export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; NATIVE_FLOW_ID_BI?: string; NATIVE_FLOW_COEX_ID_BI?: string; VIDEO_WELCOME_ENABLED?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
   return {
-    video: env.VIDEO_WELCOME_ENABLED === "true" ? "PUBLIC" : env.VIDEO_WELCOME_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
+    videoOnRequest: env.VIDEO_WELCOME_ENABLED === "ON_REQUEST",
+    video: env.VIDEO_WELCOME_ENABLED === "true" || env.VIDEO_WELCOME_ENABLED === "ON_REQUEST" ? "PUBLIC" : env.VIDEO_WELCOME_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     mode: env.NATIVE_FLOW_ENABLED === "true" ? "PUBLIC" : env.NATIVE_FLOW_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     tester: env.COD_TESTER_WA_ID,
     ids: { PRIMARY: { en: env.NATIVE_FLOW_ID_EN, ur: env.NATIVE_FLOW_ID_UR, both: env.NATIVE_FLOW_ID_BI }, COEX: { en: env.NATIVE_FLOW_COEX_ID_EN, ur: env.NATIVE_FLOW_COEX_ID_UR, both: env.NATIVE_FLOW_COEX_ID_BI } }
@@ -100,6 +101,23 @@ export function nativeFlowWelcomeMessage(fromAd: boolean, video = false): { body
   // Under the video, say plainly which button to press: WhatsApp's own button cannot be styled or animated.
   const pointer = `${lines("\u200F", ["*👇 آرڈر کرنے کے لیے نیچے بٹن دبائیں 👇*"])}\n${lines("\u200E", ["*👇 Press the Order Now button below 👇*"])}`;
   return { body: video ? `${body}\n\n${pointer}` : body, cta: "Order Now | آرڈر کریں" };
+}
+
+/**
+ * GFS-COEX-041: the one short, Urdu-first welcome used when the guide video is sent only on request. The delivery and
+ * COD amounts are those of VIDEO_PRICES, so the caller uses it only while the live tariffs match them.
+ */
+export function nativeFlowShortWelcomeMessage(fertilizerPkr: number): { body: string; cta: string } {
+  const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
+  const { punjabPkr, balochistanPkr, codFeePkr } = VIDEO_PRICES;
+  const ur = lines("\u200F", ["🌱 5 پیکٹ بیج فری۔", `ڈلیوری ${punjabPkr} سے ${balochistanPkr} روپے۔ ڈلیوری پر ادائیگی ${codFeePkr} روپے اضافی۔`, `اختیاری کھاد ${fertilizerPkr} روپے۔`, "👇 آرڈر کے لیے نیچے بٹن دبائیں۔", "طریقہ دیکھنے کے لیے لکھیں: ویڈیو"]);
+  const en = lines("\u200E", [`5 seed packets Rs.0. Delivery Rs.${punjabPkr}–${balochistanPkr}.`, `Cash on Delivery Rs.${codFeePkr} extra. Optional fertilizer Rs.${fertilizerPkr}.`, "Tap Order Now. To see how, send: VIDEO"]);
+  return { body: `${ur}\n\n${en}`, cta: "Order Now | آرڈر کریں" };
+}
+
+/** A typed or tapped request for the how-to-order video. */
+export function asksForGuideVideo(text: string): boolean {
+  return /^(video|vedio|how to order|ویڈیو|طریقہ)/i.test(text.replace(/^[^\p{L}]+/u, ""));
 }
 
 /** GFS-WA-VIDEO-ASSISTED-ORDERING-001. Off unless switched on; the tester mode admits the registered tester only. */

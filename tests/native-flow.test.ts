@@ -596,6 +596,29 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(videos()).toHaveLength(0);
   });
 
+  it("sends the short welcome first and the video only when asked, once in five minutes", async () => {
+    await activate("V2");
+    const env = videoEnv({ VIDEO_WELCOME_ENABLED: "ON_REQUEST" });
+    await inbound("hello", undefined, sender, env);
+    expect(last().type).toBe("flow");
+    expect(videos()).toHaveLength(0);
+    const welcome = visibleWhatsAppText(last().body.text);
+    for (const part of ["Delivery Rs.250–350", "Cash on Delivery Rs.100", "fertilizer Rs.350", "send: VIDEO", "ویڈیو"]) expect(welcome).toContain(part);
+    expect(welcome.indexOf("فری")).toBeLessThan(welcome.indexOf("seed packets"));
+    await inbound("ویڈیو", undefined, sender, env);
+    expect(videos()).toHaveLength(1);
+    await inbound("video", undefined, sender, env);
+    expect(videos()).toHaveLength(1);
+  });
+
+  it("shows an honoured customer their own fertilizer price in the short welcome", async () => {
+    await activate("V2");
+    sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,updated_at) VALUES('pricing.honoured_fertilizer',?,'production',?)").run(JSON.stringify({ pricePkr: 250, ads: ["synthetic-old-ad"], until: null }), new Date().toISOString());
+    sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,source_id,source_type,inbound_event_id,received_at) VALUES (?,'FIRST','synthetic-old-ad','ad','synthetic-old-click',?)").run(sender, new Date().toISOString());
+    await inbound("hello", undefined, sender, videoEnv({ VIDEO_WELCOME_ENABLED: "ON_REQUEST" }));
+    expect(visibleWhatsAppText(last().body.text)).toContain("fertilizer Rs.250");
+  });
+
   it("falls back to the ordinary invitation when the stored video is missing or altered", async () => {
     await activate("V2");
     await inbound("hello", undefined, sender, videoEnv({}, null));

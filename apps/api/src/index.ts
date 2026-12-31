@@ -18,7 +18,7 @@ import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
-import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, openedByAd, welcomeArt, welcomeVideo, videoPricesMatch, videoWelcomeAdmits, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
+import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowShortWelcomeMessage, asksForGuideVideo, nativeFlowWelcomeMessage, openedByAd, welcomeArt, welcomeVideo, videoPricesMatch, VIDEO_PRICES, videoWelcomeAdmits, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
@@ -2858,8 +2858,12 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
     const ids = nativeFlow.ids[channel];
     if (ids.both) {
+      // GFS-COEX-041: in on-request mode the video is sent only to a customer who asks, at most once in five minutes.
+      const timed = data as ConversationData & { guideVideoAt?: string };
+      const wantsVideo = Boolean(nativeFlow.videoOnRequest && typedInput && typeof message.text?.body === "string" && asksForGuideVideo(message.text.body))
+        && !(timed.guideVideoAt && Date.now() - Date.parse(timed.guideVideoAt) < NATIVE_FLOW_INVITE_QUIET_MS);
       // A customer who messages again while the invitation is fresh is not sent a second one; START always is.
-      if (state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
+      if (!wantsVideo && state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
         // A new typed message gets one pointer to the button; a repeat of the opening text, or anything within
         // five minutes of that pointer, stays silent.
         const opening = (data as ConversationData & { lastTypedInput?: { hash?: string } }).lastTypedInput?.hash;
@@ -2875,9 +2879,12 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         // An ad customer has just seen the ad's own picture, so only a direct customer gets the artwork.
         // GFS-WA-VIDEO-WELCOME-001: the guide video heads the same one-button invitation for every sender. A missing
         // or altered video, a changed tariff or a refused upload leaves the ordinary invitation.
-        const video = videoWelcomeAdmits(nativeFlow, event.from) && await videoPricesMatch(db) ? await welcomeVideo(bucket) : undefined;
+        const pricesMatch = await videoPricesMatch(db);
+        const video = videoWelcomeAdmits(nativeFlow, event.from) && (!nativeFlow.videoOnRequest || wantsVideo) && pricesMatch ? await welcomeVideo(bucket) : undefined;
         const art = video ?? (fromAd ? undefined : await welcomeArt(bucket));
-        const entry = nativeFlowWelcomeMessage(fromAd, Boolean(video));
+        const fertilizer = nativeFlow.videoOnRequest && !video && pricesMatch
+          ? await honouredFertilizerPrice(db, event.from, VIDEO_PRICES.fertilizerPkr) : undefined;
+        const entry = fertilizer ? nativeFlowShortWelcomeMessage(fertilizer) : nativeFlowWelcomeMessage(fromAd, Boolean(video));
         const flow = { id: ids.both, token: await createNativeFlowDraft(db, event.from, known ?? "ur", channel, new Date(), true), cta: entry.cta };
         const invite = art ? { flow, image: art, imageFallbackBody: entry.body } : { flow };
         sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);
@@ -2885,6 +2892,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
           options = invite;
           await trackInvitation(flow.token, fromAd, sendIdempotencyKey);
           await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
+          if (wantsVideo && video) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.guideVideoAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
           delete data.flowV2;
         } else {
           const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
