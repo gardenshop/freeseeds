@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-COEX-043B customer label and delivery estimate (2026-12-31, isolated only)
+
+Same branch as 043A; nothing in production changed. Automated checks passed; release needs separate approval. See docs/GFS_COEX_043B_LABEL_DELIVERY.md.
+
 ## GFS-COEX-043A voice reminder pilot (2026-12-31, isolated only)
 
 Built on `codex/gfs-coex043a-voice-pilot`; nothing in production changed. Isolated QA passed; real-handset acceptance is open. See docs/GFS_COEX_043A_VOICE_PILOT.md.
