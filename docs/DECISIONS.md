@@ -3781,3 +3781,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - 2026-12-28 GFS-COEX-035: unpublished draft "Seasonal Seed Promotion 002" prepared (OFF, awaiting real packet photo and review outcomes); added GFS-META-TRANSPARENT-PROMOTION-001.
 
 - 2026-12-28 GFS-COEX-036: compare ads by duplicating the whole campaign and changing only the primary text; the copy stays unpublished.
+
+- 2026-12-31 GFS-COEX-043A (owner): tester-only voice reminder pilot. Chosen: 60 s gap between reminders; combined button title `Order Now|آرڈر کریں` (19 of Meta's 20 characters) opening the Urdu form; public timed reminders blocked because a form being filled cannot be detected. Recordings and the combined button await owner approval.

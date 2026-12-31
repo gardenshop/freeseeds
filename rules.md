@@ -1041,6 +1041,7 @@ No production test runs during the freeze. Before any future authorized producti
 - The welcome (GFS-WELCOME-LOCK-001), videos, forms, prices and order rules are not changed. No published Flow is edited and no language step is added.
 - A journey starts only when a welcome is sent to an admitted tester, so nothing is retroactive. At most three reminders per journey: V01 after 5 minutes of inactivity or one new unresolved message; V02 and V03 on later messages only. Each is claimed once and never resent, including after a restart or an unknown result.
 - Reminders stop on: form opened or order button tapped, a valid typed step, an order, a staff reply, STOP or opt-out. After the third, the chat is flagged for staff and nothing more is sent.
+- Reminders are at least 60 seconds apart; a message inside that gap is recorded and not answered.
 - Every send passes the free-only guard. The timed reminder needs stored free ad-window proof. When only one free send can be assured, only the buttons are sent. When none, the journey stops and Admin shows why.
 - Public timed reminders are blocked: a customer filling a form screen sends nothing, so active form use cannot be reliably detected. This experiment does not extend GFS-NO-WAIT-TIMERS-001 or GFS-SMART-REMINDER-001 for any customer.
 - No paid messaging, paid AI, transcription, dynamic speech, customer audio download or keyword bank.

@@ -3,6 +3,8 @@ export type InboundEvent = { id: string; from: string; kind: "text" | "interacti
 export type MediaResult = { mimeType: string; size: number; body: ArrayBuffer; mediaId: string };
 export type OutboundImage = { body: ArrayBuffer; mimeType: "image/jpeg" | "image/png" | "video/mp4"; filename?: string };
 export type InteractiveButton = { id: string; title: string };
+/** A recorded voice message: mono OGG/Opus, 512 KB or smaller. */
+export type OutboundAudio = { body: ArrayBuffer; mimeType: "audio/ogg"; filename?: string };
 export type TemplateLanguageCode = "en_US" | "en" | "ur";
 
 export type WhatsAppOutboundGuard = {
@@ -17,6 +19,7 @@ export interface WhatsAppProvider {
   sendText(to: string, body: string): Promise<{ providerMessageId: string }>;
   sendImage(to: string, body: string, image: OutboundImage): Promise<{ providerMessageId: string }>;
   sendInteractive(to: string, body: string, buttons: InteractiveButton[], image?: OutboundImage): Promise<{ providerMessageId: string }>;
+  sendAudio(to: string, audio: OutboundAudio): Promise<{ providerMessageId: string }>;
   sendList(to: string, body: string, buttonText: string, rows: Array<{ id: string; title: string; description?: string }>, image?: OutboundImage): Promise<{ providerMessageId: string }>;
   sendTemplate(to: string, template: string, parameters: string[], languageCode?: TemplateLanguageCode, quickReplyPayloads?: string[], headerImage?: OutboundImage): Promise<{ providerMessageId: string }>;
   sendFlow(to: string, flowId: string, flowToken: string, message?: { body: string; cta: string; image?: OutboundImage }): Promise<{ providerMessageId: string }>;
@@ -39,6 +42,7 @@ export class MockWhatsAppProvider implements WhatsAppProvider {
   async sendFlow(to: string, flowId: string, _flowToken: string) { this.sent.push({ to, kind: "flow", body: flowId }); return { providerMessageId: `mock_${this.sent.length}` }; }
   async sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }) { const text = await this.sendText(to, body); return qr ? this.sendPaymentQr(to, qr) : text; }
   async sendPaymentQr(to: string, _qr: { body: ArrayBuffer; mimeType: string }) { this.sent.push({ to, kind: "payment-qr", body: "Payment QR" }); return { providerMessageId: `mock_${this.sent.length}` }; }
+  async sendAudio(to: string, _audio: OutboundAudio) { this.sent.push({ to, kind: "audio", body: "" }); return { providerMessageId: `mock_${this.sent.length}` }; }
   async sendConfirmation(to: string, body: string) { this.sent.push({ to, kind: "confirmation", body }); return { providerMessageId: `mock_${this.sent.length}` }; }
   async downloadMedia(mediaId: string): Promise<MediaResult> { return { mediaId, mimeType: "image/png", size: 4, body: new Uint8Array([137, 80, 78, 71]).buffer }; }
 }
@@ -157,6 +161,12 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     const identity = payload({ type: kind, sha256: await this.imageFingerprint(image) });
     return this.sendWithGuard(to, identity, async () => this.performSend(payload({ type: kind, [kind]: { id: await this.uploadMedia(image) } })));
   }
+  async sendAudio(to: string, audio: OutboundAudio) {
+    this.requireEnabled();
+    this.assertRecipient(to);
+    const message = (media: Record<string, unknown>) => ({ messaging_product: "whatsapp", to, type: "audio", audio: { ...media, voice: true } });
+    return this.sendWithGuard(to, message({ sha256: await this.bytesFingerprint(audio.body) }), async () => this.performSend(message({ id: await this.uploadMedia(audio) })));
+  }
   async sendPaymentInstructions(to: string, body: string, qr?: { body: ArrayBuffer; mimeType: string }) {
     const text = await this.sendText(to, body);
     if (!qr) return text;
@@ -178,7 +188,7 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
   }
   async sendConfirmation(to: string, body: string) { return this.sendText(to, body); }
 
-  private async uploadMedia(media: OutboundImage): Promise<string> {
+  private async uploadMedia(media: OutboundImage | OutboundAudio): Promise<string> {
     this.requireEnabled();
     const form = new FormData();
     form.append("messaging_product", "whatsapp");

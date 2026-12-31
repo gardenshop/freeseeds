@@ -1,4 +1,6 @@
-import { openedByAd, welcomeArt } from "../apps/api/src/native-flow";
+import { messagingPageHtml, messagingView } from "../apps/admin/src/messaging";
+import { createNativeFlowDraft, openedByAd, welcomeArt } from "../apps/api/src/native-flow";
+import { VOICE_AUDIO, startVoiceJourney, voicePilotAdmits } from "../apps/api/src/voice-pilot";
 import { readLeadAnalytics } from "../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent, smartReminderSwitch } from "../apps/api/src/smart-reminder";
 import { d1Changes } from "./helpers/d1-changes.js";
@@ -817,6 +819,252 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM order_intent_cod_quotes_v2").get()).toEqual({ n: 1 });
     await activate("V1");
     expect(sqlite.prepare("SELECT fee_pkr FROM cod_configuration WHERE id='default'").get()).toEqual({ fee_pkr: 125 });
+  });
+
+  // GFS-COEX-VOICE-PILOT-001. Meta and storage are mocked; this is not handset evidence.
+  describe("GFS-COEX-043A voice reminder pilot", () => {
+    const recordings = new Map(VOICE_AUDIO.map((audio) => [audio.key, readFileSync(`design/${audio.key.replace(/-[0-9a-f]{12}/, "")}`)]));
+    const pilotEnv = (overrides: Record<string, unknown> = {}, audio: (key: string) => Uint8Array | undefined = (key) => recordings.get(key as never)) => {
+      const base = lockedEnv({ VOICE_REMINDER_PILOT: "TESTER_ONLY", VOICE_REMINDER_TESTERS: sender, ...overrides }) as unknown as Record<string, unknown>;
+      const receipts = base.RECEIPTS as { get: (key: string) => Promise<unknown> };
+      return { ...base, RECEIPTS: { ...receipts, get: async (key: string) => { if (!key.startsWith("voice/")) return receipts.get(key); const stored = audio(key); return stored ? { arrayBuffer: async () => new Uint8Array(stored).buffer } : null; } } } as never;
+    };
+    const kinds = () => sends.slice(1).map((sent) => sent.type === "audio" ? "audio" : (sent.interactive as Sent | undefined)?.type ?? sent.type);
+    const reminders = () => sqlite.prepare("SELECT episode,trigger_kind,status,reason FROM voice_reminders ORDER BY rowid").all() as Array<{ episode: number; trigger_kind: string; status: string; reason: string | null }>;
+    const journey = () => sqlite.prepare("SELECT stop_reason,review_at,blocked_reason FROM voice_journeys").get() as { stop_reason: string | null; review_at: string | null; blocked_reason: string | null };
+    /** Moves every pilot timestamp back, so the next step is past the cooldown or the five-minute wait. */
+    const age = (minutes = 2) => {
+      const back = (column: string, table: string) => sqlite.prepare(`UPDATE ${table} SET ${column}=strftime('%Y-%m-%dT%H:%M:%fZ',${column},?) WHERE ${column} IS NOT NULL`).run(`-${minutes} minutes`);
+      back("started_at", "voice_journeys"); back("claimed_at", "voice_reminders"); back("last_inbound_at", "whatsapp_conversations");
+    };
+    const welcome = async (env = pilotEnv()) => { await activate("V2"); await inbound("hello", undefined, sender, env); return env; };
+    const say = async (text: string | Record<string, unknown>, env: unknown, id?: string) => { age(); await inbound(text, id, sender, env); };
+    const timer = async (env: unknown) => {
+      const waits: Promise<unknown>[] = [];
+      await api.scheduled({ scheduledTime: Date.now(), cron: "* * * * *", noRetry: () => undefined } as never, env as never, { waitUntil: (p: Promise<unknown>) => { waits.push(p); } } as never);
+      await Promise.all(waits);
+    };
+
+    it("is off by default and for anyone outside the tester list", async () => {
+      const off = await welcome(pilotEnv({ VOICE_REMINDER_PILOT: undefined }));
+      await say("how", off);
+      await inbound("hello", undefined, "923000000071", pilotEnv());
+      await inbound("how", undefined, "923000000071", pilotEnv());
+      expect(sqlite.prepare("SELECT COUNT(*) AS n FROM voice_journeys").get()).toEqual({ n: 0 });
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
+      for (const value of ["true", "PUBLIC", "ON"]) expect(voicePilotAdmits({ VOICE_REMINDER_PILOT: value, VOICE_REMINDER_TESTERS: sender }, sender)).toBe(false);
+    });
+
+    it("leaves the welcome exactly as it was", async () => {
+      await activate("V2");
+      await inbound("hello", undefined, sender, lockedEnv());
+      const before = structuredClone(sends[0]) as { to: string };
+      sqlite.exec("DELETE FROM whatsapp_conversations; DELETE FROM outbound_messages");
+      sends = [];
+      await inbound("hello", undefined, sender, pilotEnv());
+      expect(sends).toEqual([before]);
+    });
+
+    it("sends V01, V02 and V03 on later messages, then flags staff and stays silent", async () => {
+      const env = await welcome();
+      for (const text of ["how", "?", "??"]) await say(text, env);
+      expect(kinds()).toEqual(["audio", "button", "audio", "button", "audio", "button"]);
+      expect((sends[1] as { audio: { voice: boolean } }).audio.voice).toBe(true);
+      const control = sends[2]!.interactive as Sent;
+      expect(visibleWhatsAppText(control.body.text)).toBe("👇 نیچے بٹن دبائیں 👇");
+      expect(control.action.buttons!.map((button) => button.reply.title)).toEqual(["Order Now|آرڈر کریں", "آرڈر کیسے کریں؟", "How to Order?"]);
+      for (const button of control.action.buttons!) expect(button.reply.title.length).toBeLessThanOrEqual(20);
+      expect(reminders().map((row) => [row.episode, row.status])).toEqual([[1, "SENT"], [2, "SENT"], [3, "SENT"]]);
+      expect(journey().review_at).not.toBeNull();
+      const count = sends.length;
+      await say("still stuck", env);
+      await say("START", env);
+      await say("again", env);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(3);
+      expect(sends.length).toBe(count + 1); // START still sends the welcome
+      expect(sqlite.prepare("SELECT COUNT(*) AS n FROM voice_journeys").get()).toEqual({ n: 1 });
+      expect(sqlite.prepare("SELECT COUNT(*) AS n FROM whatsapp_lead_accounting WHERE reason_code='VOICE_STAFF_REVIEW'").get()).toEqual({ n: 2 });
+    });
+
+    it("answers a voice note with the recorded reminder", async () => {
+      const env = await welcome();
+      age();
+      await callback([{ from: sender, id: "synthetic-voice-note", timestamp: String(Math.floor(Date.now() / 1000)), type: "audio", audio: { id: "synthetic-media" } }], [], env);
+      expect(kinds()).toEqual(["audio", "button"]);
+    });
+
+    it("claims once for a repeated webhook, concurrent messages and a burst", async () => {
+      const env = await welcome();
+      await inbound("how", undefined, sender, env); // inside the cooldown
+      expect(kinds()).toEqual([]);
+      age();
+      await Promise.all([inbound("one", "synthetic-same", sender, env), inbound("one", "synthetic-same", sender, env), inbound("two", "synthetic-other", sender, env)]);
+      expect(reminders()).toHaveLength(1);
+      await inbound("one", "synthetic-same", sender, env);
+      await say("one", env, "synthetic-same");
+      expect(reminders()).toHaveLength(1);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
+    });
+
+    it("opens the existing order form for a clear request and stops reminding", async () => {
+      const env = await welcome();
+      await say("Order Now", env);
+      expect(kinds()).toEqual(["flow"]);
+      expect(journey().stop_reason).toBe("ORDER_BUTTON_TAPPED");
+      await say("how", env);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
+    });
+
+    it("answers the English help button with the English form", async () => {
+      const env = await welcome();
+      await say("how", env);
+      await say(tap("VOICE_HOWTO_EN"), env);
+      const last = sends.at(-1)!.interactive as { type: string; body: { text: string }; action: { parameters: { flow_id: string } } };
+      expect(visibleWhatsAppText(last.body.text)).toContain("tap below to place your order");
+      expect(last.action.parameters.flow_id).toBe("synthetic-flow-en");
+    });
+
+    for (const [name, reason, apply] of [
+      ["the form was opened", "FORM_OPENED", () => sqlite.prepare("INSERT INTO whatsapp_flow_events(token_hash,event,screen,first_at,last_at) SELECT token_hash,'OPENED','',?1,?1 FROM whatsapp_flow_drafts LIMIT 1").run(new Date().toISOString())],
+      ["staff replied", "STAFF_TAKEOVER", () => sqlite.prepare("INSERT INTO coex_conversation_control(wa_id,state,version,human_until,last_echo_at,updated_at) VALUES(?1,'BOT_RESUMED',1,NULL,?2,?2)").run(sender, new Date().toISOString())],
+      ["the customer opted out", "OPTED_OUT", () => sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('synthetic-optout','AD_MEASUREMENT_OPTED_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT',?,'x','{}',?)").run(sender, new Date().toISOString())],
+      ["a typed step was entered", "ORDER_STEP_ENTERED", () => sqlite.prepare("UPDATE whatsapp_conversations SET state='PROVINCE' WHERE wa_id=?").run(sender)]
+    ] as const) {
+      it(`sends nothing once ${name}`, async () => {
+        const env = await welcome();
+        // The welcome itself creates no form draft; a draft exists once a form was sent.
+        if (reason === "FORM_OPENED") { await createNativeFlowDraft(db, sender, "ur"); }
+        apply();
+        age(6);
+        await timer(env);
+        await say("how", env);
+        expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
+        expect(reminders()).toEqual([]);
+      });
+    }
+
+    it("stops after an order is completed", async () => {
+      const env = await welcome();
+      await walk(await openFlow("en"), { payment: "COD" });
+      const before = sends.length;
+      await timer(env);
+      expect(sends.slice(before).filter((sent) => sent.type === "audio")).toHaveLength(0);
+      expect(reminders()).toEqual([]);
+    });
+
+    it("sends the timed V01 once after five quiet minutes and never an automatic second", async () => {
+      const env = await welcome();
+      age(4);
+      await timer(env);
+      expect(kinds()).toEqual([]);
+      age(2);
+      await timer(env);
+      await timer(env);
+      expect(kinds()).toEqual(["audio", "button"]);
+      age(60);
+      await timer(env);
+      expect(reminders()).toMatchObject([{ episode: 1, trigger_kind: "TIMER", status: "SENT" }]);
+    });
+
+    it("sends nothing for an old welcome, a long outage or without a free ad window", async () => {
+      const off = await welcome(pilotEnv({ VOICE_REMINDER_PILOT: undefined }));
+      age(10);
+      await timer(pilotEnv()); // welcomed before the pilot: no journey
+      expect(kinds()).toEqual([]);
+      void off;
+      await startVoiceJourney(db, sender);
+      age(45);
+      await timer(pilotEnv()); // silence older than thirty minutes
+      expect(kinds()).toEqual([]);
+      sqlite.exec("DELETE FROM voice_journeys");
+      await startVoiceJourney(db, sender);
+      age(10);
+      injectSyntheticFreeEvidence = false;
+      sqlite.exec("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.freeMessagingEvidence')");
+      await timer(pilotEnv());
+      expect(kinds()).toEqual([]);
+      expect(journey().blocked_reason).toBe("TIMED_REMINDER_NEEDS_FREE_AD_WINDOW");
+    });
+
+    it("never resends a claim left open by a restart", async () => {
+      const env = await welcome();
+      sqlite.prepare("INSERT INTO voice_reminders(journey_id,episode,trigger_kind,status,claimed_at,updated_at) SELECT id,1,'TIMER','CLAIMED',?1,?1 FROM voice_journeys").run(new Date(Date.now() - 10 * 60_000).toISOString());
+      age(6);
+      await timer(env);
+      expect(kinds()).toEqual([]);
+      expect(reminders()).toMatchObject([{ status: "UNKNOWN", reason: "INTERRUPTED_NOT_RESENT" }]);
+    });
+
+    it("still sends the buttons when the recording is missing, altered or refused", async () => {
+      await welcome();
+      await say("how", pilotEnv({}, () => undefined));
+      await say("how", pilotEnv({}, () => new Uint8Array([1, 2, 3])));
+      const graph = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => init.body instanceof FormData ? new Response("{}", { status: 400 }) : graph(url as string, init)));
+      await say("how", pilotEnv());
+      expect(kinds()).toEqual(["button", "button", "button"]);
+      expect(reminders().map((row) => [row.status, row.reason])).toEqual([["CONTROL_ONLY", "AUDIO_UNAVAILABLE"], ["CONTROL_ONLY", "AUDIO_UNAVAILABLE"], ["CONTROL_ONLY", "AUDIO_NOT_SENT"]]);
+    });
+
+    it("records a partial send when only the recording goes out, without resending it", async () => {
+      const env = await welcome();
+      const graph = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => !(init.body instanceof FormData) && String(init.body).includes('"type":"button"') ? new Response("{}", { status: 400 }) : graph(url as string, init)));
+      await say("how", env, "synthetic-partial");
+      await say("how", env, "synthetic-partial");
+      expect(kinds()).toEqual(["audio"]);
+      expect(reminders()).toMatchObject([{ status: "PARTIAL" }]);
+    });
+
+    const allowance = (used: number) => {
+      const env = pilotEnv({ WHATSAPP_FREE_SERVICE_ENABLED: "true", WHATSAPP_FREE_SERVICE_PUBLIC: "true", WHATSAPP_FREE_SERVICE_MONTHLY_CAP: "900" });
+      const now = new Date();
+      sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,updated_at) VALUES('whatsapp.free_service.PRIMARY',?,'production',?)").run(JSON.stringify({ observedAt: now.toISOString(), month: now.toISOString().slice(0, 7), freeVolume: used, regularVolume: 0, cost: 0 }), now.toISOString());
+      return env;
+    };
+    const dropAdWindow = () => { injectSyntheticFreeEvidence = false; sqlite.exec("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.freeMessagingEvidence')"); };
+
+    it("sends only the buttons when one free message is left", async () => {
+      await welcome();
+      dropAdWindow();
+      await say("how", allowance(899));
+      expect(kinds()).toEqual(["button"]);
+      expect(reminders()).toMatchObject([{ status: "CONTROL_ONLY", reason: "ONE_FREE_SEND" }]);
+    });
+
+    it("stops and records the reason when no free message is left", async () => {
+      await welcome();
+      dropAdWindow();
+      await say("how", allowance(900));
+      expect(kinds()).toEqual([]);
+      expect(reminders()).toMatchObject([{ status: "BLOCKED" }]);
+      expect(journey()).toMatchObject({ stop_reason: "NO_FREE_SEND", blocked_reason: expect.stringContaining("FREE_MESSAGE_BLOCKED:") });
+      expect(Number(sqlite.prepare("SELECT COUNT(*) AS n FROM messaging_blocks").get()!.n)).toBeGreaterThan(0);
+    });
+
+    it("shows reminders, delivery, progress, review and assisted orders in Admin", async () => {
+      const env = await welcome();
+      for (const text of ["how", "?", "??"]) await say(text, env);
+      await say("still stuck", env);
+      let view = await messagingView(db);
+      expect(view.voice).toMatchObject({ reminded: 1, byEpisode: [1, 1, 1], assisted: 0, rows: [{ reminders: 3, review: true, progress: "No progress yet" }] });
+      expect(view.waiting).toMatchObject([{ kind: "STAFF REVIEW" }]);
+      await walk(await openFlow("en"), { payment: "COD" });
+      view = await messagingView(db);
+      expect(view.voice).toMatchObject({ assisted: 1, confirmed: 1, rows: [{ review: false }] });
+      const html = messagingPageHtml(view, "synthetic");
+      expect(html).toContain("Voice reminders (pilot");
+      expect(html).toContain("3 of 3");
+    });
+
+    it("rolls back by the switch alone", async () => {
+      await welcome();
+      const off = pilotEnv({ VOICE_REMINDER_PILOT: undefined });
+      await say("how", off);
+      age(10);
+      await timer(off);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
+    });
   });
 
   describe("GFS-SMART-REMINDER-001", () => {

@@ -8,7 +8,7 @@ import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historic
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRecipientAttemptBudgetGuard, isExactConfiguredRecipient } from "@gfs/core";
-import { alignFertilizerPrice, honouredFertilizerPrice, isScheduledCodFee, configureFreeService, recordBlockedSend, refreshFreeServiceMeters,  receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
+import { alignFertilizerPrice, honouredFertilizerPrice, isScheduledCodFee, configureFreeService, recordBlockedSend, refreshFreeServiceMeters,  receiptSignatureMatches, applyFertilizerDecision, cancellationReasonFromAction, cancellationReasonRows, cancellationRecovery, cancellationStageForState, classifyReleaseOutboxDisposition, codQuote, codReferenceHmac, createMetaActivationService, createWhatsAppProvider, createWhatsAppRelayRecipientBlocker, createWhatsAppTestOutboundGuard, customerTransactionReferenceHash, decryptMetaFlowRequest, encryptMetaFlowResponse, evaluateStoredFreeWhatsAppOutbound, formatCustomerOrderStatus, formatNeutralLanguagePrompt, formatPaymentMessage, formatWhatsAppText, getLatestOrderForWaId, getPersistedOrderSummary, InteractiveButton, isAllowedInstantFormLead, isInsideWhatsAppServiceWindow, isPaymentMethodComplete, isPaymentMethodLocaleComplete, isReactiveFreeEligibilityReason, reactiveBudgetActive, isTerminalOutboxStatus, logWhatsAppContentMediaError, maskCancellationReference, MetaFlowEnvelope, normalizeCodEvidenceReference, normalizeCustomerTransactionReference, normalizeMobileContactNumber, normalizePaymentMethodRow, normalizeWhatsAppWaId, OrderCooldownError, OutboundImage, type OutboundAudio, parseFlowSubmission, parseMetaInstantFormLead, parseWebhookRecords, parseWhatsAppDeliveryReceipts, GUIDED_UNREADABLE_MESSAGE_TYPES, PaymentMethod, parseReactiveResponseBudgetSettings, persistAcceptedLeadResponse, persistFlowSubmission, persistInboundConversationActivity, persistInboundLeadAccounting, persistInstantFormSubmission, persistWebhookRecords, reconcileFirstResponseFreeWindowStatuses, provinceDeliveryListRows, provinceDeliveryButtons, PROVINCE_GROUP_PREFIX, provinceDisplayName, resolveProvinceFromDetails, type ProvinceDeliveryButtons, publishedWhatsAppContent, quoteOrder, RELEASE_CAPI_TRANSMISSION_ENABLED, renderWhatsAppContent, reserveReactiveResponse, retryDelaySeconds, sanitizeCancellationSuggestion, selectPaymentMethod, selectPublishedWhatsAppContentMedia, settleReactiveResponse, storeReceipt, validateReceipt, verifyPaymentQrAsset, webhookPayloadHash, whatsAppActionLabel, WhatsAppTemplateKey, type CancellationFeedbackState, type CancellationReasonCode, type CancellationStage, type FreeMessagingDecision, type OrderIntentPersistence, type ReactiveResponseBudgetSettings } from "@gfs/core";
 import { verifyPaymentQrObjectMetadata } from "@gfs/core";
 import { allocatePendingTrackingReferences } from "../../../packages/core/src/tracking-allocation";
 import { handleMetaFlowPayload } from "./flow-endpoint";
@@ -24,6 +24,7 @@ import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexi
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
 import { flowEvents, recordFlowEvents, recordFlowInvitation } from "../../../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent } from "./smart-reminder";
+import { VOICE_CONTROL, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voicePilotAdmits, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -55,6 +56,8 @@ type Env = {
     NATIVE_FLOW_ID_BI?: string;
     NATIVE_FLOW_COEX_ID_BI?: string;
     WELCOME_BUTTONS_ENABLED?: string;
+    VOICE_REMINDER_PILOT?: string;
+    VOICE_REMINDER_TESTERS?: string;
     META_GRAPH_VERSION?: string;
     META_ACCESS_TOKEN?: string;
     META_DIAGNOSTIC_TOKEN?: string;
@@ -218,7 +221,8 @@ async function smartReminderPass(env: Env["Bindings"], scheduledTime: number): P
   await runSmartReminders(db, {
     ...(env.COD_TESTER_WA_ID ? { tester: env.COD_TESTER_WA_ID } : {}),
     eligible: async (waId, locale) => {
-      if (!nativeFlowAdmits(settings, waId) || await humanOwned(env, waId, now.toISOString())) return false;
+      // A voice pilot tester is never also reminded by this experiment.
+      if (voicePilotAdmits(env, waId) || !nativeFlowAdmits(settings, waId) || await humanOwned(env, waId, now.toISOString())) return false;
       const decision = await evaluateStoredFreeWhatsAppOutbound(db, waId, locale, now);
       return decision.eligible && decision.basis === "FEP";
     },
@@ -881,7 +885,7 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
   return undefined;
 }
 
-type ConversationReplyOptions = { buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string; cta?: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
+type ConversationReplyOptions = { audio?: OutboundAudio; buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string; cta?: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
 type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean;
   /** A message about the customer's own order: its window is the chat's latest inbound, whichever that is. */ orderMessage?: boolean };
 
@@ -1025,6 +1029,8 @@ const RECOVERY_REPLY_QUIET_MS = 5 * 60 * 1000;
 const ORDER_PLACED_STATES = ["COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"];
 const ORDER_PLACED_SILENCE = "ORDER_PLACED_NO_BOT_REPLY";
 let nativeFlow: NativeFlowSettings = nativeFlowSettings({});
+/** GFS-COEX-VOICE-PILOT-001: off unless the tester pilot is configured. */
+let voicePilot: (waId: string) => boolean = () => false;
 const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
   try {
@@ -1116,6 +1122,40 @@ const unsupportedGuidanceText = (locale: "en" | "ur", paymentExpected: boolean) 
 
 const VOICE_GUIDANCE = { en: "Please type your message or select an available option.", ur: "براہ کرم اپنا پیغام لکھیں یا دستیاب آپشن منتخب کریں۔" } as const;
 
+const VOICE_KIND = "VOICE_REMINDER";
+
+/** GFS-COEX-VOICE-PILOT-001: both parts leave through the guarded free-only sender; no paid budget is ever passed. */
+function voicePorts(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, proactive: boolean): VoicePorts {
+  const association: ConversationOutboundAssociation = { kind: VOICE_KIND, locale: "ur", proactive };
+  return {
+    bucket,
+    sendAudio: async (audio, key) => (await sendConversationReply(db, provider, to, inboundId, "", { audio }, key, association)).sent,
+    sendControl: async (key) => (await sendConversationReply(db, provider, to, inboundId, VOICE_CONTROL.body, { buttons: VOICE_CONTROL.buttons.map((button) => ({ ...button })) }, key, association)).sent
+  };
+}
+
+/** True when the pilot has dealt with this message; otherwise the ordinary reply continues unchanged. */
+async function voiceTurn(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string }): Promise<boolean> {
+  const now = new Date(), journey = await currentVoiceJourney(db, event.from, now);
+  if (!journey) return false;
+  const result = await runVoiceEpisode(db, journey, "MESSAGE", await hashSourceEvidence(event.id), voicePorts(db, bucket, provider, event.from, event.id, false), now);
+  if (result === "SENT" || result === "NOT_SENT") return true;
+  if (result === "REVIEW") { await recordSilentInbound(db, event.id, "VOICE_STAFF_REVIEW"); return true; }
+  if (result === "COOLDOWN") { await recordSilentInbound(db, event.id, "VOICE_COOLDOWN"); return true; }
+  return false;
+}
+
+async function voiceTimerPass(env: Env["Bindings"], scheduledTime: number): Promise<void> {
+  const db = env.DB, bucket = env.RECEIPTS;
+  if (!db || !bucket || env.VOICE_REMINDER_PILOT !== "TESTER_ONLY") return;
+  const now = new Date(scheduledTime), provider = whatsappProvider(env);
+  await runVoiceTimer(db, {
+    admits: (waId) => voicePilotAdmits(env, waId),
+    humanOwned: (waId) => humanOwned(env, waId, now.toISOString()),
+    episodePorts: (waId, inboundId) => voicePorts(db, bucket, provider, waId, inboundId, true)
+  }, now);
+}
+
 // A customer who writes instead of tapping is shown where the button is, at most once in five minutes. The invitation
 // itself is not sent again. A staff-handled chat never reaches this.
 const INVITATION_POINTER = "\u200ETo order, tap the \"Order Now\" button in the message above. Send START if you do not see it.\n\n\u200Fآرڈر کے لیے اوپر والے پیغام میں \"Order Now | آرڈر کریں\" بٹن دبائیں۔ بٹن نظر نہ آئے تو START لکھیں۔";
@@ -1154,6 +1194,11 @@ async function answerWelcomeButton(db: D1Database, bucket: R2Bucket, provider: R
   const key = `conversation_reply:${event.id}`;
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply.body, video ? { flow, image: video, imageFallbackBody: reply.body } : { flow }, key, { kind: "INVITE_GUIDANCE", locale: reply.locale, reactiveBudget });
   await recordWelcomeAudit(db, "WELCOME_TAPPED", event.id, `${id}:${sent.sent ? "sent" : "not_sent"}`);
+  // Asking to order is the start of an order, so reminders end here.
+  if (id === "WELCOME_ORDER_EN" || id === "WELCOME_ORDER_UR") {
+    const journey = await currentVoiceJourney(db, event.from, new Date());
+    if (journey) await stopVoiceJourney(db, journey.id, "ORDER_BUTTON_TAPPED");
+  }
   if (!sent.sent) return true;
   await recordFlowInvitation(db, { tokenHash: await nativeFlowTokenHash(token), source: openedByAd(data.freeMessagingEvidence) ? "AD" : "DIRECT", waId: event.from, test: Boolean(codTesterWaId) && codTesterWaId!.replace(/\D/g, "") === event.from.replace(/\D/g, ""), outboundKey: key, inboundEventHash: await hashSourceEvidence(event.id) });
   const now = new Date().toISOString();
@@ -1162,7 +1207,7 @@ async function answerWelcomeButton(db: D1Database, bucket: R2Bucket, provider: R
 }
 
 // Answers a message the order flow cannot read. It never changes the step, the order or the payment.
-async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: InboundEvent, reactiveBudget: ReactiveResponseBudgetSettings, openChat: () => Promise<boolean>): Promise<boolean> {
+async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: InboundEvent, reactiveBudget: ReactiveResponseBudgetSettings, openChat: () => Promise<boolean>, pilot?: { bucket: R2Bucket }): Promise<boolean> {
   // Recorded only now, inside the chat's turn, so it cannot make an earlier message's reply look outdated.
   await persistInboundConversationActivity(db, [event]);
   const row = await db.prepare("SELECT state,state_data FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string; state_data: string }>();
@@ -1170,6 +1215,7 @@ async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeo
   try { data = JSON.parse(row?.state_data ?? "{}") as typeof data; } catch { data = {}; }
   // A customer who has not chosen a language yet gets the same opening as with any first message.
   if (!data.language && ["NEW", "LANGUAGE"].includes(row?.state ?? "NEW")) {
+    if (pilot && await voiceTurn(db, pilot.bucket, provider, event)) return true;
     // A voice note or sticker is not a restart: a fresh invitation is not repeated for it.
     if (Date.now() - Date.parse(data.flowInvitedAt ?? "") < RECOVERY_REPLY_QUIET_MS) return pointToInvitation(db, provider, event, data, reactiveBudget, "NATIVE_FLOW_INVITE_OUTSTANDING");
     return openChat();
@@ -1417,8 +1463,8 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||options.buttons?.[0]?.id===WELCOME_LOCK.buttons[0].id||association.kind==="SMART_REMINDER"||association.kind==="INVITE_GUIDANCE"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
-  const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta, ...(image ? { image } : {}) }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
+  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||options.buttons?.[0]?.id===WELCOME_LOCK.buttons[0].id||association.kind==="SMART_REMINDER"||association.kind==="INVITE_GUIDANCE"||association.kind===VOICE_KIND?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const dispatch = (image: OutboundImage | undefined, text: string) => options.audio ? provider.sendAudio(to, options.audio) : options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta, ...(image ? { image } : {}) }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
     try {
       sent = await dispatch(options.image, formattedBody);
@@ -1958,10 +2004,13 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
   // GFS-WELCOME-LOCK-001: a welcome button is answered here. It stays usable, so it never goes through the
   // one-time prompt checks; once the chat has moved past the welcome it is treated like any older button.
-  if (message.interactive?.button_reply && /^WELCOME_(ORDER_EN|ORDER_UR|GUIDE)$/.test(interactionId ?? "") && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+  if (message.interactive?.button_reply && /^(WELCOME_(ORDER_EN|ORDER_UR|GUIDE)|VOICE_HOWTO_EN)$/.test(interactionId ?? "") && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
     if (await answerWelcomeButton(db, bucket, provider, event, data, interactionId as WelcomeButtonId, nativeFlow, reactiveBudget, codTesterWaId)) return true;
   }
   // Opting out of ad measurement never fills a question, moves the step or cancels an order.
+  // A clear typed request to order opens the same form as the order button.
+  const asked = voicePilot(event.from) && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) ? orderRequest(message.text?.body) : undefined;
+  if (asked && await currentVoiceJourney(db, event.from, new Date()) && await nativeFlowCatalogReady(db) && await answerWelcomeButton(db, bucket, provider, event, data, asked, nativeFlow, reactiveBudget, codTesterWaId)) return true;
   if (typeof message.text?.body === "string" && isAdOptOutText(message.text.body)) {
     const locale = data.language ?? (/[\u0600-\u06FF]/.test(message.text.body) ? "ur" : "en");
     const confirmation = locale === "ur"
@@ -2896,6 +2945,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
     const ids = nativeFlow.ids[channel];
     if (ids.both) {
+      if (voicePilot(event.from) && state === "LANGUAGE" && normalized !== "START" && await voiceTurn(db, bucket, provider, event)) return true;
       // A customer who messages again while the invitation is fresh is not sent a second one; START always is.
       if (state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
         // A new typed message gets one pointer to the button; a repeat of the opening text, or anything within
@@ -2925,6 +2975,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
             await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2','$.welcomeTap'),'$.flowInvitedAt',?,'$.welcomeVideo',json(?)) WHERE wa_id=?").bind(now, header ? "true" : "false", event.from).run();
             delete data.flowV2;
             await recordWelcomeAudit(db, "WELCOME_SENT", event.id, header ? "video" : "text");
+            if (voicePilot(event.from)) await startVoiceJourney(db, event.from);
           }
         } else {
         const video = videoWelcomeAdmits(nativeFlow, event.from) && pricesMatch ? await welcomeVideo(bucket) : undefined;
@@ -2936,6 +2987,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         if (sent.sent) {
           options = invite;
           await trackInvitation(flow.token, fromAd, sendIdempotencyKey);
+          if (voicePilot(event.from)) await startVoiceJourney(db, event.from);
           await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
           delete data.flowV2;
         } else {
@@ -3371,13 +3423,14 @@ app.post("/webhooks/whatsapp", async (c) => {
     visualCheckoutMode = c.env.VISUAL_CHECKOUT_ENABLED === "true" ? "PUBLIC" : c.env.VISUAL_CHECKOUT_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     provinceButtonsMode = c.env.PROVINCE_BUTTONS_ENABLED === "true" ? "PUBLIC" : c.env.PROVINCE_BUTTONS_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     nativeFlow = nativeFlowSettings(c.env);
+    voicePilot = (waId) => voicePilotAdmits(c.env, waId);
     const guided = async (input: InboundEvent = event) => { const handled = await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true"); if (c.env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(c.env.DB, input.from, channelIds(c.env)); return handled; };
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
       // GFS-WA-FIRST-ORDER-INVITATION-001: with no chat yet, any other type still opens one with the order invitation.
       if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type) || !await c.env.DB.prepare("SELECT 1 AS present FROM whatsapp_conversations WHERE wa_id=? AND state<>'NEW'").bind(event.from).first()) {
         const sentAt = Number((event.payload as { timestamp?: unknown }).timestamp) || 0;
-        if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } })))) autoReplies += 1;
+        if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } }), voicePilot(event.from) ? { bucket: c.env.RECEIPTS! } : undefined))) autoReplies += 1;
       } else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE");
       handledEvents += 1;
       continue;
@@ -3391,7 +3444,7 @@ app.post("/webhooks/whatsapp", async (c) => {
         // A file sent while a question is waiting gets the same "please type your answer" reply as a sticker.
         const step = await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>();
         const sentAt = Number((event.payload as { timestamp?: unknown } | undefined)?.timestamp) || 0;
-        if (step && QUESTION_STEPS.has(step.state) && await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } })))) autoReplies += 1;
+        if (step && QUESTION_STEPS.has(step.state) && await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } }), voicePilot(event.from) ? { bucket: c.env.RECEIPTS! } : undefined))) autoReplies += 1;
         else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW");
         handledEvents += 1;
       }
@@ -3964,6 +4017,8 @@ export default {
     await flushHeldReplies(env, controller.scheduledTime).catch(() => console.error("HELD_REPLY_FLUSH_FAILED"));
     // eslint-disable-next-line no-console -- a failed run must be visible; no customer data
     await smartReminderPass(env, controller.scheduledTime).catch(() => console.error("SMART_REMINDER_RUN_FAILED"));
+    // eslint-disable-next-line no-console -- must be visible; no customer data
+    await voiceTimerPass(env, controller.scheduledTime).catch(() => console.error("VOICE_REMINDER_RUN_FAILED"));
     const remindersEnabled = env.PAYMENT_REMINDERS_V2_ENABLED === "true" && env.PAYMENT_AUTOMATION_V2_ENABLED === "true";
     const recoveryEnabled = env.PAYMENT_CHOICE_RECOVERY_ENABLED === "true";
      const orderIntentAutomationEnabled = env.ORDER_INTENT_AUTOMATION_ENABLED === "true";

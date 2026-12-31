@@ -1,5 +1,9 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-COEX-043A voice reminder pilot (2026-12-31, isolated only)
+
+Built on `codex/gfs-coex043a-voice-pilot`; nothing in production changed. Isolated QA passed; real-handset acceptance is open. See docs/GFS_COEX_043A_VOICE_PILOT.md.
+
 ## GFS-META-AD-AUDIT-037 read-only audit (2026-12-31 04:00 PKT)
 
 Nothing changed. Critical: no conversion events for second-number orders (META_COEX_WABA_ID not set); primary text says only Rs.250 delivery; a Hoja web pixel is ticked on the ad. See docs/GFS_META_AD_AUDIT_037.md. COEX-039 on hold.

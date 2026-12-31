@@ -1,0 +1,189 @@
+// GFS-COEX-VOICE-PILOT-001. Up to three recorded Urdu reminders with fresh order buttons for a customer who is stuck
+// after the welcome. Tester allowlist only: there is no public value. It decides what is due; both messages leave through
+// the shared free-only sender, so nothing paid can be sent from here.
+import { evaluateStoredFreeWhatsAppOutbound } from "../../../packages/core/src/free-messaging.js";
+import { freeServicePolicy, freeServiceUsage, senderOf } from "../../../packages/core/src/free-service-allowance.js";
+
+export type VoicePilotEnv = { VOICE_REMINDER_PILOT?: string; VOICE_REMINDER_TESTERS?: string };
+
+export const VOICE_MAX_EPISODES = 3;
+/** Messages this soon after the welcome or a reminder belong to the same moment and get nothing new. */
+export const VOICE_COOLDOWN_MS = 60_000;
+export const VOICE_TIMER_DELAY_MS = 5 * 60_000;
+/** After an outage an old silence is left alone. */
+export const VOICE_TIMER_LATEST_MS = 30 * 60_000;
+const JOURNEY_MS = 24 * 3_600_000;
+const STALE_CLAIM_MS = 2 * 60_000;
+
+/** Draft recordings awaiting the owner's approval, held in private storage and checked before use. */
+export const VOICE_AUDIO = [
+  { key: "voice/v01-172865a61791.ogg", sha256: "172865a617916d96dc36a5cd5a00b21b450ebfe08a45801b3c40170180d544e8" },
+  { key: "voice/v02-96cace1448ed.ogg", sha256: "96cace1448eda747eda54b7d83a40e9af0b5d36b4718107d63221918695ca1d0" },
+  { key: "voice/v03-5334ed4fcaa0.ogg", sha256: "5334ed4fcaa09fde03256569afd5421d5d5c52f833537767054af2e048e92142" }
+] as const;
+
+export const VOICE_CONTROL = {
+  body: "👇 نیچے بٹن دبائیں 👇",
+  // A reply button title is limited to 20 characters, so the order button has no spaces around the bar.
+  buttons: [{ id: "WELCOME_ORDER_UR", title: "Order Now|آرڈر کریں" }, { id: "WELCOME_GUIDE", title: "آرڈر کیسے کریں؟" }, { id: "VOICE_HOWTO_EN", title: "How to Order?" }]
+} as const;
+
+const digits = (value: string | undefined) => String(value ?? "").replace(/\D/g, "");
+
+export function voicePilotAdmits(env: VoicePilotEnv, waId: string): boolean {
+  if (env.VOICE_REMINDER_PILOT !== "TESTER_ONLY") return false;
+  return String(env.VOICE_REMINDER_TESTERS ?? "").split(",").map(digits).filter(Boolean).includes(digits(waId));
+}
+
+/** Only an unmistakable request to order. Not a keyword bank. */
+export function orderRequest(text: unknown): "WELCOME_ORDER_EN" | "WELCOME_ORDER_UR" | undefined {
+  if (typeof text !== "string") return undefined;
+  const value = text.replace(/[\u200e\u200f]/g, "").trim().replace(/[.!۔]+$/, "").replace(/\s+/g, " ").toLowerCase();
+  if (value === "order now" || value === "order") return "WELCOME_ORDER_EN";
+  if (value === "آرڈر کریں" || value === "آرڈر") return "WELCOME_ORDER_UR";
+  return undefined;
+}
+
+export async function voiceAudio(bucket: R2Bucket, episode: number): Promise<{ body: ArrayBuffer; mimeType: "audio/ogg"; filename: string } | undefined> {
+  const audio = VOICE_AUDIO[episode - 1];
+  if (!audio) return undefined;
+  try {
+    const body = await (await bucket.get(audio.key))?.arrayBuffer();
+    if (!body) return undefined;
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return digest === audio.sha256 ? { body, mimeType: "audio/ogg", filename: `v0${episode}.ogg` } : undefined;
+  } catch { return undefined; }
+}
+
+export type VoiceJourney = { id: string; wa_id: string; started_at: string; stopped_at: string | null; stop_reason: string | null; review_at: string | null };
+
+export async function currentVoiceJourney(db: D1Database, waId: string, now: Date): Promise<VoiceJourney | null> {
+  return db.prepare("SELECT id,wa_id,started_at,stopped_at,stop_reason,review_at FROM voice_journeys WHERE wa_id=? AND started_at>? ORDER BY started_at DESC LIMIT 1")
+    .bind(waId, new Date(now.getTime() - JOURNEY_MS).toISOString()).first<VoiceJourney>();
+}
+
+/** Called when a welcome has been accepted. A repeated welcome (START) does not reset the three-reminder limit. */
+export async function startVoiceJourney(db: D1Database, waId: string, now = new Date()): Promise<void> {
+  await db.prepare("INSERT INTO voice_journeys(id,wa_id,started_at) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM voice_journeys WHERE wa_id=?2 AND started_at>?4)")
+    .bind(crypto.randomUUID(), waId, now.toISOString(), new Date(now.getTime() - JOURNEY_MS).toISOString()).run();
+}
+
+export async function stopVoiceJourney(db: D1Database, journeyId: string, reason: string, now = new Date()): Promise<void> {
+  await db.prepare("UPDATE voice_journeys SET stopped_at=?,stop_reason=? WHERE id=? AND stopped_at IS NULL").bind(now.toISOString(), reason, journeyId).run();
+}
+
+/** Why this customer must not be reminded any more, from stored records. */
+export async function voiceStopReason(db: D1Database, journey: VoiceJourney): Promise<string | undefined> {
+  const row = await db.prepare(`SELECT
+      EXISTS(SELECT 1 FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=?1 AND o.created_at>=?2) OR EXISTS(SELECT 1 FROM whatsapp_flow_drafts d WHERE d.wa_id=?1 AND d.order_id IS NOT NULL AND d.updated_at>=?2) AS ordered,
+      EXISTS(SELECT 1 FROM whatsapp_flow_drafts d JOIN whatsapp_flow_events e ON e.token_hash=d.token_hash WHERE d.wa_id=?1 AND e.event IN ('OPENED','SHOWN') AND e.last_at>=?2) AS opened,
+      EXISTS(SELECT 1 FROM whatsapp_conversations w WHERE w.wa_id=?1 AND w.state NOT IN ('NEW','LANGUAGE')) AS stepped,
+      EXISTS(SELECT 1 FROM coex_conversation_control k WHERE k.wa_id=?3 AND k.last_echo_at>=?2) AS staffed,
+      EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=?1 OR x.customer_id IN (SELECT id FROM customers WHERE wa_id=?1))
+        OR EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND a.entity_id=?1) AS opted_out`)
+    .bind(journey.wa_id, journey.started_at, digits(journey.wa_id)).first<Record<"ordered" | "opened" | "stepped" | "staffed" | "opted_out", number>>();
+  if (!row) return "STATE_UNREADABLE";
+  if (Number(row.opted_out)) return "OPTED_OUT";
+  if (Number(row.ordered)) return "ORDERED";
+  if (Number(row.staffed)) return "STAFF_TAKEOVER";
+  if (Number(row.opened)) return "FORM_OPENED";
+  if (Number(row.stepped)) return "ORDER_STEP_ENTERED";
+  return undefined;
+}
+
+/** One statement, so concurrent events and repeated webhooks can never claim the same or an extra reminder. */
+async function claimEpisode(db: D1Database, journeyId: string, trigger: "TIMER" | "MESSAGE", inboundHash: string | null, now: Date): Promise<number | undefined> {
+  const before = new Date(now.getTime() - VOICE_COOLDOWN_MS).toISOString();
+  const row = await db.prepare(`INSERT OR IGNORE INTO voice_reminders(journey_id,episode,trigger_kind,inbound_hash,status,claimed_at,updated_at)
+      SELECT ?1,(SELECT COUNT(*)+1 FROM voice_reminders WHERE journey_id=?1),?2,?3,'CLAIMED',?4,?4
+      WHERE (SELECT COUNT(*) FROM voice_reminders WHERE journey_id=?1)<?5
+        AND NOT EXISTS(SELECT 1 FROM voice_reminders WHERE journey_id=?1 AND claimed_at>?6)
+        AND EXISTS(SELECT 1 FROM voice_journeys WHERE id=?1 AND stopped_at IS NULL AND review_at IS NULL AND started_at<=?6)
+      RETURNING episode`)
+    .bind(journeyId, trigger, inboundHash, now.toISOString(), trigger === "TIMER" ? 1 : VOICE_MAX_EPISODES, before).first<{ episode: number }>();
+  return row ? Number(row.episode) : undefined;
+}
+
+/** Two free messages can be assured only under a proven ad window or with two left in the monthly allowance. */
+async function freeSends(db: D1Database, waId: string, now: Date): Promise<1 | 2> {
+  const decision = await evaluateStoredFreeWhatsAppOutbound(db, waId, "ur", now);
+  if (decision.eligible && decision.basis === "FEP") return 2;
+  const policy = freeServicePolicy();
+  if (!policy) return 1;
+  const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
+  return !usage.paidSeen && !usage.error && usage.cap - usage.used >= 2 ? 2 : 1;
+}
+
+export type VoicePorts = {
+  bucket: R2Bucket;
+  /** The shared guarded sender. `key` makes each part send at most once. */
+  sendAudio(audio: { body: ArrayBuffer; mimeType: "audio/ogg"; filename: string }, key: string): Promise<boolean>;
+  sendControl(key: string): Promise<boolean>;
+};
+
+export type VoiceResult = "SENT" | "NOT_DUE" | "STOPPED" | "REVIEW" | "COOLDOWN" | "NOT_SENT";
+
+export async function runVoiceEpisode(db: D1Database, journey: VoiceJourney, trigger: "TIMER" | "MESSAGE", inboundHash: string | null, ports: VoicePorts, now = new Date()): Promise<VoiceResult> {
+  if (journey.stopped_at) return "STOPPED";
+  if (journey.review_at) return "REVIEW";
+  const stop = await voiceStopReason(db, journey);
+  if (stop) { await stopVoiceJourney(db, journey.id, stop, now); return "STOPPED"; }
+  const episode = await claimEpisode(db, journey.id, trigger, inboundHash, now);
+  if (!episode) return trigger === "TIMER" ? "NOT_DUE" : "COOLDOWN";
+
+  const key = `voice_reminder:${journey.id}:${episode}`;
+  const capacity = await freeSends(db, journey.wa_id, now);
+  const audio = capacity === 2 ? await voiceAudio(ports.bucket, episode) : undefined;
+  const audioSent = audio ? await ports.sendAudio(audio, `${key}:audio`) : false;
+  const controlSent = await ports.sendControl(`${key}:control`);
+
+  let status = controlSent ? (audioSent ? "SENT" : "CONTROL_ONLY") : audioSent ? "PARTIAL" : "FAILED";
+  let reason: string | null = audioSent ? null : capacity === 1 ? "ONE_FREE_SEND" : !audio ? "AUDIO_UNAVAILABLE" : "AUDIO_NOT_SENT";
+  if (!controlSent) {
+    const row = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`${key}:control`).first<{ status: string; last_error: string | null }>();
+    reason = row?.last_error ?? "CONTROL_NOT_SENT";
+    if (row?.status === "UNKNOWN_ACCEPTANCE") status = "UNKNOWN";
+    if (reason.startsWith("FREE_MESSAGE_BLOCKED:")) {
+      if (!audioSent) status = "BLOCKED";
+      await db.prepare("UPDATE voice_journeys SET blocked_reason=? WHERE id=?").bind(reason, journey.id).run();
+      await stopVoiceJourney(db, journey.id, "NO_FREE_SEND", now);
+    }
+  }
+  await db.prepare("UPDATE voice_reminders SET status=?,reason=?,updated_at=? WHERE journey_id=? AND episode=?").bind(status, reason, now.toISOString(), journey.id, episode).run();
+  if (episode === VOICE_MAX_EPISODES) await db.prepare("UPDATE voice_journeys SET review_at=? WHERE id=? AND review_at IS NULL").bind(now.toISOString(), journey.id).run();
+  return controlSent || audioSent ? "SENT" : "NOT_SENT";
+}
+
+export type VoiceTimerPorts = {
+  admits(waId: string): boolean;
+  humanOwned(waId: string): Promise<boolean>;
+  episodePorts(waId: string, inboundId: string): VoicePorts;
+};
+
+/** The one timed reminder (V01). It needs stored free ad-window proof; without it nothing is sent and the reason is kept. */
+export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now: Date): Promise<{ sent: number; blocked: number }> {
+  const counts = { sent: 0, blocked: 0 };
+  // A claim left open by a restart may or may not have been sent: it is closed as unknown and never sent again.
+  await db.prepare("UPDATE voice_reminders SET status='UNKNOWN',reason='INTERRUPTED_NOT_RESENT',updated_at=? WHERE status='CLAIMED' AND claimed_at<?")
+    .bind(now.toISOString(), new Date(now.getTime() - STALE_CLAIM_MS).toISOString()).run();
+  const rows = (await db.prepare(`SELECT j.id,j.wa_id,j.started_at,j.stopped_at,j.stop_reason,j.review_at,w.last_inbound_at,w.last_inbound_message_id
+      FROM voice_journeys j JOIN whatsapp_conversations w ON w.wa_id=j.wa_id
+      WHERE j.started_at>? AND j.started_at<=? AND j.stopped_at IS NULL AND j.review_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM voice_reminders r WHERE r.journey_id=j.id) ORDER BY j.started_at LIMIT 20`)
+    .bind(new Date(now.getTime() - JOURNEY_MS).toISOString(), new Date(now.getTime() - VOICE_TIMER_DELAY_MS).toISOString())
+    .all<VoiceJourney & { last_inbound_at: string | null; last_inbound_message_id: string | null }>()).results ?? [];
+  for (const journey of rows) {
+    if (!ports.admits(journey.wa_id) || !journey.last_inbound_message_id) continue;
+    const quiet = now.getTime() - Math.max(Date.parse(journey.started_at), Date.parse(journey.last_inbound_at ?? "") || 0);
+    if (quiet < VOICE_TIMER_DELAY_MS || quiet > VOICE_TIMER_LATEST_MS) continue;
+    if (await ports.humanOwned(journey.wa_id)) continue;
+    const decision = await evaluateStoredFreeWhatsAppOutbound(db, journey.wa_id, "ur", now);
+    if (!(decision.eligible && decision.basis === "FEP")) {
+      await db.prepare("UPDATE voice_journeys SET blocked_reason='TIMED_REMINDER_NEEDS_FREE_AD_WINDOW' WHERE id=?").bind(journey.id).run();
+      counts.blocked += 1;
+      continue;
+    }
+    if (await runVoiceEpisode(db, journey, "TIMER", null, ports.episodePorts(journey.wa_id, journey.last_inbound_message_id), now) === "SENT") counts.sent += 1;
+  }
+  return counts;
+}

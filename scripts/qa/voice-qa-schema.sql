@@ -1,0 +1,5 @@
+-- GFS-COEX-VOICE-PILOT-001. Tables that exist only in the pilot's QA database.
+CREATE TABLE IF NOT EXISTS qa_marker (value TEXT NOT NULL);
+INSERT INTO qa_marker(value) SELECT 'GFS_WA_QA_001' WHERE NOT EXISTS (SELECT 1 FROM qa_marker);
+CREATE TABLE IF NOT EXISTS qa_outbound (id INTEGER PRIMARY KEY AUTOINCREMENT, wa_id TEXT NOT NULL, provider_message_id TEXT, http_status INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS qa_faults (id INTEGER PRIMARY KEY AUTOINCREMENT, wa_id TEXT NOT NULL, http_status INTEGER NOT NULL);

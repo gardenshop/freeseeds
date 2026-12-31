@@ -2,12 +2,14 @@
 // Labels are computed when the page is read, so they are never out of date. All reads are bounded.
 import { FREE_SERVICE_MAX_CAP, freeServiceUsage, type FreeServiceUsage } from "@gfs/core";
 
+import { voiceSectionHtml, voiceView, type VoiceView } from "./voice-reminders";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ChatRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; lastInboundAt: string | null; labels: string[] };
 export type BlockRow = { id: string; waId: string; sender: string; orderNumber: string | null; kind: string; reason: string; createdAt: string };
 export type WaitingRow = { waId: string; sender: "PRIMARY" | "COEX"; step: string; at: string; kind: string; reason: string; staffReplied: boolean };
-export type MessagingView = { usage: FreeServiceUsage[]; blocked: BlockRow[]; blockedCount: number; chats: ChatRow[]; waiting: WaitingRow[] };
+export type MessagingView = { usage: FreeServiceUsage[]; blocked: BlockRow[]; blockedCount: number; chats: ChatRow[]; waiting: WaitingRow[]; voice: VoiceView };
 
 // GFS-WA-NO-SILENT-FAILURE-001: every customer message without a reply is listed with its reason in plain words.
 const REASONS: Record<string, string> = {
@@ -24,12 +26,15 @@ const REASONS: Record<string, string> = {
   ORDER_PLACED_NO_BOT_REPLY: "Wrote after ordering; the bot stays quiet. Reply from the Business app if needed",
   SUPERSEDED_BY_CONCURRENT_MESSAGE: "Another message from the customer was handled instead",
   OUTDATED_BUTTON_WITHOUT_ORDER: "Old button tapped",
-  DURABLE_SENDER_ADMISSION_LIMIT: "Too many messages in a short time"
+  DURABLE_SENDER_ADMISSION_LIMIT: "Too many messages in a short time",
+  VOICE_STAFF_REVIEW: "Three voice reminders did not help. Please answer from the Business app",
+  VOICE_COOLDOWN: "A welcome or voice reminder had just been sent"
 };
 export const waitingReason = (code: string): string => REASONS[code] ?? (code.startsWith("FREE_") ? "Free reply not proven (" + code + ")" : "Other: " + code);
 // The group an operator sorts by.
 export function waitingKind(code: string): string {
   if (code.startsWith("FREE_")) return "PAID BLOCKED";
+  if (code === "VOICE_STAFF_REVIEW") return "STAFF REVIEW";
   if (code.startsWith("COEX_HUMAN_OWNED")) return "HUMAN TAKEOVER";
   if (code.includes("UNSUPPORTED")) return "VOICE OR UNREADABLE MESSAGE";
   if (code === "NATIVE_FLOW_INVITE_OUTSTANDING") return "AWAITING CUSTOMER SELECTION";
@@ -108,7 +113,7 @@ export async function messagingView(db: D1Database, now = new Date()): Promise<M
     waiting.push({ waId: row.wa_id, sender: channels.get(row.wa_id) ?? "PRIMARY", step: row.state, at: last.received_at, kind: waitingKind(last.reason_code), reason: waitingReason(last.reason_code), staffReplied: Boolean(echo && echo >= last.received_at) });
   }
   waiting.sort((a, b) => Number(a.staffReplied) - Number(b.staffReplied) || b.at.localeCompare(a.at));
-  return { waiting, usage, blocked: blocked.map((row) => ({ id: row.id, waId: row.wa_id, sender: row.sender, orderNumber: row.order_number, kind: row.kind, reason: row.reason.replace("FREE_MESSAGE_BLOCKED:", ""), createdAt: row.created_at })), blockedCount: Number(total[0]?.n ?? 0), chats };
+  return { voice: await voiceView(db, now), waiting, usage, blocked: blocked.map((row) => ({ id: row.id, waId: row.wa_id, sender: row.sender, orderNumber: row.order_number, kind: row.kind, reason: row.reason.replace("FREE_MESSAGE_BLOCKED:", ""), createdAt: row.created_at })), blockedCount: Number(total[0]?.n ?? 0), chats };
 }
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -123,6 +128,7 @@ export function messagingPageHtml(view: MessagingView, csrfToken: string): strin
 <ul>${usage}</ul>
 <h2>PAID BLOCKED <span class="count">(${view.blockedCount})</span></h2><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Order</th><th>Message</th><th>Reason</th><th></th></tr></thead><tbody>${blocked || '<tr><td colspan="7">Nothing waiting.</td></tr>'}</tbody></table>
 <h2>Waiting for a reply <span class="count">(${view.waiting.filter((w) => !w.staffReplied).length})</span></h2><p>Last 24 hours, among the 100 most recent chats.</p><table><thead><tr><th>Time (PKT)</th><th>Customer</th><th>Number</th><th>Step</th><th>Status</th><th>Why no reply</th><th>Staff replied since</th></tr></thead><tbody>${view.waiting.map((w) => `<tr><td>${esc(pkt(w.at))}</td><td>${esc(w.waId)}</td><td>${number(w.sender)}</td><td>${esc(w.step)}</td><td>${esc(w.kind)}</td><td>${esc(w.reason)}</td><td>${w.staffReplied ? "Yes" : "No"}</td></tr>`).join("") || '<tr><td colspan="6">Nobody is waiting.</td></tr>'}</tbody></table>
+${voiceSectionHtml(view.voice)}
 <h2>Recent chats</h2><table><thead><tr><th>Customer</th><th>Number</th><th>Step</th><th>Last message (PKT)</th><th>Labels</th></tr></thead><tbody>${chats}</tbody></table>
 <script>const csrf=${JSON.stringify(csrfToken)};for(const button of document.querySelectorAll('button[data-id]'))button.onclick=async()=>{button.disabled=true;const r=await fetch('/api/messaging/blocks/'+encodeURIComponent(button.dataset.id)+'/handled',{method:'POST',headers:{'X-CSRF-Token':csrf}});if(r.ok)button.closest('tr').remove();else button.disabled=false}</script></body></html>`;
 }
