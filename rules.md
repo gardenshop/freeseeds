@@ -1033,3 +1033,14 @@ No production test runs during the freeze. Before any future authorized producti
 - The welcome states amounts: while the live tariffs differ from `VIDEO_PRICES` the earlier invitation is sent instead. A failed video sends the same text and buttons without it.
 - Switch `WELCOME_BUTTONS_ENABLED`: `TESTER_ONLY` until a real handset test passes, then `true` on the owner's approval of the release. Anything else is off.
 - Paid messaging stays off.
+
+## GFS-COEX-VOICE-PILOT-001 (owner, GFS-COEX-043A, 2026-12-31; isolated development only)
+
+- Three prerecorded Urdu voice reminders (V01-V03) with fresh order buttons for confused customers, built on branch `codex/gfs-coex043a-voice-pilot`. No production deployment, migration, secret, setting, customer message, campaign edit, merge or billing change. GFS-PRODUCTION-FREEZE-001 stands; release needs a separate approval naming commit and hashes.
+- Switch `VOICE_REMINDER_PILOT` has one active value, `TESTER_ONLY`, and admits only the numbers in `VOICE_REMINDER_TESTERS`. There is no public value. Anything else is off.
+- The welcome (GFS-WELCOME-LOCK-001), videos, forms, prices and order rules are not changed. No published Flow is edited and no language step is added.
+- A journey starts only when a welcome is sent to an admitted tester, so nothing is retroactive. At most three reminders per journey: V01 after 5 minutes of inactivity or one new unresolved message; V02 and V03 on later messages only. Each is claimed once and never resent, including after a restart or an unknown result.
+- Reminders stop on: form opened or order button tapped, a valid typed step, an order, a staff reply, STOP or opt-out. After the third, the chat is flagged for staff and nothing more is sent.
+- Every send passes the free-only guard. The timed reminder needs stored free ad-window proof. When only one free send can be assured, only the buttons are sent. When none, the journey stops and Admin shows why.
+- Public timed reminders are blocked: a customer filling a form screen sends nothing, so active form use cannot be reliably detected. This experiment does not extend GFS-NO-WAIT-TIMERS-001 or GFS-SMART-REMINDER-001 for any customer.
+- No paid messaging, paid AI, transcription, dynamic speech, customer audio download or keyword bank.
