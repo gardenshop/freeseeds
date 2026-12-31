@@ -1012,3 +1012,15 @@ No production test runs during the freeze. Before any future authorized producti
 - Do not resubmit while the ad states a price that differs from what its customers are charged.
 - Never set a second-number conversion account before Meta shows it linked to the receiving dataset; a second-number fault must not halt original-number delivery.
 - Do not remove or disconnect any dataset globally. Record: `docs/GFS_META_AD_038.md`.
+
+## GFS-META-COEX-CAPI-001 (owner, GFS-COEX-040, 2026-12-31; permanent)
+
+- Each number reports to its own WhatsApp account's dataset. The original number stays on `1618774386685895`. The second number (account `2787084731522350`) uses only the dataset Meta returns for that account, stored in D1 `configuration` `capi.coex_dataset`; the owner approved creating it. This extends the one-destination clause of GFS-CAPI-DATA-001 to that one dataset.
+- The second number has its own switch, `capi.delivery.coex`. Its faults never halt `capi.delivery`; `capi.delivery` off or halted still stops all sending. Kill switch: set either value to `OFF`, no deploy.
+- Events, identity, deduplication, seven-day limit, opt-out and no-resend rules are unchanged. Tokens stay in the Worker and are never logged or stored.
+
+## GFS-WA-CONVERSION-FUNNEL-001 (owner, GFS-COEX-040, 2026-12-31; permanent)
+
+- Judge the order funnel from matched-period records: invited, delivered, read, form opened, each screen, confirmed. Never infer a tap or an open that no record shows.
+- Change the welcome only on evidence and after its acceptance; compare the same periods. No automatic order confirmation, no paid message, no more than the one approved reminder.
+- Do not raise ad spend until confirmed-order conversion is established.

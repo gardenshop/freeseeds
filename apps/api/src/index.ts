@@ -1,7 +1,7 @@
 import { registerCodSyncRoute } from "./cod-sync";
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, recordPricingSnapshot, runReplyWatchdog, runStalledReplyWatch } from "../../../packages/core/src/reply-watchdog";
-import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, runCapiDryRun, sendCapiEvents } from "@gfs/core";
+import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, provisionCoexDataset, runCapiDryRun, sendCapiEvents } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
@@ -3839,6 +3839,8 @@ async function reportCapi(env: Env["Bindings"], scheduledTime: number): Promise<
     const phoneMatchPageId = env.META_PAGE_ID;
     if (dryRun) await runCapiDryRun(env.DB, env.META_WABA_ID ?? "", now);
     if (live) {
+      // Order tokens: the second number's own, then the shared ones; the first that Meta accepts wins.
+      await provisionCoexDataset(env.DB, env.META_COEX_WABA_ID, [env.META_COEX_CAPI_TOKEN, env.COEX_ACCESS_TOKEN, env.META_CAPI_TOKEN], now);
       const outcome = await sendCapiEvents(env.DB, { enabled: true, dryRun, token: env.META_CAPI_TOKEN, datasetId: env.META_DATASET_ID, wabaId: env.META_WABA_ID, coexWabaId: env.META_COEX_WABA_ID, coexToken: env.META_COEX_CAPI_TOKEN, startAt: env.META_CAPI_START_AT, testEventCode: env.META_CAPI_TEST_EVENT_CODE, maxPerRun: Number(env.META_CAPI_MAX_PER_RUN), maxPerHour: Number(env.META_CAPI_MAX_PER_HOUR), phoneMatchPageId }, now);
       // eslint-disable-next-line no-console
       if (outcome.sent || outcome.failed || outcome.unknown) console.log(JSON.stringify({ capi: outcome }));

@@ -67,6 +67,14 @@ export const CAPI_PHONE_MATCH_KEY = "capi.phone_match";
 // A phone-matched event that Meta did not accept stops phone matching only, never click-id delivery.
 const PHONE_FAULT = "META_CAPI_PHONE_";
 
+/**
+ * GFS-META-COEX-CAPI-001. The second number reports to its own WhatsApp account's dataset, which only Meta's answer for
+ * that account can name, with its own switch: a second-number fault never halts original-number delivery.
+ */
+export const CAPI_COEX_DATASET_KEY = "capi.coex_dataset";
+export const CAPI_COEX_DELIVERY_KEY = "capi.delivery.coex";
+const COEX_FAULT = "META_CAPI_COEX_";
+
 export const CAPI_GRAPH_VERSION = "v27.0";
 /** Owner decision (AUTH-028R6): the only destination for conversion events. Anything else sends nothing. */
 export const CAPI_APPROVED_DATASET_ID = "1618774386685895";
@@ -280,6 +288,60 @@ async function deliveryOnSince(db: CapiDb): Promise<string | undefined> {
   return row?.value === "ON" ? row.updated_at : undefined;
 }
 
+async function configValue(db: CapiDb, key: string): Promise<{ value: string; updated_at: string } | null> {
+  return db.prepare("SELECT value,updated_at FROM configuration WHERE key=?").bind(key).first<{ value: string; updated_at: string }>();
+}
+
+/**
+ * Asks Meta for the dataset of the second WhatsApp account (Meta returns the existing one or creates it) and records it,
+ * switching second-number delivery on. Tried at most once a day until it succeeds. Tokens are never logged or stored.
+ */
+export async function provisionCoexDataset(db: CapiDb, wabaId: string | undefined, tokens: (string | undefined)[], now = new Date(), transport: typeof fetch = fetch): Promise<string | undefined> {
+  if (!wabaId || await configValue(db, CAPI_COEX_DATASET_KEY)) return undefined;
+  const stamp = now.toISOString(), id = `capi-coex-dataset:${stamp.slice(0, 13)}`;
+  if (await db.prepare("SELECT 1 AS found FROM audit_log WHERE id=?").bind(id).first()) return undefined;
+  const answers: { token: number; httpStatus?: number; errorCode?: number; errorSubcode?: number }[] = [];
+  let datasetId: string | undefined;
+  for (const [index, token] of tokens.entries()) {
+    if (!token || datasetId) continue;
+    try {
+      const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${wabaId}/dataset`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const body = await response.json().catch(() => ({})) as { id?: unknown; dataset_id?: unknown; error?: { code?: number; error_subcode?: number } };
+      const found = String(body.id ?? body.dataset_id ?? "");
+      answers.push({ token: index, httpStatus: response.status, errorCode: body.error?.code, errorSubcode: body.error?.error_subcode });
+      if (response.ok && /^\d{6,20}$/.test(found)) datasetId = found;
+    } catch {
+      answers.push({ token: index });
+    }
+  }
+  await db.prepare("INSERT OR IGNORE INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,'CAPI_COEX_DATASET','SYSTEM','capi','CAPI','coex_dataset',?,?,?)")
+    .bind(id, id, JSON.stringify({ datasetId: datasetId ?? null, answers }), stamp).run();
+  if (!datasetId) return undefined;
+  for (const [key, value] of [[CAPI_COEX_DATASET_KEY, datasetId], [CAPI_COEX_DELIVERY_KEY, "ON"]]) {
+    await db.prepare("INSERT OR IGNORE INTO configuration(key,value,environment,updated_at) VALUES(?,?,'production',?)").bind(key, value, stamp).run();
+  }
+  return datasetId;
+}
+
+/** The second number's destination, or nothing while it is unknown, switched off, halted or pausing after a fault. */
+async function coexLane(db: CapiDb, settings: CapiSettings, now: Date): Promise<{ account: string; dataset: string } | undefined> {
+  const account = settings.coexWabaId;
+  if (!account) return undefined;
+  const dataset = (await configValue(db, CAPI_COEX_DATASET_KEY))?.value;
+  const delivery = await configValue(db, CAPI_COEX_DELIVERY_KEY);
+  if (!dataset || delivery?.value !== "ON") return undefined;
+  const stamp = now.toISOString();
+  const stop = async (reason: string) => { await halt(db, stamp, reason, CAPI_COEX_DELIVERY_KEY); return undefined; };
+  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? AND last_error LIKE '${COEX_FAULT}%' AND last_error NOT LIKE '${COEX_FAULT}TRANSIENT_%' LIMIT 1`).bind(delivery.updated_at).first();
+  if (problem) return stop("PERSISTENT_OR_UNFINISHED_SEND");
+  const dayFloor = new Date(Math.max(Date.parse(delivery.updated_at), now.getTime() - 86_400_000)).toISOString();
+  const faults = await db.prepare(`SELECT COUNT(*) AS n,MAX(updated_at) AS latest FROM capi_events WHERE substr(event_id,1,3)='bm_' AND last_error LIKE '${COEX_FAULT}TRANSIENT_%' AND updated_at>=?`).bind(dayFloor).first<{ n: number; latest: string | null }>();
+  const failures = Number(faults?.n ?? 0);
+  if (failures >= TRANSIENT_LIMIT) return stop("REPEATED_TEMPORARY_FAULTS");
+  if (failures && now.getTime() - Date.parse(String(faults!.latest)) < TRANSIENT_WAIT_MS[failures - 1]!) return undefined;
+  return { account, dataset };
+}
+
 async function phoneMatchOn(db: CapiDb): Promise<boolean> {
   return (await db.prepare("SELECT value FROM configuration WHERE key=?").bind(CAPI_PHONE_MATCH_KEY).first<{ value: string }>())?.value === "ON";
 }
@@ -287,7 +349,7 @@ async function phoneMatchOn(db: CapiDb): Promise<boolean> {
 async function halt(db: CapiDb, stamp: string, reason: string, key = CAPI_DELIVERY_KEY): Promise<void> {
   await db.prepare("UPDATE configuration SET value='HALTED',updated_by='capi',updated_at=? WHERE key=?").bind(stamp, key).run();
   await db.prepare("INSERT INTO audit_log(id,action,actor_type,actor_id,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'SYSTEM','capi','CAPI',?,?,?,?)")
-    .bind(crypto.randomUUID(), key === CAPI_DELIVERY_KEY ? "CAPI_DELIVERY_HALTED" : "CAPI_PHONE_MATCH_HALTED", key === CAPI_DELIVERY_KEY ? "delivery" : "phone_match", crypto.randomUUID(), JSON.stringify({ reason }), stamp).run();
+    .bind(crypto.randomUUID(), key === CAPI_DELIVERY_KEY ? "CAPI_DELIVERY_HALTED" : key === CAPI_COEX_DELIVERY_KEY ? "CAPI_COEX_DELIVERY_HALTED" : "CAPI_PHONE_MATCH_HALTED", key === CAPI_DELIVERY_KEY ? "delivery" : key === CAPI_COEX_DELIVERY_KEY ? "coex_delivery" : "phone_match", crypto.randomUUID(), JSON.stringify({ reason }), stamp).run();
 }
 
 /**
@@ -304,7 +366,7 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   if (!since) return result;
   const stamp = now.toISOString();
   // A run that died mid-send, or any problem recorded since delivery was switched on, keeps it stopped.
-  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? AND COALESCE(last_error,'') NOT LIKE '${TRANSIENT}%' AND COALESCE(last_error,'') NOT LIKE '${PHONE_FAULT}%' LIMIT 1`).bind(since).first();
+  const problem = await db.prepare(`SELECT 1 AS found FROM capi_events WHERE substr(event_id,1,3)='bm_' AND send_status IN ('FAILED','UNKNOWN_ACCEPTANCE','SENDING') AND updated_at>=? AND COALESCE(last_error,'') NOT LIKE '${TRANSIENT}%' AND COALESCE(last_error,'') NOT LIKE '${PHONE_FAULT}%' AND COALESCE(last_error,'') NOT LIKE '${COEX_FAULT}%' LIMIT 1`).bind(since).first();
   if (problem) { await halt(db, stamp, "PERSISTENT_OR_UNFINISHED_SEND"); return result; }
   const dayFloor = new Date(Math.max(Date.parse(since), now.getTime() - 86_400_000)).toISOString();
   const faults = await db.prepare(`SELECT COUNT(*) AS n,MAX(updated_at) AS latest FROM capi_events WHERE substr(event_id,1,3)='bm_' AND last_error LIKE '${TRANSIENT}%' AND updated_at>=?`).bind(dayFloor).first<{ n: number; latest: string | null }>();
@@ -325,10 +387,11 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
   const queue = orders.flatMap((row) => planCapiEvents(row, options).map((event) => ({ event, orderNumber: row.order_number, coex: row.order_channel === "COEX" })))
     .filter(({ event }) => Date.parse(event.occurredAt) >= floor && Date.parse(event.occurredAt) <= now.getTime())
     .sort((a, b) => Date.parse(a.event.occurredAt) - Date.parse(b.event.occurredAt));
+  let second = queue.some((item) => item.coex) ? await coexLane(db, settings, now) : undefined;
   for (const { event, orderNumber, coex } of queue) {
       if (result.sent >= limit) return result;
-      const account = coex ? settings.coexWabaId : wabaId;
-      if (!account) continue;
+      const lane = coex ? second : { account: wabaId, dataset: datasetId };
+      if (!lane) continue;
       // An order the old pipeline already tried to report as a Purchase is never reported again.
       if (event.stage === "Purchase" && await db.prepare("SELECT 1 AS found FROM capi_events WHERE event_id=?").bind(`purchase_${orderNumber}`).first()) continue;
       // Checked again here: the opt-out or a kill switch may have arrived after the orders were loaded.
@@ -338,16 +401,18 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
       const claim = await db.prepare(`INSERT OR IGNORE INTO capi_events (id,event_id,event_name,order_id,customer_id,send_status,attempt_count,created_at,updated_at)
         VALUES (?,?,?,?,?,'SENDING',1,?,?)`).bind(crypto.randomUUID(), event.eventId, event.stage, event.orderId, event.customerId, stamp, stamp).run();
       if (!claim.meta?.changes) continue;
+      // Marks the lane before the network call, so a run that dies here stops only the second number.
+      if (coex) await db.prepare("UPDATE capi_events SET last_error=? WHERE event_id=?").bind(`${COEX_FAULT}UNFINISHED`, event.eventId).run();
       let status: "SENT" | "FAILED" | "UNKNOWN_ACCEPTANCE" = "UNKNOWN_ACCEPTANCE";
       let error: string | null = null;
       let trace: string | null = null;
       let evidence: string | null = null;
       let temporary = false;
       try {
-        const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${datasetId}/events`, {
+        const response = await transport(`https://graph.facebook.com/${CAPI_GRAPH_VERSION}/${lane.dataset}/events`, {
           method: "POST",
           headers: { Authorization: `Bearer ${(coex && settings.coexToken) || token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ data: [await buildCapiPayload(event, account)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) })
+          body: JSON.stringify({ data: [await buildCapiPayload(event, lane.account)], ...(settings.testEventCode ? { test_event_code: settings.testEventCode } : {}) })
         });
         const body = await response.json().catch(() => ({})) as { events_received?: number; fbtrace_id?: string; error?: { code?: number; error_subcode?: number; is_transient?: boolean; fbtrace_id?: string } };
         trace = body.fbtrace_id ?? body.error?.fbtrace_id ?? null;
@@ -362,10 +427,16 @@ export async function sendCapiEvents(db: CapiDb, settings: CapiSettings, now = n
         temporary = true;
         error = `${TRANSIENT}NETWORK`;
       }
-      if (event.pageId && status !== "SENT" && !temporary) error = `${PHONE_FAULT}${(error ?? "META_CAPI_NOT_ACCEPTED").replace(/^META_CAPI_/, "")}`;
+      if (!coex && event.pageId && status !== "SENT" && !temporary) error = `${PHONE_FAULT}${(error ?? "META_CAPI_NOT_ACCEPTED").replace(/^META_CAPI_/, "")}`;
+      if (coex && status !== "SENT") error = `${COEX_FAULT}${(error ?? "META_CAPI_NOT_ACCEPTED").replace(/^META_CAPI_/, "")}`;
       await db.prepare("UPDATE capi_events SET send_status=?,last_error=?,last_response=?,provider_response_id=?,sent_at=?,updated_at=? WHERE event_id=?")
         .bind(status, error, evidence, status === "SENT" ? trace : null, status === "SENT" ? stamp : null, stamp, event.eventId).run();
       result[status === "SENT" ? "sent" : status === "FAILED" ? "failed" : "unknown"] += 1;
+      if (coex && status !== "SENT") {
+        if (!temporary) await halt(db, stamp, error ?? "NOT_ACCEPTED", CAPI_COEX_DELIVERY_KEY);
+        second = undefined;
+        continue;
+      }
       if (status !== "SENT") { if (!temporary) await halt(db, stamp, error ?? "NOT_ACCEPTED", event.pageId ? CAPI_PHONE_MATCH_KEY : CAPI_DELIVERY_KEY); return result; }
   }
   return result;

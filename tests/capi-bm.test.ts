@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildCapiPayload, capiReconciliation, pakistanE164Digits, planCapiEvents, runCapiDryRun, sendCapiEvents, type CapiDb, type CapiOrderRow, type CapiSettings } from "../packages/core/src/capi-bm";
+import { buildCapiPayload, capiReconciliation, pakistanE164Digits, planCapiEvents, provisionCoexDataset, runCapiDryRun, sendCapiEvents, type CapiDb, type CapiOrderRow, type CapiSettings } from "../packages/core/src/capi-bm";
 import { isAdOptOutText, recordAdOptOuts } from "../packages/core/src/ad-optout";
 
 const now = new Date("2026-12-12T10:00:00.000Z");
@@ -424,5 +424,73 @@ describe("conversion event destinations", () => {
     const senders = files.filter((file) => /graph\.facebook\.com[^\n]*\/events`/.test(readFileSync(file, "utf8"))).sort();
     expect(senders).toEqual(["packages/core/src/capi-bm.ts", "packages/core/src/capi-provider.ts", "packages/core/src/capi-test.ts"]);
     for (const file of senders) expect(readFileSync(file, "utf8")).toContain("!== CAPI_APPROVED_DATASET_ID");
+  });
+});
+
+describe("second number: its own dataset and switch (GFS-META-COEX-CAPI-001)", () => {
+  const coex: CapiSettings = { ...settings, coexWabaId: "synthetic-coex-waba", maxPerRun: 5 };
+  const config = (key: string) => (sqlite.prepare("SELECT value FROM configuration WHERE key=?").get(key) as { value: string } | undefined)?.value;
+  const onSecond = (id: string) => {
+    sqlite.prepare("INSERT INTO order_channels(order_id,channel,phone_number_id,created_at) VALUES(?,'COEX','synthetic-number',?)").run(`o-${id}`, hoursAgo(1));
+    sqlite.prepare("INSERT INTO ctwa_click_channels(ctwa_clid,channel,created_at) VALUES(?,'COEX',?)").run(`clid-${id}`, hoursAgo(1));
+  };
+  const datasetAnswer = (status: number, body: unknown) => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+  const ready = async () => { await provisionCoexDataset(db, "synthetic-coex-waba", ["synthetic-coex-token"], new Date(now.getTime() - 3_600_000), datasetAnswer(200, { id: "999000111" })); };
+
+  it("records the dataset Meta names, once, trying the next token after a refusal", async () => {
+    const transport = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => String((init?.headers as Record<string, string>).Authorization).endsWith("first")
+      ? new Response(JSON.stringify({ error: { code: 200 } }), { status: 403 }) : new Response(JSON.stringify({ id: "999000111" }), { status: 200 }));
+    expect(await provisionCoexDataset(db, "synthetic-coex-waba", ["first", "second"], now, transport)).toBe("999000111");
+    expect(String(transport.mock.calls[0]![0])).toBe("https://graph.facebook.com/v27.0/synthetic-coex-waba/dataset");
+    expect([config("capi.coex_dataset"), config("capi.delivery.coex")]).toEqual(["999000111", "ON"]);
+    expect(await provisionCoexDataset(db, "synthetic-coex-waba", ["second"], now, transport)).toBeUndefined();
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(sqlite.prepare("SELECT metadata_json FROM audit_log WHERE action='CAPI_COEX_DATASET'").all())).not.toMatch(/first|second/);
+  });
+
+  it("sends nothing for the second number until its dataset is known, and keeps the original number going", async () => {
+    seed("a", { at: hoursAgo(2) }); onSecond("a");
+    seed("b", { at: hoursAgo(1) });
+    await provisionCoexDataset(db, "synthetic-coex-waba", ["t"], now, datasetAnswer(403, { error: { code: 200 } }));
+    const transport = accepted();
+    await sendCapiEvents(db, coex, now, transport);
+    expect(stored()).toEqual([{ event_id: "bm_leadsubmitted_SIM-b", send_status: "SENT" }]);
+  });
+
+  it("routes each number to its own dataset and account", async () => {
+    await ready();
+    seed("a", { at: hoursAgo(2) }); onSecond("a");
+    seed("b", { at: hoursAgo(1) });
+    const transport = accepted();
+    await sendCapiEvents(db, coex, now, transport);
+    expect(transport.mock.calls.map((call) => String(call[0]).split("/")[4])).toEqual(["999000111", "1618774386685895"]);
+    expect(sentBodies(transport).map((data) => data.user_data.whatsapp_business_account_id)).toEqual(["synthetic-coex-waba", "synthetic-waba"]);
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM capi_events WHERE last_error IS NOT NULL").get()).toEqual({ n: 0 });
+  });
+
+  it("halts only the second number when Meta rejects its event, now and on later runs", async () => {
+    await ready();
+    seed("a", { at: hoursAgo(3) }); onSecond("a");
+    seed("b", { at: hoursAgo(2) });
+    const transport = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => String(url).includes("999000111")
+      ? new Response(JSON.stringify({ error: { code: 100 } }), { status: 400 }) : new Response(JSON.stringify({ events_received: 1 }), { status: 200 }));
+    expect(await sendCapiEvents(db, coex, now, transport)).toEqual({ sent: 1, failed: 1, unknown: 0 });
+    expect([config("capi.delivery"), config("capi.delivery.coex")]).toEqual(["ON", "HALTED"]);
+    seed("c", { at: hoursAgo(1) });
+    seed("d", { at: hoursAgo(1) }); onSecond("d");
+    expect(await sendCapiEvents(db, coex, now, transport)).toMatchObject({ sent: 1, failed: 0 });
+    expect(config("capi.delivery")).toBe("ON");
+  });
+
+  it("pauses only the second number after its temporary fault", async () => {
+    await ready();
+    seed("a", { at: hoursAgo(3) }); onSecond("a");
+    seed("b", { at: hoursAgo(2) });
+    const transport = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => String(url).includes("999000111")
+      ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ events_received: 1 }), { status: 200 }));
+    expect(await sendCapiEvents(db, coex, now, transport)).toEqual({ sent: 1, failed: 0, unknown: 1 });
+    seed("c", { at: hoursAgo(1) });
+    expect(await sendCapiEvents(db, coex, now, transport)).toMatchObject({ sent: 1 });
+    expect([config("capi.delivery"), config("capi.delivery.coex")]).toEqual(["ON", "ON"]);
   });
 });
