@@ -17,7 +17,7 @@ const STALE_CLAIM_MS = 2 * 60_000;
 
 /** Draft recordings awaiting the owner's approval, held in private storage and checked before use. */
 export const VOICE_AUDIO = [
-  { key: "voice/v01-172865a61791.ogg", sha256: "172865a617916d96dc36a5cd5a00b21b450ebfe08a45801b3c40170180d544e8" },
+  { key: "voice/v01-5e5721bc51a8.ogg", sha256: "5e5721bc51a8aa7a62f0c20493b335d454f576b2c5ee7b243c7e9f6189204872" },
   { key: "voice/v02-96cace1448ed.ogg", sha256: "96cace1448eda747eda54b7d83a40e9af0b5d36b4718107d63221918695ca1d0" },
   { key: "voice/v03-5334ed4fcaa0.ogg", sha256: "5334ed4fcaa09fde03256569afd5421d5d5c52f833537767054af2e048e92142" }
 ] as const;
