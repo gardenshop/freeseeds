@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../apps/admin/src/index";
 import api from "../apps/api/src/index";
 import { switchChannel, useOrderChat } from "../apps/api/src/whatsapp-channels";
-import { CAPI_APPROVED_DATASET_ID, sendCapiEvents } from "../packages/core/src/capi-bm";
+import { CAPI_APPROVED_DATASET_ID, provisionCoexDataset, sendCapiEvents } from "../packages/core/src/capi-bm";
 import { localizeUrduCurrency } from "../packages/core/src/currency";
 import { d1Changes } from "./helpers/d1-changes";
 
@@ -198,7 +198,11 @@ describe("orders from both numbers in one Admin (synthetic)", () => {
     const settings = { enabled: true, dryRun: false, token: "primary-capi", datasetId: CAPI_APPROVED_DATASET_ID, wabaId: "waba-primary", startAt: "2026-01-01T00:00:00.000Z", maxPerRun: 5 };
     await sendCapiEvents(db, settings, new Date(), transport);
     expect(events).toEqual([{ waba: "waba-primary", name: "LeadSubmitted", auth: "Bearer primary-capi" }]);
+    // GFS-META-COEX-CAPI-001: the second number needs its own recorded dataset before anything is sent for it.
     const both = { ...settings, coexWabaId: "waba-coex", coexToken: "coex-capi" };
+    await sendCapiEvents(db, both, new Date(), transport);
+    expect(events).toHaveLength(1);
+    await provisionCoexDataset(db, "waba-coex", ["coex-capi"], new Date(), (async () => Response.json({ id: "999000111" })) as typeof fetch);
     await sendCapiEvents(db, both, new Date(), transport);
     await sendCapiEvents(db, both, new Date(), transport);
     expect(events.slice(1)).toEqual([{ waba: "waba-coex", name: "LeadSubmitted", auth: "Bearer coex-capi" }]);
