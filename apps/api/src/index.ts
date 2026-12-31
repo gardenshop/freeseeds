@@ -54,7 +54,6 @@ type Env = {
     NATIVE_FLOW_COEX_ID_UR?: string;
     NATIVE_FLOW_ID_BI?: string;
     NATIVE_FLOW_COEX_ID_BI?: string;
-    NATIVE_FLOW_COEX_ID_DIRECT?: string;
     WELCOME_BUTTONS_ENABLED?: string;
     META_GRAPH_VERSION?: string;
     META_ACCESS_TOKEN?: string;
@@ -1148,9 +1147,10 @@ async function answerWelcomeButton(db: D1Database, bucket: R2Bucket, provider: R
   const videoShown = timed.welcomeVideo === true;
   const reply = welcomeTapMessage(id, videoShown);
   const video = id === "WELCOME_GUIDE" && !videoShown ? await welcomeVideo(bucket) : undefined;
-  const direct = Boolean(ids.direct);
-  const token = await createNativeFlowDraft(db, event.from, reply.locale, channel, new Date(), true, direct);
-  const flow = { id: ids.direct ?? ids.both, token, cta: reply.cta };
+  // The single-language form opens on the offers; without it the bilingual form asks the language first.
+  const own = ids[reply.locale];
+  const token = await createNativeFlowDraft(db, event.from, reply.locale, channel, new Date(), !own);
+  const flow = { id: own ?? ids.both, token, cta: reply.cta };
   const key = `conversation_reply:${event.id}`;
   const sent = await sendConversationReply(db, provider, event.from, event.id, reply.body, video ? { flow, image: video, imageFallbackBody: reply.body } : { flow }, key, { kind: "INVITE_GUIDANCE", locale: reply.locale, reactiveBudget });
   await recordWelcomeAudit(db, "WELCOME_TAPPED", event.id, `${id}:${sent.sent ? "sent" : "not_sent"}`);

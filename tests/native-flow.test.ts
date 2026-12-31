@@ -624,12 +624,13 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts ORDER BY rowid").all()).toEqual([{ locale: "en" }, { locale: "ur" }, { locale: "ur" }]);
   });
 
-  it("opens the offer screen without asking the language where the direct form is configured", async () => {
+  it("opens the tapped language's own form, which does not ask the language again", async () => {
     await activate("V2");
-    const env = lockedEnv({ NATIVE_FLOW_COEX_ID_DIRECT: "synthetic-flow-direct", NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-both" });
+    const env = lockedEnv({ NATIVE_FLOW_ID_EN: "synthetic-flow-en", NATIVE_FLOW_ID_UR: "synthetic-flow-ur" });
     await inbound("hello", undefined, sender, env);
-    await inbound(tap("WELCOME_ORDER_EN"), undefined, sender, env);
-    expect(flows()).toHaveLength(1);
+    for (const id of ["WELCOME_ORDER_EN", "WELCOME_ORDER_UR"]) await inbound(tap(id), undefined, sender, env);
+    expect(flows().map((sent) => (sent.interactive as { action: { parameters: { flow_id: string } } }).action.parameters.flow_id)).toEqual(["synthetic-flow-en", "synthetic-flow-ur"]);
+    expect(sqlite.prepare("SELECT json_extract(state,'$.bilingual') AS both FROM whatsapp_flow_drafts").all()).toEqual([{ both: null }, { both: null }]);
   });
 
   it("sends the video with the how-to reply only when the welcome went without it", async () => {
