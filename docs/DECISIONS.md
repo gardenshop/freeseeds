@@ -3785,3 +3785,5 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - 2026-12-31 GFS-COEX-043A (owner): tester-only voice reminder pilot. Chosen: 60 s gap between reminders; combined button title `Order Now|آرڈر کریں` (19 of Meta's 20 characters) opening the Urdu form; public timed reminders blocked because a form being filled cannot be detected. Recordings and the combined button await owner approval.
 
 - 2026-12-31 GFS-COEX-043B (owner): locked the customer label (GFS-COEX-LABEL-LOCK-001) and provincial delivery ranges. Chosen: Urdu box `COD {amount} روپے`; heading kept; Sunday the only weekly day off; calendar dates only within a confirmed holiday calendar; Balochistan has no estimate.
+
+- 2027-01-01 GFS-COEX-043A/B (owner: "approve all version and live for public"): recordings V01-V03 approved; released on the second number without a real handset test. `VOICE_REMINDER_PILOT=true`; timed reminder stays off; welcome buttons stay tester only.

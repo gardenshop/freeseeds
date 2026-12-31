@@ -2,6 +2,17 @@
 
 Isolated development record, 2026-12-31. Nothing in production, no customer message, no campaign or billing change.
 
+## Public release (2027-01-01 00:58 PKT)
+
+The owner approved all three recordings and public release. The sections below record the isolated work before that approval.
+
+- Live: API `6df01450-f7ff-4d1b-9f36-28ffb58b5bb1`, Admin `42dde1c3-c722-4c1e-a1e9-1989c5c3ba55`, commit `0933c835`, migration 0084 applied as a single file. Do not run `d1 migrations apply` on production: its migration log is empty.
+- Switch: `VOICE_REMINDER_PILOT=true`, second-number chats only. The timed reminder is off; welcome buttons remain tester only. The release also carries the COEX-041 direct-entry form code.
+- Gates: type check, lint, unit 1662/1662, runtime 148/148, config parity, flow parity on the original number 1160/1160 identical (second number: the same 4 first-message differences as before).
+- Recordings uploaded to production storage and read back with matching hashes.
+- Real handset test: not done.
+- Free-allowance note: reminders in direct (non-ad) chats count against the 900 free messages a month on the second number.
+
 ## Baseline (read-only, aggregate, 2026-12-31 17:17Z)
 
 - Live: API `2f5b3d7b` (commit `cb193ee`), Admin `b7cd24c4`. COEX-041 is not in production.
@@ -37,4 +48,4 @@ Isolated development record, 2026-12-31. Nothing in production, no customer mess
 
 ## Rollback
 
-Unset `VOICE_REMINDER_PILOT`. Migration 0084 is additive and stays. Production was not changed, so nothing there to roll back.
+Redeploy API `2f5b3d7b-44ed-4d50-b075-24a4d0feb292` and Admin `b7cd24c4-76df-4bf7-9c79-70f4aad6d1bd` with `wrangler rollback`. Migration 0084 is additive and stays; never reverse D1. Pre-release D1 bookmark: `000004a8-00001d1a-00005152-18cca4f827ffc295b84fedf6bf1e68d7`.

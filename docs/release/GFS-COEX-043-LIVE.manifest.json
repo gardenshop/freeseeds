@@ -1,0 +1,32 @@
+{
+  "id": "GFS-COEX-043-LIVE",
+  "releasedAt": "2026-12-31T19:58Z",
+  "approval": "Owner, 2027-01-01: approve all version and live for public",
+  "commit": "0933c835685a59dcd3ca0fb16baa87a6fb939c28",
+  "accountId": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
+  "live": {
+    "api": "6df01450-f7ff-4d1b-9f36-28ffb58b5bb1",
+    "admin": "42dde1c3-c722-4c1e-a1e9-1989c5c3ba55",
+    "schema": "0084"
+  },
+  "rollback": {
+    "api": "2f5b3d7b-44ed-4d50-b075-24a4d0feb292",
+    "admin": "b7cd24c4-76df-4bf7-9c79-70f4aad6d1bd",
+    "d1BookmarkBefore": "000004a8-00001d1a-00005152-18cca4f827ffc295b84fedf6bf1e68d7",
+    "d1": "Never reverse; 0084 is additive"
+  },
+  "recordings": [
+    "voice/v01-5e5721bc51a8.ogg",
+    "voice/v02-96cace1448ed.ogg",
+    "voice/v03-5334ed4fcaa0.ogg"
+  ],
+  "parityNote": "API parity passed with GFS_APPROVED_CHANGES naming VOICE_REMINDER_PILOT and WELCOME_BUTTONS_ENABLED (added), PROVINCE_BUTTONS_ENABLED (live, retained by keep_vars) and the five Task132 tester items (retained, allowance disabled). Admin parity passed with no overrides.",
+  "gates": {
+    "typecheck": "pass",
+    "lint": "pass",
+    "unit": "1662/1662",
+    "runtime": "148/148",
+    "flowParityOriginalNumber": "1160/1160 identical",
+    "realHandset": "not done"
+  }
+}

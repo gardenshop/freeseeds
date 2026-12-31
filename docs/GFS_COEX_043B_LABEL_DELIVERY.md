@@ -1,5 +1,7 @@
 # GFS-COEX-043B customer label and delivery estimate
 
+Released to production 2027-01-01 with GFS-COEX-043A (API `6df01450`, Admin `42dde1c3`). Real handset check of the label picture not done; holiday calendar unset, so only day ranges are shown.
+
 Isolated development record, 2026-12-31. Nothing in production, no customer message.
 
 ## What changes on release
