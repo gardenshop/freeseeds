@@ -18,7 +18,7 @@ import { enqueueDuePaymentChoiceRecoveryStages, paymentChoiceRecoveryCopy } from
 import { openOrderIntentReview, codFallbackDisclosure, recordCodFallbackAuthorization, type CodFallbackDisclosure } from "./order-intent-fallback.js";
 import { orderIntentPaymentMessage, orderIntentPaymentCardBody, cancelOpenOrderByCustomer, allStagesSource, stageTable, orderIntentCodFallbackConfirmedText, orderIntentFallbackNotice, orderIntentConsentOffer, orderIntentConsentButton, orderIntentConsentAcceptedText, orderIntentFiveMinuteNotice, ORDER_INTENT_CONSENT_ACTION, orderIntentSchema0061, orderIntentStatusLine, anchorOrderIntentOnDelivery, anchorUndeliveredOrderIntents, cancelOrderIntent, expireDueOrderIntents, expireOrderIntent, formatIntentRemainingTime, ORDER_INTENT_VERSION, orderIntentCodConfirmationText, orderIntentNewOrderButton, orderIntentLateReceiptText, orderIntentOptionRows, orderIntentReminderText, queueDueOrderIntentReminders, setOrderIntentChoiceState, switchIntentAdvanceToCod } from "./order-intent";
 import { withChatTurn } from "./chat-turn";
-import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowShortWelcomeMessage, asksForGuideVideo, nativeFlowWelcomeMessage, openedByAd, welcomeArt, welcomeVideo, videoPricesMatch, VIDEO_PRICES, videoWelcomeAdmits, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
+import { createNativeFlowDraft, handleNativeFlowRequest, nativeFlowAdmits, nativeFlowCatalogReady, nativeFlowEntryMessage, nativeFlowSettings, nativeFlowWelcomeMessage, openedByAd, welcomeArt, welcomeVideo, videoPricesMatch, videoWelcomeAdmits, welcomeButtonsAdmit, welcomeTapMessage, WELCOME_LOCK, type WelcomeButtonId, nativeFlowTokenHash, readNativeFlowDraft, type NativeFlowDraft, type NativeFlowSettings } from "./native-flow";
 import { paymentReceivedText } from "./payment-confirmation";
 import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexistenceChanges, withCoexistenceOwnershipGuard } from "./coexistence-control";
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
@@ -54,6 +54,8 @@ type Env = {
     NATIVE_FLOW_COEX_ID_UR?: string;
     NATIVE_FLOW_ID_BI?: string;
     NATIVE_FLOW_COEX_ID_BI?: string;
+    NATIVE_FLOW_COEX_ID_DIRECT?: string;
+    WELCOME_BUTTONS_ENABLED?: string;
     META_GRAPH_VERSION?: string;
     META_ACCESS_TOKEN?: string;
     META_DIAGNOSTIC_TOKEN?: string;
@@ -1128,6 +1130,37 @@ async function pointToInvitation(db: D1Database, provider: ReturnType<typeof cre
   return sent.sent;
 }
 
+async function recordWelcomeAudit(db: D1Database, action: "WELCOME_SENT" | "WELCOME_TAPPED", inboundId: string, detail: string): Promise<void> {
+  await db.prepare("INSERT OR IGNORE INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES(?,?,'SYSTEM','WELCOME_BUTTONS','welcome_buttons',?,?,?)")
+    .bind(`${action}:${inboundId}`, action, inboundId, JSON.stringify({ detail }), new Date().toISOString()).run();
+}
+
+// One reply per tap: the order form in the tapped language. The video is sent here only if the welcome went without it.
+async function answerWelcomeButton(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string }, data: ConversationData, id: WelcomeButtonId, settings: NativeFlowSettings, reactiveBudget: ReactiveResponseBudgetSettings | undefined, codTesterWaId: string | undefined): Promise<boolean> {
+  const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
+  const ids = settings.ids[channel];
+  if (!ids.both) return false;
+  const timed = data as ConversationData & { welcomeVideo?: boolean; welcomeTap?: { id?: string; at?: string } };
+  if (timed.welcomeTap?.id === id && Date.now() - Date.parse(timed.welcomeTap.at ?? "") < NATIVE_FLOW_INVITE_QUIET_MS) {
+    await recordSilentInbound(db, event.id, "DUPLICATE_BUTTON_TAP");
+    return true;
+  }
+  const videoShown = timed.welcomeVideo === true;
+  const reply = welcomeTapMessage(id, videoShown);
+  const video = id === "WELCOME_GUIDE" && !videoShown ? await welcomeVideo(bucket) : undefined;
+  const direct = Boolean(ids.direct);
+  const token = await createNativeFlowDraft(db, event.from, reply.locale, channel, new Date(), true, direct);
+  const flow = { id: ids.direct ?? ids.both, token, cta: reply.cta };
+  const key = `conversation_reply:${event.id}`;
+  const sent = await sendConversationReply(db, provider, event.from, event.id, reply.body, video ? { flow, image: video, imageFallbackBody: reply.body } : { flow }, key, { kind: "INVITE_GUIDANCE", locale: reply.locale, reactiveBudget });
+  await recordWelcomeAudit(db, "WELCOME_TAPPED", event.id, `${id}:${sent.sent ? "sent" : "not_sent"}`);
+  if (!sent.sent) return true;
+  await recordFlowInvitation(db, { tokenHash: await nativeFlowTokenHash(token), source: openedByAd(data.freeMessagingEvidence) ? "AD" : "DIRECT", waId: event.from, test: Boolean(codTesterWaId) && codTesterWaId!.replace(/\D/g, "") === event.from.replace(/\D/g, ""), outboundKey: key, inboundEventHash: await hashSourceEvidence(event.id) });
+  const now = new Date().toISOString();
+  await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.welcomeTap',json(?),'$.flowInvitedAt',?) WHERE wa_id=?").bind(JSON.stringify({ id, at: now }), now, event.from).run();
+  return true;
+}
+
 // Answers a message the order flow cannot read. It never changes the step, the order or the payment.
 async function answerUnsupportedInput(db: D1Database, provider: ReturnType<typeof createWhatsAppProvider>, event: InboundEvent, reactiveBudget: ReactiveResponseBudgetSettings, openChat: () => Promise<boolean>): Promise<boolean> {
   // Recorded only now, inside the chat's turn, so it cannot make an earlier message's reply look outdated.
@@ -1384,7 +1417,7 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   }
   await recordOutcome(db,inboundId,"ELIGIBLE_RESPONSE_ATTEMPTED",reactiveReservationKey ? (reactiveReservationKey.startsWith("tester_paid:") ? "TESTER_PAID_ALLOWANCE" : "REACTIVE_SERVICE_WINDOW") : freeDecision.eligible ? freeDecision.basis : "REACTIVE_SERVICE_WINDOW");
   let sent: { providerMessageId: string } | undefined;
-  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||association.kind==="SMART_REMINDER"||association.kind==="INVITE_GUIDANCE"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
+  const formattedBody=options.flow&&association.kind==="LANGUAGE_SELECTION"||options.buttons?.[0]?.id===WELCOME_LOCK.buttons[0].id||association.kind==="SMART_REMINDER"||association.kind==="INVITE_GUIDANCE"?body:association.kind==="LANGUAGE_SELECTION"?(options.buttons?.[0]?.id==="CONTINUE_ORDER"?await flowV2Prompt(db):await welcomeLanguagePrompt(db)):formatWhatsAppText(body,freeDecision.eligible?freeDecision.locale:(association.locale??"en"));
   const dispatch = (image: OutboundImage | undefined, text: string) => options.flow?.cta ? provider.sendFlow(to, options.flow.id, options.flow.token, { body: text, cta: options.flow.cta, ...(image ? { image } : {}) }) : options.list ? provider.sendList(to, text, options.list.buttonText, options.list.rows, image) : options.buttons?.length ? provider.sendInteractive(to, text, options.buttons, image) : image ? provider.sendImage(to, text, image) : provider.sendText(to, text);
   try {
     try {
@@ -1923,6 +1956,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   let originalStateData = row?.state_data ?? "{}";
   let data: ConversationData = {};
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
+  // GFS-WELCOME-LOCK-001: a welcome button is answered here. It stays usable, so it never goes through the
+  // one-time prompt checks; once the chat has moved past the welcome it is treated like any older button.
+  if (message.interactive?.button_reply && /^WELCOME_(ORDER_EN|ORDER_UR|GUIDE)$/.test(interactionId ?? "") && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+    if (await answerWelcomeButton(db, bucket, provider, event, data, interactionId as WelcomeButtonId, nativeFlow, reactiveBudget, codTesterWaId)) return true;
+  }
   // Opting out of ad measurement never fills a question, moves the step or cancels an order.
   if (typeof message.text?.body === "string" && isAdOptOutText(message.text.body)) {
     const locale = data.language ?? (/[\u0600-\u06FF]/.test(message.text.body) ? "ur" : "en");
@@ -2858,12 +2896,8 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
     const ids = nativeFlow.ids[channel];
     if (ids.both) {
-      // GFS-COEX-041: in on-request mode the video is sent only to a customer who asks, at most once in five minutes.
-      const timed = data as ConversationData & { guideVideoAt?: string };
-      const wantsVideo = Boolean(nativeFlow.videoOnRequest && typedInput && typeof message.text?.body === "string" && asksForGuideVideo(message.text.body))
-        && !(timed.guideVideoAt && Date.now() - Date.parse(timed.guideVideoAt) < NATIVE_FLOW_INVITE_QUIET_MS);
       // A customer who messages again while the invitation is fresh is not sent a second one; START always is.
-      if (!wantsVideo && state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
+      if (state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
         // A new typed message gets one pointer to the button; a repeat of the opening text, or anything within
         // five minutes of that pointer, stays silent.
         const opening = (data as ConversationData & { lastTypedInput?: { hash?: string } }).lastTypedInput?.hash;
@@ -2880,11 +2914,22 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         // GFS-WA-VIDEO-WELCOME-001: the guide video heads the same one-button invitation for every sender. A missing
         // or altered video, a changed tariff or a refused upload leaves the ordinary invitation.
         const pricesMatch = await videoPricesMatch(db);
-        const video = videoWelcomeAdmits(nativeFlow, event.from) && (!nativeFlow.videoOnRequest || wantsVideo) && pricesMatch ? await welcomeVideo(bucket) : undefined;
+        // GFS-WELCOME-LOCK-001: the locked three-button welcome replaces the form invitation where switched on.
+        if (welcomeButtonsAdmit(nativeFlow, event.from) && pricesMatch) {
+          const header = await welcomeVideo(bucket);
+          const welcome = header ? { buttons: WELCOME_LOCK.buttons, image: header, imageFallbackBody: WELCOME_LOCK.body } : { buttons: WELCOME_LOCK.buttons };
+          sent = await sendConversationReply(db, provider, event.from, event.id, WELCOME_LOCK.body, welcome, sendIdempotencyKey, association);
+          if (sent.sent) {
+            options = welcome;
+            const now = new Date().toISOString();
+            await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2','$.welcomeTap'),'$.flowInvitedAt',?,'$.welcomeVideo',json(?)) WHERE wa_id=?").bind(now, header ? "true" : "false", event.from).run();
+            delete data.flowV2;
+            await recordWelcomeAudit(db, "WELCOME_SENT", event.id, header ? "video" : "text");
+          }
+        } else {
+        const video = videoWelcomeAdmits(nativeFlow, event.from) && pricesMatch ? await welcomeVideo(bucket) : undefined;
         const art = video ?? (fromAd ? undefined : await welcomeArt(bucket));
-        const fertilizer = nativeFlow.videoOnRequest && !video && pricesMatch
-          ? await honouredFertilizerPrice(db, event.from, VIDEO_PRICES.fertilizerPkr) : undefined;
-        const entry = fertilizer ? nativeFlowShortWelcomeMessage(fertilizer) : nativeFlowWelcomeMessage(fromAd, Boolean(video));
+        const entry = nativeFlowWelcomeMessage(fromAd, Boolean(video));
         const flow = { id: ids.both, token: await createNativeFlowDraft(db, event.from, known ?? "ur", channel, new Date(), true), cta: entry.cta };
         const invite = art ? { flow, image: art, imageFallbackBody: entry.body } : { flow };
         sent = await sendConversationReply(db, provider, event.from, event.id, entry.body, invite, sendIdempotencyKey, association);
@@ -2892,11 +2937,11 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
           options = invite;
           await trackInvitation(flow.token, fromAd, sendIdempotencyKey);
           await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
-          if (wantsVideo && video) await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(COALESCE(state_data,'{}'),'$.guideVideoAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
           delete data.flowV2;
         } else {
           const refused = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(sendIdempotencyKey).first<{ status: string; last_error: string | null }>();
           if (refused?.status !== "UNKNOWN_ACCEPTANCE" && !refused?.last_error?.startsWith("FREE_MESSAGE_BLOCKED:")) { sent = undefined; usedKey = `${sendIdempotencyKey}:classic`; }
+        }
         }
       }
     }

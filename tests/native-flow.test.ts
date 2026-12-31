@@ -596,27 +596,58 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(videos()).toHaveLength(0);
   });
 
-  it("sends the short welcome first and the video only when asked, once in five minutes", async () => {
+  // GFS-WELCOME-LOCK-001. The owner's exact wording; change these only with the owner's instruction.
+  const lockedEnv = (overrides: Record<string, unknown> = {}, stored: Uint8Array | null = guide) => videoEnv({ WELCOME_BUTTONS_ENABLED: "true", ...overrides }, stored);
+  const tap = (id: string) => ({ type: "button_reply", button_reply: { id } });
+  const flows = () => sends.filter((sent) => (sent.interactive as Sent | undefined)?.type === "flow");
+
+  it("sends the locked welcome with the video and exactly three buttons", async () => {
     await activate("V2");
-    const env = videoEnv({ VIDEO_WELCOME_ENABLED: "ON_REQUEST" });
+    await inbound("hello", undefined, sender, lockedEnv());
+    expect(sends.length).toBe(1);
+    expect(last().type).toBe("button");
+    expect(last().header?.type).toBe("video");
+    expect(visibleWhatsAppText(last().body.text)).toBe(["🌱 Welcome to Get Free Seeds!", "سبزیوں یا پھولوں کے 5 پیکٹ بیج مفت", "ڈیلیوری: 250 روپے سے", "اختیاری کھاد: 350 روپے", "👇 آرڈر کرنے کے لیے بٹن دبائیں"].join("\n\n"));
+    expect(last().action.buttons?.map((button) => button.reply.title)).toEqual(["Order Now", "آرڈر کریں", "آرڈر کیسے کریں؟"]);
+  });
+
+  it("answers each welcome button once with the form in that language and never resends the video", async () => {
+    await activate("V2");
+    const env = lockedEnv();
     await inbound("hello", undefined, sender, env);
-    expect(last().type).toBe("flow");
-    expect(videos()).toHaveLength(0);
-    const welcome = visibleWhatsAppText(last().body.text);
-    for (const part of ["Delivery Rs.250–350", "Cash on Delivery Rs.100", "fertilizer Rs.350", "send: VIDEO", "ویڈیو"]) expect(welcome).toContain(part);
-    expect(welcome.indexOf("فری")).toBeLessThan(welcome.indexOf("seed packets"));
-    await inbound("ویڈیو", undefined, sender, env);
+    for (const id of ["WELCOME_ORDER_EN", "WELCOME_ORDER_UR", "WELCOME_GUIDE"]) {
+      await inbound(tap(id), undefined, sender, env);
+      await inbound(tap(id), undefined, sender, env);
+    }
+    expect(flows()).toHaveLength(3);
     expect(videos()).toHaveLength(1);
-    await inbound("video", undefined, sender, env);
+    expect(sqlite.prepare("SELECT locale FROM whatsapp_flow_drafts ORDER BY rowid").all()).toEqual([{ locale: "en" }, { locale: "ur" }, { locale: "ur" }]);
+  });
+
+  it("opens the offer screen without asking the language where the direct form is configured", async () => {
+    await activate("V2");
+    const env = lockedEnv({ NATIVE_FLOW_COEX_ID_DIRECT: "synthetic-flow-direct", NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-both" });
+    await inbound("hello", undefined, sender, env);
+    await inbound(tap("WELCOME_ORDER_EN"), undefined, sender, env);
+    expect(flows()).toHaveLength(1);
+  });
+
+  it("sends the video with the how-to reply only when the welcome went without it", async () => {
+    await activate("V2");
+    await inbound("hello", undefined, sender, lockedEnv({}, null));
+    expect(last().header).toBeUndefined();
+    await inbound(tap("WELCOME_GUIDE"), undefined, sender, lockedEnv());
     expect(videos()).toHaveLength(1);
   });
 
-  it("shows an honoured customer their own fertilizer price in the short welcome", async () => {
+  it("keeps the earlier welcome for everyone but the tester in tester mode, and when a tariff differs", async () => {
     await activate("V2");
-    sqlite.prepare("INSERT OR REPLACE INTO configuration(key,value,environment,updated_at) VALUES('pricing.honoured_fertilizer',?,'production',?)").run(JSON.stringify({ pricePkr: 250, ads: ["synthetic-old-ad"], until: null }), new Date().toISOString());
-    sqlite.prepare("INSERT INTO ctwa_attribution_touches (wa_id,touch_kind,source_id,source_type,inbound_event_id,received_at) VALUES (?,'FIRST','synthetic-old-ad','ad','synthetic-old-click',?)").run(sender, new Date().toISOString());
-    await inbound("hello", undefined, sender, videoEnv({ VIDEO_WELCOME_ENABLED: "ON_REQUEST" }));
-    expect(visibleWhatsAppText(last().body.text)).toContain("fertilizer Rs.250");
+    await inbound("hello", undefined, "923000000063", lockedEnv({ WELCOME_BUTTONS_ENABLED: "TESTER_ONLY" }));
+    expect(last().type).toBe("flow");
+    const env = lockedEnv();
+    sqlite.exec("UPDATE province_delivery_rates SET delivery_fee_pkr=150");
+    await inbound("hello", undefined, "923000000064", env);
+    expect(last().type).toBe("flow");
   });
 
   it("falls back to the ordinary invitation when the stored video is missing or altered", async () => {

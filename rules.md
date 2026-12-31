@@ -1024,3 +1024,12 @@ No production test runs during the freeze. Before any future authorized producti
 - Judge the order funnel from matched-period records: invited, delivered, read, form opened, each screen, confirmed. Never infer a tap or an open that no record shows.
 - Change the welcome only on evidence and after its acceptance; compare the same periods. No automatic order confirmation, no paid message, no more than the one approved reminder.
 - Do not raise ad spend until confirmed-order conversion is established.
+
+## GFS-WELCOME-LOCK-001 (owner, GFS-COEX-041, 2026-12-31; permanent, protected; newer than every earlier welcome-wording, invitation and video-header rule, including the welcome clauses of GFS-SMART-WELCOME-001, GFS-WA-VIDEO-WELCOME-001 and GFS-META-TRANSPARENT-PROMOTION-001 and the "فری, never مفت" wording rule for this one message)
+
+- One welcome on the second number: the approved guide video as header, the exact text in `WELCOME_LOCK` (`apps/api/src/native-flow.ts`) and exactly three reply buttons: `Order Now`, `آرڈر کریں`, `آرڈر کیسے کریں؟`. Add no COD fee, translation, greeting or other text. Change nothing without the owner's authorization.
+- The COD fee and full payable amount stay disclosed in advertising and in the order form before confirmation.
+- A button tap gets one message carrying the order form; the video is not resent unless the welcome went without it. The same button within five minutes is recorded, not answered.
+- The welcome states amounts: while the live tariffs differ from `VIDEO_PRICES` the earlier invitation is sent instead. A failed video sends the same text and buttons without it.
+- Switch `WELCOME_BUTTONS_ENABLED`: `TESTER_ONLY` until a real handset test passes, then `true` on the owner's approval of the release. Anything else is off.
+- Paid messaging stays off.

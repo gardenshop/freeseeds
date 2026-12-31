@@ -17,14 +17,14 @@ export type NativeFlowCod = { feePkr: number; revision: string; collectionPolicy
 export type NativeFlowConfig = { cod?: NativeFlowCod; methods: ReadonlyArray<PaymentMethod>; codFallbackActive: boolean };
 
 /** Off unless switched on. Each WhatsApp account has its own published Flow per language. */
-export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; video?: "OFF" | "TESTER_ONLY" | "PUBLIC"; videoOnRequest?: boolean; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both", string>>> };
-export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; NATIVE_FLOW_ID_BI?: string; NATIVE_FLOW_COEX_ID_BI?: string; VIDEO_WELCOME_ENABLED?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
+export type NativeFlowSettings = { mode: "OFF" | "TESTER_ONLY" | "PUBLIC"; video?: "OFF" | "TESTER_ONLY" | "PUBLIC"; buttons?: "OFF" | "TESTER_ONLY" | "PUBLIC"; tester?: string; ids: Record<"PRIMARY" | "COEX", Partial<Record<Locale | "both" | "direct", string>>> };
+export function nativeFlowSettings(env: { NATIVE_FLOW_ENABLED?: string; NATIVE_FLOW_ID_EN?: string; NATIVE_FLOW_ID_UR?: string; NATIVE_FLOW_COEX_ID_EN?: string; NATIVE_FLOW_COEX_ID_UR?: string; NATIVE_FLOW_ID_BI?: string; NATIVE_FLOW_COEX_ID_BI?: string; VIDEO_WELCOME_ENABLED?: string; WELCOME_BUTTONS_ENABLED?: string; NATIVE_FLOW_COEX_ID_DIRECT?: string; COD_TESTER_WA_ID?: string }): NativeFlowSettings {
   return {
-    videoOnRequest: env.VIDEO_WELCOME_ENABLED === "ON_REQUEST",
-    video: env.VIDEO_WELCOME_ENABLED === "true" || env.VIDEO_WELCOME_ENABLED === "ON_REQUEST" ? "PUBLIC" : env.VIDEO_WELCOME_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
+    video: env.VIDEO_WELCOME_ENABLED === "true" ? "PUBLIC" : env.VIDEO_WELCOME_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     mode: env.NATIVE_FLOW_ENABLED === "true" ? "PUBLIC" : env.NATIVE_FLOW_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
+    buttons: env.WELCOME_BUTTONS_ENABLED === "true" ? "PUBLIC" : env.WELCOME_BUTTONS_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF",
     tester: env.COD_TESTER_WA_ID,
-    ids: { PRIMARY: { en: env.NATIVE_FLOW_ID_EN, ur: env.NATIVE_FLOW_ID_UR, both: env.NATIVE_FLOW_ID_BI }, COEX: { en: env.NATIVE_FLOW_COEX_ID_EN, ur: env.NATIVE_FLOW_COEX_ID_UR, both: env.NATIVE_FLOW_COEX_ID_BI } }
+    ids: { PRIMARY: { en: env.NATIVE_FLOW_ID_EN, ur: env.NATIVE_FLOW_ID_UR, both: env.NATIVE_FLOW_ID_BI }, COEX: { en: env.NATIVE_FLOW_COEX_ID_EN, ur: env.NATIVE_FLOW_COEX_ID_UR, both: env.NATIVE_FLOW_COEX_ID_BI, direct: env.NATIVE_FLOW_COEX_ID_DIRECT } }
   };
 }
 export function nativeFlowAdmits(settings: NativeFlowSettings, waId: string): boolean {
@@ -37,6 +37,8 @@ export type NativeFlowDraft = {
   channel: "PRIMARY" | "COEX";
   /** Sent as the one bilingual invitation: the form opens on the language screen. */
   bilingual?: boolean;
+  /** The language was chosen on the welcome button, so the language screen is skipped. */
+  preset?: boolean;
   offer?: Offer; fertilizer?: boolean; province?: string;
   details?: { fullName: string; contactNumber: string; deliveryAddress: string; nearbyPlace: string; city: string };
   payment?: "ADVANCE" | "COD"; method?: PaymentMethod; quoted?: number;
@@ -104,20 +106,24 @@ export function nativeFlowWelcomeMessage(fromAd: boolean, video = false): { body
 }
 
 /**
- * GFS-COEX-041: the one short, Urdu-first welcome used when the guide video is sent only on request. The delivery and
- * COD amounts are those of VIDEO_PRICES, so the caller uses it only while the live tariffs match them.
+ * GFS-WELCOME-LOCK-001: the owner-approved welcome and its three buttons. The wording is locked; change it only on the
+ * owner's instruction. It states amounts, so it is sent only while videoPricesMatch holds.
  */
-export function nativeFlowShortWelcomeMessage(fertilizerPkr: number): { body: string; cta: string } {
-  const lines = (mark: string, text: string[]) => text.map((line) => mark + line).join("\n");
-  const { punjabPkr, balochistanPkr, codFeePkr } = VIDEO_PRICES;
-  const ur = lines("\u200F", ["🌱 5 پیکٹ بیج فری۔", `ڈلیوری ${punjabPkr} سے ${balochistanPkr} روپے۔ ڈلیوری پر ادائیگی ${codFeePkr} روپے اضافی۔`, `اختیاری کھاد ${fertilizerPkr} روپے۔`, "👇 آرڈر کے لیے نیچے بٹن دبائیں۔", "طریقہ دیکھنے کے لیے لکھیں: ویڈیو"]);
-  const en = lines("\u200E", [`5 seed packets Rs.0. Delivery Rs.${punjabPkr}–${balochistanPkr}.`, `Cash on Delivery Rs.${codFeePkr} extra. Optional fertilizer Rs.${fertilizerPkr}.`, "Tap Order Now. To see how, send: VIDEO"]);
-  return { body: `${ur}\n\n${en}`, cta: "Order Now | آرڈر کریں" };
+export const WELCOME_LOCK = {
+  body: ["\u200E🌱 Welcome to Get Free Seeds!", "\u200Fسبزیوں یا پھولوں کے 5 پیکٹ بیج مفت", "\u200Fڈیلیوری: 250 روپے سے", "\u200Fاختیاری کھاد: 350 روپے", "\u200F👇 آرڈر کرنے کے لیے بٹن دبائیں"].join("\n\n"),
+  buttons: [{ id: "WELCOME_ORDER_EN", title: "Order Now" }, { id: "WELCOME_ORDER_UR", title: "آرڈر کریں" }, { id: "WELCOME_GUIDE", title: "آرڈر کیسے کریں؟" }]
+};
+export type WelcomeButtonId = "WELCOME_ORDER_EN" | "WELCOME_ORDER_UR" | "WELCOME_GUIDE";
+
+export function welcomeButtonsAdmit(settings: NativeFlowSettings, waId: string): boolean {
+  return Boolean(settings.buttons) && settings.buttons !== "OFF" && nativeFlowAdmits({ ...settings, mode: settings.buttons! }, waId);
 }
 
-/** A typed or tapped request for the how-to-order video. */
-export function asksForGuideVideo(text: string): boolean {
-  return /^(video|vedio|how to order|ویڈیو|طریقہ)/i.test(text.replace(/^[^\p{L}]+/u, ""));
+/** The one message that carries the order form after a welcome button tap. */
+export function welcomeTapMessage(id: WelcomeButtonId, videoShown: boolean): { locale: Locale; body: string; cta: string } {
+  if (id === "WELCOME_ORDER_EN") return { locale: "en", body: "\u200ETap below to place your order.", cta: "Order Now" };
+  if (id === "WELCOME_ORDER_UR") return { locale: "ur", body: "\u200Fآرڈر کرنے کے لیے نیچے بٹن دبائیں۔", cta: "آرڈر کریں" };
+  return { locale: "ur", body: videoShown ? "\u200Fاوپر دی گئی ویڈیو دیکھیں، پھر آرڈر کے لیے نیچے بٹن دبائیں۔" : "\u200Fویڈیو دیکھیں، پھر آرڈر کے لیے نیچے بٹن دبائیں۔", cta: "آرڈر کریں" };
 }
 
 /** GFS-WA-VIDEO-ASSISTED-ORDERING-001. Off unless switched on; the tester mode admits the registered tester only. */
@@ -194,10 +200,10 @@ export async function nativeFlowCatalogReady(db: D1Database): Promise<boolean> {
 }
 
 /** A random, unguessable token; only its hash is stored. */
-export async function createNativeFlowDraft(db: D1Database, waId: string, locale: Locale, channel: "PRIMARY" | "COEX" = "PRIMARY", now = new Date(), bilingual = false): Promise<string> {
+export async function createNativeFlowDraft(db: D1Database, waId: string, locale: Locale, channel: "PRIMARY" | "COEX" = "PRIMARY", now = new Date(), bilingual = false, preset = false): Promise<string> {
   const token = `nf1.${[...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
   await db.prepare("INSERT INTO whatsapp_flow_drafts(token_hash,wa_id,locale,state,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?)")
-    .bind(await nativeFlowTokenHash(token), waId, locale, JSON.stringify({ channel, ...(bilingual ? { bilingual } : {}) }), now.toISOString(), now.toISOString(), new Date(now.getTime() + NATIVE_FLOW_DRAFT_HOURS * 3_600_000).toISOString()).run();
+    .bind(await nativeFlowTokenHash(token), waId, locale, JSON.stringify({ channel, ...(bilingual ? { bilingual } : {}), ...(preset ? { preset } : {}) }), now.toISOString(), now.toISOString(), new Date(now.getTime() + NATIVE_FLOW_DRAFT_HOURS * 3_600_000).toISOString()).run();
   return token;
 }
 
@@ -228,7 +234,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
   const action0 = action.toUpperCase();
   const screenNow = String(payload.screen ?? "").toUpperCase();
   const stored = JSON.parse(row.state) as NativeFlowDraft;
-  if (stored.bilingual && !row.order_id) {
+  if (stored.bilingual && !stored.preset && !row.order_id) {
     const chosen = screenNow === "LANGUAGE" && action0 === "DATA_EXCHANGE" && (input.language === "en" || input.language === "ur") ? input.language : null;
     if (chosen) {
       await db.prepare("UPDATE whatsapp_flow_drafts SET locale=?,updated_at=? WHERE token_hash=? AND order_id IS NULL").bind(chosen, now.toISOString(), tokenHash).run();
@@ -423,7 +429,7 @@ export async function handleNativeFlowRequest(db: D1Database, payload: MetaFlowP
     return view("SUMMARY", T("A recent order already exists for this household. Send START to check it.", "اس گھرانے کا ایک حالیہ آرڈر موجود ہے۔ معلوم کرنے کے لیے START بھیجیں۔"));
   }
   // The customer's address is on the order now; the draft keeps only what the confirmation needs.
-  draft = { channel: draft.channel, bilingual: draft.bilingual, payment: draft.payment, method: draft.method, quoted: draft.quoted, intentId: draft.intentId, orderNumber: draft.orderNumber, advanceTotal: draft.advanceTotal, codQuote: draft.codQuote, disclosure: draft.disclosure };
+  draft = { channel: draft.channel, bilingual: draft.bilingual, preset: draft.preset, payment: draft.payment, method: draft.method, quoted: draft.quoted, intentId: draft.intentId, orderNumber: draft.orderNumber, advanceTotal: draft.advanceTotal, codQuote: draft.codQuote, disclosure: draft.disclosure };
   await db.prepare("UPDATE whatsapp_flow_drafts SET state=?,order_id=?,updated_at=? WHERE token_hash=?").bind(JSON.stringify(draft), orderId, now.toISOString(), tokenHash).run();
   return done();
 }
