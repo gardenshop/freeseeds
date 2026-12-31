@@ -1,8 +1,10 @@
 // GFS-COEX-VOICE-PILOT-001. Up to three recorded Urdu reminders with fresh order buttons for a customer who is stuck
-// after the welcome. Tester allowlist only: there is no public value. It decides what is due; both messages leave through
+// after the welcome. TESTER_ONLY admits the allowlist; "true" admits customers of the second (coexistence) number only,
+// and only for reminders answering their own message: the timed one stays tester-only. Both messages leave through
 // the shared free-only sender, so nothing paid can be sent from here.
 import { evaluateStoredFreeWhatsAppOutbound } from "../../../packages/core/src/free-messaging.js";
 import { freeServicePolicy, freeServiceUsage, senderOf } from "../../../packages/core/src/free-service-allowance.js";
+import { activeChannel } from "./whatsapp-channels";
 
 export type VoicePilotEnv = { VOICE_REMINDER_PILOT?: string; VOICE_REMINDER_TESTERS?: string };
 
@@ -15,7 +17,7 @@ export const VOICE_TIMER_LATEST_MS = 30 * 60_000;
 const JOURNEY_MS = 24 * 3_600_000;
 const STALE_CLAIM_MS = 2 * 60_000;
 
-/** Draft recordings awaiting the owner's approval, held in private storage and checked before use. */
+/** Recordings approved by the owner (2026-12-31), held in private storage and checked before use. */
 export const VOICE_AUDIO = [
   { key: "voice/v01-5e5721bc51a8.ogg", sha256: "5e5721bc51a8aa7a62f0c20493b335d454f576b2c5ee7b243c7e9f6189204872" },
   { key: "voice/v02-96cace1448ed.ogg", sha256: "96cace1448eda747eda54b7d83a40e9af0b5d36b4718107d63221918695ca1d0" },
@@ -29,6 +31,12 @@ export const VOICE_CONTROL = {
 } as const;
 
 const digits = (value: string | undefined) => String(value ?? "").replace(/\D/g, "");
+
+/** Public release (owner, 2026-12-31): the second number only. The original number is never admitted by it. */
+export async function voiceAdmits(env: VoicePilotEnv, db: D1Database, waId: string): Promise<boolean> {
+  if (env.VOICE_REMINDER_PILOT === "true") return (await activeChannel(db, waId)) === "COEX";
+  return voicePilotAdmits(env, waId);
+}
 
 export function voicePilotAdmits(env: VoicePilotEnv, waId: string): boolean {
   if (env.VOICE_REMINDER_PILOT !== "TESTER_ONLY") return false;

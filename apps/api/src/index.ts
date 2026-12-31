@@ -24,7 +24,7 @@ import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexi
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
 import { flowEvents, recordFlowEvents, recordFlowInvitation } from "../../../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent } from "./smart-reminder";
-import { VOICE_CONTROL, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voicePilotAdmits, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
+import { VOICE_CONTROL, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voiceAdmits, voicePilotAdmits, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -1032,8 +1032,8 @@ const RECOVERY_REPLY_QUIET_MS = 5 * 60 * 1000;
 const ORDER_PLACED_STATES = ["COD_PENDING", "PAYMENT_REVIEW", "COMPLETE"];
 const ORDER_PLACED_SILENCE = "ORDER_PLACED_NO_BOT_REPLY";
 let nativeFlow: NativeFlowSettings = nativeFlowSettings({});
-/** GFS-COEX-VOICE-PILOT-001: off unless the tester pilot is configured. */
-let voicePilot: (waId: string) => boolean = () => false;
+/** GFS-COEX-VOICE-PILOT-001: off unless switched on for testers or for the second number. */
+let voicePilot: (waId: string) => Promise<boolean> = async () => false;
 const PROVINCE_CLARIFY_TEXT = { en: "Please choose your province so we can deliver your parcel correctly.", ur: "درست ڈیلیوری کے لیے براہ کرم اپنا صوبہ منتخب کریں۔" } as const;
 async function visualCheckoutHeader(db: D1Database, locale: "en" | "ur", screen: "OFFER" | "SUMMARY" | "PAYMENT", input: { province?: string; fertilizerSelected?: boolean; advancePkr?: number; codPkr?: number; codFeePkr?: number }): Promise<OutboundImage | undefined> {
   try {
@@ -2012,7 +2012,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   }
   // Opting out of ad measurement never fills a question, moves the step or cancels an order.
   // A clear typed request to order opens the same form as the order button.
-  const asked = voicePilot(event.from) && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) ? orderRequest(message.text?.body) : undefined;
+  const asked = await voicePilot(event.from) && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) ? orderRequest(message.text?.body) : undefined;
   if (asked && await currentVoiceJourney(db, event.from, new Date()) && await nativeFlowCatalogReady(db) && await answerWelcomeButton(db, bucket, provider, event, data, asked, nativeFlow, reactiveBudget, codTesterWaId)) return true;
   if (typeof message.text?.body === "string" && isAdOptOutText(message.text.body)) {
     const locale = data.language ?? (/[\u0600-\u06FF]/.test(message.text.body) ? "ur" : "en");
@@ -2948,7 +2948,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
     const channel = await activeChannel(db, event.from).catch(() => "PRIMARY" as const);
     const ids = nativeFlow.ids[channel];
     if (ids.both) {
-      if (voicePilot(event.from) && state === "LANGUAGE" && normalized !== "START" && await voiceTurn(db, bucket, provider, event)) return true;
+      if (await voicePilot(event.from) && state === "LANGUAGE" && normalized !== "START" && await voiceTurn(db, bucket, provider, event)) return true;
       // A customer who messages again while the invitation is fresh is not sent a second one; START always is.
       if (state === "LANGUAGE" && normalized !== "START" && data.flowInvitedAt && Date.now() - Date.parse(data.flowInvitedAt) < NATIVE_FLOW_INVITE_QUIET_MS) {
         // A new typed message gets one pointer to the button; a repeat of the opening text, or anything within
@@ -2978,7 +2978,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
             await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2','$.welcomeTap'),'$.flowInvitedAt',?,'$.welcomeVideo',json(?)) WHERE wa_id=?").bind(now, header ? "true" : "false", event.from).run();
             delete data.flowV2;
             await recordWelcomeAudit(db, "WELCOME_SENT", event.id, header ? "video" : "text");
-            if (voicePilot(event.from)) await startVoiceJourney(db, event.from);
+            if (await voicePilot(event.from)) await startVoiceJourney(db, event.from);
           }
         } else {
         const video = videoWelcomeAdmits(nativeFlow, event.from) && pricesMatch ? await welcomeVideo(bucket) : undefined;
@@ -2990,7 +2990,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
         if (sent.sent) {
           options = invite;
           await trackInvitation(flow.token, fromAd, sendIdempotencyKey);
-          if (voicePilot(event.from)) await startVoiceJourney(db, event.from);
+          if (await voicePilot(event.from)) await startVoiceJourney(db, event.from);
           await db.prepare("UPDATE whatsapp_conversations SET state_data=json_set(json_remove(COALESCE(state_data,'{}'),'$.flowV2'),'$.flowInvitedAt',?) WHERE wa_id=?").bind(new Date().toISOString(), event.from).run();
           delete data.flowV2;
         } else {
@@ -3426,14 +3426,14 @@ app.post("/webhooks/whatsapp", async (c) => {
     visualCheckoutMode = c.env.VISUAL_CHECKOUT_ENABLED === "true" ? "PUBLIC" : c.env.VISUAL_CHECKOUT_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     provinceButtonsMode = c.env.PROVINCE_BUTTONS_ENABLED === "true" ? "PUBLIC" : c.env.PROVINCE_BUTTONS_ENABLED === "TESTER_ONLY" ? "TESTER_ONLY" : "OFF";
     nativeFlow = nativeFlowSettings(c.env);
-    voicePilot = (waId) => voicePilotAdmits(c.env, waId);
+    voicePilot = (waId) => voiceAdmits(c.env, c.env.DB, waId);
     const guided = async (input: InboundEvent = event) => { const handled = await processGuidedConversation(c.env.DB, c.env.RECEIPTS, provider, input, c.env.META_FLOW_ID ?? "1133458765899784", c.env.META_APP_SECRET, c.env.WHATSAPP_CHECKOUT_MODE ?? "guided", c.env.EVENTS, c.env.COD_V1_ENABLED === "true", c.env.COD_ROLLOUT_MODE, c.env.COD_TESTER_WA_ID, c.env.PAYMENT_REMINDERS_V2_ENABLED === "true", c.env.PAYMENT_AUTOMATION_V2_ENABLED === "true", intentAdmitted, reactiveBudget, c.env.WHATSAPP_TEST_ORDER_ENABLED === "true" && isExactConfiguredRecipient(event.from, testRecipient), 0, c.env.ORDER_INTENT_COD_FALLBACK_ENABLED === "true"); if (c.env.COEX_PHONE_NUMBER_ID) await tagOrderChannel(c.env.DB, input.from, channelIds(c.env)); return handled; };
     if (event.kind === "unsupported") {
       const type = (event.payload as { type?: string } | undefined)?.type ?? "";
       // GFS-WA-FIRST-ORDER-INVITATION-001: with no chat yet, any other type still opens one with the order invitation.
       if (GUIDED_UNREADABLE_MESSAGE_TYPES.has(type) || !await c.env.DB.prepare("SELECT 1 AS present FROM whatsapp_conversations WHERE wa_id=? AND state<>'NEW'").bind(event.from).first()) {
         const sentAt = Number((event.payload as { timestamp?: unknown }).timestamp) || 0;
-        if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } }), voicePilot(event.from) ? { bucket: c.env.RECEIPTS! } : undefined))) autoReplies += 1;
+        if (await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, async () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } }), await voicePilot(event.from) ? { bucket: c.env.RECEIPTS! } : undefined))) autoReplies += 1;
       } else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_UNSUPPORTED_MESSAGE", "UNSUPPORTED_PROVIDER_MESSAGE_TYPE");
       handledEvents += 1;
       continue;
@@ -3447,7 +3447,7 @@ app.post("/webhooks/whatsapp", async (c) => {
         // A file sent while a question is waiting gets the same "please type your answer" reply as a sticker.
         const step = await c.env.DB.prepare("SELECT state FROM whatsapp_conversations WHERE wa_id=?").bind(event.from).first<{ state: string }>();
         const sentAt = Number((event.payload as { timestamp?: unknown } | undefined)?.timestamp) || 0;
-        if (step && QUESTION_STEPS.has(step.state) && await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } }), voicePilot(event.from) ? { bucket: c.env.RECEIPTS! } : undefined))) autoReplies += 1;
+        if (step && QUESTION_STEPS.has(step.state) && await withChatTurn(c.env.DB, { chatHash: await hashSourceEvidence(event.from), eventHash: await hashSourceEvidence(event.id), sentAt, waitMs: Number(c.env.CHAT_TURN_WAIT_MS ?? 8000) }, async () => answerUnsupportedInput(c.env.DB, provider, event, reactiveBudget, () => guided({ ...event, kind: "text", payload: { ...(event.payload as object), type: "text", text: { body: "START" } } }), await voicePilot(event.from) ? { bucket: c.env.RECEIPTS! } : undefined))) autoReplies += 1;
         else await recordInboundLeadOutcome(c.env.DB, event.id, "UNRESOLVED_MEDIA_INPUT", "NO_ELIGIBLE_RECEIPT_WORKFLOW");
         handledEvents += 1;
       }

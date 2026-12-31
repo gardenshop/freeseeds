@@ -1,6 +1,6 @@
 import { messagingPageHtml, messagingView } from "../apps/admin/src/messaging";
 import { createNativeFlowDraft, openedByAd, welcomeArt } from "../apps/api/src/native-flow";
-import { VOICE_AUDIO, startVoiceJourney, voicePilotAdmits } from "../apps/api/src/voice-pilot";
+import { VOICE_AUDIO, startVoiceJourney, voiceAdmits, voicePilotAdmits } from "../apps/api/src/voice-pilot";
 import { readLeadAnalytics } from "../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent, smartReminderSwitch } from "../apps/api/src/smart-reminder";
 import { d1Changes } from "./helpers/d1-changes.js";
@@ -852,7 +852,53 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await inbound("how", undefined, "923000000071", pilotEnv());
       expect(sqlite.prepare("SELECT COUNT(*) AS n FROM voice_journeys").get()).toEqual({ n: 0 });
       expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
-      for (const value of ["true", "PUBLIC", "ON"]) expect(voicePilotAdmits({ VOICE_REMINDER_PILOT: value, VOICE_REMINDER_TESTERS: sender }, sender)).toBe(false);
+      for (const value of ["PUBLIC", "ON", "TRUE"]) expect(voicePilotAdmits({ VOICE_REMINDER_PILOT: value, VOICE_REMINDER_TESTERS: sender }, sender)).toBe(false);
+    });
+
+    it("when public, admits second-number chats only and never sends the timed reminder", async () => {
+      const env = { VOICE_REMINDER_PILOT: "true" };
+      const db = { prepare: () => ({ bind: (waId: string) => ({ first: async () => waId === "923000000081" ? { channel: "COEX" } : null }) }) } as unknown as D1Database;
+      expect(await voiceAdmits(env, db, "923000000081")).toBe(true);
+      expect(await voiceAdmits(env, db, "923000000082")).toBe(false);
+      expect(await voiceAdmits({}, db, "923000000081")).toBe(false);
+      const live = await welcome(pilotEnv({ VOICE_REMINDER_PILOT: "true", VOICE_REMINDER_TESTERS: undefined }));
+      await say("how", live);
+      // This chat is on the original number, which the public value never admits.
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
+      sqlite.prepare("INSERT OR REPLACE INTO conversation_channels(wa_id,channel,updated_at) VALUES(?,'COEX',?)").run(sender, new Date().toISOString());
+      sqlite.prepare("INSERT INTO voice_journeys(id,wa_id,started_at) VALUES('public-1',?,?)").run(sender, new Date(Date.now() - 10 * 60_000).toISOString());
+      age(10);
+      await timer(live);
+      expect(reminders()).toEqual([]);
+    });
+
+    it("when public, answers a second-number customer through that number's own webhook and number", async () => {
+      await activate("V2");
+      const COEX = "900000000000002", coexSecret = "synthetic-coex-secret";
+      const urls: string[] = [];
+      const graph = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => { urls.push(String(url)); return graph(url as string, init); }));
+      const env = { ...(pilotEnv({ VOICE_REMINDER_PILOT: "true", VOICE_REMINDER_TESTERS: undefined, WELCOME_BUTTONS_ENABLED: "TESTER_ONLY" }) as unknown as Record<string, unknown>),
+        COEX_PHONE_NUMBER_ID: COEX, COEX_ACCESS_TOKEN: "synthetic-coex-token", COEX_APP_SECRET: coexSecret, COEX_VERIFY_TOKEN: "synthetic-verify",
+        COEX_PUBLIC_LEADS: "true", COEX_START_KEYWORDS: "*", NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-coex" };
+      const post = async (value: Record<string, unknown>) => {
+        const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: COEX }, ...value } }] }] });
+        const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(coexSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        const signature = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        const response = await api.fetch(new Request("https://api.example.test/webhooks/whatsapp-coex", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${signature}` }, body: payload }), env as never, { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
+        expect(response.status).toBe(200);
+      };
+      const write = (text: string, fromAd = false) => post({ messages: [{ from: sender, id: `synthetic-coex-${++sequence}`, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: text }, ...(fromAd ? { referral: { source_type: "ad", source_id: "synthetic-ad", ctwa_clid: "synthetic-click" } } : {}) }] });
+      await write("hello", true);
+      // Meta confirms the welcome as a free ad-window delivery, as it does in production.
+      const at = Math.floor(Date.now() / 1000);
+      for (const status of ["sent", "delivered"]) await post({ statuses: [{ id: "synthetic-outbound-1", status, timestamp: String(at), recipient_id: sender, conversation: { id: "synthetic-conversation", origin: { type: "referral_conversion" }, expiration_timestamp: String(at + 72 * 3600) }, pricing: { billable: false, pricing_model: "PMP", type: "free_entry_point", category: "referral_conversion" } }] });
+      expect(sqlite.prepare("SELECT COUNT(*) AS n FROM voice_journeys").get()).toEqual({ n: 1 });
+      age();
+      await write("how");
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
+      expect(reminders()).toMatchObject([{ episode: 1, status: "SENT" }]);
+      expect(urls.filter((url) => url.includes("/messages") || url.includes("/media")).every((url) => url.includes(COEX))).toBe(true);
     });
 
     it("leaves the welcome exactly as it was", async () => {
