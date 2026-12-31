@@ -1,19 +1,19 @@
 // Shipment notices to the customer. OFF unless SHIPMENT_NOTIFICATIONS_ENABLED is "true".
 // Free-only: no paid or reactive-budget send is ever used here. Free-form inside the 24-hour window. An approved
 // Utility template is used outside it only when SHIPMENT_TEMPLATES_ENABLED is "true" and a free entry point is verified.
-import { evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type WhatsAppProvider } from "@gfs/core";
+import { evaluateStoredFreeWhatsAppOutbound, holidayCalendar, orderChatWaIdSql, type HolidayCalendar, type WhatsAppProvider } from "@gfs/core";
 import { dispatchShipmentNotifications, NoticeNotSent, readLabelMedia, SHIPMENT_TEMPLATE_APPROVAL, type LabelMedia, type ShipmentTemplate } from "./postal-sync";
 
-export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendText" | "sendImage" | "sendTemplate">, now = new Date(), options: { templatesEnabled?: boolean; useChat?: (orderId: string) => Promise<void> } = {}) {
+export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsAppProvider, "sendText" | "sendImage" | "sendTemplate">, now = new Date(), options: { templatesEnabled?: boolean; useChat?: (orderId: string) => Promise<void>; calendar?: HolidayCalendar } = {}) {
   const recipients = new Map<string, { waId: string; customerId: string }>();
   return dispatchShipmentNotifications(db, {
     async recipient(orderId) {
       await options.useChat?.(orderId);
       // Test-held, cancelled, archived and owner-attested historical orders are never messaged.
-      const order = await db.prepare(`SELECT o.order_number,o.customer_id,${orderChatWaIdSql("c")} AS wa_id,cod.quoted_total_pkr AS cod_total FROM orders o
+      const order = await db.prepare(`SELECT o.order_number,o.customer_id,o.province,${orderChatWaIdSql("c")} AS wa_id,cod.quoted_total_pkr AS cod_total FROM orders o
         JOIN customers c ON c.id=o.customer_id LEFT JOIN cod_order_details cod ON cod.order_id=o.id
         WHERE o.id=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.state<>'CANCELLED'
-        AND NOT EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)`).bind(orderId).first<{ order_number: string; customer_id: string; wa_id: string | null; cod_total: number | null }>();
+        AND NOT EXISTS(SELECT 1 FROM historical_owner_confirmations h WHERE h.order_id=o.id)`).bind(orderId).first<{ order_number: string; customer_id: string; province: string | null; wa_id: string | null; cod_total: number | null }>();
       if (!order?.wa_id) return null;
       const chat = await db.prepare("SELECT COALESCE(json_extract(state_data,'$.language'),json_extract(state_data,'$.previousLanguage')) AS language FROM whatsapp_conversations WHERE wa_id=?").bind(order.wa_id).first<{ language: string | null }>();
       const decision = await evaluateStoredFreeWhatsAppOutbound(db, order.wa_id, chat?.language === "ur" ? "ur" : chat?.language === "en" ? "en" : undefined, now);
@@ -24,6 +24,7 @@ export async function runShipmentNotifications(db: D1Database, bucket: R2Bucket,
       return {
         orderNumber: order.order_number, locale: chat?.language === "ur" ? "ur" : "en",
         ...(order.cod_total ? { codTotalPkr: Number(order.cod_total) } : {}),
+        province: order.province, calendar: options.calendar ?? holidayCalendar(),
         freeSendEligible: decision.eligible, optedOut: !decision.eligible && decision.reason === "CUSTOMER_OPTED_OUT",
         templateEligible: template?.eligible === true
       };

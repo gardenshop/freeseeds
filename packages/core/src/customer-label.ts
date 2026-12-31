@@ -1,4 +1,5 @@
 // GFS-CUSTOMER-LABEL-001: the shipment picture sent to the customer on WhatsApp. It is not a parcel label.
+// GFS-COEX-LABEL-LOCK-001 (owner, 2026-12-31): the amount box and the sender block are locked.
 // Only the fields below can appear. Money-order split, commission, internal references and other
 // financial records are not accepted as input.
 import { code128Svg } from "./code128";
@@ -17,6 +18,7 @@ export type CustomerLabel = {
   /** Amount to collect from the stored order quote; null for a prepaid order whose payment is verified. */
   collectPkr: number | null;
   tracking: string;
+  /** The configured physical-label sender. Callers require it; the customer picture no longer prints it. */
   sender: string;
   /** Task108: the number is a locally assigned article number, not yet a verified postal booking. */
   assignedArticle?: boolean;
@@ -45,23 +47,19 @@ const COPY = {
   en: {
     order: (n: string) => `Order ${n}`,
     receiver: "Receiver",
-    collect: (amount: number) => `Collect Rs.${amount}`,
-    fee: "Including cash collection fee",
+    collect: (amount: number) => `COD Rs.${amount}`,
     paid: ["Payment received.", "Nothing to collect."],
     tracking: "Postal tracking number",
     article: "Article number",
-    supplied: ["Get Free Seeds are supplied", "by Garden Shop."],
     comma: ", "
   },
   ur: {
     order: (n: string) => `آرڈر ${isolate(n)}`,
     receiver: "وصول کنندہ",
-    collect: (amount: number) => `وصول کی جانے والی رقم ${amount} روپے`,
-    fee: "ڈلیوری پر ادائیگی کی فیس شامل ہے",
+    collect: (amount: number) => `COD ${amount} روپے`,
     paid: ["ادائیگی موصول ہو گئی۔", "کچھ وصول نہیں کرنا۔"],
     tracking: "پوسٹل ٹریکنگ نمبر",
     article: "پارسل نمبر",
-    supplied: [`${isolate("Get Free Seeds")}، ${isolate("Garden Shop")} کی`, "جانب سے فراہم کیے جاتے ہیں۔"],
     comma: "، "
   }
 } as const;
@@ -94,10 +92,7 @@ export function renderCustomerLabelSvg(label: CustomerLabel): string {
   y += 14;
   const top = y, at = body.length;
   if (label.collectPkr === null) for (const line of copy.paid) text(line, 24, { bold: true, center: true });
-  else {
-    text(copy.collect(label.collectPkr), rtl ? 24 : 32, { bold: true, center: true });
-    text(copy.fee, 17, { center: true });
-  }
+  else text(copy.collect(label.collectPkr), 32, { bold: true, center: true });
   y += 16;
   body = `${body.slice(0, at)}<rect x="${MARGIN - 6}" y="${top}" width="${INNER + 12}" height="${y - top}" rx="10" fill="#fff7d6" stroke="#111" stroke-width="2"/>${body.slice(at)}`;
 
@@ -110,8 +105,7 @@ export function renderCustomerLabelSvg(label: CustomerLabel): string {
 
   rule();
   text("Garden Shop", 30, { bold: true, center: true, fill: "#14532d" });
-  for (const line of copy.supplied) text(line, 16, { center: true });
-  text(label.sender.replace(/^\s*Garden Shop\s*,\s*/i, ""), 16, { center: true });
+  text("WhatsApp: 0312 4093162", 20, { bold: true, center: true });
 
   const height = y + 24;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}" font-family="Arial,'Segoe UI','Noto Naskh Arabic',sans-serif" fill="#111"><rect width="${WIDTH}" height="${height}" fill="#fff"/>${body}</svg>`;

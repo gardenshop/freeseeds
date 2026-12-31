@@ -3,7 +3,7 @@
 // 11-character article number (allocated elsewhere). This job renders the customer label on the Worker, keeps it
 // privately in R2 and, only where messaging is free and permitted, sends the notice with the label. The outbox row is the
 // durable, idempotent record; a failure here never touches the payment, the COD record or the article number.
-import { evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type CustomerLabel, type WhatsAppProvider } from "@gfs/core";
+import { deliveryEstimateLine, evaluateStoredFreeWhatsAppOutbound, orderChatWaIdSql, type CustomerLabel, type WhatsAppProvider } from "@gfs/core";
 import { historicallyConfirmedSql } from "../../../packages/core/src/historical-lock";
 import { ARTICLE_SERIES_START, isArticleNumber, isQuarantinedArticle, PUBLIC_ARTICLE_SQL } from "../../../packages/core/src/tracking-allocation";
 import { renderCustomerLabelPng } from "./label-render";
@@ -12,9 +12,10 @@ export const FULFILLMENT_KIND = "ORDER_FULFILLMENT_NOTICE";
 export const FULFILLMENT_DESIGN = "GFS-CUSTOMER-LABEL-001-SERVER";
 const MAX_ATTEMPTS = 5;
 
-export const fulfillmentNoticeText = (locale: "en" | "ur", orderNumber: string, article: string) => locale === "ur"
+// Sent before any confirmed dispatch, so the estimate is a working-day range only.
+export const fulfillmentNoticeText = (locale: "en" | "ur", orderNumber: string, article: string, province?: string | null) => [locale === "ur"
   ? `آرڈر ${orderNumber}\nپارسل نمبر جاری کر دیا گیا ہے: ${article}\nپاکستان پوسٹ میں پارسل درج ہونے کے بعد ٹریکنگ دستیاب ہو جائے گی۔`
-  : `Order ${orderNumber}\nArticle number assigned: ${article}\nTracking will become available after Pakistan Post registers your parcel.`;
+  : `Order ${orderNumber}\nArticle number assigned: ${article}\nTracking will become available after Pakistan Post registers your parcel.`, deliveryEstimateLine(locale, province)].filter(Boolean).join("\n");
 
 type Evaluate = (db: D1Database, waId: string, locale: "en" | "ur", now: Date) => Promise<{ eligible: boolean; reason?: string }>;
 type Candidate = { order_id: string; article: string; allocated_at: string };
@@ -93,8 +94,8 @@ async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsApp
   }
   // Messaging is separate from generation: the label exists whether or not a message may go.
   await useChat?.(orderId);
-  const order = await db.prepare(`SELECT o.order_number,o.customer_id,${orderChatWaIdSql("c")} AS wa_id FROM orders o JOIN customers c ON c.id=o.customer_id
-    WHERE o.id=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.state NOT IN ('CANCELLED','EXPIRED')`).bind(orderId).first<{ order_number: string; customer_id: string; wa_id: string | null }>();
+  const order = await db.prepare(`SELECT o.order_number,o.customer_id,o.province,${orderChatWaIdSql("c")} AS wa_id FROM orders o JOIN customers c ON c.id=o.customer_id
+    WHERE o.id=? AND o.test_order=0 AND o.financial_fulfillment_hold=0 AND o.archived_at IS NULL AND o.state NOT IN ('CANCELLED','EXPIRED')`).bind(orderId).first<{ order_number: string; customer_id: string; province: string | null; wa_id: string | null }>();
   const suppress = async (reason: string) => { await finish("SUPPRESSED", reason); await audit(db, "ORDER_FULFILLMENT_NOTICE_SUPPRESSED", orderId, { reason, article: current.article }, now); summary.suppressed += 1; };
   // GFS-NO-REPLAY: a label is made for the backlog, but a customer is messaged only for an order whose article was allocated at or after the activation cutoff.
   if (!noticeFrom || !Number.isFinite(Date.parse(noticeFrom))) return suppress("NOTICE_CUTOFF_UNSET");
@@ -112,7 +113,7 @@ async function process(db: D1Database, bucket: R2Bucket, provider: Pick<WhatsApp
   await db.prepare("INSERT INTO outbound_messages(id,idempotency_key,order_id,customer_id,kind,status,attempt_count,created_at,updated_at) VALUES(?,?,?,?,'ORDER_ARTICLE_NOTICE','SENDING',1,?,?)")
     .bind(messageId, `order_article_notice:${orderId}`, orderId, order.customer_id, now, now).run();
   try {
-    const sent = await provider.sendImage(order.wa_id, fulfillmentNoticeText(locale, order.order_number, current.article), { body: bytes.slice().buffer, mimeType: "image/png", filename: "customer-label.png" });
+    const sent = await provider.sendImage(order.wa_id, fulfillmentNoticeText(locale, order.order_number, current.article, order.province), { body: bytes.slice().buffer, mimeType: "image/png", filename: "customer-label.png" });
     await db.prepare("UPDATE outbound_messages SET status='SENT',provider_message_id=?,updated_at=? WHERE id=?").bind(sent.providerMessageId, new Date().toISOString(), messageId).run();
     await finish("SENT", null);
     await audit(db, "ORDER_FULFILLMENT_NOTICE_SENT", orderId, { article: current.article, sha256: payload.sha256 }, now);

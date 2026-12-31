@@ -27,7 +27,8 @@ export type RenderedLabel = { png: Uint8Array; width: number; height: number; sv
 
 const FONT_OPTIONS = () => ({ fontBuffers: fonts!, loadSystemFonts: false, defaultFontFamily: "Noto Sans", sansSerifFamily: "Noto Sans", serifFamily: "Noto Naskh Arabic" });
 const ARABIC_CHARS = /[؀-ۿ]/;
-const LATIN_RUN = /([A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z][A-Za-z0-9-]*)*)/;
+// A number that follows a Latin word belongs to that left-to-right run ("COD 625"), as in the browser.
+const LATIN_RUN = /([A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z0-9][A-Za-z0-9-]*)*)/;
 
 function width(text: string, size: number, bold: boolean, family: string): number {
   const probe = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="200"><text x="10" y="100" font-size="${size}" font-family="${family}"${bold ? ' font-weight="700"' : ""}>${text}</text></svg>`, { font: FONT_OPTIONS() });

@@ -2,6 +2,7 @@ export * from "./domain";
 export * from "./provider";
 export * from "./ctwa-attribution";
 export * from "./currency";
+export * from "./delivery-estimate";
 export * from "./payments";
 export * from "./capi";
 export * from "./capi-bm";

@@ -1,7 +1,7 @@
 import { registerCodSyncRoute } from "./cod-sync";
 import { formatPkr } from "../../../packages/core/src/currency";
 import { recordDailyPhoneQuality, recordPricingSnapshot, runReplyWatchdog, runStalledReplyWatch } from "../../../packages/core/src/reply-watchdog";
-import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, provisionCoexDataset, runCapiDryRun, sendCapiEvents } from "@gfs/core";
+import { isAdOptOutText, recordAdOptOuts, runCapiControlledTest, provisionCoexDataset, runCapiDryRun, sendCapiEvents, holidayCalendar } from "@gfs/core";
 import { configureFlowV2, isFlowV2User } from "../../../packages/core/src/flow-v2";
 import { configureCtwaAttribution, recordCtwaTouches } from "../../../packages/core/src/ctwa-attribution";
 import { notHistoricallyConfirmedSql } from "../../../packages/core/src/historical-lock";
@@ -151,6 +151,9 @@ type Env = {
     ORDER_INTENT_COD_FALLBACK_ENABLED?: string;
     ORDER_INTENT_REMINDERS_ENABLED?: string;
     SHIPMENT_NOTIFICATIONS_ENABLED?: string;
+    /** GFS-COEX-LABEL-LOCK-001: announced holidays (YYYY-MM-DD, comma separated) and the day that list is complete to. */
+    DELIVERY_HOLIDAYS?: string;
+    DELIVERY_CALENDAR_THROUGH?: string;
     /** GFS-ARTICLE-NUMBER-001 (Task087): automatic internal VPL/RGL allocation; off until approved. */
     TRACKING_AUTO_ALLOCATION_ENABLED?: string;
     /** ISO time from which new orders are allocated automatically; older orders are never renumbered. */
@@ -4056,7 +4059,7 @@ export default {
        catch{console.error("POSTAL_SCHEDULER_FAILED");}
        if(env.SHIPMENT_NOTIFICATIONS_ENABLED==="true"&&env.RECEIPTS){
          try{
-           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{useChat:orderChat(env),templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true"});
+           const notices=await runShipmentNotifications(env.DB,env.RECEIPTS,whatsappProvider(env),intentNow,{useChat:orderChat(env),templatesEnabled:env.SHIPMENT_TEMPLATES_ENABLED==="true",calendar:holidayCalendar(env.DELIVERY_HOLIDAYS,env.DELIVERY_CALENDAR_THROUGH)});
            // eslint-disable-next-line no-console -- an unsent or uncertain notice must be visible; counts only
            if(notices.unknown||notices.failedBeforeSend)console.error("SHIPMENT_NOTICE_NOT_CONFIRMED",notices.unknown,notices.failedBeforeSend);
          }

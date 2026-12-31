@@ -1,6 +1,6 @@
 // Postal tracking core (docs/GFS_ORDER_001_TRACKING_CONTRACT.md). Not wired to any schedule: it runs only
 // when a provider with recorded authorization is passed in. Unauthorized website automation is prohibited.
-import { orderChatWaIdSql } from "@gfs/core";
+import { deliveryEstimateLine, orderChatWaIdSql, type HolidayCalendar } from "@gfs/core";
 import { ARTICLE_SERIES_START } from "../../../packages/core/src/tracking-allocation";
 import { normalizeArticleId, pakistanPostViewUrl, POSTAL_MANUAL_TRACKING_URL, POSTAL_RANK, POSTAL_TERMINAL, recordPostalEvents, type PostalProvider, type PostalStatus } from "../../../packages/core/src/postal";
 
@@ -80,7 +80,8 @@ function trackingLink(trackingNumber: string | undefined): string {
  */
 export function planShipmentNotification(input: {
   orderNumber: string; locale: Locale; currentStatus: PostalStatus; codTotalPkr?: number;
-  events: Array<{ dedupeKey: string; status: PostalStatus; notified: boolean }>;
+  events: Array<{ dedupeKey: string; status: PostalStatus; notified: boolean; occurredAt?: string }>;
+  province?: string | null; calendar?: HolidayCalendar;
   freeSendEligible: boolean; optedOut: boolean; trackingNumber?: string;
   /** The 24-hour window is closed, but an approved template is verified free. */
   templateEligible?: boolean;
@@ -97,7 +98,10 @@ export function planShipmentNotification(input: {
     ? (input.locale === "ur" ? ` وصولی پر ${input.codTotalPkr} روپے ادا کریں۔` : ` Pay Rs.${input.codTotalPkr} on receipt.`) : "";
   const reference = input.trackingNumber ? `\n${input.locale === "ur" ? "ٹریکنگ نمبر" : "Tracking number"}: ${input.trackingNumber}` : "";
   const track = input.currentStatus === "LABEL_PREPARED" ? reference : `${reference}\n${input.locale === "ur" ? "ٹریکنگ" : "Track"}: ${trackingLink(input.trackingNumber)}`;
-  const result = { send: true as const, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
+  // The estimate travels only with the notice that reports the confirmed dispatch; approved templates stay unchanged.
+  const dispatched = input.currentStatus === "DISPATCHED" || input.currentStatus === "IN_TRANSIT" ? unsent.find((event) => event.status === "DISPATCHED") : undefined;
+  const estimate = dispatched && input.calendar ? deliveryEstimateLine(input.locale, input.province, { at: dispatched.occurredAt ?? "", calendar: input.calendar }) : null;
+  const result = { send: true as const, templateId: copy.id, text: `${copy[input.locale](input.orderNumber)}${cod}${track}${estimate ? `\n${estimate}` : ""}`, coveredKeys: unsent.map((event) => event.dedupeKey) };
   if (input.freeSendEligible) return result;
   const codDue = input.currentStatus === "OUT_FOR_DELIVERY" && Boolean(input.codTotalPkr);
   const name = codDue ? "gfs_shipment_out_for_delivery_cod" : SHIPMENT_TEMPLATES[input.currentStatus];
@@ -124,7 +128,7 @@ export async function readLabelMedia(db: D1Database, bucket: R2Bucket, orderId: 
   return digest === row.sha256 ? { bytes, mimeType: "image/jpeg", sha256: digest } : null;
 }
 
-type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; freeSendEligible: boolean; optedOut: boolean; templateEligible?: boolean };
+type ShipmentRecipient = { orderNumber: string; locale: Locale; codTotalPkr?: number; province?: string | null; calendar?: HolidayCalendar; freeSendEligible: boolean; optedOut: boolean; templateEligible?: boolean };
 
 /** Thrown by a sender that failed before contacting the provider, so the notice may safely be tried again. */
 export class NoticeNotSent extends Error {}
@@ -161,8 +165,8 @@ export async function dispatchShipmentNotifications(db: D1Database, deps: {
   for (const shipment of pending.results ?? []) {
     const recipient = await deps.recipient(shipment.order_id);
     if (!recipient) { await suppress(shipment, "RECIPIENT_UNKNOWN"); continue; }
-    const events = await db.prepare("SELECT dedupe_key,status FROM postal_events WHERE order_id=? AND notified_at IS NULL").bind(shipment.order_id).all<{ dedupe_key: string; status: PostalStatus }>();
-    const plan = planShipmentNotification({ ...recipient, trackingNumber: shipment.tracking_number, currentStatus: shipment.status, events: (events.results ?? []).map((event) => ({ dedupeKey: event.dedupe_key, status: event.status, notified: false })) });
+    const events = await db.prepare("SELECT dedupe_key,status,occurred_at FROM postal_events WHERE order_id=? AND notified_at IS NULL").bind(shipment.order_id).all<{ dedupe_key: string; status: PostalStatus; occurred_at: string }>();
+    const plan = planShipmentNotification({ ...recipient, trackingNumber: shipment.tracking_number, currentStatus: shipment.status, events: (events.results ?? []).map((event) => ({ dedupeKey: event.dedupe_key, status: event.status, notified: false, occurredAt: event.occurred_at })) });
     if (!plan.send) { await suppress(shipment, plan.reason); continue; }
     // The label notice is the image of this order's own label; without it nothing is reserved or sent.
     const media = plan.templateId === "U03" ? await deps.labelMedia?.(shipment.order_id) : undefined;

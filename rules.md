@@ -1045,3 +1045,14 @@ No production test runs during the freeze. Before any future authorized producti
 - Every send passes the free-only guard. The timed reminder needs stored free ad-window proof. When only one free send can be assured, only the buttons are sent. When none, the journey stops and Admin shows why.
 - Public timed reminders are blocked: a customer filling a form screen sends nothing, so active form use cannot be reliably detected. This experiment does not extend GFS-NO-WAIT-TIMERS-001 or GFS-SMART-REMINDER-001 for any customer.
 - No paid messaging, paid AI, transcription, dynamic speech, customer audio download or keyword bank.
+
+## GFS-COEX-LABEL-LOCK-001 (owner, GFS-COEX-043B, 2026-12-31; locked design; newer than the amount-box and footer clauses of GFS-CUSTOMER-LABEL-001)
+
+- Scope: only the label picture sent to the customer on WhatsApp (`renderCustomerLabelSvg`). Physical postal labels, money orders and printer operations are protected and unchanged.
+- Kept: heading, order number, receiver details, article or tracking number and its barcode, and the prepaid wording (payment received, nothing to collect).
+- Amount box: `COD Rs.{amount}` only, from the order's stored quote. Urdu shows `COD {amount} روپے` (GFS-URDU-CURRENCY-001). No fee line.
+- Sender block: `Garden Shop` and `WhatsApp: 0312 4093162` only. No shipper address and no supplier description.
+- Any change needs the owner's authorization and a live-versus-candidate picture from synthetic data.
+- Delivery estimate, inside the existing notices only; it never causes a message. Punjab and Islamabad 2–3 working days, Sindh 3–4, KPK, AJK and Gilgit Baltistan 3–5. Balochistan and unknown provinces: nothing until the owner confirms a range.
+- Before confirmed dispatch: the working-day range. With the confirmed dispatch notice: calendar dates counted from the dispatch day in Pakistan, skipping Sundays, fixed national holidays and `DELIVERY_HOLIDAYS`. Dates are shown only if they fall within `DELIVERY_CALENDAR_THROUGH`; otherwise the range stays. Approved templates are not changed.
+- Tests: `tests/customer-label.test.ts`, `tests/delivery-estimate.test.ts`, `tests/label-preview.test.ts`, `tests/order-fulfillment.test.ts`.

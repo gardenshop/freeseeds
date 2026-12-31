@@ -16,15 +16,16 @@ describe("customer shipment picture", () => {
   it("shows the receiver, the quoted amount with the fee, tracking and the Garden Shop footer", () => {
     const text = plain(renderCustomerLabelSvg(base));
     for (const value of ["Get Free Seeds", "Order FS-TEST-0000-0001", "Synthetic Customer", "1 Synthetic Street", "Synthetic City, Synthetic Province", "0300 0000000",
-      "Collect Rs.625", "Including cash collection fee", "VPL00000001", "Garden Shop", "Get Free Seeds are supplied", "by Garden Shop.", "C/o City Post Office, Sahiwal"]) expect(text).toContain(value);
+      "COD Rs.625", "VPL00000001", "Garden Shop", "WhatsApp: 0312 4093162"]) expect(text).toContain(value);
+    expect(text).not.toMatch(/Collect|collection fee|supplied|Post Office|Sahiwal/);
   });
 
   it("takes the amount from its input and says nothing is due on a prepaid order", () => {
-    expect(plain(renderCustomerLabelSvg({ ...base, collectPkr: 325 }))).toContain("Collect Rs.325");
+    expect(plain(renderCustomerLabelSvg({ ...base, collectPkr: 325 }))).toContain("COD Rs.325");
     const prepaid = plain(renderCustomerLabelSvg({ ...base, collectPkr: null }));
     expect(prepaid).toContain("Payment received.");
     expect(prepaid).toContain("Nothing to collect.");
-    expect(prepaid).not.toMatch(/Collect Rs|collection fee/);
+    expect(prepaid).not.toMatch(/COD|Collect|collection fee/);
   });
 
   it.each(["en", "ur"] as const)("%s: carries no money-order split, commission or internal reference", (locale) => {
@@ -34,9 +35,9 @@ describe("customer shipment picture", () => {
 
   it("uses Urdu wording, right to left, with the approved cash on delivery term", () => {
     const svg = renderCustomerLabelSvg({ ...base, locale: "ur" });
-    for (const value of ["وصول کنندہ", "625", "روپے", "ڈلیوری پر ادائیگی", "پوسٹل ٹریکنگ نمبر", "VPL00000001"]) expect(svg).toContain(value);
+    for (const value of ["وصول کنندہ", "COD 625 روپے", "WhatsApp: 0312 4093162", "پوسٹل ٹریکنگ نمبر", "VPL00000001"]) expect(svg).toContain(value);
     expect(svg).toContain('direction="rtl"');
-    expect(svg).not.toContain("کیش آن ڈیلیوری");
+    expect(svg).not.toMatch(/کیش آن ڈیلیوری|Rs\.|Sahiwal|فیس|فراہم/);
   });
 
   it("escapes customer text", () => {
