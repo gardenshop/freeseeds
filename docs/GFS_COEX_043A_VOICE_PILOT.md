@@ -17,6 +17,10 @@ The owner approved all three recordings and public release. The sections below r
 
 First morning: 17 customer chats entered the pilot, none qualified for a reminder. The owner approved the timed V01 for the second number (GFS-COEX-VOICE-PILOT-001): once after 5 quiet minutes, form not opened, free ad window proven, welcomes from `VOICE_TIMED_REMINDER_FROM` only. Stop the timer alone by removing that variable. Gates: type check, lint, unit 1663/1663, runtime 148/148, flow parity unchanged. API only; no migration. Rollback API `6df01450`.
 
+## New layout and V01 (2027-01-01, afternoon)
+
+Owner approved the new V01 ("فری بیجوں ...") and the layout: voice note, one-tap form button, two how-to reply buttons that send the video. Gates: type check, lint, unit 1664/1664, runtime 148/148, original number identical (1160/1160). API only; no migration. Recording `voice/v01-a2cdb4cc800d.ogg`. Rollback API `f833807e` (the earlier recording stays in storage). Real handset check not done.
+
 ## Baseline (read-only, aggregate, 2026-12-31 17:17Z)
 
 - Live: API `2f5b3d7b` (commit `cb193ee`), Admin `b7cd24c4`. COEX-041 is not in production.
