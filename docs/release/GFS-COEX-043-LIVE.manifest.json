@@ -5,7 +5,7 @@
   "commit": "0933c835685a59dcd3ca0fb16baa87a6fb939c28",
   "accountId": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
   "live": {
-    "api": "6df01450-f7ff-4d1b-9f36-28ffb58b5bb1",
+    "api": "f833807e-3ce9-4f24-8844-b56a0e0ba206",
     "admin": "42dde1c3-c722-4c1e-a1e9-1989c5c3ba55",
     "schema": "0084"
   },
@@ -28,5 +28,14 @@
     "runtime": "148/148",
     "flowParityOriginalNumber": "1160/1160 identical",
     "realHandset": "not done"
+  },
+  "timedReminder": {
+    "releasedAt": "2027-01-01T06:21Z",
+    "approval": "Owner, 2027-01-01: yes, build and test it, then release to production",
+    "commit": "004839ca07a78330bcc7acf9d52d07796766979f",
+    "api": "f833807e-3ce9-4f24-8844-b56a0e0ba206",
+    "rollbackApi": "6df01450-f7ff-4d1b-9f36-28ffb58b5bb1",
+    "from": "2027-01-01T06:21:00.000Z",
+    "gates": "type check, lint, unit 1663/1663, runtime 148/148, flow parity unchanged"
   }
 }

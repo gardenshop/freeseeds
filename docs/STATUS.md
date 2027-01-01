@@ -5,7 +5,8 @@
 - Live: API `6df01450` (commit `0933c835`), Admin `42dde1c3`, schema 0084. Branch `codex/gfs-coex043a-voice-pilot`.
 - Second number: voice reminders V01-V03 public; new customer label and delivery range. Original number's message flow unchanged.
 - Rollback: API `2f5b3d7b`, Admin `b7cd24c4`; never reverse D1. Manifest docs/release/GFS-COEX-043-LIVE.manifest.json.
-- Open: real handset test; timed reminder off; welcome buttons tester only; delivery holiday calendar unset.
+- Timed V01 added 11:21 PKT: API `f833807e` (commit `004839c`), rollback `6df01450`.
+- Open: real handset test; welcome buttons tester only; delivery holiday calendar unset.
 
 ## GFS-COEX-043B customer label and delivery estimate (2026-12-31, isolated only)
 
