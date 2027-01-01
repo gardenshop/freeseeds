@@ -5,7 +5,7 @@
   "commit": "0933c835685a59dcd3ca0fb16baa87a6fb939c28",
   "accountId": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
   "live": {
-    "api": "f833807e-3ce9-4f24-8844-b56a0e0ba206",
+    "api": "cc5bc464-b575-4f36-a57a-cafb1ea4a3ca",
     "admin": "42dde1c3-c722-4c1e-a1e9-1989c5c3ba55",
     "schema": "0084"
   },
@@ -16,7 +16,7 @@
     "d1": "Never reverse; 0084 is additive"
   },
   "recordings": [
-    "voice/v01-5e5721bc51a8.ogg",
+    "voice/v01-a2cdb4cc800d.ogg",
     "voice/v02-96cace1448ed.ogg",
     "voice/v03-5334ed4fcaa0.ogg"
   ],
@@ -37,5 +37,14 @@
     "rollbackApi": "6df01450-f7ff-4d1b-9f36-28ffb58b5bb1",
     "from": "2027-01-01T06:21:00.000Z",
     "gates": "type check, lint, unit 1663/1663, runtime 148/148, flow parity unchanged"
+  },
+  "newLayout": {
+    "releasedAt": "2027-01-01T07:57Z",
+    "approval": "Owner, 2027-01-01: yes, approved, release it to production",
+    "commit": "24827dc03fefdc9b705ba0c85dcbaf903dba3828",
+    "api": "cc5bc464-b575-4f36-a57a-cafb1ea4a3ca",
+    "rollbackApi": "f833807e-3ce9-4f24-8844-b56a0e0ba206",
+    "recording": "voice/v01-a2cdb4cc800d.ogg",
+    "gates": "type check, lint, unit 1664/1664, runtime 148/148, original number 1160/1160 identical"
   }
 }
