@@ -1,4 +1,5 @@
 import { messagingPageHtml, messagingView } from "../apps/admin/src/messaging";
+import { recordFlowEvents } from "../packages/core/src/flow-analytics";
 import { createNativeFlowDraft, openedByAd, welcomeArt } from "../apps/api/src/native-flow";
 import { VOICE_AUDIO, startVoiceJourney, voiceAdmits, voicePilotAdmits } from "../apps/api/src/voice-pilot";
 import { readLeadAnalytics } from "../packages/core/src/flow-analytics";
@@ -855,7 +856,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       for (const value of ["PUBLIC", "ON", "TRUE"]) expect(voicePilotAdmits({ VOICE_REMINDER_PILOT: value, VOICE_REMINDER_TESTERS: sender }, sender)).toBe(false);
     });
 
-    it("when public, admits second-number chats only and never sends the timed reminder", async () => {
+    it("when public, admits second-number chats only and sends no timed reminder without a start time", async () => {
       const env = { VOICE_REMINDER_PILOT: "true" };
       const db = { prepare: () => ({ bind: (waId: string) => ({ first: async () => waId === "923000000081" ? { channel: "COEX" } : null }) }) } as unknown as D1Database;
       expect(await voiceAdmits(env, db, "923000000081")).toBe(true);
@@ -899,6 +900,36 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
       expect(reminders()).toMatchObject([{ episode: 1, status: "SENT" }]);
       expect(urls.filter((url) => url.includes("/messages") || url.includes("/media")).every((url) => url.includes(COEX))).toBe(true);
+    });
+
+    it("when public with a start time, sends the timed V01 only to later second-number welcomes with an unopened form", async () => {
+      const live = (from: string) => pilotEnv({ VOICE_REMINDER_PILOT: "true", VOICE_REMINDER_TESTERS: undefined, VOICE_TIMED_REMINDER_FROM: from, WELCOME_BUTTONS_ENABLED: undefined });
+      const env = live(new Date(Date.now() - 20 * 60_000).toISOString());
+      const onSecondNumber = async () => {
+        sqlite.exec("DELETE FROM voice_reminders; DELETE FROM voice_journeys");
+        await startVoiceJourney(db, sender);
+        age(10);
+      };
+      await welcome(env);
+      sqlite.prepare("INSERT OR REPLACE INTO conversation_channels(wa_id,channel,updated_at) VALUES(?,'COEX',?)").run(sender, new Date().toISOString());
+      // Welcomed before the release: left alone.
+      await onSecondNumber();
+      await timer(live(new Date(Date.now() - 5 * 60_000).toISOString()));
+      await timer(live("not a time"));
+      expect(reminders()).toEqual([]);
+      // The form was opened: the journey stops instead of reminding.
+      await onSecondNumber();
+      const draft = sqlite.prepare("SELECT token_hash FROM whatsapp_flow_drafts WHERE wa_id=? ORDER BY created_at DESC LIMIT 1").get(sender) as { token_hash: string };
+      await recordFlowEvents(db, draft.token_hash, [{ event: "OPENED", screen: "" }]);
+      await timer(env);
+      expect(reminders()).toEqual([]);
+      expect(journey().stop_reason).toBe("FORM_OPENED");
+      sqlite.exec("DELETE FROM whatsapp_flow_events");
+      await onSecondNumber();
+      await timer(env);
+      await timer(env);
+      expect(reminders()).toMatchObject([{ episode: 1, trigger_kind: "TIMER", status: "SENT" }]);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
     });
 
     it("leaves the welcome exactly as it was", async () => {

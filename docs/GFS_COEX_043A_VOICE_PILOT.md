@@ -13,6 +13,10 @@ The owner approved all three recordings and public release. The sections below r
 - Real handset test: not done.
 - Free-allowance note: reminders in direct (non-ad) chats count against the 900 free messages a month on the second number.
 
+## Timed V01 (2027-01-01)
+
+First morning: 17 customer chats entered the pilot, none qualified for a reminder. The owner approved the timed V01 for the second number (GFS-COEX-VOICE-PILOT-001): once after 5 quiet minutes, form not opened, free ad window proven, welcomes from `VOICE_TIMED_REMINDER_FROM` only. Stop the timer alone by removing that variable. Gates: type check, lint, unit 1663/1663, runtime 148/148, flow parity unchanged. API only; no migration. Rollback API `6df01450`.
+
 ## Baseline (read-only, aggregate, 2026-12-31 17:17Z)
 
 - Live: API `2f5b3d7b` (commit `cb193ee`), Admin `b7cd24c4`. COEX-041 is not in production.

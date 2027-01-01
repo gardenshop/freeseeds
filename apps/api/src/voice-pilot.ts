@@ -1,12 +1,12 @@
 // GFS-COEX-VOICE-PILOT-001. Up to three recorded Urdu reminders with fresh order buttons for a customer who is stuck
-// after the welcome. TESTER_ONLY admits the allowlist; "true" admits customers of the second (coexistence) number only,
-// and only for reminders answering their own message: the timed one stays tester-only. Both messages leave through
-// the shared free-only sender, so nothing paid can be sent from here.
+// after the welcome. TESTER_ONLY admits the allowlist; "true" admits customers of the second (coexistence) number only.
+// For them the timed V01 also needs VOICE_TIMED_REMINDER_FROM. Both messages leave through the shared free-only sender,
+// so nothing paid can be sent from here.
 import { evaluateStoredFreeWhatsAppOutbound } from "../../../packages/core/src/free-messaging.js";
 import { freeServicePolicy, freeServiceUsage, senderOf } from "../../../packages/core/src/free-service-allowance.js";
 import { activeChannel } from "./whatsapp-channels";
 
-export type VoicePilotEnv = { VOICE_REMINDER_PILOT?: string; VOICE_REMINDER_TESTERS?: string };
+export type VoicePilotEnv = { VOICE_REMINDER_PILOT?: string; VOICE_REMINDER_TESTERS?: string; VOICE_TIMED_REMINDER_FROM?: string };
 
 export const VOICE_MAX_EPISODES = 3;
 /** Messages this soon after the welcome or a reminder belong to the same moment and get nothing new. */
@@ -41,6 +41,15 @@ export async function voiceAdmits(env: VoicePilotEnv, db: D1Database, waId: stri
 export function voicePilotAdmits(env: VoicePilotEnv, waId: string): boolean {
   if (env.VOICE_REMINDER_PILOT !== "TESTER_ONLY") return false;
   return String(env.VOICE_REMINDER_TESTERS ?? "").split(",").map(digits).filter(Boolean).includes(digits(waId));
+}
+
+/** The earliest welcome the timed V01 may follow, or undefined when it is off. Public use needs a stated start, so
+ *  nobody welcomed before the release is reminded. */
+export function voiceTimerFrom(env: VoicePilotEnv): number | undefined {
+  if (env.VOICE_REMINDER_PILOT === "TESTER_ONLY") return 0;
+  if (env.VOICE_REMINDER_PILOT !== "true") return undefined;
+  const from = Date.parse(env.VOICE_TIMED_REMINDER_FROM ?? "");
+  return Number.isFinite(from) ? from : undefined;
 }
 
 /** Only an unmistakable request to order. Not a keyword bank. */
@@ -163,7 +172,9 @@ export async function runVoiceEpisode(db: D1Database, journey: VoiceJourney, tri
 }
 
 export type VoiceTimerPorts = {
-  admits(waId: string): boolean;
+  /** Epoch milliseconds; journeys started earlier are never timed. */
+  from: number;
+  admits(waId: string): boolean | Promise<boolean>;
   humanOwned(waId: string): Promise<boolean>;
   episodePorts(waId: string, inboundId: string): VoicePorts;
 };
@@ -177,11 +188,14 @@ export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now:
   const rows = (await db.prepare(`SELECT j.id,j.wa_id,j.started_at,j.stopped_at,j.stop_reason,j.review_at,w.last_inbound_at,w.last_inbound_message_id
       FROM voice_journeys j JOIN whatsapp_conversations w ON w.wa_id=j.wa_id
       WHERE j.started_at>? AND j.started_at<=? AND j.stopped_at IS NULL AND j.review_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM voice_reminders r WHERE r.journey_id=j.id) ORDER BY j.started_at LIMIT 20`)
-    .bind(new Date(now.getTime() - JOURNEY_MS).toISOString(), new Date(now.getTime() - VOICE_TIMER_DELAY_MS).toISOString())
+        AND (j.started_at>=? OR w.last_inbound_at>=?)
+        AND NOT EXISTS(SELECT 1 FROM voice_reminders r WHERE r.journey_id=j.id) ORDER BY j.started_at LIMIT 50`)
+    .bind(new Date(Math.max(now.getTime() - JOURNEY_MS, ports.from)).toISOString(), new Date(now.getTime() - VOICE_TIMER_DELAY_MS).toISOString(),
+      // Only journeys still inside the late limit are read, so old silent chats cannot crowd out new ones.
+      new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString(), new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString())
     .all<VoiceJourney & { last_inbound_at: string | null; last_inbound_message_id: string | null }>()).results ?? [];
   for (const journey of rows) {
-    if (!ports.admits(journey.wa_id) || !journey.last_inbound_message_id) continue;
+    if (!journey.last_inbound_message_id || !await ports.admits(journey.wa_id)) continue;
     const quiet = now.getTime() - Math.max(Date.parse(journey.started_at), Date.parse(journey.last_inbound_at ?? "") || 0);
     if (quiet < VOICE_TIMER_DELAY_MS || quiet > VOICE_TIMER_LATEST_MS) continue;
     if (await ports.humanOwned(journey.wa_id)) continue;

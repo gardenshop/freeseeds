@@ -1037,14 +1037,14 @@ No production test runs during the freeze. Before any future authorized producti
 ## GFS-COEX-VOICE-PILOT-001 (owner, GFS-COEX-043A, 2026-12-31; public on the second number from 2027-01-01)
 
 - Three prerecorded Urdu voice reminders (V01-V03) with fresh order buttons for confused customers, built on branch `codex/gfs-coex043a-voice-pilot`. Owner approval 2027-01-01 ("approve all version and live for public"): recordings V01-V03 approved and a controlled production release on the second number authorized, with migration 0084. No campaign edit, merge, billing change or change to the original number. No real handset test was completed before release.
-- Switch `VOICE_REMINDER_PILOT`: `true` admits second-number chats only; `TESTER_ONLY` admits only the numbers in `VOICE_REMINDER_TESTERS`; anything else is off. With `true` the timed reminder stays off: V01 follows a new unresolved message.
+- Switch `VOICE_REMINDER_PILOT`: `true` admits second-number chats only; `TESTER_ONLY` admits only the numbers in `VOICE_REMINDER_TESTERS`; anything else is off. With `true` the timed V01 also needs `VOICE_TIMED_REMINDER_FROM`; unset it to stop only the timer.
 - Roll back at once on critical errors, duplicate messages, wrong orders or unexpected charges: redeploy the previous Worker versions; never reverse D1.
 - The welcome (GFS-WELCOME-LOCK-001), videos, forms, prices and order rules are not changed. No published Flow is edited and no language step is added.
 - A journey starts only when a welcome is sent to an admitted chat, so nothing is retroactive. At most three reminders per journey: V01 after 5 minutes of inactivity or one new unresolved message; V02 and V03 on later messages only. Each is claimed once and never resent, including after a restart or an unknown result.
 - Reminders stop on: form opened or order button tapped, a valid typed step, an order, a staff reply, STOP or opt-out. After the third, the chat is flagged for staff and nothing more is sent.
 - Reminders are at least 60 seconds apart; a message inside that gap is recorded and not answered.
 - Every send passes the free-only guard. The timed reminder needs stored free ad-window proof. When only one free send can be assured, only the buttons are sent. When none, the journey stops and Admin shows why.
-- Public timed reminders are blocked: a customer filling a form screen sends nothing, so active form use cannot be reliably detected. This experiment does not extend GFS-NO-WAIT-TIMERS-001 or GFS-SMART-REMINDER-001 for any customer.
+- Public timed V01 (owner approval 2027-01-01, "yes, build and test it, then release to production"): on the second number, once after 5 quiet minutes, only if the form has not been opened, only with stored free ad-window proof, and only for welcomes at or after `VOICE_TIMED_REMINDER_FROM`. This is an exception to GFS-NO-WAIT-TIMERS-001 "no unsolicited reminders" for V01 alone.
 - No paid messaging, paid AI, transcription, dynamic speech, customer audio download or keyword bank.
 
 ## GFS-COEX-LABEL-LOCK-001 (owner, GFS-COEX-043B, 2026-12-31; locked design; newer than the amount-box and footer clauses of GFS-CUSTOMER-LABEL-001)

@@ -24,7 +24,7 @@ import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexi
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
 import { flowEvents, recordFlowEvents, recordFlowInvitation } from "../../../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent } from "./smart-reminder";
-import { VOICE_CONTROL, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voiceAdmits, voicePilotAdmits, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
+import { VOICE_CONTROL, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voiceAdmits, voicePilotAdmits, voiceTimerFrom, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -1150,10 +1150,12 @@ async function voiceTurn(db: D1Database, bucket: R2Bucket, provider: ReturnType<
 
 async function voiceTimerPass(env: Env["Bindings"], scheduledTime: number): Promise<void> {
   const db = env.DB, bucket = env.RECEIPTS;
-  if (!db || !bucket || env.VOICE_REMINDER_PILOT !== "TESTER_ONLY") return;
+  const from = voiceTimerFrom(env);
+  if (!db || !bucket || from === undefined) return;
   const now = new Date(scheduledTime), provider = whatsappProvider(env);
   await runVoiceTimer(db, {
-    admits: (waId) => voicePilotAdmits(env, waId),
+    from,
+    admits: (waId) => voiceAdmits(env, db, waId),
     humanOwned: (waId) => humanOwned(env, waId, now.toISOString()),
     episodePorts: (waId, inboundId) => voicePorts(db, bucket, provider, waId, inboundId, true)
   }, now);
