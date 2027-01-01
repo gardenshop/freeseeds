@@ -111,7 +111,7 @@ export const WELCOME_LOCK = {
   body: ["\u200E🌱 Welcome to Get Free Seeds!", "\u200Fسبزیوں یا پھولوں کے 5 پیکٹ بیج مفت", "\u200Fڈیلیوری: 250 روپے سے", "\u200Fاختیاری کھاد: 350 روپے", "\u200F👇 آرڈر کرنے کے لیے بٹن دبائیں"].join("\n\n"),
   buttons: [{ id: "WELCOME_ORDER_EN", title: "Order Now" }, { id: "WELCOME_ORDER_UR", title: "آرڈر کریں" }, { id: "WELCOME_GUIDE", title: "آرڈر کیسے کریں؟" }]
 };
-export type WelcomeButtonId = "WELCOME_ORDER_EN" | "WELCOME_ORDER_UR" | "WELCOME_GUIDE" | "VOICE_HOWTO_EN";
+export type WelcomeButtonId = "WELCOME_ORDER_EN" | "WELCOME_ORDER_UR" | "WELCOME_GUIDE" | "VOICE_HOWTO_UR" | "VOICE_HOWTO_EN";
 
 export function welcomeButtonsAdmit(settings: NativeFlowSettings, waId: string): boolean {
   return Boolean(settings.buttons) && settings.buttons !== "OFF" && nativeFlowAdmits({ ...settings, mode: settings.buttons! }, waId);
@@ -120,7 +120,7 @@ export function welcomeButtonsAdmit(settings: NativeFlowSettings, waId: string):
 /** The one message that carries the order form after a welcome button tap. */
 export function welcomeTapMessage(id: WelcomeButtonId, videoShown: boolean): { locale: Locale; body: string; cta: string } {
   if (id === "WELCOME_ORDER_EN") return { locale: "en", body: "\u200ETap below to place your order.", cta: "Order Now" };
-  // The English help button of the voice pilot (GFS-COEX-VOICE-PILOT-001); the welcome does not carry it.
+  // The voice reminder's two how-to buttons (GFS-COEX-VOICE-PILOT-001) use these wordings; the welcome carries neither.
   if (id === "VOICE_HOWTO_EN") return { locale: "en", body: videoShown ? "\u200EWatch the video above, then tap below to place your order." : "\u200EWatch the video, then tap below to place your order.", cta: "Order Now" };
   if (id === "WELCOME_ORDER_UR") return { locale: "ur", body: "\u200Fآرڈر کرنے کے لیے نیچے بٹن دبائیں۔", cta: "آرڈر کریں" };
   return { locale: "ur", body: videoShown ? "\u200Fاوپر دی گئی ویڈیو دیکھیں، پھر آرڈر کے لیے نیچے بٹن دبائیں۔" : "\u200Fویڈیو دیکھیں، پھر آرڈر کے لیے نیچے بٹن دبائیں۔", cta: "آرڈر کریں" };

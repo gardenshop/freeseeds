@@ -903,7 +903,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     });
 
     it("when public with a start time, sends the timed V01 only to later second-number welcomes with an unopened form", async () => {
-      const live = (from: string) => pilotEnv({ VOICE_REMINDER_PILOT: "true", VOICE_REMINDER_TESTERS: undefined, VOICE_TIMED_REMINDER_FROM: from, WELCOME_BUTTONS_ENABLED: undefined });
+      const live = (from: string) => pilotEnv({ VOICE_REMINDER_PILOT: "true", VOICE_REMINDER_TESTERS: undefined, VOICE_TIMED_REMINDER_FROM: from, WELCOME_BUTTONS_ENABLED: undefined, NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-coex" });
       const env = live(new Date(Date.now() - 20 * 60_000).toISOString());
       const onSecondNumber = async () => {
         sqlite.exec("DELETE FROM voice_reminders; DELETE FROM voice_journeys");
@@ -945,11 +945,14 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     it("sends V01, V02 and V03 on later messages, then flags staff and stays silent", async () => {
       const env = await welcome();
       for (const text of ["how", "?", "??"]) await say(text, env);
-      expect(kinds()).toEqual(["audio", "button", "audio", "button", "audio", "button"]);
+      expect(kinds()).toEqual(["audio", "flow", "button", "audio", "flow", "button", "audio", "flow", "button"]);
       expect((sends[1] as { audio: { voice: boolean } }).audio.voice).toBe(true);
-      const control = sends[2]!.interactive as Sent;
-      expect(visibleWhatsAppText(control.body.text)).toBe("👇 نیچے بٹن دبائیں 👇");
-      expect(control.action.buttons!.map((button) => button.reply.title)).toEqual(["Order Now|آرڈر کریں", "آرڈر کیسے کریں؟", "How to Order?"]);
+      // The form button opens the language-choosing form in one tap; the how-to buttons follow it.
+      const form = sends[2]!.interactive as unknown as { action: { parameters: { flow_cta: string; flow_id: string } } };
+      expect([form.action.parameters.flow_cta, form.action.parameters.flow_id]).toEqual(["Order Now|آرڈر کریں", "synthetic-flow-both"]);
+      expect(form.action.parameters.flow_cta.length).toBeLessThanOrEqual(20);
+      const control = sends[3]!.interactive as Sent;
+      expect(control.action.buttons!.map((button) => button.reply.title)).toEqual(["آرڈر کیسے کریں؟", "How to Order?"]);
       for (const button of control.action.buttons!) expect(button.reply.title.length).toBeLessThanOrEqual(20);
       expect(reminders().map((row) => [row.episode, row.status])).toEqual([[1, "SENT"], [2, "SENT"], [3, "SENT"]]);
       expect(journey().review_at).not.toBeNull();
@@ -967,7 +970,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       const env = await welcome();
       age();
       await callback([{ from: sender, id: "synthetic-voice-note", timestamp: String(Math.floor(Date.now() / 1000)), type: "audio", audio: { id: "synthetic-media" } }], [], env);
-      expect(kinds()).toEqual(["audio", "button"]);
+      expect(kinds()).toEqual(["audio", "flow", "button"]);
     });
 
     it("claims once for a repeated webhook, concurrent messages and a burst", async () => {
@@ -992,13 +995,27 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(0);
     });
 
-    it("answers the English help button with the English form", async () => {
+    it("answers both how-to buttons with the guide video and that language's form, without ending the journey", async () => {
       const env = await welcome();
       await say("how", env);
-      await say(tap("VOICE_HOWTO_EN"), env);
-      const last = sends.at(-1)!.interactive as { type: string; body: { text: string }; action: { parameters: { flow_id: string } } };
-      expect(visibleWhatsAppText(last.body.text)).toContain("tap below to place your order");
-      expect(last.action.parameters.flow_id).toBe("synthetic-flow-en");
+      for (const [id, text, flowId] of [["VOICE_HOWTO_UR", "ویڈیو دیکھیں", "synthetic-flow-ur"], ["VOICE_HOWTO_EN", "Watch the video, then", "synthetic-flow-en"]] as const) {
+        await say(tap(id), env);
+        const last = sends.at(-1)!.interactive as { header?: { type: string }; body: { text: string }; action: { parameters: { flow_id: string } } };
+        expect(last.header?.type).toBe("video");
+        expect(visibleWhatsAppText(last.body.text)).toContain(text);
+        expect(last.action.parameters.flow_id).toBe(flowId);
+      }
+      expect(journey().stop_reason).toBeNull();
+    });
+
+    it("stops reminding once the reminder's own form is opened", async () => {
+      const env = await welcome();
+      await say("how", env);
+      const draft = sqlite.prepare("SELECT token_hash FROM whatsapp_flow_drafts ORDER BY rowid DESC LIMIT 1").get() as { token_hash: string };
+      await recordFlowEvents(db, draft.token_hash, [{ event: "OPENED", screen: "" }]);
+      await say("still", env);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
+      expect(journey().stop_reason).toBe("FORM_OPENED");
     });
 
     for (const [name, reason, apply] of [
@@ -1037,7 +1054,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       age(2);
       await timer(env);
       await timer(env);
-      expect(kinds()).toEqual(["audio", "button"]);
+      expect(kinds()).toEqual(["audio", "flow", "button"]);
       age(60);
       await timer(env);
       expect(reminders()).toMatchObject([{ episode: 1, trigger_kind: "TIMER", status: "SENT" }]);
@@ -1079,7 +1096,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       const graph = globalThis.fetch;
       vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => init.body instanceof FormData ? new Response("{}", { status: 400 }) : graph(url as string, init)));
       await say("how", pilotEnv());
-      expect(kinds()).toEqual(["button", "button", "button"]);
+      expect(kinds()).toEqual(["flow", "button", "flow", "button", "flow", "button"]);
       expect(reminders().map((row) => [row.status, row.reason])).toEqual([["CONTROL_ONLY", "AUDIO_UNAVAILABLE"], ["CONTROL_ONLY", "AUDIO_UNAVAILABLE"], ["CONTROL_ONLY", "AUDIO_NOT_SENT"]]);
     });
 
@@ -1089,8 +1106,8 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => !(init.body instanceof FormData) && String(init.body).includes('"type":"button"') ? new Response("{}", { status: 400 }) : graph(url as string, init)));
       await say("how", env, "synthetic-partial");
       await say("how", env, "synthetic-partial");
-      expect(kinds()).toEqual(["audio"]);
-      expect(reminders()).toMatchObject([{ status: "PARTIAL" }]);
+      expect(kinds()).toEqual(["audio", "flow"]);
+      expect(reminders()).toMatchObject([{ status: "PARTIAL", reason: "HOWTO_NOT_SENT" }]);
     });
 
     const allowance = (used: number) => {
@@ -1101,11 +1118,11 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     };
     const dropAdWindow = () => { injectSyntheticFreeEvidence = false; sqlite.exec("UPDATE whatsapp_conversations SET state_data=json_remove(state_data,'$.freeMessagingEvidence')"); };
 
-    it("sends only the buttons when one free message is left", async () => {
+    it("sends only the order form button when fewer than three free messages are left", async () => {
       await welcome();
       dropAdWindow();
-      await say("how", allowance(899));
-      expect(kinds()).toEqual(["button"]);
+      await say("how", allowance(898));
+      expect(kinds()).toEqual(["flow"]);
       expect(reminders()).toMatchObject([{ status: "CONTROL_ONLY", reason: "ONE_FREE_SEND" }]);
     });
 

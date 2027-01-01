@@ -19,15 +19,17 @@ const STALE_CLAIM_MS = 2 * 60_000;
 
 /** Recordings approved by the owner (2026-12-31), held in private storage and checked before use. */
 export const VOICE_AUDIO = [
-  { key: "voice/v01-5e5721bc51a8.ogg", sha256: "5e5721bc51a8aa7a62f0c20493b335d454f576b2c5ee7b243c7e9f6189204872" },
+  { key: "voice/v01-a2cdb4cc800d.ogg", sha256: "a2cdb4cc800d0845a814a9206141df001587f8a9efbcd783ab3c6e6390ceb94b" },
   { key: "voice/v02-96cace1448ed.ogg", sha256: "96cace1448eda747eda54b7d83a40e9af0b5d36b4718107d63221918695ca1d0" },
   { key: "voice/v03-5334ed4fcaa0.ogg", sha256: "5334ed4fcaa09fde03256569afd5421d5d5c52f833537767054af2e048e92142" }
 ] as const;
 
+// After the recording: a form button, which opens the order form in one tap (WhatsApp cannot mix it with reply
+// buttons), then the two how-to reply buttons, which answer with the guide video.
+export const VOICE_FORM = { body: "👇 نیچے بٹن دبائیں 👇", cta: "Order Now|آرڈر کریں" } as const;
 export const VOICE_CONTROL = {
-  body: "👇 نیچے بٹن دبائیں 👇",
-  // A reply button title is limited to 20 characters, so the order button has no spaces around the bar.
-  buttons: [{ id: "WELCOME_ORDER_UR", title: "Order Now|آرڈر کریں" }, { id: "WELCOME_GUIDE", title: "آرڈر کیسے کریں؟" }, { id: "VOICE_HOWTO_EN", title: "How to Order?" }]
+  body: "آرڈر کرنے کا طریقہ دیکھیں 👇",
+  buttons: [{ id: "VOICE_HOWTO_UR", title: "آرڈر کیسے کریں؟" }, { id: "VOICE_HOWTO_EN", title: "How to Order?" }]
 } as const;
 
 const digits = (value: string | undefined) => String(value ?? "").replace(/\D/g, "");
@@ -121,20 +123,21 @@ async function claimEpisode(db: D1Database, journeyId: string, trigger: "TIMER" 
   return row ? Number(row.episode) : undefined;
 }
 
-/** Two free messages can be assured only under a proven ad window or with two left in the monthly allowance. */
-async function freeSends(db: D1Database, waId: string, now: Date): Promise<1 | 2> {
+/** All three messages can be assured only under a proven ad window or with three left in the monthly allowance. */
+async function freeSends(db: D1Database, waId: string, now: Date): Promise<1 | 3> {
   const decision = await evaluateStoredFreeWhatsAppOutbound(db, waId, "ur", now);
-  if (decision.eligible && decision.basis === "FEP") return 2;
+  if (decision.eligible && decision.basis === "FEP") return 3;
   const policy = freeServicePolicy();
   if (!policy) return 1;
   const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
-  return !usage.paidSeen && !usage.error && usage.cap - usage.used >= 2 ? 2 : 1;
+  return !usage.paidSeen && !usage.error && usage.cap - usage.used >= 3 ? 3 : 1;
 }
 
 export type VoicePorts = {
   bucket: R2Bucket;
   /** The shared guarded sender. `key` makes each part send at most once. */
   sendAudio(audio: { body: ArrayBuffer; mimeType: "audio/ogg"; filename: string }, key: string): Promise<boolean>;
+  sendForm(key: string): Promise<boolean>;
   sendControl(key: string): Promise<boolean>;
 };
 
@@ -150,12 +153,15 @@ export async function runVoiceEpisode(db: D1Database, journey: VoiceJourney, tri
 
   const key = `voice_reminder:${journey.id}:${episode}`;
   const capacity = await freeSends(db, journey.wa_id, now);
-  const audio = capacity === 2 ? await voiceAudio(ports.bucket, episode) : undefined;
+  const audio = capacity === 3 ? await voiceAudio(ports.bucket, episode) : undefined;
   const audioSent = audio ? await ports.sendAudio(audio, `${key}:audio`) : false;
-  const controlSent = await ports.sendControl(`${key}:control`);
+  const formSent = await ports.sendForm(`${key}:form`);
+  // With only one free send assured, the form button alone goes; the how-to buttons stand in if there is no form.
+  const howtoSent = capacity === 3 || !formSent ? await ports.sendControl(`${key}:control`) : false;
+  const controlSent = formSent || howtoSent;
 
-  let status = controlSent ? (audioSent ? "SENT" : "CONTROL_ONLY") : audioSent ? "PARTIAL" : "FAILED";
-  let reason: string | null = audioSent ? null : capacity === 1 ? "ONE_FREE_SEND" : !audio ? "AUDIO_UNAVAILABLE" : "AUDIO_NOT_SENT";
+  let status = controlSent ? (audioSent ? (formSent && howtoSent ? "SENT" : "PARTIAL") : "CONTROL_ONLY") : audioSent ? "PARTIAL" : "FAILED";
+  let reason: string | null = !audioSent ? (capacity === 1 ? "ONE_FREE_SEND" : !audio ? "AUDIO_UNAVAILABLE" : "AUDIO_NOT_SENT") : !formSent ? "FORM_NOT_SENT" : !howtoSent ? "HOWTO_NOT_SENT" : null;
   if (!controlSent) {
     const row = await db.prepare("SELECT status,last_error FROM outbound_messages WHERE idempotency_key=?").bind(`${key}:control`).first<{ status: string; last_error: string | null }>();
     reason = row?.last_error ?? "CONTROL_NOT_SENT";

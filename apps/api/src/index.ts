@@ -24,7 +24,7 @@ import { chatOwnedByHuman, coexEnabled, filterInboundForCoexistence, ingestCoexi
 import { activeChannel, admitCoexistencePayload, routeByChannel, recordClickChannels, switchChannel, tagOrderChannel, useOrderChat, type Channel } from "./whatsapp-channels";
 import { flowEvents, recordFlowEvents, recordFlowInvitation } from "../../../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent } from "./smart-reminder";
-import { VOICE_CONTROL, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voiceAdmits, voicePilotAdmits, voiceTimerFrom, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
+import { VOICE_CONTROL, VOICE_FORM, currentVoiceJourney, orderRequest, runVoiceEpisode, runVoiceTimer, startVoiceJourney, stopVoiceJourney, voiceAdmits, voicePilotAdmits, voiceTimerFrom, type VoicePilotEnv, type VoicePorts } from "./voice-pilot";
 import { createRecoveryResumeProof, readRecoveryWebhookPayload, recoveryMessagePayload, signRecoveryWebhook, storeRecoveryWebhookPayload, verifyRecoveryResumeProof } from "./recovery-payload";
 import { classifyPaymentInstructionOrder, type PaymentInstructionOrderSnapshot } from "./outbox-safety";
 import type { InboundEvent } from "@gfs/core";
@@ -1128,11 +1128,22 @@ const VOICE_GUIDANCE = { en: "Please type your message or select an available op
 const VOICE_KIND = "VOICE_REMINDER";
 
 /** GFS-COEX-VOICE-PILOT-001: both parts leave through the guarded free-only sender; no paid budget is ever passed. */
-function voicePorts(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, proactive: boolean): VoicePorts {
+function voicePorts(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, proactive: boolean, settings: NativeFlowSettings): VoicePorts {
   const association: ConversationOutboundAssociation = { kind: VOICE_KIND, locale: "ur", proactive };
   return {
     bucket,
     sendAudio: async (audio, key) => (await sendConversationReply(db, provider, to, inboundId, "", { audio }, key, association)).sent,
+    // The same language-choosing form as the one-button invitation. Opening it stops the reminders.
+    sendForm: async (key) => {
+      if (!nativeFlowAdmits(settings, to) || !await nativeFlowCatalogReady(db)) return false;
+      const channel = await activeChannel(db, to).catch(() => "PRIMARY" as const);
+      const id = settings.ids[channel].both;
+      if (!id) return false;
+      const token = await createNativeFlowDraft(db, to, "ur", channel, new Date(), true);
+      const sent = (await sendConversationReply(db, provider, to, inboundId, VOICE_FORM.body, { flow: { id, token, cta: VOICE_FORM.cta } }, key, association)).sent;
+      if (sent) await recordFlowInvitation(db, { tokenHash: await nativeFlowTokenHash(token), source: "REMINDER", waId: to, test: false, outboundKey: key, inboundEventHash: await hashSourceEvidence(inboundId) });
+      return sent;
+    },
     sendControl: async (key) => (await sendConversationReply(db, provider, to, inboundId, VOICE_CONTROL.body, { buttons: VOICE_CONTROL.buttons.map((button) => ({ ...button })) }, key, association)).sent
   };
 }
@@ -1141,7 +1152,7 @@ function voicePorts(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeo
 async function voiceTurn(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, event: { id: string; from: string }): Promise<boolean> {
   const now = new Date(), journey = await currentVoiceJourney(db, event.from, now);
   if (!journey) return false;
-  const result = await runVoiceEpisode(db, journey, "MESSAGE", await hashSourceEvidence(event.id), voicePorts(db, bucket, provider, event.from, event.id, false), now);
+  const result = await runVoiceEpisode(db, journey, "MESSAGE", await hashSourceEvidence(event.id), voicePorts(db, bucket, provider, event.from, event.id, false, nativeFlow), now);
   if (result === "SENT" || result === "NOT_SENT") return true;
   if (result === "REVIEW") { await recordSilentInbound(db, event.id, "VOICE_STAFF_REVIEW"); return true; }
   if (result === "COOLDOWN") { await recordSilentInbound(db, event.id, "VOICE_COOLDOWN"); return true; }
@@ -1157,7 +1168,7 @@ async function voiceTimerPass(env: Env["Bindings"], scheduledTime: number): Prom
     from,
     admits: (waId) => voiceAdmits(env, db, waId),
     humanOwned: (waId) => humanOwned(env, waId, now.toISOString()),
-    episodePorts: (waId, inboundId) => voicePorts(db, bucket, provider, waId, inboundId, true)
+    episodePorts: (waId, inboundId) => voicePorts(db, bucket, provider, waId, inboundId, true, nativeFlowSettings(env))
   }, now);
 }
 
@@ -1190,14 +1201,16 @@ async function answerWelcomeButton(db: D1Database, bucket: R2Bucket, provider: R
     return true;
   }
   const videoShown = timed.welcomeVideo === true;
-  const reply = welcomeTapMessage(id, videoShown);
-  const video = id === "WELCOME_GUIDE" && !videoShown ? await welcomeVideo(bucket) : undefined;
+  // A reminder's how-to button always answers with the video, unless the video no longer states the live prices.
+  const howto = id === "VOICE_HOWTO_UR" || id === "VOICE_HOWTO_EN";
+  const video = howto ? (await videoPricesMatch(db) ? await welcomeVideo(bucket) : undefined) : id === "WELCOME_GUIDE" && !videoShown ? await welcomeVideo(bucket) : undefined;
+  const reply = welcomeTapMessage(id, howto ? !video : videoShown);
   // The single-language form opens on the offers; without it the bilingual form asks the language first.
   const own = ids[reply.locale];
   const token = await createNativeFlowDraft(db, event.from, reply.locale, channel, new Date(), !own);
   const flow = { id: own ?? ids.both, token, cta: reply.cta };
   const key = `conversation_reply:${event.id}`;
-  const sent = await sendConversationReply(db, provider, event.from, event.id, reply.body, video ? { flow, image: video, imageFallbackBody: reply.body } : { flow }, key, { kind: "INVITE_GUIDANCE", locale: reply.locale, reactiveBudget });
+  const sent = await sendConversationReply(db, provider, event.from, event.id, reply.body, video ? { flow, image: video, imageFallbackBody: howto ? welcomeTapMessage(id, true).body : reply.body } : { flow }, key, { kind: "INVITE_GUIDANCE", locale: reply.locale, reactiveBudget });
   await recordWelcomeAudit(db, "WELCOME_TAPPED", event.id, `${id}:${sent.sent ? "sent" : "not_sent"}`);
   // Asking to order is the start of an order, so reminders end here.
   if (id === "WELCOME_ORDER_EN" || id === "WELCOME_ORDER_UR") {
@@ -2009,7 +2022,7 @@ async function processGuidedConversation(db: D1Database, bucket: R2Bucket, provi
   try { data = row?.state_data ? JSON.parse(row.state_data) as ConversationData : {}; } catch { data = {}; }
   // GFS-WELCOME-LOCK-001: a welcome button is answered here. It stays usable, so it never goes through the
   // one-time prompt checks; once the chat has moved past the welcome it is treated like any older button.
-  if (message.interactive?.button_reply && /^(WELCOME_(ORDER_EN|ORDER_UR|GUIDE)|VOICE_HOWTO_EN)$/.test(interactionId ?? "") && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
+  if (message.interactive?.button_reply && /^(WELCOME_(ORDER_EN|ORDER_UR|GUIDE)|VOICE_HOWTO_(UR|EN))$/.test(interactionId ?? "") && ["NEW", "LANGUAGE"].includes(state) && flowTokenSecret && nativeFlowAdmits(nativeFlow, event.from) && await nativeFlowCatalogReady(db)) {
     if (await answerWelcomeButton(db, bucket, provider, event, data, interactionId as WelcomeButtonId, nativeFlow, reactiveBudget, codTesterWaId)) return true;
   }
   // Opting out of ad measurement never fills a question, moves the step or cancels an order.
