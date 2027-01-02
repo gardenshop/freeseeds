@@ -7,6 +7,7 @@
 - Rollback: API `2f5b3d7b`, Admin `b7cd24c4`; never reverse D1. Manifest docs/release/GFS-COEX-043-LIVE.manifest.json.
 - Timed V01 added 11:21 PKT: API `f833807e` (commit `004839c`), rollback `6df01450`.
 - New layout and V01 13:00 PKT: API `cc5bc464`, rollback `f833807e`.
+- Repair and order download 13:46 PKT 2 Jan: API `ab999921`, Admin `c475aa59`; rollback `cc5bc464` / `42dde1c3`.
 - Open: real handset test; welcome buttons tester only; delivery holiday calendar unset.
 
 ## GFS-COEX-043B customer label and delivery estimate (2026-12-31, isolated only)
