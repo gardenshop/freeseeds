@@ -21,6 +21,10 @@ First morning: 17 customer chats entered the pilot, none qualified for a reminde
 
 Owner approved the new V01 ("فری بیجوں ...") and the layout: voice note, one-tap form button, two how-to reply buttons that send the video. Gates: type check, lint, unit 1664/1664, runtime 148/148, original number identical (1160/1160). API only; no migration. Recording `voice/v01-a2cdb4cc800d.ogg`. Rollback API `f833807e` (the earlier recording stays in storage). Real handset check not done.
 
+## Repair and order download (2027-01-02)
+
+Owner found recent chats without reminders. Causes: returning customers without a new ad click had no free ad window; an opened form ended the journey; a message arriving mid-send dropped the last two parts. Changes are in GFS-COEX-VOICE-PILOT-001. Admin order download gained "WhatsApp Number" and "Tracking Number". Gates: type check, lint, unit 1665/1665, runtime 148/148, original number 1160/1160 identical. No migration. Rollback API `cc5bc464`, Admin `42dde1c3`.
+
 ## Baseline (read-only, aggregate, 2026-12-31 17:17Z)
 
 - Live: API `2f5b3d7b` (commit `cb193ee`), Admin `b7cd24c4`. COEX-041 is not in production.

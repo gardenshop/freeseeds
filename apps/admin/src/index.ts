@@ -2341,7 +2341,8 @@ const ORDER_ADMIN_LIST_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_st
   LEFT JOIN cod_historical_mo_receipts historical_mo ON historical_mo.order_id=o.id`;
 
 const ORDER_ADMIN_EXPORT_SELECT = `SELECT o.id,o.order_number,o.state,o.payment_status,o.pack_quantity,o.delivery_fee,o.fertilizer_fee,o.total_payable,o.province,o.created_at,o.archived_at,
-  c.full_name,c.delivery_address,c.nearby_place,c.city,c.contact_number,
+  c.full_name,c.delivery_address,c.nearby_place,c.city,c.contact_number,c.whatsapp_number,c.wa_id,
+  (SELECT CASE WHEN json_valid(t.metadata_json) THEN json_extract(t.metadata_json,'$.trackingNumber') END FROM audit_log t WHERE t.entity_type='ORDER' AND t.entity_id=o.id AND t.action='ORDER_TRACKING_ASSIGNED' ORDER BY t.created_at DESC LIMIT 1) AS tracking_number,
   p.method,p.approved_amount,p.review_state,
    cod.status AS cod_status,cod.test_hold AS cod_test_hold,cod.cod_fee_pkr,cod.quoted_total_pkr AS cod_quoted_total_pkr,
    ${fulfillmentEvidenceSql("o")} AS fulfillment_evidence_verified,
@@ -2451,8 +2452,16 @@ function parseOrderFilterPlan(c: AdminContext): OrderFilterPlan | { error: strin
 const ORDER_EXPORT_HEADERS = [
   "Order Reference/ID", "Order Date", "Customer Name", "Full Delivery Address", "Nearby Landmark", "City", "Contact Number", "Province",
   "Seeds Product/Quantity", "Fertilizer Product/Quantity/Price", "Delivery Charges PKR", "COD Collection Fee PKR", "Total Payable PKR",
-  "Payment Type", "Payment Method", "Payment State", "Independently Approved Paid Amount PKR", "Fulfillment/Hold Status"
+  "Payment Type", "Payment Method", "Payment State", "Independently Approved Paid Amount PKR", "Fulfillment/Hold Status",
+  "WhatsApp Number", "Tracking Number"
 ];
+
+/** Local Pakistani form with a hyphen, so a spreadsheet keeps the leading zero and does not turn it into 9.2E+11. */
+function exportPhone(value: unknown): string {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  const local = /^92\d{10}$/.test(digits) ? `0${digits.slice(2)}` : digits;
+  return /^0\d{10}$/.test(local) ? `${local.slice(0, 4)}-${local.slice(4)}` : local;
+}
 
 function exportCsvCell(value: unknown): string {
   const text = value == null ? "" : String(value);
@@ -2480,7 +2489,8 @@ function orderExportRow(row: Record<string, unknown>): unknown[] {
     exportItemText(row, "PRODUCT", false) || `Free Seeds x ${Number(row.pack_quantity ?? 0)}`,
     exportItemText(row, "FERTILIZER", true), row.delivery_fee, cod ? row.cod_fee_pkr ?? 0 : 0,
     cod ? row.cod_quoted_total_pkr ?? row.total_payable : row.total_payable, paymentType, paymentMethod, paymentState,
-    row.approved_amount, `${String(row.state)}${hold ? " / HOLD" : ""}${row.archived_at ? " / ARCHIVED" : ""}`
+    row.approved_amount, `${String(row.state)}${hold ? " / HOLD" : ""}${row.archived_at ? " / ARCHIVED" : ""}`,
+    exportPhone(/^\+?\d{10,15}$/.test(String(row.wa_id ?? "")) ? row.wa_id : row.whatsapp_number), trackingNumber(row.tracking_number) ?? row.assigned_article ?? ""
   ];
 }
 
@@ -2757,6 +2767,13 @@ app.get("/api/orders/export", async (c) => {
       if (last.created_at == null || last.id == null) break;
       cursor = { createdAt: String(last.created_at), id: String(last.id) };
     }
+  } catch {
+    return c.json({ error: "ORDER_EXPORT_QUERY_FAILED", message: "Orders are temporarily unavailable. No export was returned; retry shortly." }, 503);
+  }
+  try {
+    const articles = await readAssignedArticles(c.env.DB, rows.map((row) => String(row.id)));
+    // A quarantined article number must not be shipped under, so it is left out.
+    for (const row of rows) { const entry = articles.get(String(row.id)); row.assigned_article = entry && !entry.quarantined ? entry.article : null; }
   } catch {
     return c.json({ error: "ORDER_EXPORT_QUERY_FAILED", message: "Orders are temporarily unavailable. No export was returned; retry shortly." }, 503);
   }

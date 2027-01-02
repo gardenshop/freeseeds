@@ -889,7 +889,7 @@ function codTestHoldForAdmission(rolloutMode: string | undefined): 0 | 1 | undef
 }
 
 type ConversationReplyOptions = { audio?: OutboundAudio; buttons?: InteractiveButton[]; list?: { buttonText: string; rows: Array<{ id: string; title: string; description?: string }> }; image?: OutboundImage; flow?: { id: string; token: string; cta?: string }; /** Task144: complete text sent instead of the image message only when the image was never delivered (upload failed or Meta definitively rejected it). */ imageFallbackBody?: string };
-type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean;
+type ConversationOutboundAssociation = { orderId?: string; customerId?: string; kind?: string; intentId?: string; locale?: "en" | "ur"; events?: Queue; reactiveBudget?: ReactiveResponseBudgetSettings; proactive?: boolean; useAllowance?: boolean;
   /** A message about the customer's own order: its window is the chat's latest inbound, whichever that is. */ orderMessage?: boolean };
 
 const LOCALE_FALLBACKS: Partial<Record<WhatsAppTemplateKey, { en: string; ur: string }>> = {
@@ -1128,8 +1128,8 @@ const VOICE_GUIDANCE = { en: "Please type your message or select an available op
 const VOICE_KIND = "VOICE_REMINDER";
 
 /** GFS-COEX-VOICE-PILOT-001: both parts leave through the guarded free-only sender; no paid budget is ever passed. */
-function voicePorts(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, proactive: boolean, settings: NativeFlowSettings): VoicePorts {
-  const association: ConversationOutboundAssociation = { kind: VOICE_KIND, locale: "ur", proactive };
+function voicePorts(db: D1Database, bucket: R2Bucket, provider: ReturnType<typeof createWhatsAppProvider>, to: string, inboundId: string, proactive: boolean, settings: NativeFlowSettings, useAllowance = false): VoicePorts {
+  const association: ConversationOutboundAssociation = { kind: VOICE_KIND, locale: "ur", proactive, useAllowance };
   return {
     bucket,
     sendAudio: async (audio, key) => (await sendConversationReply(db, provider, to, inboundId, "", { audio }, key, association)).sent,
@@ -1168,7 +1168,7 @@ async function voiceTimerPass(env: Env["Bindings"], scheduledTime: number): Prom
     from,
     admits: (waId) => voiceAdmits(env, db, waId),
     humanOwned: (waId) => humanOwned(env, waId, now.toISOString()),
-    episodePorts: (waId, inboundId) => voicePorts(db, bucket, provider, waId, inboundId, true, nativeFlowSettings(env))
+    episodePorts: (waId, inboundId, useAllowance) => voicePorts(db, bucket, provider, waId, inboundId, true, nativeFlowSettings(env), useAllowance)
   }, now);
 }
 
@@ -1412,10 +1412,10 @@ async function sendConversationReply(db: D1Database, provider: ReturnType<typeof
   // Both are reads; the window is still judged first below.
   const [inboundContext,freeDecision]=await Promise.all([
     db.prepare("SELECT last_inbound_message_id,last_inbound_at FROM whatsapp_conversations WHERE wa_id=?").bind(conversationKey).first<{last_inbound_message_id:string|null;last_inbound_at:string|null}>(),
-    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), !association.proactive, knownRetry, knownRetryKeyHash, recipientWaId, !association.proactive)
+    evaluateConversationFreeMessage(db, conversationKey, association.locale, new Date(), !association.proactive, knownRetry, knownRetryKeyHash, recipientWaId, !association.proactive || association.useAllowance === true)
   ]);
   // A late-input notice answers an older message by definition; the window is still the chat's own latest inbound.
-  const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE||association.orderMessage?inboundContext?.last_inbound_at??null:null;
+  const serviceWindowInboundAt=inboundContext?.last_inbound_message_id===inboundId||association.kind===LATE_INPUT_NOTICE||association.kind===VOICE_KIND||association.orderMessage?inboundContext?.last_inbound_at??null:null;
   if (!serviceWindowInboundAt||!isInsideWhatsAppServiceWindow(serviceWindowInboundAt)) {
     await db.batch([
       db.prepare("UPDATE outbound_messages SET status='PERMANENT_FAILURE',last_error=?,updated_at=? WHERE id=? AND provider_message_id IS NULL AND status IN ('PENDING','FAILED','RETRY','SENDING')").bind(serviceWindowInboundAt?"WHATSAPP_SERVICE_WINDOW_CLOSED":"WHATSAPP_INBOUND_MESSAGE_STALE",now, outboundId),

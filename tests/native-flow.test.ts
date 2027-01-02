@@ -1,6 +1,6 @@
 import { messagingPageHtml, messagingView } from "../apps/admin/src/messaging";
 import { recordFlowEvents } from "../packages/core/src/flow-analytics";
-import { createNativeFlowDraft, openedByAd, welcomeArt } from "../apps/api/src/native-flow";
+import { openedByAd, welcomeArt } from "../apps/api/src/native-flow";
 import { VOICE_AUDIO, startVoiceJourney, voiceAdmits, voicePilotAdmits } from "../apps/api/src/voice-pilot";
 import { readLeadAnalytics } from "../packages/core/src/flow-analytics";
 import { runSmartReminders, smartReminderContent, smartReminderSwitch } from "../apps/api/src/smart-reminder";
@@ -917,13 +917,13 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await timer(live(new Date(Date.now() - 5 * 60_000).toISOString()));
       await timer(live("not a time"));
       expect(reminders()).toEqual([]);
-      // The form was opened: the journey stops instead of reminding.
+      // The form was opened: nothing is timed over it, and the journey stays open for a later message.
       await onSecondNumber();
       const draft = sqlite.prepare("SELECT token_hash FROM whatsapp_flow_drafts WHERE wa_id=? ORDER BY created_at DESC LIMIT 1").get(sender) as { token_hash: string };
       await recordFlowEvents(db, draft.token_hash, [{ event: "OPENED", screen: "" }]);
       await timer(env);
       expect(reminders()).toEqual([]);
-      expect(journey().stop_reason).toBe("FORM_OPENED");
+      expect(journey().stop_reason).toBeNull();
       sqlite.exec("DELETE FROM whatsapp_flow_events");
       await onSecondNumber();
       await timer(env);
@@ -1008,26 +1008,26 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(journey().stop_reason).toBeNull();
     });
 
-    it("stops reminding once the reminder's own form is opened", async () => {
+    it("times nothing over an opened form but still answers a later message", async () => {
       const env = await welcome();
       await say("how", env);
       const draft = sqlite.prepare("SELECT token_hash FROM whatsapp_flow_drafts ORDER BY rowid DESC LIMIT 1").get() as { token_hash: string };
       await recordFlowEvents(db, draft.token_hash, [{ event: "OPENED", screen: "" }]);
-      await say("still", env);
+      age(6);
+      await timer(env);
       expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
-      expect(journey().stop_reason).toBe("FORM_OPENED");
+      await say("still", env);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(2);
+      expect(journey().stop_reason).toBeNull();
     });
 
     for (const [name, reason, apply] of [
-      ["the form was opened", "FORM_OPENED", () => sqlite.prepare("INSERT INTO whatsapp_flow_events(token_hash,event,screen,first_at,last_at) SELECT token_hash,'OPENED','',?1,?1 FROM whatsapp_flow_drafts LIMIT 1").run(new Date().toISOString())],
       ["staff replied", "STAFF_TAKEOVER", () => sqlite.prepare("INSERT INTO coex_conversation_control(wa_id,state,version,human_until,last_echo_at,updated_at) VALUES(?1,'BOT_RESUMED',1,NULL,?2,?2)").run(sender, new Date().toISOString())],
       ["the customer opted out", "OPTED_OUT", () => sqlite.prepare("INSERT INTO audit_log(id,action,actor_type,entity_type,entity_id,correlation_id,metadata_json,created_at) VALUES('synthetic-optout','AD_MEASUREMENT_OPTED_OUT','CUSTOMER','AD_MEASUREMENT_OPT_OUT',?,'x','{}',?)").run(sender, new Date().toISOString())],
       ["a typed step was entered", "ORDER_STEP_ENTERED", () => sqlite.prepare("UPDATE whatsapp_conversations SET state='PROVINCE' WHERE wa_id=?").run(sender)]
     ] as const) {
       it(`sends nothing once ${name}`, async () => {
         const env = await welcome();
-        // The welcome itself creates no form draft; a draft exists once a form was sent.
-        if (reason === "FORM_OPENED") { await createNativeFlowDraft(db, sender, "ur"); }
         apply();
         age(6);
         await timer(env);
@@ -1036,6 +1036,31 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
         expect(reminders()).toEqual([]);
       });
     }
+
+    it("times V01 from the free monthly messages outside an ad window, keeping the reserve", async () => {
+      for (const [used, expected] of [[600, []], [100, ["audio", "flow", "button"]]] as const) {
+        sqlite.exec("DELETE FROM voice_reminders; DELETE FROM voice_journeys; DELETE FROM whatsapp_conversations; DELETE FROM outbound_messages; DELETE FROM free_service_reservations");
+        injectSyntheticFreeEvidence = true;
+        sends = [];
+        const env = allowance(used);
+        await welcome(env);
+        dropAdWindow();
+        age(6);
+        await timer(env);
+        expect(kinds()).toEqual(expected);
+      }
+    });
+
+    it("sends the whole reminder even if the customer writes while it is going out", async () => {
+      const env = await welcome();
+      const graph = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit) => {
+        if (init.body instanceof FormData) sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_message_id='synthetic-newer' WHERE wa_id=?").run(sender);
+        return graph(url as string, init);
+      }));
+      await say("how", env);
+      expect(kinds()).toEqual(["audio", "flow", "button"]);
+    });
 
     it("stops after an order is completed", async () => {
       const env = await welcome();

@@ -16,6 +16,9 @@ export const VOICE_TIMER_DELAY_MS = 5 * 60_000;
 export const VOICE_TIMER_LATEST_MS = 30 * 60_000;
 const JOURNEY_MS = 24 * 3_600_000;
 const STALE_CLAIM_MS = 2 * 60_000;
+/** Outside an ad window the timed V01 uses the monthly free messages, and stops while this many are still unused, so
+ *  that order replies are not starved by reminders. */
+export const VOICE_TIMED_ALLOWANCE_RESERVE = 400;
 
 /** Recordings approved by the owner (2026-12-31), held in private storage and checked before use. */
 export const VOICE_AUDIO = [
@@ -105,8 +108,8 @@ export async function voiceStopReason(db: D1Database, journey: VoiceJourney): Pr
   if (Number(row.opted_out)) return "OPTED_OUT";
   if (Number(row.ordered)) return "ORDERED";
   if (Number(row.staffed)) return "STAFF_TAKEOVER";
-  if (Number(row.opened)) return "FORM_OPENED";
   if (Number(row.stepped)) return "ORDER_STEP_ENTERED";
+  if (Number(row.opened)) return "FORM_OPENED";
   return undefined;
 }
 
@@ -147,7 +150,10 @@ export async function runVoiceEpisode(db: D1Database, journey: VoiceJourney, tri
   if (journey.stopped_at) return "STOPPED";
   if (journey.review_at) return "REVIEW";
   const stop = await voiceStopReason(db, journey);
-  if (stop) { await stopVoiceJourney(db, journey.id, stop, now); return "STOPPED"; }
+  // An opened form may still be being filled in, so nothing is timed over it. A customer who then writes has not
+  // finished and is answered.
+  if (stop === "FORM_OPENED") { if (trigger === "TIMER") return "STOPPED"; }
+  else if (stop) { await stopVoiceJourney(db, journey.id, stop, now); return "STOPPED"; }
   const episode = await claimEpisode(db, journey.id, trigger, inboundHash, now);
   if (!episode) return trigger === "TIMER" ? "NOT_DUE" : "COOLDOWN";
 
@@ -182,10 +188,19 @@ export type VoiceTimerPorts = {
   from: number;
   admits(waId: string): boolean | Promise<boolean>;
   humanOwned(waId: string): Promise<boolean>;
-  episodePorts(waId: string, inboundId: string): VoicePorts;
+  episodePorts(waId: string, inboundId: string, useAllowance: boolean): VoicePorts;
 };
 
-/** The one timed reminder (V01). It needs stored free ad-window proof; without it nothing is sent and the reason is kept. */
+/** Whether the monthly free messages can carry a timed reminder and still keep the reserve. */
+async function timedAllowanceSpare(db: D1Database, waId: string, now: Date): Promise<boolean> {
+  const policy = freeServicePolicy();
+  if (!policy) return false;
+  const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
+  return !usage.paidSeen && !usage.error && usage.used + 3 <= usage.cap - VOICE_TIMED_ALLOWANCE_RESERVE;
+}
+
+/** The one timed reminder (V01). It goes under a free ad window or, failing that, from the monthly free messages above
+ *  the reserve; otherwise nothing is sent and the reason is kept. */
 export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now: Date): Promise<{ sent: number; blocked: number }> {
   const counts = { sent: 0, blocked: 0 };
   // A claim left open by a restart may or may not have been sent: it is closed as unknown and never sent again.
@@ -206,12 +221,13 @@ export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now:
     if (quiet < VOICE_TIMER_DELAY_MS || quiet > VOICE_TIMER_LATEST_MS) continue;
     if (await ports.humanOwned(journey.wa_id)) continue;
     const decision = await evaluateStoredFreeWhatsAppOutbound(db, journey.wa_id, "ur", now);
-    if (!(decision.eligible && decision.basis === "FEP")) {
+    const adWindow = decision.eligible && decision.basis === "FEP";
+    if (!adWindow && !await timedAllowanceSpare(db, journey.wa_id, now)) {
       await db.prepare("UPDATE voice_journeys SET blocked_reason='TIMED_REMINDER_NEEDS_FREE_AD_WINDOW' WHERE id=?").bind(journey.id).run();
       counts.blocked += 1;
       continue;
     }
-    if (await runVoiceEpisode(db, journey, "TIMER", null, ports.episodePorts(journey.wa_id, journey.last_inbound_message_id), now) === "SENT") counts.sent += 1;
+    if (await runVoiceEpisode(db, journey, "TIMER", null, ports.episodePorts(journey.wa_id, journey.last_inbound_message_id, !adWindow), now) === "SENT") counts.sent += 1;
   }
   return counts;
 }

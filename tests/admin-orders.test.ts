@@ -267,6 +267,8 @@ describe("GFS-139 orders dashboard API", () => {
       created_at: `2026-10-16T12:${String(index % 60).padStart(2, "0")}:00.000Z`,
       full_name: index === 0 ? "=UNSAFE" : syntheticOrder.full_name,
       contact_number: "03001234567",
+      wa_id: index === 0 ? "923000000055" : null,
+      tracking_number: index === 0 ? "SYNTHETIC-TRACK-1" : null,
       delivery_fee: 250,
       fertilizer_fee: 250,
       pack_quantity: 5,
@@ -282,6 +284,8 @@ describe("GFS-139 orders dashboard API", () => {
     expect(lines[0]).toContain("Order Reference/ID");
     expect(lines.join("\n")).toContain("'=UNSAFE");
     expect(lines.join("\n")).toContain("03001234567");
+    expect(lines[0]).toContain('"WhatsApp Number","Tracking Number"');
+    expect(lines.find((line) => line.includes("FS-EXPORT-000"))).toMatch(/"0300-0000055","SYNTHETIC-TRACK-1"$/);
     expect(new Set(lines.slice(1).map((line) => line.match(/FS-EXPORT-[0-9]{3}/)?.[0])).size).toBe(101);
     expect(db.calls.filter((call) => call.sql.includes("o.pack_quantity")).length).toBe(2);
     expect(db.calls.filter((call) => call.sql.includes("o.pack_quantity"))[1].sql).toContain("o.created_at < ?");
