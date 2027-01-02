@@ -16,9 +16,9 @@ export const VOICE_TIMER_DELAY_MS = 5 * 60_000;
 export const VOICE_TIMER_LATEST_MS = 30 * 60_000;
 const JOURNEY_MS = 24 * 3_600_000;
 const STALE_CLAIM_MS = 2 * 60_000;
-/** Outside an ad window the timed V01 uses the monthly free messages, and stops while this many are still unused, so
- *  that order replies are not starved by reminders. */
-export const VOICE_TIMED_ALLOWANCE_RESERVE = 400;
+/** Outside an ad window a reminder may use the monthly free messages only while this many stay unused, so that order
+ *  replies are not starved by reminders. Past that, the timed V01 is not sent and a typed message gets the form button alone. */
+export const VOICE_ALLOWANCE_RESERVE = 400;
 
 /** Recordings approved by the owner (2026-12-31), held in private storage and checked before use. */
 export const VOICE_AUDIO = [
@@ -126,14 +126,19 @@ async function claimEpisode(db: D1Database, journeyId: string, trigger: "TIMER" 
   return row ? Number(row.episode) : undefined;
 }
 
-/** All three messages can be assured only under a proven ad window or with three left in the monthly allowance. */
+/** Whether the monthly free messages can carry a whole reminder and still keep the reserve. */
+async function allowanceSpare(db: D1Database, waId: string, now: Date): Promise<boolean> {
+  const policy = freeServicePolicy();
+  if (!policy) return false;
+  const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
+  return !usage.paidSeen && !usage.error && usage.used + 3 <= usage.cap - VOICE_ALLOWANCE_RESERVE;
+}
+
+/** All three messages go only under a proven ad window or from the allowance above the reserve. */
 async function freeSends(db: D1Database, waId: string, now: Date): Promise<1 | 3> {
   const decision = await evaluateStoredFreeWhatsAppOutbound(db, waId, "ur", now);
   if (decision.eligible && decision.basis === "FEP") return 3;
-  const policy = freeServicePolicy();
-  if (!policy) return 1;
-  const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
-  return !usage.paidSeen && !usage.error && usage.cap - usage.used >= 3 ? 3 : 1;
+  return await allowanceSpare(db, waId, now) ? 3 : 1;
 }
 
 export type VoicePorts = {
@@ -191,14 +196,6 @@ export type VoiceTimerPorts = {
   episodePorts(waId: string, inboundId: string, useAllowance: boolean): VoicePorts;
 };
 
-/** Whether the monthly free messages can carry a timed reminder and still keep the reserve. */
-async function timedAllowanceSpare(db: D1Database, waId: string, now: Date): Promise<boolean> {
-  const policy = freeServicePolicy();
-  if (!policy) return false;
-  const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
-  return !usage.paidSeen && !usage.error && usage.used + 3 <= usage.cap - VOICE_TIMED_ALLOWANCE_RESERVE;
-}
-
 /** The one timed reminder (V01). It goes under a free ad window or, failing that, from the monthly free messages above
  *  the reserve; otherwise nothing is sent and the reason is kept. */
 export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now: Date): Promise<{ sent: number; blocked: number }> {
@@ -222,7 +219,7 @@ export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now:
     if (await ports.humanOwned(journey.wa_id)) continue;
     const decision = await evaluateStoredFreeWhatsAppOutbound(db, journey.wa_id, "ur", now);
     const adWindow = decision.eligible && decision.basis === "FEP";
-    if (!adWindow && !await timedAllowanceSpare(db, journey.wa_id, now)) {
+    if (!adWindow && !await allowanceSpare(db, journey.wa_id, now)) {
       await db.prepare("UPDATE voice_journeys SET blocked_reason='TIMED_REMINDER_NEEDS_FREE_AD_WINDOW' WHERE id=?").bind(journey.id).run();
       counts.blocked += 1;
       continue;

@@ -1151,6 +1151,21 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(reminders()).toMatchObject([{ status: "CONTROL_ONLY", reason: "ONE_FREE_SEND" }]);
     });
 
+    it("keeps the reserve for order messages: a typed message past it gets the order button alone", async () => {
+      await welcome();
+      dropAdWindow();
+      await say("how", allowance(600));
+      expect(kinds()).toEqual(["flow"]);
+      expect(reminders()).toMatchObject([{ status: "CONTROL_ONLY", reason: "ONE_FREE_SEND" }]);
+    });
+
+    it("sends the whole reminder from the allowance while the reserve stays unused", async () => {
+      await welcome();
+      dropAdWindow();
+      await say("how", allowance(100));
+      expect(kinds()).toEqual(["audio", "flow", "button"]);
+    });
+
     it("stops and records the reason when no free message is left", async () => {
       await welcome();
       dropAdWindow();
