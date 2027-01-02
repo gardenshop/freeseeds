@@ -902,7 +902,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(urls.filter((url) => url.includes("/messages") || url.includes("/media")).every((url) => url.includes(COEX))).toBe(true);
     });
 
-    it("when public with a start time, sends the timed V01 only to later second-number welcomes with an unopened form", async () => {
+    it("when public with a start time, sends the timed V01 only to later second-number welcomes and waits longer after an opened form", async () => {
       const live = (from: string) => pilotEnv({ VOICE_REMINDER_PILOT: "true", VOICE_REMINDER_TESTERS: undefined, VOICE_TIMED_REMINDER_FROM: from, WELCOME_BUTTONS_ENABLED: undefined, NATIVE_FLOW_COEX_ID_BI: "synthetic-flow-coex" });
       const env = live(new Date(Date.now() - 20 * 60_000).toISOString());
       const onSecondNumber = async () => {
@@ -917,14 +917,28 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       await timer(live(new Date(Date.now() - 5 * 60_000).toISOString()));
       await timer(live("not a time"));
       expect(reminders()).toEqual([]);
-      // The form was opened: nothing is timed over it, and the journey stays open for a later message.
+      // The form was just opened: it may still be being filled in, so nothing is timed yet.
       await onSecondNumber();
       const draft = sqlite.prepare("SELECT token_hash FROM whatsapp_flow_drafts WHERE wa_id=? ORDER BY created_at DESC LIMIT 1").get(sender) as { token_hash: string };
       await recordFlowEvents(db, draft.token_hash, [{ event: "OPENED", screen: "" }]);
       await timer(env);
       expect(reminders()).toEqual([]);
       expect(journey().stop_reason).toBeNull();
-      sqlite.exec("DELETE FROM whatsapp_flow_events");
+      // Nine quiet minutes after the form is still too soon; after ten the same V01 goes once.
+      const formAt = (minutes: number) => sqlite.prepare("UPDATE whatsapp_flow_events SET last_at=? WHERE event<>'INVITED'").run(new Date(Date.now() - minutes * 60_000).toISOString());
+      await onSecondNumber();
+      sqlite.prepare("UPDATE voice_journeys SET started_at=?").run(new Date(Date.now() - 15 * 60_000).toISOString());
+      sqlite.prepare("UPDATE whatsapp_conversations SET last_inbound_at=? WHERE wa_id=?").run(new Date(Date.now() - 15 * 60_000).toISOString(), sender);
+      formAt(9);
+      await timer(env);
+      expect(reminders()).toEqual([]);
+      formAt(11);
+      await timer(env);
+      await timer(env);
+      expect(reminders()).toMatchObject([{ episode: 1, trigger_kind: "TIMER", status: "SENT" }]);
+      expect(sends.filter((sent) => sent.type === "audio")).toHaveLength(1);
+      sends = [];
+      sqlite.exec("DELETE FROM whatsapp_flow_events; DELETE FROM outbound_messages");
       await onSecondNumber();
       await timer(env);
       await timer(env);
@@ -1008,7 +1022,7 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
       expect(journey().stop_reason).toBeNull();
     });
 
-    it("times nothing over an opened form but still answers a later message", async () => {
+    it("still answers a later message after an opened form", async () => {
       const env = await welcome();
       await say("how", env);
       const draft = sqlite.prepare("SELECT token_hash FROM whatsapp_flow_drafts ORDER BY rowid DESC LIMIT 1").get() as { token_hash: string };

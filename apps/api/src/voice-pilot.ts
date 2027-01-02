@@ -12,6 +12,8 @@ export const VOICE_MAX_EPISODES = 3;
 /** Messages this soon after the welcome or a reminder belong to the same moment and get nothing new. */
 export const VOICE_COOLDOWN_MS = 60_000;
 export const VOICE_TIMER_DELAY_MS = 5 * 60_000;
+/** A customer who opened the order form is left this long after the last thing the form did, as they may still be filling it in. */
+export const VOICE_FORM_QUIET_MS = 10 * 60_000;
 /** After an outage an old silence is left alone. */
 export const VOICE_TIMER_LATEST_MS = 30 * 60_000;
 const JOURNEY_MS = 24 * 3_600_000;
@@ -98,18 +100,16 @@ export async function stopVoiceJourney(db: D1Database, journeyId: string, reason
 export async function voiceStopReason(db: D1Database, journey: VoiceJourney): Promise<string | undefined> {
   const row = await db.prepare(`SELECT
       EXISTS(SELECT 1 FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.wa_id=?1 AND o.created_at>=?2) OR EXISTS(SELECT 1 FROM whatsapp_flow_drafts d WHERE d.wa_id=?1 AND d.order_id IS NOT NULL AND d.updated_at>=?2) AS ordered,
-      EXISTS(SELECT 1 FROM whatsapp_flow_drafts d JOIN whatsapp_flow_events e ON e.token_hash=d.token_hash WHERE d.wa_id=?1 AND e.event IN ('OPENED','SHOWN') AND e.last_at>=?2) AS opened,
       EXISTS(SELECT 1 FROM whatsapp_conversations w WHERE w.wa_id=?1 AND w.state NOT IN ('NEW','LANGUAGE')) AS stepped,
       EXISTS(SELECT 1 FROM coex_conversation_control k WHERE k.wa_id=?3 AND k.last_echo_at>=?2) AS staffed,
       EXISTS(SELECT 1 FROM payment_reminder_v2_opt_outs x WHERE x.wa_id=?1 OR x.customer_id IN (SELECT id FROM customers WHERE wa_id=?1))
         OR EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='AD_MEASUREMENT_OPT_OUT' AND a.entity_id=?1) AS opted_out`)
-    .bind(journey.wa_id, journey.started_at, digits(journey.wa_id)).first<Record<"ordered" | "opened" | "stepped" | "staffed" | "opted_out", number>>();
+    .bind(journey.wa_id, journey.started_at, digits(journey.wa_id)).first<Record<"ordered" | "stepped" | "staffed" | "opted_out", number>>();
   if (!row) return "STATE_UNREADABLE";
   if (Number(row.opted_out)) return "OPTED_OUT";
   if (Number(row.ordered)) return "ORDERED";
   if (Number(row.staffed)) return "STAFF_TAKEOVER";
   if (Number(row.stepped)) return "ORDER_STEP_ENTERED";
-  if (Number(row.opened)) return "FORM_OPENED";
   return undefined;
 }
 
@@ -155,10 +155,7 @@ export async function runVoiceEpisode(db: D1Database, journey: VoiceJourney, tri
   if (journey.stopped_at) return "STOPPED";
   if (journey.review_at) return "REVIEW";
   const stop = await voiceStopReason(db, journey);
-  // An opened form may still be being filled in, so nothing is timed over it. A customer who then writes has not
-  // finished and is answered.
-  if (stop === "FORM_OPENED") { if (trigger === "TIMER") return "STOPPED"; }
-  else if (stop) { await stopVoiceJourney(db, journey.id, stop, now); return "STOPPED"; }
+  if (stop) { await stopVoiceJourney(db, journey.id, stop, now); return "STOPPED"; }
   const episode = await claimEpisode(db, journey.id, trigger, inboundHash, now);
   if (!episode) return trigger === "TIMER" ? "NOT_DUE" : "COOLDOWN";
 
@@ -203,19 +200,20 @@ export async function runVoiceTimer(db: D1Database, ports: VoiceTimerPorts, now:
   // A claim left open by a restart may or may not have been sent: it is closed as unknown and never sent again.
   await db.prepare("UPDATE voice_reminders SET status='UNKNOWN',reason='INTERRUPTED_NOT_RESENT',updated_at=? WHERE status='CLAIMED' AND claimed_at<?")
     .bind(now.toISOString(), new Date(now.getTime() - STALE_CLAIM_MS).toISOString()).run();
-  const rows = (await db.prepare(`SELECT j.id,j.wa_id,j.started_at,j.stopped_at,j.stop_reason,j.review_at,w.last_inbound_at,w.last_inbound_message_id
+  const rows = (await db.prepare(`SELECT j.id,j.wa_id,j.started_at,j.stopped_at,j.stop_reason,j.review_at,w.last_inbound_at,w.last_inbound_message_id,
+        (SELECT MAX(e.last_at) FROM whatsapp_flow_drafts d JOIN whatsapp_flow_events e ON e.token_hash=d.token_hash WHERE d.wa_id=j.wa_id AND e.event IN ('OPENED','SHOWN') AND e.last_at>=j.started_at) AS form_at
       FROM voice_journeys j JOIN whatsapp_conversations w ON w.wa_id=j.wa_id
       WHERE j.started_at>? AND j.started_at<=? AND j.stopped_at IS NULL AND j.review_at IS NULL
-        AND (j.started_at>=? OR w.last_inbound_at>=?)
+        AND (j.started_at>=? OR w.last_inbound_at>=? OR EXISTS(SELECT 1 FROM whatsapp_flow_drafts d JOIN whatsapp_flow_events e ON e.token_hash=d.token_hash WHERE d.wa_id=j.wa_id AND e.event IN ('OPENED','SHOWN') AND e.last_at>=?))
         AND NOT EXISTS(SELECT 1 FROM voice_reminders r WHERE r.journey_id=j.id) ORDER BY j.started_at LIMIT 50`)
     .bind(new Date(Math.max(now.getTime() - JOURNEY_MS, ports.from)).toISOString(), new Date(now.getTime() - VOICE_TIMER_DELAY_MS).toISOString(),
       // Only journeys still inside the late limit are read, so old silent chats cannot crowd out new ones.
-      new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString(), new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString())
-    .all<VoiceJourney & { last_inbound_at: string | null; last_inbound_message_id: string | null }>()).results ?? [];
+      new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString(), new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString(), new Date(now.getTime() - VOICE_TIMER_LATEST_MS).toISOString())
+    .all<VoiceJourney & { last_inbound_at: string | null; last_inbound_message_id: string | null; form_at: string | null }>()).results ?? [];
   for (const journey of rows) {
     if (!journey.last_inbound_message_id || !await ports.admits(journey.wa_id)) continue;
-    const quiet = now.getTime() - Math.max(Date.parse(journey.started_at), Date.parse(journey.last_inbound_at ?? "") || 0);
-    if (quiet < VOICE_TIMER_DELAY_MS || quiet > VOICE_TIMER_LATEST_MS) continue;
+    const quiet = now.getTime() - Math.max(Date.parse(journey.started_at), Date.parse(journey.last_inbound_at ?? "") || 0, Date.parse(journey.form_at ?? "") || 0);
+    if (quiet < (journey.form_at ? VOICE_FORM_QUIET_MS : VOICE_TIMER_DELAY_MS) || quiet > VOICE_TIMER_LATEST_MS) continue;
     if (await ports.humanOwned(journey.wa_id)) continue;
     const decision = await evaluateStoredFreeWhatsAppOutbound(db, journey.wa_id, "ur", now);
     const adWindow = decision.eligible && decision.basis === "FEP";

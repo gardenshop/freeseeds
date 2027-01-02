@@ -146,3 +146,37 @@ describe("Task136 Admin conversations D1 reads", () => {
     expect(details.some((d) => /TEMP B-TREE/.test(d))).toBe(false);
   });
 });
+
+describe("GFS-COEX-044 order form opening in Conversations", () => {
+  it("shows when the form was opened and lists only those who have not ordered", async () => {
+    const sqlite = migrated();
+    const db = new SqliteD1(sqlite) as unknown as D1Database;
+    const recent = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const chat = sqlite.prepare("INSERT INTO whatsapp_conversations(id,wa_id,state,state_data,created_at,updated_at,last_inbound_at) VALUES(?,?,?,?,?,?,?)");
+    for (const [id, waId, minutes] of [["conv-open", "920000000001", 5], ["conv-ordered", "920000000002", 10], ["conv-quiet", "920000000003", 15]] as const) chat.run(id, waId, "LANGUAGE", "{}", recent(60), recent(minutes), recent(minutes));
+    sqlite.exec("PRAGMA foreign_keys=OFF");
+    const columns = sqlite.prepare("SELECT name,type FROM pragma_table_info('whatsapp_flow_drafts') WHERE \"notnull\"=1 OR pk=1").all() as Array<{ name: string; type: string }>;
+    const draft = (token: string, waId: string, orderId: string | null) => {
+      const row: Record<string, string | number | null> = Object.fromEntries(columns.map((column) => [column.name, /INT/i.test(column.type) ? 0 : "x"]));
+      Object.assign(row, { token_hash: token.padEnd(64, "0"), wa_id: waId, order_id: orderId, locale: "ur", created_at: recent(40), updated_at: recent(30) });
+      sqlite.prepare(`INSERT INTO whatsapp_flow_drafts(${Object.keys(row).join(",")}) VALUES(${Object.keys(row).map(() => "?").join(",")})`).run(...Object.values(row));
+    };
+    const seen = sqlite.prepare("INSERT INTO whatsapp_flow_events(token_hash,event,screen,first_at,last_at) VALUES(?,?,?,?,?)");
+    draft("token-open", "920000000001", null);
+    draft("token-ordered", "920000000002", "synthetic-order");
+    draft("token-quiet", "920000000003", null);
+    const opened = recent(30), active = recent(25);
+    seen.run("token-open".padEnd(64, "0"), "OPENED", "", opened, opened);
+    seen.run("token-open".padEnd(64, "0"), "SHOWN", "OFFER", active, active);
+    seen.run("token-ordered".padEnd(64, "0"), "OPENED", "", opened, opened);
+    seen.run("token-quiet".padEnd(64, "0"), "INVITED", "", opened, opened);
+
+    const all = await readConversations(db, parseConversationFilters());
+    expect(all.conversations.map((row) => [row.conversationId, row.form?.ordered ?? null])).toEqual([["conv-open", false], ["conv-ordered", true], ["conv-quiet", null]]);
+    expect(all.conversations[0]!.form).toEqual({ openedAt: opened, lastActivityAt: active, ordered: false });
+    const filtered = await readConversations(db, parseConversationFilters({ form: "OPENED_NO_ORDER" }));
+    expect(filtered.conversations.map((row) => row.conversationId)).toEqual(["conv-open"]);
+    expect(filtered.pagination.total).toBe(1);
+    expect(() => parseConversationFilters({ form: "ANY" })).toThrow("CONVERSATION_FORM_FILTER_INVALID");
+  });
+});

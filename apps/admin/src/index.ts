@@ -886,7 +886,7 @@ async function conversationsResponse(c: AdminContext, detailId?: string) {
   if (!c.env.DB) return c.json({ error: "CONVERSATIONS_UNAVAILABLE" }, 503);
   try {
     if (detailId !== undefined) return c.json(await readConversation(c.env.DB, detailId), 200, { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-    const result = await readConversations(c.env.DB, parseConversationFilters({ q: c.req.query("q"), state: c.req.query("state"), paymentStatus: c.req.query("paymentStatus"), page: c.req.query("page"), pageSize: c.req.query("pageSize") }));
+    const result = await readConversations(c.env.DB, parseConversationFilters({ q: c.req.query("q"), state: c.req.query("state"), paymentStatus: c.req.query("paymentStatus"), form: c.req.query("form"), page: c.req.query("page"), pageSize: c.req.query("pageSize") }));
     return c.json(result, 200, { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
   } catch (error) {
     if (error instanceof ConversationInputError) return c.json({ error: error.message }, error.message === "CONVERSATION_NOT_FOUND" ? 404 : 400);
