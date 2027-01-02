@@ -36,6 +36,11 @@ Read-only checks used aggregate or single-record D1 reads. No ad, billing settin
 - Released 17:40 PKT: API `c58c28ef-7f16-4908-8445-478e84b3a96c`, Admin `ce3ae269-0087-46af-b9bb-4faf439c70cb`. Rollback: API `830fcfff-3b81-4e94-830a-3e540887d586`, Admin `c475aa59-8bbf-433f-8325-984fe17a440d`.
 - Gates: type check and lint clean, 1,668 tests, runtime 148 of 148, original number 1,160 of 1,160 comparisons identical. No reminder by the new rule has been seen on a real phone yet.
 
+## Form marks check (2 January)
+
+- The mark is set only by the form endpoint, which accepts signed and encrypted Meta requests; sending the link is recorded separately. 247 forms sent since 3 December: 87 opened, 78 of them moved past the first screen, 9 loaded only the first screen, none opened within 3 seconds of sending. No record needed correcting.
+- Added "Link sent" for a form sent but not opened. Released 18:17 PKT: Admin `79a0e4e9-d24d-45bf-98c8-5d5eace24fb9`, rollback `ce3ae269-0087-46af-b9bb-4faf439c70cb`. Checked live: opened, link-sent and unmarked chats all appear as expected.
+
 ## Costs
 
 No paid message, paid AI or billing change.

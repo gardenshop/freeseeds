@@ -10,6 +10,7 @@
 - Repair and order download 13:46 PKT 2 Jan: API `ab999921`, Admin `c475aa59`; rollback `cc5bc464` / `42dde1c3`.
 - GFS-COEX-044 15:59 PKT 2 Jan: reminder reserve fix and API logs, API `830fcfff`; rollback `ab999921`. Admin unchanged.
 - GFS-COEX-044 17:40 PKT 2 Jan: reminder after an unfinished order form (10 quiet minutes) and form openings in Admin Conversations; API `c58c28ef`, Admin `ce3ae269`; rollback `830fcfff` / `c475aa59`.
+- GFS-COEX-044 18:17 PKT 2 Jan: Admin "Link sent" mark; Admin `79a0e4e9`, rollback `ce3ae269`. API unchanged.
 - Open: real handset test; welcome buttons tester only; delivery holiday calendar unset.
 
 ## GFS-COEX-043B customer label and delivery estimate (2026-12-31, isolated only)
