@@ -25,6 +25,7 @@ Read-only checks used aggregate or single-record D1 reads. No ad, billing settin
 
 - Reserve applies to every reminder; past it a typed message gets the order form button alone.
 - API Worker `observability` enabled.
+- Released 2 January 15:59 PKT: API `830fcfff-3b81-4e94-830a-3e540887d586` at 100%, health 200. Admin unchanged.
 - Rollback: API `ab999921-0548-41e5-b61f-2d3600e6845b`. Never reverse D1.
 
 ## Costs

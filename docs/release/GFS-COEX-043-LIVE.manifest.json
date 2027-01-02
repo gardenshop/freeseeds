@@ -5,7 +5,7 @@
   "commit": "0933c835685a59dcd3ca0fb16baa87a6fb939c28",
   "accountId": "cb5066a6d71ecdee0bd7ed8aacb4d3c2",
   "live": {
-    "api": "ab999921-0548-41e5-b61f-2d3600e6845b",
+    "api": "830fcfff-3b81-4e94-830a-3e540887d586",
     "admin": "c475aa59-8bbf-433f-8325-984fe17a440d",
     "schema": "0084"
   },
@@ -56,5 +56,13 @@
     "rollbackApi": "cc5bc464-b575-4f36-a57a-cafb1ea4a3ca",
     "rollbackAdmin": "42dde1c3-c722-4c1e-a1e9-1989c5c3ba55",
     "gates": "type check, lint, unit 1665/1665, runtime 148/148, original number 1160/1160 identical"
+  },
+  "reserveFix": {
+    "releasedAt": "2027-01-02T10:59Z",
+    "approval": "Owner, 2027-01-02: GFS-COEX-044 (test, repair, retest, document)",
+    "commit": "af063170028725d04b590000bfa6bfc29be606cf",
+    "api": "830fcfff-3b81-4e94-830a-3e540887d586",
+    "rollbackApi": "ab999921-0548-41e5-b61f-2d3600e6845b",
+    "gates": "type check, lint, unit 1667/1667, runtime 148/148, flow parity with f4c7da3 232/232 identical"
   }
 }
