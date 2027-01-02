@@ -822,6 +822,201 @@ describe("GFS-FLOW-002 native WhatsApp Flow", () => {
     expect(sqlite.prepare("SELECT fee_pkr FROM cod_configuration WHERE id='default'").get()).toEqual({ fee_pkr: 125 });
   });
 
+  // GFS-INTELLIGENT-RESPONSE-LOCK-001. Real Worker, migrations and SQL; Meta, storage and Whisper are mocked.
+  describe("GFS-COEX-045 response bank", () => {
+    type Draft = { id: string; rules: Record<string, unknown>; ur: string; en: string; voicePrices?: Record<string, number> };
+    const starter = JSON.parse(readFileSync("design/responses/starter-bank.json", "utf8")) as Draft[];
+    const clip = (id: string, language: string) => new Uint8Array(readFileSync("design/responses/audio/" + id + "." + language + ".ogg"));
+    const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
+    let files: Map<string, Uint8Array>, heard: { text: string; logprob?: number } | Error, runs: Array<Record<string, unknown>>, note: Uint8Array;
+    const ai = { run: async (_model: string, input: Record<string, unknown>) => { runs.push(input); if (heard instanceof Error) throw heard; return { text: heard.text, segments: heard.text ? [{ avg_logprob: heard.logprob ?? -0.1, no_speech_prob: 0 }] : [] }; } };
+    const bankEnv = (overrides: Record<string, unknown> = {}) => {
+      const base = lockedEnv({ RESPONSE_BANK_ENABLED: "TESTER_ONLY", RESPONSE_BANK_TESTERS: sender, VOICE_TRANSCRIPTION_ENABLED: "true", AI: ai, ...overrides }) as unknown as Record<string, unknown>;
+      const receipts = base.RECEIPTS as { get: (key: string) => Promise<unknown> };
+      return { ...base, RECEIPTS: { ...receipts, get: async (key: string) => { if (!key.startsWith("responses/")) return receipts.get(key); const stored = files.get(key); return stored ? { arrayBuffer: async () => new Uint8Array(stored).buffer } : null; } } } as never;
+    };
+    const release = (id: string, part: string, content: unknown, state = "ACTIVE") => {
+      const json = JSON.stringify(content), key = id + part;
+      sqlite.prepare("INSERT INTO response_versions(id,intent_id,part,version,content_json,content_sha256,state,created_at,created_by,state_at,state_by) VALUES(?,?,?,1,?,?,'DRAFT','2027-01-01','synthetic','2027-01-01','synthetic')").run(key, id, part, json, digest(json));
+      if (state !== "DRAFT") sqlite.prepare("UPDATE response_versions SET state='APPROVED',approved_at='2027-01-01',approved_by='synthetic' WHERE id=?").run(key);
+      if (state === "ACTIVE") sqlite.prepare("UPDATE response_versions SET state='ACTIVE' WHERE id=?").run(key);
+    };
+    const fill = (state = "ACTIVE", parts = ["UR_TEXT", "EN_TEXT", "UR_VOICE", "EN_VOICE"]) => {
+      for (const item of starter) {
+        sqlite.prepare("INSERT INTO response_intents(id,name,category,created_at,created_by,updated_at,updated_by) VALUES(?,?,'Synthetic','2027-01-01','synthetic','2027-01-01','synthetic')").run(item.id, item.id);
+        release(item.id, "RULES", item.rules, state);
+        for (const part of parts) {
+          if (part.endsWith("TEXT")) { release(item.id, part, { text: part === "UR_TEXT" ? item.ur : item.en }, state); continue; }
+          const body = clip(item.id, part.slice(0, 2).toLowerCase()), sha256 = digest(body);
+          files.set("responses/" + sha256 + ".ogg", body);
+          release(item.id, part, { key: "responses/" + sha256 + ".ogg", sha256, durationMs: 1000, script: "synthetic", ...(item.voicePrices ? { prices: item.voicePrices } : {}) }, state);
+        }
+      }
+    };
+    const turns = () => sqlite.prepare("SELECT input_kind,language,intent_id,response_part,status,reason,review_state FROM response_turns ORDER BY rowid").all() as Array<Record<string, unknown>>;
+    const shape = (sent: Record<string, unknown>) => sent.type === "interactive" ? (sent.interactive as Sent).type : sent.type;
+    const textOf = (sent: Record<string, unknown>) => String((sent.text as { body?: string } | undefined)?.body ?? (sent.interactive as Sent | undefined)?.body.text ?? "");
+    const live = async () => {
+      await activate("V2");
+      sqlite.exec("DELETE FROM province_delivery_rates");
+      for (const [name, fee] of [["Punjab", 250], ["Sindh", 300], ["KPK", 300], ["Balochistan", 350]] as const) sqlite.prepare("INSERT INTO province_delivery_rates(province,delivery_fee_pkr,enabled,created_at,updated_at) VALUES(?,?,1,'2026-01-01','2026-01-01')").run(name, fee);
+    };
+    const start = async (env: unknown = bankEnv()) => {
+      await live();
+      await inbound("hello", undefined, sender, env);
+      return sends.length;
+    };
+    const voice = (env: unknown = bankEnv(), id = "synthetic-note-" + (++sequence)) => callback([{ from: sender, id, timestamp: String(Math.floor(Date.now() / 1000)), type: "audio", audio: { id: "synthetic-media", voice: true, mime_type: "audio/ogg; codecs=opus" } }], [], env as never);
+    beforeEach(() => {
+      files = new Map(); heard = { text: "" }; runs = []; note = clip("cod.info", "ur");
+      const graph = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+        if (String(url).startsWith("https://synthetic-media.invalid/")) return new Response(note as never, { headers: { "content-type": "audio/ogg" } });
+        if (String(url).endsWith("/synthetic-media")) return Response.json({ url: "https://synthetic-media.invalid/note.ogg", mime_type: "audio/ogg" });
+        return graph(url as string, init as RequestInit);
+      }));
+    });
+
+    it("answers all four combinations: text with text and voice with a recording, in the customer's language", async () => {
+      fill();
+      const env = bankEnv(), before = await start(env), row = conversation(sender)?.state;
+      await inbound("How can I order the seeds?", undefined, sender, env);
+      await inbound("delivery charges kitne hain", undefined, sender, env);
+      heard = { text: "Is cash on delivery available?" }; await voice(env);
+      heard = { text: "یہ کتنے دن میں ملے گا" }; await voice(env);
+      expect(sends.slice(before).map(shape)).toEqual(["flow", "flow", "audio", "flow", "audio", "flow"]);
+      expect(textOf(sends[before]!)).toBe(starter.find((item) => item.id === "order.how")!.en);
+      expect(textOf(sends[before + 1]!)).toContain("پنجاب: 250 روپے");
+      expect(turns()).toMatchObject([
+        { input_kind: "TEXT", language: "en", intent_id: "order.how", response_part: "EN_TEXT", status: "SENT" }, { input_kind: "TEXT", language: "ur", intent_id: "delivery.charges", response_part: "UR_TEXT", status: "SENT" },
+        { input_kind: "VOICE", language: "en", intent_id: "cod.info", response_part: "EN_VOICE", status: "SENT" }, { input_kind: "VOICE", language: "ur", intent_id: "delivery.time", response_part: "UR_VOICE", status: "SENT" }]);
+      expect(runs.map((run) => run.language)).toEqual(["ur", "ur"]);
+      // The step, orders and payments are untouched.
+      expect(conversation(sender)?.state).toBe(row);
+      expect(orderCount()).toBe(0);
+    });
+
+    it("sends nothing from drafts, approved-only, disabled, altered or switched-off content", async () => {
+      fill("DRAFT");
+      const env = bankEnv(); await start(env);
+      const ask = async (runtime: unknown = env) => { const from = sends.length; await inbound("price?", undefined, sender, runtime); return sends.slice(from).map(textOf).some((text) => text.includes("10-packet mix")); };
+      expect(await ask()).toBe(false);
+      sqlite.exec("UPDATE response_versions SET state='APPROVED',approved_at='x',approved_by='y' WHERE intent_id='price.total'");
+      expect(await ask()).toBe(false);
+      sqlite.exec("UPDATE response_versions SET state='ACTIVE' WHERE intent_id='price.total'");
+      for (const off of [{ RESPONSE_BANK_ENABLED: undefined }, { RESPONSE_BANK_ENABLED: "true" }, { RESPONSE_BANK_TESTERS: "920000000009" }]) expect(await ask(bankEnv(off))).toBe(false);
+      sqlite.exec("INSERT INTO configuration(key,value,environment,updated_at) VALUES('response.bank','OFF','TEST','x')");
+      expect(await ask()).toBe(false);
+      sqlite.exec("DELETE FROM configuration WHERE key='response.bank'; UPDATE response_intents SET enabled=0 WHERE id='price.total'");
+      expect(await ask()).toBe(false);
+      sqlite.exec("UPDATE response_intents SET enabled=1; DROP TRIGGER response_versions_content_guard; UPDATE response_versions SET content_json=replace(content_json,'free','gratis') WHERE intent_id='price.total' AND part='EN_TEXT'");
+      expect(await ask()).toBe(false);
+      sqlite.exec("UPDATE response_versions SET content_json=replace(content_json,'gratis','free') WHERE intent_id='price.total' AND part='EN_TEXT'");
+      expect(await ask()).toBe(true);
+    });
+
+    it("sends unknown, conflicting, negated and consent-like messages to staff or the usual reply, never an answer", async () => {
+      fill();
+      const env = bankEnv(); await start(env);
+      for (const text of ["do you sell tractors", "delivery charges and fertilizer price?", "mujhe order nahi karna hai", "yes ok do it"]) await inbound(text, undefined, sender, env);
+      heard = { text: "میرا نام احمد ہے میں گلی نمبر پانچ محلہ اسلامپورا فیصل آباد میں رہتا ہوں" }; await voice(env);
+      heard = { text: "جی ہاں ٹھیک ہے کر دیں" }; await voice(env);
+      heard = { text: "قیمت کیا ہے", logprob: -1.4 }; await voice(env);
+      heard = { text: "" }; await voice(env);
+      heard = new Error("synthetic model failure"); await voice(env);
+      expect(turns().map((turn) => String(turn.reason).split(":")[0])).toEqual(["NO_MATCH", "CONFLICT", "NEGATED", "NO_MATCH", "NO_MATCH", "NO_MATCH", "AUDIO_UNCLEAR", "AUDIO_UNCLEAR", "TRANSCRIPTION_FAILED"]);
+      expect(turns().every((turn) => turn.status === "REVIEW" && turn.review_state === "OPEN")).toBe(true);
+      expect(orderCount()).toBe(0);
+    });
+
+    it("stops before the free AI quota, limits one chat and rejects unreadable or long notes before using quota", async () => {
+      fill();
+      const env = bankEnv({ AI_DAILY_NEURON_CAP: "47" }); await start(env);
+      note = new Uint8Array([1, 2, 3]); await voice(env);
+      expect(runs).toHaveLength(0);
+      note = clip("cod.info", "ur"); heard = { text: "قیمت کیا ہے" }; await voice(env);
+      expect(runs).toHaveLength(1);
+      await voice(env);
+      expect(runs).toHaveLength(1);
+      await voice(bankEnv({ VOICE_TRANSCRIPTION_ENABLED: undefined }));
+      for (let i = 0; i < 4; i += 1) await voice(bankEnv());
+      expect(turns().map((turn) => turn.reason)).toEqual(["AUDIO_NOT_READABLE", null, "FREE_AI_QUOTA_REACHED", "ASKED_AGAIN", "ASKED_AGAIN", "VOICE_LIMIT_FOR_CHAT", "VOICE_LIMIT_FOR_CHAT"]);
+      expect(runs).toHaveLength(3);
+    });
+
+    it("answers a repeated webhook once and never resends after an unknown result", async () => {
+      fill();
+      const env = bankEnv(), before = await start(env);
+      heard = { text: "قیمت کیا ہے" };
+      await voice(env, "synthetic-same"); await voice(env, "synthetic-same");
+      await inbound("delivery charges?", "synthetic-same-text", sender, env); await inbound("delivery charges?", "synthetic-same-text", sender, env);
+      expect(sends.slice(before).map(shape)).toEqual(["audio", "flow", "flow"]);
+      expect(runs).toHaveLength(1);
+      timeoutNextSend = true;
+      const from = sends.length;
+      await inbound("kon kon se beej hain", "synthetic-lost", sender, env); await inbound("kon kon se beej hain", "synthetic-lost", sender, env);
+      expect(sends.length).toBe(from);
+      expect(turns().at(-1)).toMatchObject({ intent_id: "seeds.varieties", status: "UNKNOWN", review_state: "OPEN" });
+    });
+
+    it("gives one answer when the same voice note arrives several times at once, and falls back after an interrupted try", async () => {
+      fill();
+      const env = bankEnv(), before = await start(env);
+      heard = { text: "قیمت کیا ہے" };
+      await Promise.all([1, 2, 3].map(() => voice(env, "synthetic-burst")));
+      expect(sends.slice(before).map(shape)).toEqual(["audio", "flow"]);
+      expect(runs).toHaveLength(1);
+      expect(turns()).toMatchObject([{ intent_id: "price.total", status: "SENT" }]);
+      sqlite.prepare("INSERT INTO ai_usage_reservations(inbound_hash,day,audio_seconds,neurons,status,created_at,updated_at) VALUES(?,'2027-01-01',1,47,'RESERVED','2027-01-01T00:00:00.000Z','2027-01-01T00:00:00.000Z')").run(digest("synthetic-cut"));
+      await voice(env, "synthetic-cut");
+      expect(runs).toHaveLength(1);
+      expect(turns().at(-1)).toMatchObject({ status: "REVIEW", reason: "TRANSCRIPTION_INTERRUPTED" });
+    });
+
+    it("drops a recording whose spoken price changed, while the text shows the new price", async () => {
+      fill();
+      const env = bankEnv(), before = await start(env);
+      sqlite.exec("UPDATE province_delivery_rates SET delivery_fee_pkr=260 WHERE province='Punjab'");
+      heard = { text: "ڈلیوری چارجز کتنے ہیں؟" }; await voice(env);
+      expect(sends.slice(before).some((sent) => sent.type === "audio")).toBe(false);
+      expect(turns().at(-1)).toMatchObject({ reason: "RECORDED_PRICE_OUTDATED", review_state: "OPEN" });
+      await inbound("ڈلیوری چارجز کتنے ہیں؟", undefined, sender, env);
+      expect(textOf(sends.at(-1)!)).toContain("260");
+    });
+
+    it("leaves an order step where it was when a question is typed there", async () => {
+      fill();
+      const env = bankEnv({ NATIVE_FLOW_ENABLED: "false", WELCOME_BUTTONS_ENABLED: undefined });
+      const journey = async (waId: string, runtime: unknown) => {
+        await inbound("START", undefined, waId, runtime);
+        await inbound(tap("LANG_UR"), undefined, waId, runtime);
+        const from = sends.length;
+        for (const text of ["1", "price", "delivery charges"]) await inbound(text, undefined, waId, runtime);
+        return { state: conversation(waId)?.state, count: sends.length - from };
+      };
+      await live();
+      const on = await journey(sender, env);
+      const off = await journey("923001234599", env);
+      expect(on.state).toBe(off.state);
+      // The answers are extra; the step's own messages are the same.
+      expect(turns().filter((turn) => turn.status === "SENT").length).toBeGreaterThan(0);
+      expect(on.count).toBe(off.count + turns().filter((turn) => turn.status === "SENT").length);
+      expect(orderCount()).toBe(0);
+    });
+
+    it("stays quiet after an order and when staff took the chat over", async () => {
+      fill();
+      const env = bankEnv(); await start(env);
+      sqlite.prepare("UPDATE whatsapp_conversations SET state='COMPLETE' WHERE wa_id=?").run(sender);
+      const before = sends.length;
+      heard = { text: "where is my order" }; await voice(env);
+      await inbound("price?", undefined, sender, env);
+      expect(sends.slice(before).some((sent) => sent.type === "audio" || textOf(sent).includes("10-packet mix"))).toBe(false);
+      expect(turns()).toEqual([]);
+      expect(runs).toHaveLength(0);
+    });
+  });
+
   // GFS-COEX-VOICE-PILOT-001. Meta and storage are mocked; this is not handset evidence.
   describe("GFS-COEX-043A voice reminder pilot", () => {
     const recordings = new Map(VOICE_AUDIO.map((audio) => [audio.key, readFileSync(`design/${audio.key.replace(/-[0-9a-f]{12}/, "")}`)]));

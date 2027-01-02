@@ -10,6 +10,8 @@
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "d1_databases": [{ "binding": "DB", "database_name": "getfreeseeds-qa-voice", "database_id": "2e9bfffc-aba1-47f2-8fe7-4de1e2f0ffbb", "migrations_dir": "../../migrations" }],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "getfreeseeds-qa-voice-receipts" }],
+  // Free daily quota only; the code reserves before each use and stops at its own cap.
+  "ai": { "binding": "AI" },
   "queues": {
     "producers": [{ "binding": "EVENTS", "queue": "getfreeseeds-qa-voice-events" }],
     "consumers": [{ "queue": "getfreeseeds-qa-voice-events", "max_batch_size": 10, "max_batch_timeout": 1, "max_retries": 5, "dead_letter_queue": "getfreeseeds-qa-voice-events-dlq" }]
@@ -20,6 +22,9 @@
     "NATIVE_FLOW_ID_BI": "qa-synthetic-flow",
     "VIDEO_WELCOME_ENABLED": "true",
     "WELCOME_BUTTONS_ENABLED": "true",
+    "RESPONSE_BANK_ENABLED": "TESTER_ONLY",
+    "RESPONSE_BANK_TESTERS": "920004300010",
+    "VOICE_TRANSCRIPTION_ENABLED": "true",
     "VOICE_REMINDER_PILOT": "TESTER_ONLY",
     "VOICE_REMINDER_TESTERS": "920004300010,920004300011,920004300012,920004300013",
     "SHIPMENT_NOTIFICATIONS_ENABLED": "true",

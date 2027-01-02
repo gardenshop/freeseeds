@@ -42,3 +42,5 @@ export * from "./customer-label";
 export * from "./code128";
 export * from "./label-fonts";
 export * from "./pricing";
+export * from "./ogg-opus";
+export * from "./response-matching";

@@ -21,6 +21,7 @@ function resourcesOfConfig(config) {
     ...(config.d1_databases ?? []).map((item) => `d1:${item.binding}=${item.database_id}`),
     ...(config.r2_buckets ?? []).map((item) => `r2:${item.binding}=${item.bucket_name}`),
     ...(config.queues?.producers ?? []).map((item) => `queue:${item.binding}=${item.queue}`),
+    ...(config.ai ? [`ai:${config.ai.binding}`] : []),
     ...(config.version_metadata ? [`version_metadata:${config.version_metadata.binding}`] : [])
   ].sort();
 }

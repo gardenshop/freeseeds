@@ -68,10 +68,25 @@ export function orderRequest(text: unknown): "WELCOME_ORDER_EN" | "WELCOME_ORDER
   return undefined;
 }
 
-export async function voiceAudio(bucket: R2Bucket, episode: number): Promise<{ body: ArrayBuffer; mimeType: "audio/ogg"; filename: string } | undefined> {
-  const audio = VOICE_AUDIO[episode - 1];
-  if (!audio) return undefined;
+/** The recording the Super Admin has active in the response bank. Before migration 0085 the released recordings are used. */
+async function bankRecording(db: D1Database, episode: number): Promise<{ key: string; sha256: string } | undefined> {
+  const released = VOICE_AUDIO[episode - 1];
+  if (!released) return undefined;
+  const id = `reminder.v0${episode}`;
+  let row: { enabled: number; content_json: string | null } | null;
   try {
+    row = await db.prepare("SELECT i.enabled,(SELECT v.content_json FROM response_versions v WHERE v.intent_id=i.id AND v.part='UR_VOICE' AND v.state='ACTIVE') AS content_json FROM response_intents i WHERE i.id=?").bind(id).first();
+  } catch (error) { return /no such table/i.test(String(error)) ? released : undefined; }
+  if (!row) return released;
+  if (!Number(row.enabled) || !row.content_json) return undefined;
+  const content = JSON.parse(row.content_json) as { key?: string; sha256?: string };
+  return content.key && content.sha256 ? { key: content.key, sha256: content.sha256 } : undefined;
+}
+
+export async function voiceAudio(db: D1Database, bucket: R2Bucket, episode: number): Promise<{ body: ArrayBuffer; mimeType: "audio/ogg"; filename: string } | undefined> {
+  try {
+    const audio = await bankRecording(db, episode);
+    if (!audio) return undefined;
     const body = await (await bucket.get(audio.key))?.arrayBuffer();
     if (!body) return undefined;
     const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -126,12 +141,12 @@ async function claimEpisode(db: D1Database, journeyId: string, trigger: "TIMER" 
   return row ? Number(row.episode) : undefined;
 }
 
-/** Whether the monthly free messages can carry a whole reminder and still keep the reserve. */
-async function allowanceSpare(db: D1Database, waId: string, now: Date): Promise<boolean> {
+/** Whether the monthly free messages can carry this many more and still keep the reserve. */
+export async function allowanceSpare(db: D1Database, waId: string, now: Date, messages = 3): Promise<boolean> {
   const policy = freeServicePolicy();
   if (!policy) return false;
   const usage = await freeServiceUsage(db, await senderOf(db, waId), policy.cap, now);
-  return !usage.paidSeen && !usage.error && usage.used + 3 <= usage.cap - VOICE_ALLOWANCE_RESERVE;
+  return !usage.paidSeen && !usage.error && usage.used + messages <= usage.cap - VOICE_ALLOWANCE_RESERVE;
 }
 
 /** All three messages go only under a proven ad window or from the allowance above the reserve. */
@@ -161,7 +176,7 @@ export async function runVoiceEpisode(db: D1Database, journey: VoiceJourney, tri
 
   const key = `voice_reminder:${journey.id}:${episode}`;
   const capacity = await freeSends(db, journey.wa_id, now);
-  const audio = capacity === 3 ? await voiceAudio(ports.bucket, episode) : undefined;
+  const audio = capacity === 3 ? await voiceAudio(db, ports.bucket, episode) : undefined;
   const audioSent = audio ? await ports.sendAudio(audio, `${key}:audio`) : false;
   const formSent = await ports.sendForm(`${key}:form`);
   // With only one free send assured, the form button alone goes; the how-to buttons stand in if there is no form.

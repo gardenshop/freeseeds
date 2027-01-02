@@ -3787,3 +3787,9 @@ Owner approved Admin 3cbce3a (deployed) and the three-window visual design (file
 - 2026-12-31 GFS-COEX-043B (owner): locked the customer label (GFS-COEX-LABEL-LOCK-001) and provincial delivery ranges. Chosen: Urdu box `COD {amount} روپے`; heading kept; Sunday the only weekly day off; calendar dates only within a confirmed holiday calendar; Balochistan has no estimate.
 
 - 2027-01-01 GFS-COEX-043A/B (owner: "approve all version and live for public"): recordings V01-V03 approved; released on the second number without a real handset test. `VOICE_REMINDER_PILOT=true`; timed reminder stays off; welcome buttons stay tester only.
+
+## GFS-COEX-045 (2027-01-03)
+
+- Matching is by approved keywords only; doubtful input goes to staff. Whisper runs with the language fixed to Urdu because that measured best for Urdu and English.
+- AI use is capped at half the free daily amount and reserved in D1 before each call, because the billing plan could not be read.
+- Answers after an order stay off until the owner decides.

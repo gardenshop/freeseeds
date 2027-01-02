@@ -1,5 +1,10 @@
 # GFS ORDERFLOW / Get Free Seeds Status
 
+## GFS-COEX-045 response bank (2027-01-03, isolated, not released)
+
+- Branch `codex/gfs-coex045-response-bank`. Production unchanged: API `c58c28ef`, Admin `79a0e4e9`, schema 0084.
+- Built and tested: docs/GFS_COEX_045_RESPONSE_BANK.md. Waiting for content approval, release approval and a handset test.
+
 ## GFS-COEX-043A/B public release (2027-01-01 00:58 PKT)
 
 - Live: API `6df01450` (commit `0933c835`), Admin `42dde1c3`, schema 0084. Branch `codex/gfs-coex043a-voice-pilot`.

@@ -7,12 +7,18 @@ type QaEnv = Parameters<typeof production.scheduled>[1] & { QA_CONTROL_KEY?: str
 
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 let db: D1Database | undefined;
+let files: R2Bucket | undefined;
+/** A synthetic voice note stored by the acceptance run; its media ID names the clip. */
+const clipOf = (path: string) => /\/(qa-audio-[a-z_]+)$/.exec(path)?.[1];
 
 async function mockFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input));
+  const clip = clipOf(url.pathname);
+  if (url.hostname === "synthetic-media.invalid" && clip) { const stored = await files?.get(`synthetic-nonpayable/${clip}.ogg`); return stored ? new Response(await stored.arrayBuffer(), { headers: { "content-type": "audio/ogg" } }) : new Response("Not found", { status: 404 }); }
   if (url.hostname === "synthetic-media.invalid") return new Response(png, { headers: { "content-type": "image/png" } });
   if (url.hostname !== "graph.facebook.com" || !db) throw new Error("WA_QA_NETWORK_FORBIDDEN");
   if (url.pathname.endsWith("/media")) return Response.json({ id: `qa-media-${crypto.randomUUID()}` });
+  if (clip) return Response.json({ url: `https://synthetic-media.invalid/${clip}`, mime_type: "audio/ogg; codecs=opus" });
   if (!url.pathname.endsWith("/messages")) return Response.json({ url: "https://synthetic-media.invalid/receipt.png", mime_type: "image/png", file_size: png.byteLength });
   const body = typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : "{}";
   const message = JSON.parse(body) as { to?: string; status?: string };
@@ -47,6 +53,7 @@ function authorized(request: Request, env: QaEnv): boolean {
 export default {
   async fetch(request: Request, env: QaEnv, ctx: ExecutionContext): Promise<Response> {
     db = env.DB;
+    files = env.RECEIPTS;
     const refused = await refusal(env);
     if (refused) return refused;
     const path = new URL(request.url).pathname;
@@ -57,9 +64,9 @@ export default {
         return Response.json((await env.DB.prepare(sql).bind(...args).all()).results);
       }
       if (path === "/__qa/r2") {
-        const { key } = await request.json() as { key: string };
-        if (!key.startsWith("synthetic-nonpayable/")) return new Response("Bad key", { status: 400 });
-        await env.RECEIPTS.put(key, png, { httpMetadata: { contentType: "image/png" } });
+        const { key, audio } = await request.json() as { key: string; audio?: string };
+        if (!key.startsWith("synthetic-nonpayable/") && !(audio && key.startsWith("responses/"))) return new Response("Bad key", { status: 400 });
+        await env.RECEIPTS.put(key, audio ? Uint8Array.from(atob(audio), (char) => char.charCodeAt(0)) : png, { httpMetadata: { contentType: audio ? "audio/ogg" : "image/png" } });
         return Response.json({ ok: true });
       }
       if (path === "/__qa/tick") {

@@ -33,9 +33,10 @@ describe("V2 upgrade rehearsal from the production schema", () => {
       const statements = sqlOf(name).replace(/--.*$/gm, "").replace(/^00(?:60|7[124]|81)_/.test(name) ? /^DROP TRIGGER IF EXISTS (?:cod_\w+|historical_rcv_settlement)_guard;\r?$/gm : /(?!)/g, "");
       // 0076 writes only its own new counter table: the seed row and the trigger bodies that keep it in step. Nothing existing changes.
       const ownTable = /^0076_/.test(name) ? "admin_row_counts" : undefined;
+      // 0085 writes only its own new tables: the released pilot recordings enter the bank as they are.
       const checked = ownTable ? statements.replace(/^\s*UPDATE admin_row_counts SET row_count=row_count[+-]1,updated_at=strftime\([^;]*WHERE table_name='whatsapp_conversations';\r?$/gm, "") : statements;
       expect(checked, name).not.toMatch(/^\s*(ALTER|DROP|UPDATE|DELETE|REPLACE)\b(?![^;]*\bBEGIN\b)/im);
-      for (const insert of checked.matchAll(/^\s*INSERT[^(]*?INTO\s+(\w+)/gim)) expect(["cod_schema_migrations", ownTable], name).toContain(insert[1]);
+      for (const insert of checked.matchAll(/^\s*INSERT[^(]*?INTO\s+(\w+)/gim)) expect(["cod_schema_migrations", ownTable, ...(/^0085_/.test(name) ? ["response_intents", "response_versions"] : [])], name).toContain(insert[1]);
     }
   });
 

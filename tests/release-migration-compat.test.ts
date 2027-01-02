@@ -216,12 +216,13 @@ describe("release 0049 -> unchanged 0050 -> 0051 -> additive 0052 compatibility"
   "e847fa766ba1fcea9592a358831ea65ab8dd2b1ebde33d78604f5118ff2c71f0", "3d68fb37b13a05c58e63fff66aff4ebe0784f5d143d9d7d80ddabbce23e8c413", "73657666871b9c3dc5d0f5bfdec863f1784b52b196bb6acff7d0849313ab0921", "6d22eface83d37ce295162bf2325eb14a28aa7bda2ceced3c553ba67e22f7965", "777122868f938a874d8654b0ef828a2c03376aa459bc691e2484802e467ed053",
   "1e4199e925d905f64f3a7b61ce7e2819a4542ef1a76273b1f9b9a639a26a4854",
   "d4b4a05540f08c58792b7578f250ff32ad6d9888db944c58e4cbe3abf5e15e81",
-  "a3424e39cd3d0466b39bf31da39af6df03cc367441d59f40bcb21f405781974f", "c083234c1ce6107f3fada70feb629385c0f665a87466c7dddd87993aad16a6f9", "b63619c3ecceb9b089d25e6749c2af3d2ef6dc5a8123b84429a5154bcd130c09", "8bee413c386d53df3fbbf7d9eb301a731cdf9d85747db1229e8a540a5f435c18", "85832e58decfd5f9cdcdefc7da4523b254ca352e6f755edf447d424dae298c63", "713bf61d8b283b75d54f2a6bd9101c2f27fb9e789d7fa2ab0f9b4e51332a11fa", "35475210428a47b5f204527e97f3e6a74e2c40469c20fb7a0db8c1fa70dbb298", "17832a61f327ff4d8fe4bfccb23b82207afb6947b56e0c510a7110b30b00dc8c"
+  "a3424e39cd3d0466b39bf31da39af6df03cc367441d59f40bcb21f405781974f", "c083234c1ce6107f3fada70feb629385c0f665a87466c7dddd87993aad16a6f9", "b63619c3ecceb9b089d25e6749c2af3d2ef6dc5a8123b84429a5154bcd130c09", "8bee413c386d53df3fbbf7d9eb301a731cdf9d85747db1229e8a540a5f435c18", "85832e58decfd5f9cdcdefc7da4523b254ca352e6f755edf447d424dae298c63", "713bf61d8b283b75d54f2a6bd9101c2f27fb9e789d7fa2ab0f9b4e51332a11fa", "35475210428a47b5f204527e97f3e6a74e2c40469c20fb7a0db8c1fa70dbb298", "17832a61f327ff4d8fe4bfccb23b82207afb6947b56e0c510a7110b30b00dc8c",
+  "cd30387645b91e9b62454b3af473c8b637ecfbf9a53528f3a36f6aadb351fb1e"
 ];
     // Inventory, not a bare count: every release migration (0049 onward) must be reviewed and pinned by name and hash.
     // An unreviewed, missing or renamed file fails here and names itself.
     const inventory = Object.fromEntries(releaseFiles.map((file) => [file, createHash("sha256").update(readFileSync(`migrations/${file}`, "utf8").replace(/\r\n/g, "\n")).digest("hex")]));
-    expect(Object.keys(inventory).map((file) => file.slice(0, 4))).toEqual(["0049", "0050", "0051", "0052", "0053", "0054", "0055", "0056", "0057", "0058", "0059", "0060", "0061", "0062", "0070", "0071", "0072", "0073", "0074", "0075", "0076", "0077", "0078", "0079", "0080", "0081", "0082", "0083", "0084"]);
+    expect(Object.keys(inventory).map((file) => file.slice(0, 4))).toEqual(["0049", "0050", "0051", "0052", "0053", "0054", "0055", "0056", "0057", "0058", "0059", "0060", "0061", "0062", "0070", "0071", "0072", "0073", "0074", "0075", "0076", "0077", "0078", "0079", "0080", "0081", "0082", "0083", "0084", "0085"]);
     expect(Object.values(inventory)).toEqual(hashes);
     const before = snapshot();
     const schema = sqlite.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();

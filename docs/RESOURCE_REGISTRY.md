@@ -3611,3 +3611,7 @@ Admin candidate `a600bb2`, bundle sha256 `29b2b4bf6a43f1bbdbc5ce4102e598ecdd7031
 
 - D1 tables `free_service_reservations`, `messaging_blocks` (migration 0079). Admin page `/messaging`.
 - API settings: `WHATSAPP_FREE_SERVICE_ENABLED`, `WHATSAPP_FREE_SERVICE_PUBLIC`, `WHATSAPP_FREE_SERVICE_TESTERS` (secret), `WHATSAPP_BUSINESS_NUMBER`, `COEX_WABA_ID`, `COEX_BUSINESS_NUMBER`. Meter snapshots in `configuration` keys `whatsapp.free_service.PRIMARY` and `.COEX`.
+
+## GFS-COEX-045 (2027-01-03)
+
+- Reused the isolated voice QA Worker `getfreeseeds-api-qa-voice` and its D1, R2 and queues in account `cb5066a6d71ecdee0bd7ed8aacb4d3c2`; added a Workers AI binding and migration 0085 there. No production resource was created or changed.
