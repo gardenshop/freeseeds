@@ -32,8 +32,9 @@ const FORM_FILTER_DAYS = 30;
 const FORM_SEEN = "e.token_hash=d.token_hash AND e.event IN ('OPENED','SHOWN')";
 /** The customer ordered, by any route, after this form was sent. */
 const ORDERED_SINCE = "(EXISTS(SELECT 1 FROM orders o JOIN customers oc ON oc.id=o.customer_id WHERE oc.wa_id=d.wa_id AND o.created_at>=d.created_at) OR EXISTS(SELECT 1 FROM whatsapp_flow_drafts d2 WHERE d2.wa_id=d.wa_id AND d2.order_id IS NOT NULL AND d2.updated_at>=d.created_at))";
-export type FormOpening = { openedAt: string; lastActivityAt: string; ordered: boolean };
-type ConversationSummary = { conversationId: string; customerRef: string; lastActivityAt: string; lastCustomerMessageAt: string | null; lastConversationUpdatedAt: string | null; state: string; latestOrder: { orderNumber: string; state: string; paymentStatus: string } | null; latestCancellation: { stage: string; occurredAt: string } | null; orderCount: number; historyAvailable: boolean; form: FormOpening | null };
+/** openedAt is null while the form has only been sent: nothing but the form's own endpoint calls counts as an opening. */
+export type FormStatus = { sentAt: string | null; openedAt: string | null; lastActivityAt: string | null; ordered: boolean };
+type ConversationSummary = { conversationId: string; customerRef: string; lastActivityAt: string; lastCustomerMessageAt: string | null; lastConversationUpdatedAt: string | null; state: string; latestOrder: { orderNumber: string; state: string; paymentStatus: string } | null; latestCancellation: { stage: string; occurredAt: string } | null; orderCount: number; historyAvailable: boolean; form: FormStatus | null };
 type Message = { direction: "INBOUND" | "OUTBOUND"; kind: string; status: string; occurredAt: string; text: string | null; interactive: { id: string | null; title: string | null } | null; media: { placeholder: string; mimeType: string | null } | null; providerMessageIdPresent: boolean };
 
 function queryName(sql: string): string { return sql.replace(/\s+/g, " ").trim().slice(0, 100); }
@@ -59,16 +60,17 @@ async function storedConversationCount(db: D1Like, costs: Cost[]): Promise<numbe
   }
 }
 
-/** The latest opened order form of each of these numbers. Empty when the form tables do not exist. */
-async function formOpenings(db: D1Like, costs: Cost[], waIds: string[]): Promise<Map<string, FormOpening>> {
-  const found = new Map<string, FormOpening>();
+/** For each of these numbers: its latest opened order form, else its latest sent one. Empty when the form tables do not exist. */
+async function formStatuses(db: D1Like, costs: Cost[], waIds: string[]): Promise<Map<string, FormStatus>> {
+  const found = new Map<string, FormStatus>();
   if (!waIds.length) return found;
   try {
-    const rows = await all<Row>(db, costs, `SELECT d.wa_id,MIN(e.first_at) AS opened_at,MAX(e.last_at) AS active_at,${ORDERED_SINCE} AS ordered
-      FROM whatsapp_flow_drafts d JOIN whatsapp_flow_events e ON ${FORM_SEEN} WHERE d.wa_id IN (${waIds.map(() => "?").join(",")}) GROUP BY d.token_hash ORDER BY d.created_at DESC`, waIds);
+    const rows = await all<Row>(db, costs, `SELECT d.wa_id,MIN(CASE WHEN e.event='INVITED' THEN e.first_at END) AS sent_at,MIN(CASE WHEN e.event IN ('OPENED','SHOWN') THEN e.first_at END) AS opened_at,MAX(CASE WHEN e.event IN ('OPENED','SHOWN') THEN e.last_at END) AS active_at,${ORDERED_SINCE} AS ordered
+      FROM whatsapp_flow_drafts d JOIN whatsapp_flow_events e ON e.token_hash=d.token_hash AND e.event IN ('INVITED','OPENED','SHOWN') WHERE d.wa_id IN (${waIds.map(() => "?").join(",")}) GROUP BY d.token_hash ORDER BY d.created_at DESC`, waIds);
     for (const row of rows) {
       const waId = String(value(row, "wa_id"));
-      if (!found.has(waId)) found.set(waId, { openedAt: String(value(row, "opened_at")), lastActivityAt: String(value(row, "active_at")), ordered: num(row, "ordered") === 1 });
+      const known = found.get(waId), openedAt = text(row, "opened_at");
+      if (!known || (!known.openedAt && openedAt)) found.set(waId, { sentAt: text(row, "sent_at"), openedAt, lastActivityAt: text(row, "active_at"), ordered: num(row, "ordered") === 1 });
     }
   } catch (error) { if (!/no such table|does not exist|no column/i.test(error instanceof Error ? error.message : String(error))) throw error; }
   return found;
@@ -116,7 +118,7 @@ export async function readConversations(db: D1Like, filters: ConversationFilters
       .replace(",\n      (SELECT occurred_at FROM checkout_cancellation_events ce WHERE ce.conversation_id=wc.id ORDER BY ce.occurred_at DESC,ce.id DESC LIMIT 1) AS cancellation_at", ""), [...args, filters.pageSize, (filters.page - 1) * filters.pageSize]);
   }
   const total = num(count[0], "total");
-  const forms = await formOpenings(db, costs, rows.map((row) => String(value(row, "wa_id") ?? "")).filter(Boolean));
+  const forms = await formStatuses(db, costs, rows.map((row) => String(value(row, "wa_id") ?? "")).filter(Boolean));
   return { conversations: rows.map((row) => ({ conversationId: String(value(row, "conversation_id")), customerRef: maskWaId(text(row, "wa_id")), lastActivityAt: String(value(row, "last_activity_at") ?? ""), lastCustomerMessageAt: text(row, "last_customer_message_at"), lastConversationUpdatedAt: text(row, "last_conversation_updated_at"), state: String(value(row, "state") ?? ""), latestOrder: value(row, "order_number") == null ? null : { orderNumber: String(value(row, "order_number")), state: String(value(row, "order_state") ?? ""), paymentStatus: String(value(row, "order_payment") ?? "") }, latestCancellation: value(row, "cancellation_stage") == null ? null : { stage: String(value(row, "cancellation_stage")), occurredAt: String(value(row, "cancellation_at") ?? "") }, orderCount: num(row, "order_count"), historyAvailable: false, form: forms.get(String(value(row, "wa_id"))) ?? null })), pagination: { page: filters.page, pageSize: filters.pageSize, total, totalPages: Math.ceil(total / filters.pageSize) }, queryCosts: costs };
 }
 
@@ -171,7 +173,7 @@ export async function readConversation(db: D1Like, id: string): Promise<{ conver
   }
   const latest = orders[0];
   const waId = text(base, "wa_id");
-  const form = (await formOpenings(db, costs, waId ? [waId] : [])).get(waId ?? "") ?? null;
+  const form = (await formStatuses(db, costs, waId ? [waId] : [])).get(waId ?? "") ?? null;
   const lastInboundAt = text(base, "last_inbound_at");
   const updatedAt = text(base, "updated_at");
   const lastActivityAt = lastInboundAt && (!updatedAt || lastInboundAt > updatedAt) ? lastInboundAt : updatedAt;

@@ -172,8 +172,10 @@ describe("GFS-COEX-044 order form opening in Conversations", () => {
     seen.run("token-quiet".padEnd(64, "0"), "INVITED", "", opened, opened);
 
     const all = await readConversations(db, parseConversationFilters());
-    expect(all.conversations.map((row) => [row.conversationId, row.form?.ordered ?? null])).toEqual([["conv-open", false], ["conv-ordered", true], ["conv-quiet", null]]);
-    expect(all.conversations[0]!.form).toEqual({ openedAt: opened, lastActivityAt: active, ordered: false });
+    expect(all.conversations.map((row) => [row.conversationId, row.form?.ordered ?? null])).toEqual([["conv-open", false], ["conv-ordered", true], ["conv-quiet", false]]);
+    // A form that was only sent is not an opening.
+    expect(all.conversations[2]!.form).toEqual({ sentAt: opened, openedAt: null, lastActivityAt: null, ordered: false });
+    expect(all.conversations[0]!.form).toEqual({ sentAt: null, openedAt: opened, lastActivityAt: active, ordered: false });
     const filtered = await readConversations(db, parseConversationFilters({ form: "OPENED_NO_ORDER" }));
     expect(filtered.conversations.map((row) => row.conversationId)).toEqual(["conv-open"]);
     expect(filtered.pagination.total).toBe(1);
