@@ -28,6 +28,14 @@ Read-only checks used aggregate or single-record D1 reads. No ad, billing settin
 - Released 2 January 15:59 PKT: API `830fcfff-3b81-4e94-830a-3e540887d586` at 100%, health 200. Admin unchanged.
 - Rollback: API `ab999921-0548-41e5-b61f-2d3600e6845b`. Never reverse D1.
 
+## Reminder after an unfinished form, and Admin (owner, 2 January)
+
+- Two welcomed chats on 2 January got no timed V01 because of stop rules, not a fault: one had opened the order form, one had tapped the order button. From 1 January 11:21 to 2 January 16:30 PKT: 62 welcomed, 3 ordered, 35 reminded without ordering, 13 opened the form with no order and no reminder, 11 other.
+- Changed with owner approval: an opened form no longer stops the timed V01; it waits 10 minutes after the last form activity.
+- Admin Conversations shows a "Form opened" mark, the opening time, and a filter "Opened form, not ordered (30 days)". Checked live: 50 chats listed.
+- Released 17:40 PKT: API `c58c28ef-7f16-4908-8445-478e84b3a96c`, Admin `ce3ae269-0087-46af-b9bb-4faf439c70cb`. Rollback: API `830fcfff-3b81-4e94-830a-3e540887d586`, Admin `c475aa59-8bbf-433f-8325-984fe17a440d`.
+- Gates: type check and lint clean, 1,668 tests, runtime 148 of 148, original number 1,160 of 1,160 comparisons identical. No reminder by the new rule has been seen on a real phone yet.
+
 ## Costs
 
 No paid message, paid AI or billing change.
